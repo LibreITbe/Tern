@@ -1,0 +1,501 @@
+<script lang="ts" module>
+  import type { Draft, UnifiedView } from "./api";
+
+  /** What the message list shows. */
+  export type Place = { kind: "unified"; view: UnifiedView } | { kind: "mailbox"; account: string; mailboxId: string };
+
+  export interface LocalDraft {
+    account: string;
+    draft: Draft;
+  }
+</script>
+
+<script lang="ts">
+  import { accountLabel, accounts, inboxOf } from "./accounts.svelte";
+  import Avatar from "./Avatar.svelte";
+  import Icon from "./Icon.svelte";
+  import MailboxList from "./MailboxList.svelte";
+  import { prefs } from "./settings.svelte";
+
+  let {
+    place,
+    unsynced,
+    onPlace,
+    onCompose,
+    onOpenDraft,
+    onSettings,
+    onShortcuts,
+    onAddAccount,
+    onSignInAgain,
+  }: {
+    place: Place | null;
+    unsynced: LocalDraft[];
+    onPlace: (p: Place) => void;
+    onCompose: () => void;
+    onOpenDraft: (d: LocalDraft) => void;
+    onSettings: () => void;
+    onShortcuts: () => void;
+    onAddAccount: () => void;
+    onSignInAgain: (account: string) => void;
+  } = $props();
+
+  let menuOpen = $state(false);
+  // Collapsed account sections survive restarts (UI state only).
+  let collapsed = $state<Record<string, boolean>>(JSON.parse(localStorage.getItem("tern.collapsed") ?? "{}"));
+  $effect(() => localStorage.setItem("tern.collapsed", JSON.stringify(collapsed)));
+
+  const several = $derived(accounts.list.length > 1);
+  const showUnified = $derived(several && prefs.value.unifiedViews);
+  const unreadInboxes = $derived(
+    accounts.list.reduce((n, a) => n + (inboxOf(a.key)?.role === "inbox" ? (inboxOf(a.key)?.unreadEmails ?? 0) : 0), 0),
+  );
+  const overall = $derived.by(() => {
+    const states = accounts.list.map((a) => accounts.statuses[a.key]?.state ?? "connecting");
+    if (Object.keys(accounts.authFailed).length) return "attention";
+    if (states.every((s) => s === "online")) return "online";
+    if (states.some((s) => s === "connecting")) return "connecting";
+    return "offline";
+  });
+  const first = $derived(accounts.list[0]);
+
+  const UNIFIED: [UnifiedView, string, string][] = [
+    ["inboxes", "All inboxes", "inbox"],
+    ["unread", "Unread", "mail"],
+    ["flagged", "Flagged", "star"],
+  ];
+
+  function statusTitle(key: string): string {
+    if (accounts.authFailed[key]) return accounts.authFailed[key].message;
+    const s = accounts.statuses[key];
+    if (!s || s.state === "connecting") return "Connecting…";
+    if (s.state === "offline") return `Offline: ${s.message}`;
+    if (s.state === "stopped") return "Not connected";
+    return "Connected";
+  }
+</script>
+
+<aside class="sidebar">
+  <div class="brand">
+    <span class="logo" aria-hidden="true">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+        ><path d="M2 9c4-1 7 0 10 4 3-4 6-5 10-4-3 1-6 3-8 7l-2 3-2-3C8 12 5 10 2 9z" /></svg
+      >
+    </span>
+    Tern
+    <span
+      class="conn {overall}"
+      title={several ? "Connection (see each account below)" : first ? statusTitle(first.key) : ""}
+    ></span>
+  </div>
+  <button class="new" onclick={onCompose} title="New message (c)"><Icon name="compose" size={17} />New message</button>
+
+  <div class="folders">
+    {#if showUnified}
+      <ul class="unified" aria-label="All accounts">
+        {#each UNIFIED as [view, label, icon] (view)}
+          {@const active = place?.kind === "unified" && place.view === view}
+          <li>
+            <button class:selected={active} aria-current={active ? "true" : undefined} onclick={() => onPlace({ kind: "unified", view })}>
+              <Icon name={icon} size={17} filled={view === "flagged" && active} />
+              <span class="name">{label}</span>
+              {#if view === "inboxes" && unreadInboxes > 0}<span class="count">{unreadInboxes}</span>{/if}
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+
+    {#each accounts.list as account (account.key)}
+      {@const failed = accounts.authFailed[account.key]}
+      {@const state = accounts.statuses[account.key]?.state}
+      <section class="account-section" style:--acc={account.color}>
+        {#if several}
+          <button
+            class="account-head"
+            aria-expanded={!collapsed[account.key]}
+            onclick={() => (collapsed[account.key] = !collapsed[account.key])}
+            title={statusTitle(account.key)}
+          >
+            <span class="chev" class:closed={collapsed[account.key]}><Icon name="chevron" size={13} /></span>
+            <span class="dot"></span>
+            <span class="label">{accountLabel(account)}</span>
+            {#if failed}
+              <span class="warn" aria-label="needs sign-in">!</span>
+            {:else if state === "offline" || state === "stopped"}
+              <span class="state-icon" aria-label="offline"><Icon name="offline" size={13} /></span>
+            {/if}
+          </button>
+        {/if}
+        {#if failed}
+          <div class="signin">
+            <span>{several ? "Sign-in expired." : failed.message}</span>
+            <button class="small" onclick={() => onSignInAgain(account.key)}>Sign in again</button>
+          </div>
+        {/if}
+        {#if !several || !collapsed[account.key]}
+          <MailboxList
+            mailboxes={accounts.mailboxes[account.key] ?? []}
+            selectedId={place?.kind === "mailbox" && place.account === account.key ? place.mailboxId : null}
+            onSelect={(m) => onPlace({ kind: "mailbox", account: account.key, mailboxId: m.id })}
+          />
+        {/if}
+      </section>
+    {/each}
+  </div>
+
+  {#if unsynced.length}
+    <div class="local-drafts">
+      <div class="small-label" title="Saved on this device; they reach the server's Drafts when you're online">
+        Not yet synced
+      </div>
+      {#each unsynced as d (d.account + d.draft.id)}
+        <button class="local" style:--acc={accounts.list.find((a) => a.key === d.account)?.color} onclick={() => onOpenDraft(d)}>
+          <Icon name="drafts" size={15} /><span>{d.draft.subject || "(no subject)"}</span>
+          {#if several}<span class="dot"></span>{/if}
+        </button>
+      {/each}
+    </div>
+  {/if}
+
+  <footer>
+    {#if menuOpen}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div class="menu-catcher" onclick={() => (menuOpen = false)}></div>
+      <div class="menu" role="menu">
+        {#each accounts.list as a (a.key)}
+          <div class="menu-account" style:--acc={a.color}>
+            <span class="dot"></span>
+            <span class="who"><strong>{accountLabel(a)}</strong>{#if accountLabel(a) !== a.username}<span>{a.username}</span>{/if}</span>
+          </div>
+        {/each}
+        <hr />
+        <button role="menuitem" onclick={() => ((menuOpen = false), onAddAccount())}>
+          <Icon name="plus" size={16} />Add account
+        </button>
+        <button role="menuitem" onclick={() => ((menuOpen = false), onSettings())}>
+          <Icon name="settings" size={16} />Settings<kbd>,</kbd>
+        </button>
+        <button role="menuitem" onclick={() => ((menuOpen = false), onShortcuts())}>
+          <Icon name="keyboard" size={16} />Keyboard shortcuts<kbd>?</kbd>
+        </button>
+      </div>
+    {/if}
+    <button class="account" aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>
+      {#if several}
+        <span class="stack" aria-hidden="true">
+          {#each accounts.list.slice(0, 3) as a (a.key)}<span class="mini" style:background={a.color}></span>{/each}
+        </span>
+        <span class="who"><span class="name">{accounts.list.length} accounts</span></span>
+      {:else if first}
+        <Avatar address={{ name: first.displayName, email: first.username }} size={30} />
+        <span class="who"><span class="name">{accountLabel(first)}</span></span>
+      {/if}
+      <Icon name="chevron" size={15} />
+    </button>
+    <button class="ghost gear" aria-label="Settings" title="Settings (,)" onclick={onSettings}>
+      <Icon name="settings" size={18} />
+    </button>
+  </footer>
+</aside>
+
+<style>
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--sidebar);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 1rem 1.1rem 0.8rem;
+    font-weight: 700;
+    font-size: 1.1rem;
+    letter-spacing: -0.01em;
+  }
+  .logo {
+    display: grid;
+    place-items: center;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 9px;
+    color: #fff;
+    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #22d3ee));
+  }
+  .conn {
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-left: auto;
+    border-radius: 50%;
+    background: #f59e0b;
+  }
+  .conn.online {
+    background: var(--ok);
+  }
+  .conn.offline {
+    background: var(--faint);
+  }
+  .conn.attention {
+    background: var(--danger);
+  }
+  .new {
+    margin: 0.2rem 0.75rem 0.8rem;
+    padding: 0.65rem 1rem;
+    border-radius: var(--radius);
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  .folders {
+    flex: 1;
+    overflow-y: auto;
+    padding-bottom: 0.5rem;
+  }
+  .unified {
+    list-style: none;
+    margin: 0 0 0.4rem;
+    padding: 0.25rem 0.6rem 0.5rem;
+    display: grid;
+    gap: 1px;
+    border-bottom: 1px solid var(--border);
+  }
+  .unified button {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.45rem 0.7rem;
+    background: transparent;
+    color: var(--muted);
+    font-weight: 500;
+    justify-content: flex-start;
+  }
+  .unified button:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .unified button.selected {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .unified .name {
+    flex: 1;
+    text-align: left;
+    color: var(--fg);
+  }
+  .count {
+    min-width: 1.4rem;
+    padding: 0 0.4rem;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-size: 0.75em;
+    font-weight: 700;
+    line-height: 1.35rem;
+    text-align: center;
+  }
+  .account-head {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    width: calc(100% - 1.2rem);
+    margin: 0.35rem 0.6rem 0;
+    padding: 0.3rem 0.5rem;
+    background: transparent;
+    color: var(--muted);
+    justify-content: flex-start;
+    font-size: 0.78em;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+  .account-head:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .chev {
+    display: inline-flex;
+    transition: transform 0.15s var(--ease);
+  }
+  .chev.closed {
+    transform: rotate(-90deg);
+  }
+  .dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--acc);
+  }
+  .label {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+  }
+  .warn {
+    display: grid;
+    place-items: center;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 50%;
+    background: var(--danger);
+    color: #fff;
+    font-size: 0.7rem;
+  }
+  .state-icon {
+    display: inline-flex;
+    color: var(--faint);
+  }
+  .signin {
+    display: grid;
+    gap: 0.4rem;
+    margin: 0.3rem 0.9rem 0.3rem;
+    padding: 0.55rem 0.7rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+    font-size: 0.85em;
+  }
+  .signin button {
+    justify-self: start;
+  }
+  button.small {
+    padding: 0.25rem 0.65rem;
+    font-size: 0.88em;
+  }
+  .local-drafts {
+    padding: 0.5rem 0.6rem;
+    border-top: 1px solid var(--border);
+  }
+  .small-label {
+    padding: 0.2rem 0.7rem;
+    font-size: 0.75em;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  .local {
+    display: flex;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    padding: 0.4rem 0.7rem;
+    background: transparent;
+    color: var(--fg);
+    font-weight: normal;
+    text-align: left;
+  }
+  .local span:not(.dot) {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .local:hover {
+    background: var(--hover);
+  }
+  footer {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.6rem;
+    border-top: 1px solid var(--border);
+  }
+  .account {
+    flex: 1;
+    min-width: 0;
+    justify-content: flex-start;
+    gap: 0.6rem;
+    padding: 0.35rem 0.5rem;
+    background: transparent;
+    color: var(--muted);
+    font-weight: normal;
+    text-align: left;
+  }
+  .account:hover,
+  .account[aria-expanded="true"] {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .who {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+  .who span,
+  .who strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .who .name {
+    color: var(--fg);
+    font-weight: 600;
+    font-size: 0.92em;
+  }
+  .stack {
+    display: flex;
+    padding-left: 0.3rem;
+  }
+  .mini {
+    width: 1.3rem;
+    height: 1.3rem;
+    margin-left: -0.35rem;
+    border-radius: 50%;
+    border: 2px solid var(--sidebar);
+  }
+  .menu-catcher {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+  }
+  .menu {
+    position: absolute;
+    left: 0.6rem;
+    width: 16rem;
+    white-space: nowrap;
+    bottom: calc(100% + 0.3rem);
+    z-index: 21;
+    display: grid;
+    padding: 0.35rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+    animation: fade-in 0.15s var(--ease);
+  }
+  .menu-account {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.4rem 0.6rem;
+  }
+  .menu-account .who span {
+    color: var(--muted);
+    font-size: 0.85em;
+  }
+  .menu button {
+    justify-content: flex-start;
+    gap: 0.6rem;
+    padding: 0.5rem 0.6rem;
+    background: transparent;
+    color: var(--fg);
+    font-weight: 500;
+  }
+  .menu button:hover {
+    background: var(--hover);
+  }
+  .menu kbd {
+    margin-left: auto;
+  }
+  .menu hr {
+    width: 100%;
+    margin: 0.25rem 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+  }
+</style>

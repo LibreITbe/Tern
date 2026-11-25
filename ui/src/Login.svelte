@@ -15,12 +15,19 @@
     initialUsername = "",
     initialMode = "password",
     notice = null,
+    title = "Welcome to Tern",
+    lead = "Sign in to your mail account.",
+    onCancel,
   }: {
     onLogin: (account: Account) => void;
     initialServer?: string;
     initialUsername?: string;
     initialMode?: "password" | "browser";
     notice?: string | null;
+    title?: string;
+    lead?: string;
+    /** Shown as a Cancel button (adding an account from the app). */
+    onCancel?: () => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -84,8 +91,8 @@
       ><path d="M2 9c4-1 7 0 10 4 3-4 6-5 10-4-3 1-6 3-8 7l-2 3-2-3C8 12 5 10 2 9z" /></svg
     >
   </div>
-  <h1>Welcome to Tern</h1>
-  <p class="lead">Sign in to your mail account.</p>
+  <h1>{title}</h1>
+  <p class="lead">{lead}</p>
   {#if notice}
     <p class="notice" role="status">{notice}</p>
   {/if}
@@ -189,6 +196,9 @@
     <button type="submit" disabled={busy}>
       {busy ? "Signing in…" : mode === "browser" ? "Continue in browser" : "Sign in"}
     </button>
+    {#if onCancel}
+      <button type="button" class="secondary" onclick={onCancel} disabled={busy}>Cancel</button>
+    {/if}
   {/if}
 </form>
 

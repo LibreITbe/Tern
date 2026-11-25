@@ -908,3 +908,163 @@ fn clearing_the_cache_keeps_account_drafts_and_queue() {
     assert!(s.draft(A, "d1").unwrap().is_some());
     assert_eq!(s.pending_count(A).unwrap(), 1);
 }
+
+// --- several accounts -----------------------------------------------------------------
+
+fn account_named(name: &str) -> Account {
+    let server = ServerUrl::parse("mail.example").unwrap();
+    Account {
+        key: AccountKey::new(&server, name),
+        server,
+        username: name.into(),
+        display_name: name.into(),
+        jmap_account_id: "a1".into(),
+        session_url: String::new(),
+        api_url: String::new(),
+        event_source_url: String::new(),
+        upload_url: String::new(),
+        download_url: String::new(),
+        capabilities: vec![],
+        auth: Default::default(),
+    }
+}
+
+fn names(s: &Store) -> Vec<String> {
+    s.accounts()
+        .unwrap()
+        .into_iter()
+        .map(|a| a.username)
+        .collect()
+}
+
+#[test]
+fn accounts_keep_their_order_and_colour_across_updates() {
+    let mut s = store();
+    for n in ["a", "b", "c"] {
+        s.upsert_account(&account_named(n)).unwrap();
+    }
+    assert_eq!(names(&s), ["a", "b", "c"]);
+    let key = |n: &str| account_named(n).key.as_str().to_owned();
+
+    s.set_account_order(&[key("c"), key("a")]).unwrap();
+    assert_eq!(names(&s), ["c", "a", "b"]);
+    s.set_account_color(&key("a"), "#16a34a").unwrap();
+
+    // A refresh of the account data (on every connect) keeps both.
+    let mut changed = account_named("a");
+    changed.display_name = "Alice".into();
+    s.upsert_account(&changed).unwrap();
+    assert_eq!(names(&s), ["c", "a", "b"]);
+    let with_color = s.accounts_with_color().unwrap();
+    assert_eq!(with_color[1].0.display_name, "Alice");
+    assert_eq!(with_color[1].1, "#16a34a");
+    assert_eq!(with_color[0].1, "");
+    assert_eq!(s.account(&key("b")).unwrap().unwrap().username, "b");
+    assert_eq!(s.account("nobody@x").unwrap(), None);
+
+    // New accounts go to the end.
+    s.upsert_account(&account_named("d")).unwrap();
+    assert_eq!(names(&s), ["c", "a", "b", "d"]);
+}
+
+// --- unified views ------------------------------------------------------------
+
+fn unified_ids(s: &Store, view: crate::UnifiedView) -> Vec<(String, String)> {
+    s.unified_page(view, 0, 50)
+        .unwrap()
+        .into_iter()
+        .map(|(acc, e)| (acc.chars().next().unwrap().to_string(), e.id))
+        .collect()
+}
+
+fn two_accounts() -> Store {
+    let mut s = store();
+    for acc in [A, B] {
+        s.replace_mailboxes(
+            acc,
+            &[
+                mailbox("in", "Inbox", Some("inbox")),
+                mailbox("arch", "Archive", Some("archive")),
+                mailbox("bin", "Trash", Some("trash")),
+            ],
+            "m1",
+        )
+        .unwrap();
+    }
+    let seen = |mut e: EmailSummary| {
+        e.seen = true;
+        e
+    };
+    let flagged = |mut e: EmailSummary| {
+        e.flagged = true;
+        e
+    };
+    // alice: a two-email conversation in the inbox (newest read), an archived flagged one,
+    // a flagged one in the trash.
+    s.apply_email_changes(
+        A,
+        &[
+            email("a1", "ta", 10, &["in"]),
+            seen(email("a2", "ta", 30, &["in"])),
+            flagged(seen(email("a3", "tb", 25, &["arch"]))),
+            flagged(email("a4", "tc", 50, &["bin"])),
+        ],
+        &[],
+        Some("e1"),
+    )
+    .unwrap();
+    // bob: two inbox conversations, one of them read and flagged.
+    s.apply_email_changes(
+        B,
+        &[
+            email("b1", "tx", 20, &["in"]),
+            flagged(seen(email("b2", "ty", 40, &["in"]))),
+        ],
+        &[],
+        Some("e1"),
+    )
+    .unwrap();
+    s
+}
+
+#[test]
+fn all_inboxes_merge_accounts_by_date_one_row_per_conversation() {
+    let s = two_accounts();
+    let pair = |a: &str, id: &str| (a.to_owned(), id.to_owned());
+    assert_eq!(
+        unified_ids(&s, crate::UnifiedView::Inboxes),
+        [pair("b", "b2"), pair("a", "a2"), pair("b", "b1")]
+    );
+    assert_eq!(s.unified_count(crate::UnifiedView::Inboxes).unwrap(), 3);
+    // Paging.
+    let page = s.unified_page(crate::UnifiedView::Inboxes, 1, 1).unwrap();
+    assert_eq!(page[0].1.id, "a2");
+    assert_eq!(page[0].1.thread_size, 1, "thread not cached in this test");
+    assert_eq!(page[0].1.mailbox_ids, ["in"]);
+}
+
+#[test]
+fn unread_and_flagged_views() {
+    let s = two_accounts();
+    let pair = |a: &str, id: &str| (a.to_owned(), id.to_owned());
+    // alice's conversation is unread through its older email; bob's b1 is unread.
+    assert_eq!(
+        unified_ids(&s, crate::UnifiedView::Unread),
+        [pair("b", "b1"), pair("a", "a1")]
+    );
+    // Flagged anywhere but Trash/Junk.
+    assert_eq!(
+        unified_ids(&s, crate::UnifiedView::Flagged),
+        [pair("b", "b2"), pair("a", "a3")]
+    );
+    assert_eq!(s.unified_count(crate::UnifiedView::Flagged).unwrap(), 2);
+    let mut inboxes = s.inbox_ids().unwrap();
+    inboxes.sort();
+    assert_eq!(
+        inboxes,
+        [
+            (A.to_owned(), "in".to_owned()),
+            (B.to_owned(), "in".to_owned())
+        ]
+    );
+}

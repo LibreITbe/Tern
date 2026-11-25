@@ -11,6 +11,7 @@ use super::*;
 use tern_core::AuthMethod;
 
 const ALICE_S3CRET: &str = "Basic YWxpY2U6czNjcmV0"; // base64("alice:s3cret")
+const BOB_HUNTER2: &str = "Basic Ym9iOmh1bnRlcjI="; // base64("bob:hunter2")
 
 struct Fixture {
     mock: MockServer,
@@ -57,7 +58,17 @@ async fn fixture() -> Fixture {
     });
     Mock::given(path("/.well-known/jmap"))
         .and(header("authorization", ALICE_S3CRET))
-        .respond_with(ResponseTemplate::new(200).set_body_json(session))
+        .respond_with(ResponseTemplate::new(200).set_body_json(session.clone()))
+        .mount(&mock)
+        .await;
+    let mut bob = session;
+    bob["username"] = json!("bob");
+    bob["accounts"] = json!({ "acc2": { "name": "bob@example.com", "isPersonal": true,
+                                        "isReadOnly": false, "accountCapabilities": {} } });
+    bob["primaryAccounts"] = json!({ "urn:ietf:params:jmap:mail": "acc2" });
+    Mock::given(path("/.well-known/jmap"))
+        .and(header("authorization", BOB_HUNTER2))
+        .respond_with(ResponseTemplate::new(200).set_body_json(bob))
         .mount(&mock)
         .await;
     Mock::given(path("/.well-known/jmap"))
@@ -91,7 +102,17 @@ async fn wait_for(events: &Arc<StdMutex<Vec<AppEvent>>>, pred: impl Fn(&AppEvent
 }
 
 fn is_status(e: &AppEvent, f: impl Fn(&ConnStatus) -> bool) -> bool {
-    matches!(e, AppEvent::Status { status } if f(status))
+    matches!(e, AppEvent::Status { status, .. } if f(status))
+}
+
+fn is_status_of(e: &AppEvent, key: &str, f: impl Fn(&ConnStatus) -> bool) -> bool {
+    matches!(e, AppEvent::Status { account, status } if account == key && f(status))
+}
+
+async fn only_account(svc: &AccountService) -> Option<Account> {
+    let mut all = svc.accounts().await.unwrap();
+    assert!(all.len() <= 1, "{all:?}");
+    all.pop()
 }
 
 async fn login(f: &Fixture) -> Account {
@@ -107,12 +128,12 @@ async fn login_stores_account_and_secret_and_starts_session() {
     let acc = login(&f).await;
     assert_eq!(acc.username, "alice");
     assert_eq!(acc.jmap_account_id, "acc1");
-    assert_eq!(f.svc.current().await.unwrap(), Some(acc.clone()));
+    assert_eq!(only_account(&f.svc).await, Some(acc.clone()));
     assert_eq!(
         f.secrets.get(&acc.key).unwrap(),
         Some(Secret::new("s3cret"))
     );
-    assert!(f.svc.has_session().await);
+    assert!(f.svc.has_session(acc.key.as_str()).await);
 
     // The login's client is reused: Connected -> Online without another discovery...
     wait_for(&f.events, |e| is_status(e, |s| *s == ConnStatus::Online)).await;
@@ -121,7 +142,7 @@ async fn login_stores_account_and_secret_and_starts_session() {
         is_status(e, |s| matches!(s, ConnStatus::Offline { .. }))
     })
     .await;
-    assert!(f.svc.engine().is_none());
+    assert!(f.svc.engine(acc.key.as_str()).is_none());
 }
 
 #[tokio::test]
@@ -133,8 +154,8 @@ async fn wrong_password_stores_nothing() {
         .await
         .unwrap_err();
     assert_eq!(err.kind, ErrorKind::Unauthorized);
-    assert_eq!(f.svc.current().await.unwrap(), None);
-    assert!(!f.svc.has_session().await);
+    assert_eq!(only_account(&f.svc).await, None);
+    assert!(f.svc.sessions.lock().await.is_empty());
 }
 
 #[tokio::test]
@@ -158,15 +179,118 @@ async fn validates_input_before_network() {
 }
 
 #[tokio::test]
-async fn second_login_is_refused() {
+async fn signing_in_again_reauthenticates_the_same_account() {
     let f = fixture().await;
-    login(&f).await;
-    let err = f
+    let acc = login(&f).await;
+    let key = acc.key.as_str().to_owned();
+    f.db.lock()
+        .unwrap()
+        .set_state(&key, tern_store::StateKind::Email, "e1")
+        .unwrap();
+    let again = login(&f).await;
+    assert_eq!(again.key, acc.key);
+    assert_eq!(
+        f.svc.accounts().await.unwrap().len(),
+        1,
+        "still one account"
+    );
+    assert!(f.svc.has_session(&key).await);
+    assert_eq!(
+        f.db.lock()
+            .unwrap()
+            .state(&key, tern_store::StateKind::Email)
+            .unwrap()
+            .as_deref(),
+        Some("e1"),
+        "the cache is kept"
+    );
+}
+
+#[tokio::test]
+async fn several_accounts_run_side_by_side() {
+    let f = fixture().await;
+    let alice = login(&f).await;
+    let bob = f
         .svc
-        .login_basic(&f.mock.uri(), "alice", Secret::new("s3cret"))
+        .login_basic(&f.mock.uri(), "bob", Secret::new("hunter2"))
         .await
-        .unwrap_err();
-    assert_eq!(err.kind, ErrorKind::AlreadySignedIn);
+        .unwrap();
+    assert_ne!(alice.key, bob.key);
+    assert_eq!(bob.jmap_account_id, "acc2");
+    let infos = f.svc.account_infos().await.unwrap();
+    assert_eq!(
+        infos
+            .iter()
+            .map(|i| i.account.username.as_str())
+            .collect::<Vec<_>>(),
+        ["alice", "bob"]
+    );
+    assert!(infos.iter().all(|i| i.color.starts_with('#')));
+    assert_ne!(infos[0].color, infos[1].color, "distinct default colours");
+    let (a, b) = (alice.key.as_str(), bob.key.as_str());
+    wait_for(&f.events, |e| {
+        is_status_of(e, a, |s| *s == ConnStatus::Online)
+    })
+    .await;
+    wait_for(&f.events, |e| {
+        is_status_of(e, b, |s| *s == ConnStatus::Online)
+    })
+    .await;
+    assert!(f.svc.has_session(a).await && f.svc.has_session(b).await);
+
+    // Reorder and recolour.
+    f.svc
+        .set_order(vec![b.to_owned(), a.to_owned()])
+        .await
+        .unwrap();
+    f.svc.set_color(a, "#123456").await.unwrap();
+    assert!(f.svc.set_color(a, "red; x").await.is_err());
+    let infos = f.svc.account_infos().await.unwrap();
+    assert_eq!(infos[0].account.key, bob.key);
+    assert_eq!(infos[1].color, "#123456");
+
+    // Removing one leaves the other running, with its secret.
+    f.svc.logout(a).await.unwrap();
+    assert!(!f.svc.has_session(a).await);
+    assert!(f.svc.has_session(b).await);
+    assert_eq!(f.secrets.get(&alice.key).unwrap(), None);
+    assert_eq!(
+        f.secrets.get(&bob.key).unwrap(),
+        Some(Secret::new("hunter2"))
+    );
+    assert_eq!(only_account(&f.svc).await.unwrap().key, bob.key);
+    assert!(
+        f.events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, AppEvent::AccountsChanged))
+    );
+}
+
+#[tokio::test]
+async fn start_all_starts_every_account_and_reports_missing_secrets() {
+    let f = fixture().await;
+    let alice = login(&f).await;
+    let bob = f
+        .svc
+        .login_basic(&f.mock.uri(), "bob", Secret::new("hunter2"))
+        .await
+        .unwrap();
+    f.secrets.delete(&bob.key).unwrap();
+
+    let events = Arc::new(StdMutex::new(Vec::new()));
+    let svc2 = new_service(&f.db, &f.secrets, &events);
+    let infos = svc2.start_all().await.unwrap();
+    assert_eq!(infos.len(), 2, "both listed");
+    assert!(svc2.has_session(alice.key.as_str()).await);
+    assert!(!svc2.has_session(bob.key.as_str()).await);
+    let b = bob.key.as_str();
+    wait_for(&events, |e| {
+        matches!(e, AppEvent::AuthFailed { account, error } if account == b && error.kind == ErrorKind::NeedsLogin)
+    })
+    .await;
+    assert_eq!(svc2.status(b), ConnStatus::Stopped);
 }
 
 #[tokio::test]
@@ -177,15 +301,13 @@ async fn start_after_restart_uses_keyring_secret() {
     // Simulate an app restart: fresh service over the same database and keyring.
     let events = Arc::new(StdMutex::new(Vec::new()));
     let svc2 = new_service(&f.db, &f.secrets, &events);
-    assert_eq!(
-        svc2.start().await.unwrap(),
-        acc,
-        "returns the cached account at once"
-    );
-    assert!(svc2.has_session().await);
+    let infos = svc2.start_all().await.unwrap();
+    assert_eq!(infos[0].account, acc, "returns the cached account at once");
+    assert!(svc2.has_session(acc.key.as_str()).await);
     wait_for(&events, |e| is_status(e, |s| *s == ConnStatus::Online)).await;
     // Starting twice keeps the one session.
-    svc2.start().await.unwrap();
+    svc2.start_all().await.unwrap();
+    assert_eq!(svc2.sessions.lock().await.len(), 1);
 }
 
 #[tokio::test]
@@ -198,29 +320,24 @@ async fn start_with_rejected_password_reports_auth_failure() {
 
     let events = Arc::new(StdMutex::new(Vec::new()));
     let svc2 = new_service(&f.db, &f.secrets, &events);
-    svc2.start().await.unwrap();
+    svc2.start_all().await.unwrap();
     wait_for(
         &events,
-        |e| matches!(e, AppEvent::AuthFailed { error } if error.kind == ErrorKind::Unauthorized),
+        |e| matches!(e, AppEvent::AuthFailed { error, .. } if error.kind == ErrorKind::Unauthorized),
     )
     .await;
-    assert_eq!(svc2.status(), ConnStatus::Stopped);
+    assert_eq!(svc2.status(acc.key.as_str()), ConnStatus::Stopped);
+    assert_eq!(
+        only_account(&svc2).await,
+        Some(acc),
+        "kept for signing in again"
+    );
 }
 
 #[tokio::test]
-async fn start_without_secret_needs_login() {
+async fn start_all_without_accounts_is_empty() {
     let f = fixture().await;
-    let acc = login(&f).await;
-    f.secrets.delete(&acc.key).unwrap();
-    let svc2 = new_service(&f.db, &f.secrets, &Arc::new(StdMutex::new(Vec::new())));
-    assert_eq!(svc2.start().await.unwrap_err().kind, ErrorKind::NeedsLogin);
-    assert!(!svc2.has_session().await);
-}
-
-#[tokio::test]
-async fn start_without_account_needs_login() {
-    let f = fixture().await;
-    assert_eq!(f.svc.start().await.unwrap_err().kind, ErrorKind::NeedsLogin);
+    assert!(f.svc.start_all().await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -233,10 +350,10 @@ async fn logout_stops_session_and_removes_everything() {
         .set_state(&key, tern_store::StateKind::Email, "e1")
         .unwrap();
 
-    f.svc.logout().await.unwrap();
-    assert!(!f.svc.has_session().await);
-    assert_eq!(f.svc.status(), ConnStatus::Stopped);
-    assert_eq!(f.svc.current().await.unwrap(), None);
+    f.svc.logout(&key).await.unwrap();
+    assert!(!f.svc.has_session(&key).await);
+    assert_eq!(f.svc.status(&key), ConnStatus::Stopped);
+    assert_eq!(only_account(&f.svc).await, None);
     assert_eq!(f.secrets.get(&acc.key).unwrap(), None);
     assert_eq!(
         f.db.lock()
@@ -247,7 +364,7 @@ async fn logout_stops_session_and_removes_everything() {
         "cached data is gone too"
     );
     // Logging out twice is fine.
-    f.svc.logout().await.unwrap();
+    f.svc.logout(&key).await.unwrap();
 }
 
 #[test]
@@ -325,6 +442,7 @@ async fn actions_apply_locally_and_queue_even_when_offline() {
 
     crate::actions::perform(
         &f.svc,
+        &key,
         crate::actions::Action::MarkRead {
             thread_ids: vec!["t1".into()],
             mailbox_id: "inbox".into(),
@@ -335,7 +453,7 @@ async fn actions_apply_locally_and_queue_even_when_offline() {
     .unwrap();
 
     assert_eq!(
-        f.svc.pending_count().await.unwrap(),
+        f.svc.pending_counts().await.unwrap()[&key],
         1,
         "queued for the server"
     );
@@ -393,7 +511,7 @@ async fn search_falls_back_to_the_local_index_when_offline() {
         .apply_email_changes(&key, &[email], &[], None)
         .unwrap();
 
-    let r = crate::search::search(&f.svc, "quarter", None, 0, 20)
+    let r = crate::search::search(&f.svc, &key, "quarter", None, 0, 20)
         .await
         .unwrap();
     assert!(r.offline);
@@ -403,7 +521,7 @@ async fn search_falls_back_to_the_local_index_when_offline() {
     );
     assert_eq!(r.total, Some(1));
 
-    let empty = crate::search::search(&f.svc, "   ", None, 0, 20)
+    let empty = crate::search::search(&f.svc, &key, "   ", None, 0, 20)
         .await
         .unwrap();
     assert!(empty.items.is_empty());
@@ -510,7 +628,7 @@ async fn oauth_sign_in_stores_refresh_token_and_starts_session() {
     assert!(matches!(acc.auth, AuthMethod::OAuth { ref client_id, .. } if client_id == "tern"));
     assert_eq!(f.secrets.get(&acc.key).unwrap(), Some(Secret::new("ref-1")));
     assert_eq!(
-        f.svc.current().await.unwrap().unwrap().auth,
+        only_account(&f.svc).await.unwrap().auth,
         acc.auth,
         "stored with the account"
     );
@@ -544,7 +662,7 @@ async fn oauth_restart_refreshes_and_keeps_the_rotated_token() {
     // App restart: the access token is gone, the refresh token gets a new one.
     let events = Arc::new(StdMutex::new(Vec::new()));
     let svc2 = new_service(&f.db, &f.secrets, &events);
-    svc2.start().await.unwrap();
+    svc2.start_all().await.unwrap();
     wait_for(&events, |e| is_status(e, |s| *s == ConnStatus::Online)).await;
     assert_eq!(
         f.secrets.get(&acc.key).unwrap(),
@@ -578,10 +696,10 @@ async fn oauth_revoked_refresh_token_asks_to_sign_in_again() {
 
     let events = Arc::new(StdMutex::new(Vec::new()));
     let svc2 = new_service(&f.db, &f.secrets, &events);
-    svc2.start().await.unwrap();
+    svc2.start_all().await.unwrap();
     wait_for(
         &events,
-        |e| matches!(e, AppEvent::AuthFailed { error } if error.message.contains("sign in again")),
+        |e| matches!(e, AppEvent::AuthFailed { error, .. } if error.message.contains("sign in again")),
     )
     .await;
 }
@@ -601,5 +719,171 @@ async fn oauth_sign_in_can_be_cancelled() {
         .await
         .unwrap_err();
     assert_eq!(err.kind, ErrorKind::Cancelled);
-    assert_eq!(f.svc.current().await.unwrap(), None, "nothing stored");
+    assert_eq!(only_account(&f.svc).await, None, "nothing stored");
+}
+
+#[tokio::test]
+async fn drafts_move_between_accounts_with_their_attachments() {
+    let f = fixture().await;
+    let alice = login(&f).await;
+    let bob = f
+        .svc
+        .login_basic(&f.mock.uri(), "bob", Secret::new("hunter2"))
+        .await
+        .unwrap();
+    let (a, b) = (alice.key.as_str(), bob.key.as_str());
+    let mut draft = tern_core::Draft {
+        id: "d1".into(),
+        identity_id: None,
+        to: vec![],
+        cc: vec![],
+        bcc: vec![],
+        subject: "Hello".into(),
+        html: "<p>hi</p>".into(),
+        in_reply_to: vec![],
+        references: vec![],
+        attachments: vec![],
+        server_email_id: None,
+        updated_at: 0,
+    };
+    let att = crate::compose::add_attachment_bytes(&f.svc, a, "d1", "notes.txt", b"abc".to_vec())
+        .await
+        .unwrap();
+    draft.attachments.push(att.clone());
+    let draft = crate::compose::save_draft(&f.svc, a, draft).await.unwrap();
+    // Pretend alice's sync already uploaded it and stored a server copy.
+    {
+        let s = f.db.lock().unwrap();
+        let mut synced = draft.clone();
+        synced.server_email_id = Some("srv-1".into());
+        synced.attachments[0].blob_id = Some("blob-in-alice".into());
+        s.update_draft_metadata(a, &synced).unwrap();
+    }
+    let mut from_ui = draft.clone();
+    from_ui.attachments[0].blob_id = Some("blob-in-alice".into());
+    from_ui.server_email_id = Some("srv-1".into());
+
+    let moved = crate::compose::move_draft(&f.svc, a, b, from_ui)
+        .await
+        .unwrap();
+    assert_eq!(
+        moved.server_email_id, None,
+        "no server copy in bob's account yet"
+    );
+    assert_eq!(
+        moved.attachments[0].blob_id, None,
+        "uploaded again from bob"
+    );
+    let s = f.db.lock().unwrap();
+    assert_eq!(s.draft(a, "d1").unwrap(), None);
+    assert_eq!(s.draft(b, "d1").unwrap().unwrap().subject, "Hello");
+    assert_eq!(
+        s.draft_attachment_data(b, "d1", &att.id)
+            .unwrap()
+            .as_deref(),
+        Some(&b"abc"[..])
+    );
+    assert_eq!(
+        s.pending_count(a).unwrap(),
+        1,
+        "alice's server copy is destroyed later"
+    );
+}
+
+#[tokio::test]
+async fn unified_inbox_and_search_span_accounts() {
+    let f = fixture().await;
+    let alice = login(&f).await;
+    let bob = f
+        .svc
+        .login_basic(&f.mock.uri(), "bob", Secret::new("hunter2"))
+        .await
+        .unwrap();
+    let (a, b) = (alice.key.as_str(), bob.key.as_str());
+    for key in [a, b] {
+        wait_for(&f.events, |e| {
+            is_status_of(e, key, |s| matches!(s, ConnStatus::Offline { .. }))
+        })
+        .await;
+    }
+    let mail = |id: &str, at: i64, subject: &str| tern_core::EmailSummary {
+        id: id.into(),
+        thread_id: format!("t-{id}"),
+        mailbox_ids: vec!["inbox".into()],
+        from: vec![],
+        to: vec![],
+        subject: subject.into(),
+        preview: String::new(),
+        received_at: at,
+        seen: false,
+        flagged: false,
+        answered: false,
+        has_attachment: false,
+        thread_size: 1,
+    };
+    {
+        let mut s = f.db.lock().unwrap();
+        for (key, emails) in [
+            (
+                a,
+                vec![mail("a1", 10, "Report draft"), mail("a2", 30, "Lunch")],
+            ),
+            (b, vec![mail("b1", 20, "Final report")]),
+        ] {
+            let inbox = tern_core::Mailbox {
+                id: "inbox".into(),
+                name: "Inbox".into(),
+                parent_id: None,
+                role: Some("inbox".into()),
+                sort_order: 0,
+                total_emails: 0,
+                unread_emails: 0,
+                total_threads: 0,
+                unread_threads: 0,
+            };
+            s.replace_mailboxes(key, &[inbox], "m0").unwrap();
+            s.apply_email_changes(key, &emails, &[], None).unwrap();
+        }
+    }
+
+    let page = crate::unified::list(&f.svc, tern_store::UnifiedView::Inboxes, 0, 10)
+        .await
+        .unwrap();
+    let got: Vec<(&str, &str)> = page
+        .items
+        .iter()
+        .map(|r| (r.account.as_str(), r.email.id.as_str()))
+        .collect();
+    assert_eq!(got, [(a, "a2"), (b, "b1"), (a, "a1")]);
+    assert_eq!(page.total, Some(3));
+
+    let found = crate::unified::search_all(&f.svc, "report", 0, 10)
+        .await
+        .unwrap();
+    assert!(found.offline);
+    let got: Vec<(&str, &str)> = found
+        .items
+        .iter()
+        .map(|r| (r.account.as_str(), r.email.id.as_str()))
+        .collect();
+    assert_eq!(got, [(b, "b1"), (a, "a1")]);
+    assert_eq!(found.total, Some(2));
+    // Second page of one.
+    let second = crate::unified::search_all(&f.svc, "report", 1, 1)
+        .await
+        .unwrap();
+    assert_eq!(second.items[0].email.id, "a1");
+}
+
+#[tokio::test]
+async fn throttled_jobs_run_once_per_period() {
+    let f = fixture().await;
+    let every = Duration::from_secs(60);
+    assert!(f.svc.throttle("unread/a", every));
+    assert!(!f.svc.throttle("unread/a", every), "again too soon");
+    assert!(f.svc.throttle("unread/b", every), "separate per job");
+    assert!(
+        f.svc.throttle("unread/a", Duration::ZERO),
+        "after the period"
+    );
 }

@@ -6,80 +6,96 @@
     listIdentities,
     removeAllowedSender,
     resetCache,
+    logout,
+    setAccountColor,
+    setAccountOrder,
     setSignature,
     toCommandError,
-    type Account,
-    type ConnStatus,
     type Identity,
   } from "./api";
+  import { accountLabel, accountOf, accounts } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
   import RichEditor from "./RichEditor.svelte";
   import { prefs, updatePrefs } from "./settings.svelte";
 
-  type Tab = "appearance" | "reading" | "writing" | "account";
+  type Tab = "appearance" | "reading" | "writing" | "accounts";
 
   let {
-    account,
-    status,
     initialTab = "appearance",
     onClose,
-    onLogout,
+    onAddAccount,
+    onSignInAgain,
   }: {
-    account: Account;
-    status: ConnStatus;
     initialTab?: Tab;
     onClose: () => void;
-    onLogout: () => void;
+    onAddAccount: () => void;
+    onSignInAgain: (account: string) => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
   let tab = $state<Tab>(initialTab);
-  let senders = $state<string[]>([]);
-  let identities = $state<Identity[]>([]);
+  /** Allowed senders per account. */
+  let senders = $state<Record<string, string[]>>({});
+  /** Sending addresses of all accounts; `value` is "account|identity id". */
+  let identities = $state<{ account: string; identity: Identity; value: string }[]>([]);
   let sigIdentity = $state<string | null>(null);
   let sigEditor = $state<RichEditor | null>(null);
   let sigState = $state<"clean" | "dirty" | "saving" | "saved">("clean");
   let error = $state<string | null>(null);
-  let confirmReset = $state(false);
-  let resetDone = $state(false);
+  /** Account with a pending confirmation ("reset" or "remove"). */
+  let confirm = $state<{ account: string; what: "reset" | "remove" } | null>(null);
+  let notice = $state<string | null>(null);
 
   const TABS: [Tab, string][] = [
     ["appearance", "Appearance"],
     ["reading", "Reading"],
     ["writing", "Writing"],
-    ["account", "Account"],
+    ["accounts", accounts.list.length > 1 ? "Accounts" : "Account"],
   ];
 
   const p = $derived(prefs.value);
-  const sigCurrent = $derived(identities.find((i) => i.id === sigIdentity));
+  const sigCurrent = $derived(identities.find((i) => i.value === sigIdentity));
   const label = (i: Identity) => (i.name && i.name !== i.email ? `${i.name} <${i.email}>` : i.email);
+  const several = $derived(accounts.list.length > 1);
+  const ACCOUNT_COLORS = ["#4f46e5", "#0d9488", "#e11d48", "#d97706", "#2563eb", "#16a34a", "#9333ea", "#64748b"];
 
-  onMount(async () => {
-    senders = await allowedSenders().catch(() => []);
-    identities = await listIdentities().catch(() => []);
-    sigIdentity = identities[0]?.id ?? null;
-  });
+  async function loadAccountData() {
+    const entries = await Promise.all(
+      accounts.list.map(async (a) => {
+        const [allowed, ids] = await Promise.all([
+          allowedSenders(a.key).catch(() => [] as string[]),
+          listIdentities(a.key).catch(() => [] as Identity[]),
+        ]);
+        return { a, allowed, ids };
+      }),
+    );
+    senders = Object.fromEntries(entries.map((e) => [e.a.key, e.allowed]));
+    identities = entries.flatMap((e) => e.ids.map((identity) => ({ account: e.a.key, identity, value: `${e.a.key}|${identity.id}` })));
+    if (!identities.some((i) => i.value === sigIdentity)) sigIdentity = identities[0]?.value ?? null;
+  }
+
+  onMount(loadAccountData);
 
   const set = (change: Parameters<typeof updatePrefs>[0]) =>
     updatePrefs(change).catch((e) => (error = toCommandError(e).message));
 
-  async function forget(sender: string) {
+  async function forget(account: string, sender: string) {
     try {
-      await removeAllowedSender(sender);
-      senders = senders.filter((s) => s !== sender);
+      await removeAllowedSender(account, sender);
+      senders[account] = (senders[account] ?? []).filter((s) => s !== sender);
     } catch (e) {
       error = toCommandError(e).message;
     }
   }
 
   async function saveSignature() {
-    if (!sigIdentity || !sigEditor) return;
+    if (!sigCurrent || !sigEditor) return;
     sigState = "saving";
     error = null;
     try {
-      await setSignature(sigIdentity, sigEditor.getHtml());
-      identities = await listIdentities().catch(() => identities);
+      await setSignature(sigCurrent.account, sigCurrent.identity.id, sigEditor.getHtml());
+      await loadAccountData();
       sigState = "saved";
     } catch (e) {
       error = toCommandError(e).message;
@@ -87,16 +103,57 @@
     }
   }
 
-  async function reset() {
+  async function reset(account: string) {
     error = null;
     try {
-      await resetCache();
-      confirmReset = false;
-      resetDone = true;
+      await resetCache(account);
+      confirm = null;
+      notice = `${accountLabel(accountOf(account))}: saved mail cleared, syncing again…`;
     } catch (e) {
       error = toCommandError(e).message;
     }
   }
+
+  async function remove(account: string) {
+    error = null;
+    try {
+      // The app hears "accountsChanged" and updates (or returns to the sign-in screen).
+      await logout(account);
+      confirm = null;
+      if (accounts.list.length <= 1) onClose();
+    } catch (e) {
+      error = toCommandError(e).message;
+    }
+  }
+
+  async function move(account: string, step: number) {
+    const keys = accounts.list.map((a) => a.key);
+    const i = keys.indexOf(account);
+    const j = i + step;
+    if (j < 0 || j >= keys.length) return;
+    [keys[i], keys[j]] = [keys[j], keys[i]];
+    await setAccountOrder(keys).catch((e) => (error = toCommandError(e).message));
+  }
+
+  async function recolor(account: string, color: string) {
+    await setAccountColor(account, color).catch((e) => (error = toCommandError(e).message));
+  }
+
+  function statusLabel(key: string): [string, string] {
+    if (accounts.authFailed[key]) return ["Needs sign-in", "failed"];
+    const state = accounts.statuses[key]?.state ?? "connecting";
+    return [
+      { stopped: "Not connected", connecting: "Connecting…", online: "Connected", offline: "Offline" }[state],
+      state,
+    ];
+  }
+
+  /** The default "Send from" value, accepting the old format (identity id only). */
+  const defaultFrom = $derived.by(() => {
+    const v = p.defaultIdentity ?? "";
+    if (v.includes("|")) return v;
+    return identities.find((i) => i.identity.id === v)?.value ?? "";
+  });
 
   function onKeydown(e: KeyboardEvent) {
     if (e.key === "Escape") {
@@ -105,9 +162,6 @@
     }
   }
 
-  const statusLabel = $derived(
-    { stopped: "Not connected", connecting: "Connecting…", online: "Connected", offline: "Offline" }[status.state],
-  );
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -173,6 +227,15 @@
             {/each}
           </div>
         </div>
+        {#if several}
+          <div class="row">
+            <span class="label">Combined views</span>
+            <label class="check">
+              <input type="checkbox" checked={p.unifiedViews} onchange={(e) => set({ unifiedViews: e.currentTarget.checked })} />
+              Show "All inboxes", "Unread" and "Flagged" for all accounts
+            </label>
+          </div>
+        {/if}
       {:else if tab === "reading"}
         <h3>Reading</h3>
         <div class="row">
@@ -204,15 +267,20 @@
           Images from the internet are blocked until you allow them, so senders can't see when you read their mail.
           These senders are always allowed:
         </p>
-        {#if senders.length}
-          <ul class="list">
-            {#each senders as s (s)}
-              <li>
-                <span>{s}</span>
-                <button class="ghost small" onclick={() => forget(s)}>Remove</button>
-              </li>
-            {/each}
-          </ul>
+        {#if Object.values(senders).some((l) => l.length)}
+          {#each accounts.list as a (a.key)}
+            {#if senders[a.key]?.length}
+              {#if several}<div class="group" style:--acc={a.color}><span class="dot"></span>{accountLabel(a)}</div>{/if}
+              <ul class="list">
+                {#each senders[a.key] as s (s)}
+                  <li>
+                    <span>{s}</span>
+                    <button class="ghost small" onclick={() => forget(a.key, s)}>Remove</button>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          {/each}
         {:else}
           <p class="empty">No senders allowed yet. Use "Always from …" on a message to add one.</p>
         {/if}
@@ -220,13 +288,11 @@
         <h3>Writing</h3>
         <div class="row">
           <label class="label" for="from">Send from</label>
-          <select
-            id="from"
-            value={p.defaultIdentity ?? ""}
-            onchange={(e) => set({ defaultIdentity: e.currentTarget.value || null })}
-          >
-            <option value="">{identities[0] ? label(identities[0]) : "Default"}</option>
-            {#each identities.slice(1) as i (i.id)}<option value={i.id}>{label(i)}</option>{/each}
+          <select id="from" value={defaultFrom} onchange={(e) => set({ defaultIdentity: e.currentTarget.value || null })}>
+            <option value="">{several ? "The account I'm looking at" : identities[0] ? label(identities[0].identity) : "Default"}</option>
+            {#each identities as i (i.value)}
+              <option value={i.value}>{label(i.identity)}{several ? ` (${accountLabel(accountOf(i.account))})` : ""}</option>
+            {/each}
           </select>
         </div>
         <div class="row">
@@ -259,7 +325,9 @@
               bind:value={sigIdentity}
               onchange={() => (sigState = "clean")}
             >
-              {#each identities as i (i.id)}<option value={i.id}>{label(i)}</option>{/each}
+              {#each identities as i (i.value)}
+                <option value={i.value}>{label(i.identity)}{several ? ` (${accountLabel(accountOf(i.account))})` : ""}</option>
+              {/each}
             </select>
           {/if}
           <div class="sig-editor">
@@ -268,8 +336,8 @@
                 bind:this={sigEditor}
                 compact
                 minHeight="8rem"
-                initialHtml={sigCurrent?.htmlSignature ||
-                  (sigCurrent?.textSignature ?? "")
+                initialHtml={sigCurrent?.identity.htmlSignature ||
+                  (sigCurrent?.identity.textSignature ?? "")
                     .split("\n")
                     .map((l) => l.replaceAll("&", "&amp;").replaceAll("<", "&lt;"))
                     .join("<br>")}
@@ -284,56 +352,88 @@
             </button>
             {#if sigState === "saved"}
               <span class="ok" role="status">
-                Saved{status.state === "online" ? "" : " on this device; it reaches the server when you're online"}.
+                Saved{sigCurrent && accounts.statuses[sigCurrent.account]?.state === "online"
+                  ? ""
+                  : " on this device; it reaches the server when you're online"}.
               </span>
             {/if}
           </div>
         {/if}
       {:else}
-        <h3>Account</h3>
-        <div class="account-card">
-          <Avatar address={{ name: account.displayName, email: account.username }} size={48} />
-          <div>
-            <strong>{account.displayName || account.username}</strong>
-            {#if account.displayName && account.displayName !== account.username}
-              <div class="muted">{account.username}</div>
+        <h3>{several ? "Accounts" : "Account"}</h3>
+        {#each accounts.list as a, i (a.key)}
+          {@const [statusText, statusClass] = statusLabel(a.key)}
+          <div class="account-card" style:--acc={a.color}>
+            <div class="account-top">
+              <Avatar address={{ name: a.displayName, email: a.username }} size={44} />
+              <div class="grow">
+                <strong>{accountLabel(a)}</strong>
+                <div class="muted small-text">
+                  {a.username !== accountLabel(a) ? `${a.username} · ` : ""}{new URL(a.server).host} ·
+                  {a.auth.type === "oAuth" ? `browser sign-in (${new URL(a.auth.issuer).host})` : "password in your system keyring"}
+                </div>
+              </div>
+              <span class="pill {statusClass}">{statusText}</span>
+              {#if several}
+                <div class="order">
+                  <button class="ghost tiny" aria-label="Move up" title="Move up" disabled={i === 0} onclick={() => move(a.key, -1)}>▲</button>
+                  <button
+                    class="ghost tiny"
+                    aria-label="Move down"
+                    title="Move down"
+                    disabled={i === accounts.list.length - 1}
+                    onclick={() => move(a.key, 1)}>▼</button
+                  >
+                </div>
+              {/if}
+            </div>
+            {#if several}
+              <div class="swatches small-swatches" role="radiogroup" aria-label="Colour of {accountLabel(a)}">
+                {#each ACCOUNT_COLORS as c (c)}
+                  <button
+                    class="swatch"
+                    role="radio"
+                    aria-checked={a.color.toLowerCase() === c}
+                    aria-label={c}
+                    style:--c={c}
+                    onclick={() => recolor(a.key, c)}
+                  ></button>
+                {/each}
+              </div>
             {/if}
+            <div class="actions">
+              {#if accounts.authFailed[a.key]}
+                <button onclick={() => onSignInAgain(a.key)}>Sign in again</button>
+              {/if}
+              {#if confirm?.account === a.key && confirm.what === "reset"}
+                <span class="confirm-text">Download all mail of this account again?</span>
+                <button class="danger" onclick={() => reset(a.key)}>Clear and sync again</button>
+                <button class="secondary" onclick={() => (confirm = null)}>Cancel</button>
+              {:else if confirm?.account === a.key && confirm.what === "remove"}
+                <span class="confirm-text">Remove {accountLabel(a)} and its saved mail from this device?</span>
+                <button class="danger" onclick={() => remove(a.key)}>Remove</button>
+                <button class="secondary" onclick={() => (confirm = null)}>Cancel</button>
+              {:else}
+                <button
+                  class="secondary"
+                  title="Keeps drafts and changes waiting to sync"
+                  onclick={() => ((confirm = { account: a.key, what: "reset" }), (notice = null))}>Clear saved mail…</button
+                >
+                <button class="secondary danger-text" onclick={() => (confirm = { account: a.key, what: "remove" })}>
+                  <Icon name="logout" size={16} />{several ? "Remove" : "Sign out"}
+                </button>
+              {/if}
+            </div>
           </div>
-          <span class="pill {status.state}">{statusLabel}</span>
+        {/each}
+        {#if notice}<p class="ok" role="status">{notice}</p>{/if}
+        <div class="actions">
+          <button onclick={onAddAccount}><Icon name="plus" size={16} />Add account</button>
         </div>
-        <dl>
-          <dt>Server</dt>
-          <dd>{account.server}</dd>
-          <dt>Signed in with</dt>
-          <dd>
-            {#if account.auth.type === "oAuth"}
-              Browser sign-in ({new URL(account.auth.issuer).host})
-            {:else}
-              Password (stored in your system keyring)
-            {/if}
-          </dd>
-        </dl>
-
-        <h4>Saved mail</h4>
-        <p class="hint">
-          Tern keeps a copy of your mail on this device for offline reading and search. Clearing it downloads
-          everything again; drafts and changes waiting to sync are kept.
+        <p class="hint add-hint">
+          Each account keeps its own saved mail. Removing one deletes only its saved mail and sign-in from this device; the
+          mail stays on the server.
         </p>
-        <div class="actions">
-          {#if confirmReset}
-            <button class="danger" onclick={reset}>Clear and sync again</button>
-            <button class="secondary" onclick={() => (confirmReset = false)}>Cancel</button>
-          {:else}
-            <button class="secondary" onclick={() => ((confirmReset = true), (resetDone = false))}>Clear saved mail…</button>
-          {/if}
-          {#if resetDone}<span class="ok" role="status">Done. Syncing again…</span>{/if}
-        </div>
-
-        <h4>Sign out</h4>
-        <p class="hint">Removes the account and its saved mail from this device.</p>
-        <div class="actions">
-          <button class="secondary danger-text" onclick={onLogout}><Icon name="logout" size={16} />Sign out</button>
-        </div>
       {/if}
 
       {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -546,17 +646,68 @@
     margin: 0;
   }
   .account-card {
-    display: flex;
-    align-items: center;
-    gap: 0.9rem;
+    display: grid;
+    gap: 0.7rem;
+    margin-bottom: 0.8rem;
     padding: 1rem;
     border: 1px solid var(--border);
+    border-left: 4px solid var(--acc);
     border-radius: var(--radius);
     background: var(--surface-2);
   }
-  .account-card > div {
+  .account-top {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+  }
+  .grow {
     flex: 1;
     min-width: 0;
+  }
+  .small-text {
+    margin: 0;
+    font-size: 0.85em;
+    overflow-wrap: anywhere;
+  }
+  .order {
+    display: grid;
+  }
+  .tiny {
+    padding: 0 0.35rem;
+    font-size: 0.7em;
+  }
+  .small-swatches .swatch {
+    width: 1.35rem;
+    height: 1.35rem;
+  }
+  .account-card .actions {
+    margin-top: 0;
+  }
+  .confirm-text {
+    flex-basis: 100%;
+    font-weight: 500;
+  }
+  .add-hint {
+    margin-top: 0.8rem;
+    font-size: 0.85em;
+  }
+  .group {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0.8rem 0 0.35rem;
+    font-weight: 600;
+    font-size: 0.9em;
+  }
+  .dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: var(--acc);
+  }
+  .pill.failed {
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+    color: var(--danger);
   }
   .pill {
     padding: 0.15rem 0.6rem;
@@ -569,20 +720,6 @@
   .pill.online {
     background: color-mix(in srgb, var(--ok) 15%, transparent);
     color: var(--ok);
-  }
-  dl {
-    display: grid;
-    grid-template-columns: 9.5rem 1fr;
-    gap: 0.5rem 1rem;
-    margin: 1rem 0 0;
-  }
-  dt {
-    color: var(--muted);
-    font-weight: 500;
-  }
-  dd {
-    margin: 0;
-    overflow-wrap: anywhere;
   }
   .danger-text {
     color: var(--danger);

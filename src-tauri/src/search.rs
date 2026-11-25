@@ -19,6 +19,7 @@ pub struct SearchResult {
 
 pub async fn search(
     svc: &AccountService,
+    account: &str,
     input: &str,
     mailbox: Option<String>,
     position: u32,
@@ -32,7 +33,7 @@ pub async fn search(
             offline: false,
         });
     }
-    if let Some(engine) = svc.engine()
+    if let Some(engine) = svc.engine(account)
         && let Ok((items, total)) = engine
             .search_server(&query, mailbox.as_deref(), position, limit)
             .await
@@ -43,7 +44,7 @@ pub async fn search(
             offline: false,
         });
     }
-    let key = svc.require_account().await?.key.as_str().to_owned();
+    let key = svc.require(account).await?.key.as_str().to_owned();
     let (items, total) = with_db(svc.db(), move |s| {
         s.search(&key, &query, mailbox.as_deref(), position, limit)
     })

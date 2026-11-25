@@ -11,6 +11,7 @@ const defaults: Settings = {
   defaultIdentity: null,
   replyPosition: "above",
   includeQuote: true,
+  unifiedViews: true,
 };
 
 export const prefs = $state<{ value: Settings }>({ value: { ...defaults } });

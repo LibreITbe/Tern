@@ -5,6 +5,7 @@
     addAttachments,
     discardDraft,
     listIdentities,
+    moveDraft,
     parseAddresses,
     removeAttachment,
     saveDraft,
@@ -20,14 +21,18 @@
   import Icon from "./Icon.svelte";
   import RichEditor from "./RichEditor.svelte";
   import { prefs } from "./settings.svelte";
+  import { accountLabel, accounts } from "./accounts.svelte";
 
   let {
+    account: initialAccount,
     initial,
     context = null,
     kind = null,
     online = true,
     onClose,
   }: {
+    /** The account the draft starts in (moves if the sender changes account). */
+    account: string;
     initial: Draft;
     context?: ComposeContext | null;
     kind?: ComposeKind | null;
@@ -45,7 +50,14 @@
   let bccText = $state(addressList(initial.bcc));
   // svelte-ignore state_referenced_locally
   let showCcBcc = $state(initial.cc.length > 0 || initial.bcc.length > 0);
-  let identities = $state<Identity[]>([]);
+  // svelte-ignore state_referenced_locally
+  let account = $state(initialAccount);
+  /** Sending addresses of all accounts. */
+  let choices = $state<{ account: string; identity: Identity }[]>([]);
+  const identities = $derived(choices.filter((c) => c.account === account).map((c) => c.identity));
+  const several = $derived(accounts.list.length > 1);
+  // svelte-ignore state_referenced_locally
+  let fromValue = $state("");
   let rich = $state<RichEditor | null>(null);
   let status = $state<"idle" | "dirty" | "saving" | "saved" | "error">("idle");
   let message = $state<string | null>(null);
@@ -93,11 +105,16 @@
   }
 
   onMount(async () => {
-    identities = await listIdentities().catch(() => []);
+    const lists = await Promise.all(
+      accounts.list.map(async (a) => (await listIdentities(a.key).catch(() => [])).map((identity) => ({ account: a.key, identity }))),
+    );
+    choices = lists.flat();
     if (!draft.identityId) {
-      const preferred = identities.find((i) => i.id === prefs.value.defaultIdentity);
+      const [prefAccount, prefId] = (prefs.value.defaultIdentity ?? "").split("|");
+      const preferred = prefAccount === account ? identities.find((i) => i.id === prefId) : undefined;
       draft.identityId = (preferred ?? identities[0])?.id ?? draft.identityId;
     }
+    fromValue = `${account}|${draft.identityId ?? ""}`;
     await rich?.setHtml(draft.html.trim() ? draft.html : initialBody());
     if (replyBelow && !draft.html.trim()) rich?.focusAfterQuote();
     // Reply/forward drafts are worth keeping right away; blank ones only once edited.
@@ -110,14 +127,40 @@
     if (status === "dirty") void save();
   });
 
+  const label = (i: Identity) => (i.name && i.name !== i.email ? `${i.name} <${i.email}>` : i.email);
+
   function changed() {
     status = "dirty";
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => void save(), 1200);
   }
 
-  function identityChanged() {
-    void rich?.replaceSignature(signatureHtml(identities.find((i) => i.id === draft.identityId)), replyBelow);
+  /** The user picked a sending address, possibly of another account. */
+  async function senderChanged() {
+    const [to, id] = fromValue.split("|");
+    const identity = choices.find((c) => c.account === to && c.identity.id === id)?.identity;
+    draft.identityId = id;
+    void rich?.replaceSignature(signatureHtml(identity), replyBelow);
+    if (to !== account) {
+      // Flush pending edits, then move the draft (in the save queue, so no save races it).
+      await save();
+      const from = account;
+      saving = saving.then(async () => {
+        try {
+          const moved = await moveDraft(from, to, $state.snapshot(draft) as Draft);
+          account = to;
+          draft.serverEmailId = moved.serverEmailId;
+          draft.attachments = moved.attachments;
+          status = "saved";
+        } catch (e) {
+          fromValue = `${from}|${draft.identityId ?? ""}`;
+          message = toCommandError(e).message;
+        }
+      });
+      await saving;
+    } else {
+      changed();
+    }
   }
 
   async function parseField(text: string, label: string): Promise<Address[]> {
@@ -138,7 +181,7 @@
         draft.cc = await parseField(ccText, "Cc");
         draft.bcc = await parseField(bccText, "Bcc");
         draft.html = rich?.getHtml() ?? draft.html;
-        const stored = await saveDraft($state.snapshot(draft) as Draft);
+        const stored = await saveDraft(account, $state.snapshot(draft) as Draft);
         draft.updatedAt = stored.updatedAt;
         draft.serverEmailId = stored.serverEmailId;
         status = "saved";
@@ -160,7 +203,7 @@
       return;
     }
     try {
-      await sendDraft(draft.id);
+      await sendDraft(account, draft.id);
       onClose(true);
     } catch (e) {
       message = toCommandError(e).message;
@@ -172,7 +215,7 @@
     clearTimeout(saveTimer);
     await saving;
     status = "idle";
-    await discardDraft(draft.id).catch(() => {});
+    await discardDraft(account, draft.id).catch(() => {});
     onClose(false);
   }
 
@@ -180,7 +223,7 @@
     for (const file of files) {
       try {
         const data = new Uint8Array(await file.arrayBuffer());
-        draft.attachments.push(await addAttachmentBytes(draft.id, file.name, data));
+        draft.attachments.push(await addAttachmentBytes(account, draft.id, file.name, data));
         changed();
       } catch (e) {
         message = toCommandError(e).message;
@@ -190,7 +233,7 @@
 
   async function attach() {
     try {
-      const added = await addAttachments(draft.id);
+      const added = await addAttachments(account, draft.id);
       if (added.length) {
         draft.attachments.push(...added);
         changed();
@@ -201,7 +244,7 @@
   }
 
   async function detach(id: string) {
-    await removeAttachment(draft.id, id).catch(() => {});
+    await removeAttachment(account, draft.id, id).catch(() => {});
     draft.attachments = draft.attachments.filter((a) => a.id !== id);
     changed();
   }
@@ -243,9 +286,20 @@
   <div class="fields">
     <label>
       <span>From</span>
-      <select bind:value={draft.identityId} onchange={() => (identityChanged(), changed())}>
-        {#each identities as i (i.id)}
-          <option value={i.id}>{i.name && i.name !== i.email ? `${i.name} <${i.email}>` : i.email}</option>
+      <select bind:value={fromValue} onchange={senderChanged} disabled={sending}>
+        {#each accounts.list as a (a.key)}
+          {@const mine = choices.filter((c) => c.account === a.key)}
+          {#if several && mine.length}
+            <optgroup label={accountLabel(a)}>
+              {#each mine as c (c.identity.id)}
+                <option value="{a.key}|{c.identity.id}">{label(c.identity)}</option>
+              {/each}
+            </optgroup>
+          {:else}
+            {#each mine as c (c.identity.id)}
+              <option value="{a.key}|{c.identity.id}">{label(c.identity)}</option>
+            {/each}
+          {/if}
         {/each}
       </select>
     </label>

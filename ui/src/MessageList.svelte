@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { EmailSummary } from "./api";
+  import type { Row } from "./api";
+  import { accounts } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
   import { displayName, shortDate } from "./format";
   import Icon from "./Icon.svelte";
@@ -9,17 +10,24 @@
     items,
     total,
     loading,
-    selectedThreadId,
+    selected,
+    showAccount = false,
     onSelect,
     onLoadMore,
   }: {
-    items: EmailSummary[];
+    items: Row[];
     total: number | null;
     loading: boolean;
-    selectedThreadId: string | null;
-    onSelect: (e: EmailSummary) => void;
+    /** The open conversation. */
+    selected: { account: string; threadId: string } | null;
+    /** Mark rows with their account's colour (lists spanning accounts). */
+    showAccount?: boolean;
+    onSelect: (e: Row) => void;
     onLoadMore: () => void;
   } = $props();
+
+  const colors = $derived(Object.fromEntries(accounts.list.map((a) => [a.key, a.color])));
+  const isSelected = (e: Row) => !!selected && e.account === selected.account && e.threadId === selected.threadId;
 
   let hasMore = $derived(total === null ? false : items.length < total);
   let sentinel = $state<HTMLElement | null>(null);
@@ -38,23 +46,25 @@
 
   // Keep the selected row in view (keyboard navigation).
   $effect(() => {
-    if (!selectedThreadId) return;
+    if (!selected) return;
     document.querySelector(".list .row.selected")?.scrollIntoView({ block: "nearest" });
   });
 
-  function senders(e: EmailSummary): string {
+  function senders(e: Row): string {
     return e.from.length ? e.from.map(displayName).join(", ") : "(no sender)";
   }
 </script>
 
 <ul class="list" class:compact aria-label="Messages">
-  {#each items as e (e.id)}
+  {#each items as e (e.account + "/" + e.id)}
     <li>
       <button
         class="row"
         class:unread={!e.seen}
-        class:selected={e.threadId === selectedThreadId}
-        aria-current={e.threadId === selectedThreadId ? "true" : undefined}
+        class:selected={isSelected(e)}
+        class:tagged={showAccount}
+        style:--acc={colors[e.account]}
+        aria-current={isSelected(e) ? "true" : undefined}
         onclick={() => onSelect(e)}
       >
         {#if !compact}<Avatar address={e.from[0]} size={36} />{/if}
@@ -122,9 +132,17 @@
   .row:active {
     transform: none;
   }
+  .row.tagged {
+    box-shadow: inset 3px 0 0 var(--acc);
+  }
   .row.selected {
     background: var(--selected);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+  .row.tagged.selected {
+    box-shadow:
+      inset 3px 0 0 var(--acc),
+      inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
   }
   .body {
     display: grid;

@@ -53,10 +53,14 @@ pub struct Settings {
     pub preview_lines: u8,
     pub mark_read: MarkRead,
     pub mark_read_delay: u8,
-    /// Identity id to send from by default (None: the first).
+    /// Address to send from by default, as `account key|identity id`
+    /// (None: the first address of the current account).
     pub default_identity: Option<String>,
     pub reply_position: ReplyPosition,
     pub include_quote: bool,
+    /// "All inboxes", "Unread" and "Flagged" on top of the sidebar (with
+    /// several accounts).
+    pub unified_views: bool,
 }
 
 impl Default for Settings {
@@ -71,6 +75,7 @@ impl Default for Settings {
             default_identity: None,
             reply_position: ReplyPosition::Above,
             include_quote: true,
+            unified_views: true,
         }
     }
 }
@@ -98,6 +103,7 @@ mod tests {
         assert_eq!(s.theme, Theme::Dark);
         assert_eq!(s.preview_lines, 1);
         assert!(s.include_quote);
+        assert!(s.unified_views);
     }
 
     #[test]

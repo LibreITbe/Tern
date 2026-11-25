@@ -187,6 +187,12 @@ const MIGRATIONS: &[&str] = &[
     );
     ALTER TABLE identity ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0;
     "#,
+    // v7: several accounts: sidebar order and colour
+    r#"
+    ALTER TABLE account ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE account ADD COLUMN color TEXT NOT NULL DEFAULT '';
+    UPDATE account SET position = rowid;
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -293,17 +299,69 @@ impl Store {
     pub fn accounts(&self) -> Result<Vec<Account>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT data FROM account ORDER BY rowid")?;
+            .prepare("SELECT data FROM account ORDER BY position, rowid")?;
         let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
         rows.map(|r| from_json(&r?)).collect()
     }
 
+    /// Accounts in sidebar order with their colour ('' = not chosen yet).
+    pub fn accounts_with_color(&self) -> Result<Vec<(Account, String)>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT data, color FROM account ORDER BY position, rowid")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        rows.map(|r| {
+            let (data, color) = r?;
+            Ok((from_json(&data)?, color))
+        })
+        .collect()
+    }
+
+    pub fn account(&self, key: &str) -> Result<Option<Account>> {
+        let data: Option<String> = self
+            .conn
+            .query_row("SELECT data FROM account WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        data.map(|d| from_json(&d)).transpose()
+    }
+
+    /// Insert (at the end of the list) or update the account's data; order
+    /// and colour of an existing account are kept.
     pub fn upsert_account(&self, account: &Account) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO account (key, data) VALUES (?1, ?2)
+            "INSERT INTO account (key, data, position)
+             VALUES (?1, ?2, (SELECT COALESCE(MAX(position), 0) + 1 FROM account))
              ON CONFLICT (key) DO UPDATE SET data = excluded.data",
             params![account.key.as_str(), json(account)],
         )?;
+        Ok(())
+    }
+
+    pub fn set_account_color(&self, key: &str, color: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE account SET color = ?2 WHERE key = ?1",
+            params![key, color],
+        )?;
+        Ok(())
+    }
+
+    /// Put the accounts in this order (keys not listed keep their place after them).
+    pub fn set_account_order(&mut self, keys: &[String]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        let offset = keys.len() as i64 + 1;
+        tx.execute(
+            "UPDATE account SET position = position + ?1",
+            [offset * 1000],
+        )?;
+        for (i, key) in keys.iter().enumerate() {
+            tx.execute(
+                "UPDATE account SET position = ?2 WHERE key = ?1",
+                params![key, i as i64],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -884,7 +942,9 @@ fn upsert_mailboxes(
 
 mod drafts;
 mod search;
+mod unified;
 pub use search::fts_match;
+pub use unified::UnifiedView;
 mod queue;
 
 #[cfg(test)]

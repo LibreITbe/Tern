@@ -45,7 +45,6 @@ export type ErrorKind =
   | "keyring"
   | "storage"
   | "needsLogin"
-  | "alreadySignedIn"
   | "notConnected"
   | "cancelled"
   | "rejected"
@@ -66,7 +65,15 @@ export function toCommandError(e: unknown): CommandError {
 
 export const appInfo = (): Promise<AppInfo> => invoke<AppInfo>("app_info");
 
-export const getAccount = (): Promise<Account | null> => invoke<Account | null>("get_account");
+/** An account as listed in the sidebar: its data plus its colour. */
+export interface AccountInfo extends Account {
+  color: string;
+}
+
+export const listAccounts = (): Promise<AccountInfo[]> => invoke<AccountInfo[]>("list_accounts");
+export const setAccountColor = (account: string, color: string): Promise<void> =>
+  invoke<void>("set_account_color", { account, color });
+export const setAccountOrder = (accounts: string[]): Promise<void> => invoke<void>("set_account_order", { accounts });
 
 export const loginBasic = (server: string, username: string, password: string): Promise<Account> =>
   invoke<Account>("login_basic", { server, username, password });
@@ -79,8 +86,8 @@ export const loginOauth = (server: string, provider: OAuthProvider): Promise<Acc
 
 export const cancelLogin = (): Promise<void> => invoke<void>("cancel_login");
 
-/** Start background sync + push for the stored account; resolves at once. */
-export const startAccount = (): Promise<Account> => invoke<Account>("start_account");
+/** Start background sync + push for all accounts; resolves at once. */
+export const startAccounts = (): Promise<AccountInfo[]> => invoke<AccountInfo[]>("start_accounts");
 
 export type ConnStatus =
   | { state: "stopped" }
@@ -89,17 +96,20 @@ export type ConnStatus =
   | { state: "offline"; message: string; retryInSecs: number };
 
 export type AppEvent =
-  | { type: "status"; status: ConnStatus }
-  | { type: "synced"; mailboxes: boolean; emails: boolean; threads: boolean }
-  | { type: "authFailed"; error: CommandError }
-  | { type: "actionFailed"; message: string };
+  | { type: "status"; account: string; status: ConnStatus }
+  | { type: "synced"; account: string; mailboxes: boolean; emails: boolean; threads: boolean }
+  | { type: "authFailed"; account: string; error: CommandError }
+  | { type: "actionFailed"; account: string; message: string }
+  | { type: "accountsChanged" };
 
-export const connectionStatus = (): Promise<ConnStatus> => invoke<ConnStatus>("connection_status");
+export const connectionStatuses = (): Promise<Record<string, ConnStatus>> =>
+  invoke<Record<string, ConnStatus>>("connection_statuses");
 
 export const onAppEvent = (handler: (e: AppEvent) => void): Promise<UnlistenFn> =>
   listen<AppEvent>("tern-event", (e) => handler(e.payload));
 
-export const logout = (): Promise<void> => invoke<void>("logout");
+export const logout = (account: string): Promise<void> =>
+  invoke<void>("logout", { account });
 
 // --- Mail -------------------------------------------------------------------
 
@@ -171,17 +181,18 @@ export interface EmailView {
   attachments: Attachment[];
 }
 
-export const listMailboxes = (): Promise<Mailbox[]> => invoke<Mailbox[]>("list_mailboxes");
+export const listMailboxes = (account: string): Promise<Mailbox[]> =>
+  invoke<Mailbox[]>("list_mailboxes", { account });
 
-export const listThreads = (mailboxId: string, position: number, limit: number): Promise<ThreadPage> =>
-  invoke<ThreadPage>("list_threads", { mailboxId, position, limit });
+export const listThreads = (account: string, mailboxId: string, position: number, limit: number): Promise<ThreadPage> =>
+  invoke<ThreadPage>("list_threads", { account, mailboxId, position, limit });
 
-export const getThread = (threadId: string): Promise<EmailView[]> =>
-  invoke<EmailView[]>("get_thread", { threadId });
+export const getThread = (account: string, threadId: string): Promise<EmailView[]> =>
+  invoke<EmailView[]>("get_thread", { account, threadId });
 
 /** Allow remote images for one message, or with `sender` for everything from them. */
-export const allowRemoteContent = (emailId: string, sender: string | null): Promise<void> =>
-  invoke<void>("allow_remote_content", { emailId, sender });
+export const allowRemoteContent = (account: string, emailId: string, sender: string | null): Promise<void> =>
+  invoke<void>("allow_remote_content", { account, emailId, sender });
 
 /** Thread actions; applied locally at once and synced in the background (works offline). */
 export type Action =
@@ -191,14 +202,16 @@ export type Action =
   | { type: "archive"; threadIds: string[]; mailboxId: string }
   | { type: "delete"; threadIds: string[]; mailboxId: string };
 
-export const emailAction = (action: Action): Promise<void> => invoke<void>("email_action", { action });
+export const emailAction = (account: string, action: Action): Promise<void> =>
+  invoke<void>("email_action", { account, action });
 
 /** Actions not yet confirmed by the server. */
-export const pendingActions = (): Promise<number> => invoke<number>("pending_actions");
+/** Actions not yet confirmed by the server, per account key. */
+export const pendingActions = (): Promise<Record<string, number>> => invoke<Record<string, number>>("pending_actions");
 
 /** Resolves to the saved path, or null if the user cancelled the dialog. */
-export const saveAttachment = (blobId: string, name: string | null): Promise<string | null> =>
-  invoke<string | null>("save_attachment", { blobId, name });
+export const saveAttachment = (account: string, blobId: string, name: string | null): Promise<string | null> =>
+  invoke<string | null>("save_attachment", { account, blobId, name });
 
 // --- Writing mail -------------------------------------------------------------
 
@@ -255,28 +268,34 @@ export interface NewDraft {
   context: ComposeContext | null;
 }
 
-export const listIdentities = (): Promise<Identity[]> => invoke<Identity[]>("list_identities");
+export const listIdentities = (account: string): Promise<Identity[]> =>
+  invoke<Identity[]>("list_identities", { account });
 
-export const newDraft = (kind?: ComposeKind, emailId?: string, threadId?: string): Promise<NewDraft> =>
-  invoke<NewDraft>("new_draft", { kind: kind ?? null, emailId: emailId ?? null, threadId: threadId ?? null });
+export const newDraft = (account: string, kind?: ComposeKind, emailId?: string, threadId?: string): Promise<NewDraft> =>
+  invoke<NewDraft>("new_draft", { account, kind: kind ?? null, emailId: emailId ?? null, threadId: threadId ?? null });
 
-export const saveDraft = (draft: Draft): Promise<Draft> => invoke<Draft>("save_draft", { draft });
-export const listDrafts = (): Promise<Draft[]> => invoke<Draft[]>("list_drafts");
-export const getDraft = (id: string): Promise<Draft | null> => invoke<Draft | null>("get_draft", { id });
-export const discardDraft = (id: string): Promise<void> => invoke<void>("discard_draft", { id });
-export const sendDraft = (id: string): Promise<void> => invoke<void>("send_draft", { id });
+export const saveDraft = (account: string, draft: Draft): Promise<Draft> =>
+  invoke<Draft>("save_draft", { account, draft });
+export const listDrafts = (account: string): Promise<Draft[]> =>
+  invoke<Draft[]>("list_drafts", { account });
+export const getDraft = (account: string, id: string): Promise<Draft | null> =>
+  invoke<Draft | null>("get_draft", { account, id });
+export const discardDraft = (account: string, id: string): Promise<void> =>
+  invoke<void>("discard_draft", { account, id });
+export const sendDraft = (account: string, id: string): Promise<void> =>
+  invoke<void>("send_draft", { account, id });
 
-export const editServerDraft = (emailId: string, threadId: string): Promise<Draft> =>
-  invoke<Draft>("edit_server_draft", { emailId, threadId });
+export const editServerDraft = (account: string, emailId: string, threadId: string): Promise<Draft> =>
+  invoke<Draft>("edit_server_draft", { account, emailId, threadId });
 
-export const addAttachments = (draftId: string): Promise<DraftAttachment[]> =>
-  invoke<DraftAttachment[]>("add_attachments", { draftId });
+export const addAttachments = (account: string, draftId: string): Promise<DraftAttachment[]> =>
+  invoke<DraftAttachment[]>("add_attachments", { account, draftId });
 
-export const addAttachmentBytes = (draftId: string, name: string, data: Uint8Array): Promise<DraftAttachment> =>
-  invoke<DraftAttachment>("add_attachment_bytes", { draftId, name, data: Array.from(data) });
+export const addAttachmentBytes = (account: string, draftId: string, name: string, data: Uint8Array): Promise<DraftAttachment> =>
+  invoke<DraftAttachment>("add_attachment_bytes", { account, draftId, name, data: Array.from(data) });
 
-export const removeAttachment = (draftId: string, attachmentId: string): Promise<void> =>
-  invoke<void>("remove_attachment", { draftId, attachmentId });
+export const removeAttachment = (account: string, draftId: string, attachmentId: string): Promise<void> =>
+  invoke<void>("remove_attachment", { account, draftId, attachmentId });
 
 export const pickInlineImage = (): Promise<string | null> => invoke<string | null>("pick_inline_image");
 
@@ -302,8 +321,8 @@ export interface SearchResult {
 }
 
 /** Search mail; `mailboxId` null = all folders. */
-export const searchMail = (query: string, mailboxId: string | null, position: number, limit: number): Promise<SearchResult> =>
-  invoke<SearchResult>("search_mail", { query, mailboxId, position, limit });
+export const searchMail = (account: string, query: string, mailboxId: string | null, position: number, limit: number): Promise<SearchResult> =>
+  invoke<SearchResult>("search_mail", { account, query, mailboxId, position, limit });
 
 // --- Settings -------------------------------------------------------------------
 
@@ -317,14 +336,43 @@ export interface Settings {
   defaultIdentity: string | null;
   replyPosition: "above" | "below";
   includeQuote: boolean;
+  unifiedViews: boolean;
 }
 
 export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706"];
 
 export const getSettings = (): Promise<Settings> => invoke<Settings>("get_settings");
 export const saveSettings = (settings: Settings): Promise<Settings> => invoke<Settings>("save_settings", { settings });
-export const setSignature = (identityId: string, html: string): Promise<void> =>
-  invoke<void>("set_signature", { identityId, html });
-export const allowedSenders = (): Promise<string[]> => invoke<string[]>("allowed_senders");
-export const removeAllowedSender = (sender: string): Promise<void> => invoke<void>("remove_allowed_sender", { sender });
-export const resetCache = (): Promise<void> => invoke<void>("reset_cache");
+export const setSignature = (account: string, identityId: string, html: string): Promise<void> =>
+  invoke<void>("set_signature", { account, identityId, html });
+export const allowedSenders = (account: string): Promise<string[]> =>
+  invoke<string[]>("allowed_senders", { account });
+export const removeAllowedSender = (account: string, sender: string): Promise<void> =>
+  invoke<void>("remove_allowed_sender", { account, sender });
+export const resetCache = (account: string): Promise<void> =>
+  invoke<void>("reset_cache", { account });
+
+// --- Several accounts -------------------------------------------------------------
+
+export type UnifiedView = "inboxes" | "unread" | "flagged";
+
+/** A list row that knows its account (unified views, or any row in the UI). */
+export interface Row extends EmailSummary {
+  account: string;
+}
+
+export interface UnifiedPage {
+  items: Row[];
+  total: number | null;
+  offline: boolean;
+}
+
+export const listUnified = (view: UnifiedView, position: number, limit: number): Promise<UnifiedPage> =>
+  invoke<UnifiedPage>("list_unified", { view, position, limit });
+
+export const searchAll = (query: string, position: number, limit: number): Promise<UnifiedPage> =>
+  invoke<UnifiedPage>("search_all", { query, position, limit });
+
+/** The sending address now belongs to another account: move the draft there. */
+export const moveDraft = (from: string, to: string, draft: Draft): Promise<Draft> =>
+  invoke<Draft>("move_draft", { from, to, draft });

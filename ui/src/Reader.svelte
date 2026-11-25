@@ -25,12 +25,15 @@
   import { flattenMailboxes } from "./mailboxTree";
 
   let {
+    account,
     emails,
     mailboxes,
     mailbox,
     onRemoteAllowed,
     onAction,
   }: {
+    /** The account the conversation belongs to. */
+    account: string;
     emails: EmailView[];
     mailboxes: Mailbox[];
     mailbox: Mailbox | null;
@@ -80,7 +83,7 @@
   async function allowRemote(e: EmailView, sender: string | null) {
     notice = null;
     try {
-      await allowRemoteContent(e.id, sender);
+      await allowRemoteContent(account, e.id, sender);
       onRemoteAllowed();
     } catch (err) {
       notice = toCommandError(err).message;
@@ -90,7 +93,7 @@
   async function save(a: Attachment) {
     notice = null;
     try {
-      const path = await saveAttachment(a.blobId, a.name);
+      const path = await saveAttachment(account, a.blobId, a.name);
       if (path) notice = `Saved to ${path}`;
     } catch (e) {
       notice = toCommandError(e).message;

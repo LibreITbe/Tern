@@ -1,58 +1,26 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
-  import {
-    getAccount,
-    logout,
-    onAppEvent,
-    startAccount,
-    toCommandError,
-    type Account,
-  } from "./api";
+  import { startAccounts, toCommandError } from "./api";
+  import { accounts, refreshAccounts } from "./accounts.svelte";
   import Login from "./Login.svelte";
   import MailView from "./MailView.svelte";
 
-  type View =
-    | { name: "loading" }
-    | { name: "login"; notice: string | null; prefill: Account | null }
-    | { name: "mail"; account: Account };
+  type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "mail" };
 
   let view = $state<View>({ name: "loading" });
 
   async function start() {
     try {
-      const account = await getAccount();
-      if (!account) {
-        view = { name: "login", notice: null, prefill: null };
-        return;
-      }
       // Cached mail shows right away; connecting happens in the background.
-      view = { name: "mail", account: await startAccount() };
+      accounts.list = await startAccounts();
+      view = accounts.list.length ? { name: "mail" } : { name: "login", notice: null };
     } catch (e) {
-      const error = toCommandError(e);
-      const account = await getAccount().catch(() => null);
-      if (error.kind === "needsLogin" && account) await logout().catch(() => {});
-      view = { name: "login", notice: error.message, prefill: account };
+      view = { name: "login", notice: toCommandError(e).message };
     }
   }
 
-  // Password changed, 2FA switched on, ...: back to the login form.
-  const unlisten = onAppEvent(async (e) => {
-    if (e.type !== "authFailed" || view.name !== "mail") return;
-    const prefill = view.account;
-    await logout().catch(() => {});
-    view = { name: "login", notice: e.error.message, prefill };
-  });
-  onDestroy(() => {
-    unlisten.then((f) => f());
-  });
-
-  async function signOut() {
-    try {
-      await logout();
-      view = { name: "login", notice: null, prefill: null };
-    } catch (e) {
-      alert(toCommandError(e).message);
-    }
+  async function signedIn() {
+    await refreshAccounts();
+    view = { name: "mail" };
   }
 
   start();
@@ -62,15 +30,9 @@
   {#if view.name === "loading"}
     <p class="starting">Starting…</p>
   {:else if view.name === "login"}
-    <Login
-      onLogin={(account) => (view = { name: "mail", account })}
-      notice={view.notice}
-      initialServer={view.prefill?.server ?? ""}
-      initialUsername={view.prefill?.username ?? ""}
-      initialMode={view.prefill?.auth?.type === "oAuth" ? "browser" : "password"}
-    />
+    <Login onLogin={signedIn} notice={view.notice} />
   {:else}
-    <MailView account={view.account} onLogout={signOut} />
+    <MailView onNoAccounts={() => (view = { name: "login", notice: null })} />
   {/if}
 </main>
 

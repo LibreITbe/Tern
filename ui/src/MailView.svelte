@@ -1,87 +1,94 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import {
-    connectionStatus,
+    editServerDraft,
     emailAction,
     getThread,
-    listMailboxes,
-    listThreads,
-    onAppEvent,
-    pendingActions,
-    toCommandError,
-    type ConnStatus,
-    type Account,
-    type EmailSummary,
-    type EmailView,
-    type Mailbox,
-  } from "./api";
-  import MailboxList from "./MailboxList.svelte";
-  import MessageList from "./MessageList.svelte";
-  import Reader, { type ReaderAction } from "./Reader.svelte";
-  import Composer from "./Composer.svelte";
-  import Avatar from "./Avatar.svelte";
-  import Icon from "./Icon.svelte";
-  import Settings from "./Settings.svelte";
-  import { prefs } from "./settings.svelte";
-  import {
-    editServerDraft,
     listDrafts,
-    searchMail,
+    listThreads,
+    listUnified,
     newDraft,
+    onAppEvent,
+    searchAll,
+    searchMail,
+    toCommandError,
+    type Action,
     type ComposeContext,
     type ComposeKind,
     type Draft,
+    type EmailView,
+    type Mailbox,
+    type Row,
   } from "./api";
+  import {
+    accountLabel,
+    accountOf,
+    accounts,
+    inboxOf,
+    mailboxOf,
+    refreshAccounts,
+    refreshMailboxes,
+    refreshPending,
+    refreshStatuses,
+  } from "./accounts.svelte";
+  import Composer from "./Composer.svelte";
+  import Icon from "./Icon.svelte";
+  import Login from "./Login.svelte";
+  import MessageList from "./MessageList.svelte";
+  import Reader, { type ReaderAction } from "./Reader.svelte";
+  import Settings from "./Settings.svelte";
+  import Sidebar, { type LocalDraft, type Place } from "./Sidebar.svelte";
+  import { prefs } from "./settings.svelte";
 
-  let { account, onLogout }: { account: Account; onLogout: () => void } = $props();
+  let { onNoAccounts }: { onNoAccounts: () => void } = $props();
 
   const PAGE = 50;
 
-  let mailboxes = $state<Mailbox[]>([]);
-  let mailboxId = $state<string | null>(null);
-  let items = $state<EmailSummary[]>([]);
+  let place = $state<Place | null>(null);
+  let items = $state<Row[]>([]);
   let total = $state<number | null>(null);
   let listLoading = $state(false);
-  let threadId = $state<string | null>(null);
+  /** The open conversation. */
+  let open = $state<{ account: string; threadId: string } | null>(null);
   let thread = $state<EmailView[] | null>(null);
   let threadLoading = $state(false);
   let threadError = $state<string | null>(null);
   let error = $state<string | null>(null);
-  let status = $state<ConnStatus>({ state: "connecting" });
-  let pending = $state(0);
-  // Active search (null = browsing the folder).
-  let search = $state<{ query: string; scope: "folder" | "all"; offline: boolean } | null>(null);
+  // Active search (null = browsing). Scope: the folder, its account, or every account.
+  let search = $state<{ query: string; scope: "folder" | "account" | "all"; offline: boolean } | null>(null);
   let searchText = $state("");
-  let compose = $state<{ draft: Draft; context: ComposeContext | null; kind: ComposeKind | null } | null>(null);
-  let localDrafts = $state<Draft[]>([]);
-  const unsynced = $derived(localDrafts.filter((d) => !d.serverEmailId));
+  let compose = $state<{
+    account: string;
+    draft: Draft;
+    context: ComposeContext | null;
+    kind: ComposeKind | null;
+  } | null>(null);
+  let localDrafts = $state<LocalDraft[]>([]);
+  const unsynced = $derived(localDrafts.filter((d) => !d.draft.serverEmailId));
   let reader = $state<Reader | null>(null);
   let searchInput = $state<HTMLInputElement | null>(null);
-  let menuOpen = $state(false);
   let settingsOpen = $state(false);
   let shortcutsOpen = $state(false);
+  /** Add an account, or sign in again to one (prefilled). */
+  let signIn = $state<{ account: string | null } | null>(null);
   let markReadTimer: ReturnType<typeof setTimeout> | undefined;
-
-  const refreshDrafts = () => listDrafts().then((d) => (localDrafts = d)).catch(() => {});
-
-  async function startCompose(kind: ComposeKind | null, emailId?: string) {
-    try {
-      const nd = await newDraft(kind ?? undefined, emailId, emailId ? threadId ?? undefined : undefined);
-      compose = { ...nd, kind };
-    } catch (e) {
-      showToast(toCommandError(e).message);
-    }
-  }
-
-  function closeCompose(sent: boolean) {
-    compose = null;
-    if (sent) showToast("Message sent.", false);
-    refreshDrafts();
-    if (threadId) loadThread(threadId, false);
-  }
   let toast = $state<string | null>(null);
   let toastIsError = $state(true);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const several = $derived(accounts.list.length > 1);
+  /** The account the current place belongs to (null for combined views). */
+  const placeAccount = $derived(place?.kind === "mailbox" ? place.account : null);
+  const currentMailbox = $derived(place?.kind === "mailbox" ? mailboxOf(place.account, place.mailboxId) : undefined);
+  const spansAccounts = $derived(several && (place?.kind === "unified" || search?.scope === "all"));
+  const UNIFIED_TITLES = { inboxes: "All inboxes", unread: "Unread", flagged: "Flagged" };
+  const title = $derived(
+    place?.kind === "unified" ? UNIFIED_TITLES[place.view] : (currentMailbox?.name ?? ""),
+  );
+  const offlineAccounts = $derived(
+    accounts.list.filter((a) => ["offline", "stopped"].includes(accounts.statuses[a.key]?.state ?? "") && !accounts.authFailed[a.key]),
+  );
+  const pendingTotal = $derived(Object.values(accounts.pending).reduce((a, b) => a + b, 0));
 
   function showToast(message: string, isError = true) {
     toast = message;
@@ -90,53 +97,69 @@
     toastTimer = setTimeout(() => (toast = null), 8000);
   }
 
-  // Responses for a folder/thread the user already left are dropped.
-  let listToken = 0;
-  let threadToken = 0;
+  const refreshDrafts = async () => {
+    const lists = await Promise.all(
+      accounts.list.map(async (a) => (await listDrafts(a.key).catch(() => [])).map((draft) => ({ account: a.key, draft }))),
+    );
+    localDrafts = lists.flat();
+  };
 
-  let current = $derived(mailboxes.find((m) => m.id === mailboxId) ?? null);
+  // --- places and lists ------------------------------------------------------------
 
-  async function loadMailboxes() {
-    try {
-      mailboxes = await listMailboxes();
-      if (!mailboxId) {
-        const inbox = mailboxes.find((m) => m.role === "inbox") ?? mailboxes[0];
-        if (inbox) selectMailbox(inbox);
-      }
-    } catch (e) {
-      error = toCommandError(e).message;
-    }
+  /** The first place to show: All inboxes with several accounts, else the inbox. */
+  function home(): Place | null {
+    if (several && prefs.value.unifiedViews) return { kind: "unified", view: "inboxes" };
+    const first = accounts.list[0];
+    const inbox = first && inboxOf(first.key);
+    return inbox ? { kind: "mailbox", account: first.key, mailboxId: inbox.id } : null;
   }
 
-  async function selectMailbox(m: Mailbox) {
-    mailboxId = m.id;
+  function selectPlace(p: Place) {
+    place = p;
     search = null;
     searchText = "";
     items = [];
     total = null;
-    threadId = null;
+    open = null;
     thread = null;
-    await loadPage(0);
+    void loadPage(0);
+  }
+
+  // Responses for a place/thread the user already left are dropped.
+  let listToken = 0;
+  let threadToken = 0;
+
+  async function fetchPage(position: number, limit: number): Promise<{ items: Row[]; total: number | null }> {
+    if (!place) return { items: [], total: 0 };
+    if (search) {
+      if (search.scope === "all" || place.kind === "unified") {
+        const r = await searchAll(search.query, position, limit);
+        search.offline = r.offline;
+        return r;
+      }
+      const account = place.account;
+      const mailbox = search.scope === "folder" ? place.mailboxId : null;
+      const r = await searchMail(account, search.query, mailbox, position, limit);
+      search.offline = r.offline;
+      return { items: r.items.map((e) => ({ ...e, account })), total: r.total };
+    }
+    if (place.kind === "unified") return listUnified(place.view, position, limit);
+    const account = place.account;
+    const page = await listThreads(account, place.mailboxId, position, limit);
+    return { items: page.items.map((e) => ({ ...e, account })), total: page.total };
   }
 
   async function loadPage(position: number, limit = PAGE) {
-    if (!mailboxId) return;
     const token = ++listToken;
     listLoading = true;
     error = null;
     try {
-      let page: { items: EmailSummary[]; total: number | null };
-      if (search) {
-        const r = await searchMail(search.query, search.scope === "folder" ? mailboxId : null, position, limit);
-        if (token === listToken && search) search.offline = r.offline;
-        page = r;
-      } else {
-        page = await listThreads(mailboxId, position, limit);
-      }
+      const page = await fetchPage(position, limit);
       if (token !== listToken) return;
       // Guard against duplicates if the list shifted between pages.
-      const seen = new Set(items.map((i) => i.id));
-      const fresh = page.items.filter((i) => !seen.has(i.id));
+      const key = (r: Row) => r.account + "/" + r.id;
+      const seen = new Set(items.map(key));
+      const fresh = page.items.filter((i) => !seen.has(key(i)));
       items = position === 0 ? page.items : [...items, ...fresh];
       // If a "load more" brought nothing new, stop asking (counts can disagree).
       total = position > 0 && fresh.length === 0 ? items.length : page.total;
@@ -147,19 +170,25 @@
     }
   }
 
-  /** The mailbox actions on a row apply to: the folder, or (searching all mail) the row's own. */
-  function actionMailbox(row: EmailSummary | undefined): string | null {
-    if (search?.scope === "all" && row) return row.mailboxIds.includes(mailboxId ?? "") ? mailboxId : (row.mailboxIds[0] ?? null);
-    return mailboxId;
+  /** The mailbox actions on a row apply to: the folder shown, or the row's own. */
+  function actionMailbox(row: Row | undefined): Mailbox | undefined {
+    if (!row) return place?.kind === "mailbox" ? currentMailbox : undefined;
+    if (place?.kind === "mailbox" && place.account === row.account && row.mailboxIds.includes(place.mailboxId)) {
+      return mailboxOf(row.account, place.mailboxId);
+    }
+    const boxes = row.mailboxIds.map((id) => mailboxOf(row.account, id)).filter((m): m is Mailbox => !!m);
+    return boxes.find((m) => m.role === "inbox") ?? boxes[0];
   }
 
-  function runSearch(scope: "folder" | "all" = search?.scope ?? "folder") {
+  const openRow = $derived(open ? items.find((x) => x.account === open!.account && x.threadId === open!.threadId) : undefined);
+
+  function runSearch(scope = search?.scope ?? (place?.kind === "unified" ? "all" : "folder")) {
     const query = searchText.trim();
     if (!query) return clearSearch();
     search = { query, scope, offline: false };
     items = [];
     total = null;
-    threadId = null;
+    open = null;
     thread = null;
     void loadPage(0);
   }
@@ -172,8 +201,10 @@
     void loadPage(0);
   }
 
-  async function selectThread(e: EmailSummary) {
-    threadId = e.threadId;
+  // --- conversations and actions ---------------------------------------------------
+
+  async function selectThread(e: Row) {
+    open = { account: e.account, threadId: e.threadId };
     thread = null;
     threadError = null;
     compose = null;
@@ -181,61 +212,93 @@
     const mb = actionMailbox(e);
     if (!e.seen && mb) {
       // Opening marks the conversation read (queued; works offline), per preference.
-      const mark = () => run({ type: "markRead", threadIds: [e.threadId], mailboxId: mb, seen: true });
+      const mark = () => run(e.account, { type: "markRead", threadIds: [e.threadId], mailboxId: mb.id, seen: true });
       if (prefs.value.markRead === "immediately") mark();
       else if (prefs.value.markRead === "afterDelay")
-        markReadTimer = setTimeout(() => threadId === e.threadId && mark(), prefs.value.markReadDelay * 1000);
+        markReadTimer = setTimeout(
+          () => open?.account === e.account && open.threadId === e.threadId && mark(),
+          prefs.value.markReadDelay * 1000,
+        );
     }
-    await loadThread(e.threadId, true);
+    await loadThread(e.account, e.threadId, true);
   }
 
-  async function run(action: Parameters<typeof emailAction>[0]) {
+  async function run(account: string, action: Action) {
     try {
-      await emailAction(action);
+      await emailAction(account, action);
     } catch (err) {
       showToast(toCommandError(err).message);
     }
   }
 
+  /** Account for a new blank message: the preferred address's, else the one shown. */
+  function composeAccount(): string | undefined {
+    const preferred = (prefs.value.defaultIdentity ?? "").split("|")[0];
+    if (accountOf(preferred)) return preferred;
+    return placeAccount ?? accounts.list[0]?.key;
+  }
+
+  async function startCompose(kind: ComposeKind | null, account = composeAccount(), emailId?: string) {
+    if (!account) return;
+    try {
+      const nd = await newDraft(account, kind ?? undefined, emailId, emailId ? open?.threadId : undefined);
+      compose = { account, ...nd, kind };
+    } catch (e) {
+      showToast(toCommandError(e).message);
+    }
+  }
+
+  function closeCompose(sent: boolean) {
+    compose = null;
+    if (sent) showToast("Message sent.", false);
+    void refreshDrafts();
+    if (open) void loadThread(open.account, open.threadId, false);
+  }
+
   async function onReaderAction(a: ReaderAction) {
-    if (a.kind === "compose") return startCompose(a.compose, a.emailId);
+    if (!open) return;
+    const account = open.account;
+    if (a.kind === "compose") return startCompose(a.compose, account, a.emailId);
     if (a.kind === "editDraft") {
-      if (!threadId) return;
       try {
-        compose = { draft: await editServerDraft(a.emailId, threadId), context: null, kind: null };
+        compose = { account, draft: await editServerDraft(account, a.emailId, open.threadId), context: null, kind: null };
       } catch (e) {
         showToast(toCommandError(e).message);
       }
       return;
     }
-    const actionBox = actionMailbox(items.find((x) => x.threadId === threadId));
-    if (!threadId || !actionBox) return;
-    const base = { threadIds: [threadId], mailboxId: actionBox };
-    const leaves = a.kind === "archive" || a.kind === "delete" || a.kind === "move";
-    let next: EmailSummary | null = null;
+    const box = actionMailbox(openRow);
+    if (!box) return;
+    const base = { threadIds: [open.threadId], mailboxId: box.id };
+    const leaves =
+      a.kind === "archive" ||
+      a.kind === "delete" ||
+      a.kind === "move" ||
+      (a.kind === "flag" && !a.flagged && place?.kind === "unified" && place.view === "flagged");
+    let next: Row | null = null;
     if (leaves) {
-      // The conversation leaves this folder: open the next one in the list.
-      const i = items.findIndex((x) => x.threadId === threadId);
+      // The conversation leaves this list: open the next one.
+      const i = items.findIndex((x) => x.account === account && x.threadId === open!.threadId);
       next = items[i + 1] ?? items[i - 1] ?? null;
-      threadId = null;
+      open = null;
       thread = null;
     }
-    if (a.kind === "archive") await run({ type: "archive", ...base });
-    else if (a.kind === "delete") await run({ type: "delete", ...base });
-    else if (a.kind === "move") await run({ type: "move", ...base, toMailboxId: a.to });
+    if (a.kind === "archive") await run(account, { type: "archive", ...base });
+    else if (a.kind === "delete") await run(account, { type: "delete", ...base });
+    else if (a.kind === "move") await run(account, { type: "move", ...base, toMailboxId: a.to });
     else if (a.kind === "unread") {
       clearTimeout(markReadTimer);
-      await run({ type: "markRead", ...base, seen: false });
-    } else if (a.kind === "read") await run({ type: "markRead", ...base, seen: true });
-    else if (a.kind === "flag") await run({ type: "flag", ...base, flagged: a.flagged });
+      await run(account, { type: "markRead", ...base, seen: false });
+    } else if (a.kind === "read") await run(account, { type: "markRead", ...base, seen: true });
+    else if (a.kind === "flag") await run(account, { type: "flag", ...base, flagged: a.flagged });
     if (next) await selectThread(next);
   }
 
-  async function loadThread(id: string, showSpinner: boolean) {
+  async function loadThread(account: string, id: string, showSpinner: boolean) {
     const token = ++threadToken;
     if (showSpinner) threadLoading = true;
     try {
-      const emails = await getThread(id);
+      const emails = await getThread(account, id);
       if (token === threadToken) {
         thread = emails;
         threadError = null;
@@ -248,22 +311,58 @@
     }
   }
 
-  // Refresh from the cache when the background sync changed something.
-  async function refresh(emailsChanged: boolean) {
-    await loadMailboxes();
-    if (mailboxId && emailsChanged) await loadPage(0, Math.max(PAGE, items.length));
-    if (threadId && emailsChanged) await loadThread(threadId, false);
+  // --- events -------------------------------------------------------------------
+
+  /** A background sync of `account` changed something: refresh what shows it. */
+  async function synced(account: string, mailboxes: boolean, emailsChanged: boolean) {
+    if (mailboxes || !accounts.mailboxes[account]) await refreshMailboxes(account);
+    if (!place) {
+      place = home();
+      if (place) void loadPage(0);
+      return;
+    }
+    const shows = place.kind === "unified" || place.account === account || search?.scope === "all";
+    if (emailsChanged && shows) await loadPage(0, Math.max(PAGE, items.length));
+    if (emailsChanged && open?.account === account) await loadThread(account, open.threadId, false);
   }
 
-  const updatePending = () => pendingActions().then((n) => (pending = n)).catch(() => {});
+  async function accountsChanged() {
+    await refreshAccounts();
+    if (accounts.list.length === 0) return onNoAccounts();
+    for (const a of accounts.list) if (!accounts.mailboxes[a.key]) await refreshMailboxes(a.key);
+    // The place shown may belong to a removed account; rows of removed accounts go.
+    if (place?.kind === "mailbox" && !accountOf(place.account)) selectPlace(home() ?? place);
+    else if (items.some((r) => !accountOf(r.account))) void loadPage(0);
+    if (open && !accountOf(open.account)) {
+      open = null;
+      thread = null;
+    }
+    if (compose && !accountOf(compose.account)) compose = null;
+    await refreshStatuses();
+    void refreshDrafts();
+  }
+
+  // Combined views gone (one account left, or switched off): show the inbox.
+  $effect(() => {
+    if (place?.kind === "unified" && !(several && prefs.value.unifiedViews)) {
+      const next = home();
+      if (next) selectPlace(next);
+    }
+  });
 
   const unlisten = onAppEvent((e) => {
-    if (e.type === "status") status = e.status;
-    else if (e.type === "synced") refresh(e.emails || e.threads);
-    else if (e.type === "actionFailed") showToast(e.message);
+    if (e.type === "accountsChanged") return void accountsChanged();
+    if (e.type === "status") {
+      accounts.statuses[e.account] = e.status;
+      if (e.status.state === "online") delete accounts.authFailed[e.account];
+    } else if (e.type === "synced") void synced(e.account, e.mailboxes, e.emails || e.threads);
+    else if (e.type === "actionFailed") {
+      const who = several ? `${accountLabel(accountOf(e.account))}: ` : "";
+      showToast(who + e.message);
+    } else if (e.type === "authFailed") accounts.authFailed[e.account] = e.error;
     if (e.type === "status" || e.type === "synced") {
-      updatePending();
-      refreshDrafts();
+      void refreshPending();
+      void refreshDrafts();
     }
   });
   onDestroy(() => {
@@ -271,6 +370,25 @@
     clearTimeout(toastTimer);
     clearTimeout(markReadTimer);
   });
+
+  async function startup() {
+    await Promise.all(accounts.list.map((a) => refreshMailboxes(a.key)));
+    await refreshStatuses();
+    void refreshPending();
+    void refreshDrafts();
+    if (!place) {
+      place = home();
+      if (place) void loadPage(0);
+    }
+  }
+  void startup();
+
+  async function signedIn() {
+    const wasAdding = signIn?.account === null;
+    signIn = null;
+    await accountsChanged();
+    if (wasAdding) showToast("Account added. Its mail is being downloaded…", false);
+  }
 
   // --- keyboard shortcuts ----------------------------------------------------------
 
@@ -298,117 +416,73 @@
 
   function moveSelection(step: number) {
     if (!items.length) return;
-    const i = items.findIndex((x) => x.threadId === threadId);
+    const i = items.findIndex((x) => open && x.account === open.account && x.threadId === open.threadId);
     const next = items[i < 0 ? 0 : Math.min(Math.max(i + step, 0), items.length - 1)];
-    if (next && next.threadId !== threadId) void selectThread(next);
+    if (next && !(open && next.account === open.account && next.threadId === open.threadId)) void selectThread(next);
   }
 
   function onKeydown(e: KeyboardEvent) {
     if (e.key === "Escape") {
       if (shortcutsOpen) shortcutsOpen = false;
-      else if (menuOpen) menuOpen = false;
       return;
     }
-    if (settingsOpen || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+    if (settingsOpen || signIn || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
     const openId = reader?.openEmailId() ?? null;
     const flagged = thread?.some((m) => m.flagged) ?? false;
-    const handlers: Record<string, () => unknown> = {
-      c: () => startCompose(null),
-      r: () => openId && startCompose("reply", openId),
-      a: () => openId && startCompose("replyAll", openId),
-      f: () => openId && startCompose("forward", openId),
+    const acc = open?.account;
+    const always: Record<string, () => unknown> = {
+      // Not while writing: a stray key must never swap the open draft for a new one.
+      ...(compose ? {} : { c: () => startCompose(null) }),
+      ",": () => (settingsOpen = true),
+      "?": () => (shortcutsOpen = !shortcutsOpen),
+    };
+    const reading: Record<string, () => unknown> = {
+      r: () => openId && startCompose("reply", acc, openId),
+      a: () => openId && startCompose("replyAll", acc, openId),
+      f: () => openId && startCompose("forward", acc, openId),
       j: () => moveSelection(1),
       k: () => moveSelection(-1),
       e: () => thread && onReaderAction({ kind: "archive" }),
       "#": () => thread && onReaderAction({ kind: "delete" }),
-      Delete: () => thread && current?.role !== "trash" && onReaderAction({ kind: "delete" }),
+      Delete: () => thread && actionMailbox(openRow)?.role !== "trash" && onReaderAction({ kind: "delete" }),
       s: () => thread && onReaderAction({ kind: "flag", flagged: !flagged }),
       u: () => thread && onReaderAction({ kind: "unread" }),
       "/": () => searchInput?.focus(),
-      ",": () => (settingsOpen = true),
-      "?": () => (shortcutsOpen = !shortcutsOpen),
     };
-    const handler = handlers[e.key];
-    if (handler && !compose) {
-      e.preventDefault();
-      handler();
-    } else if (handler && (e.key === "c" || e.key === "?" || e.key === ",")) {
+    const handler = always[e.key] ?? (compose ? undefined : reading[e.key]);
+    if (handler) {
       e.preventDefault();
       handler();
     }
   }
-  updatePending();
-  refreshDrafts();
 
-  connectionStatus().then((s) => (status = s));
-  loadMailboxes();
+  const readerMailbox = $derived(open ? (actionMailbox(openRow) ?? null) : null);
+  const searchScopes = $derived<["folder" | "account" | "all", string][]>(
+    place?.kind === "unified"
+      ? []
+      : [
+          ["folder", currentMailbox?.name ?? "Folder"],
+          ...(several ? ([["account", accountLabel(accountOf(placeAccount))], ["all", "All accounts"]] as ["account" | "all", string][]) : []),
+        ],
+  );
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
 <div class="layout">
-  <aside class="sidebar">
-    <div class="brand">
-      <span class="logo" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
-          ><path d="M2 9c4-1 7 0 10 4 3-4 6-5 10-4-3 1-6 3-8 7l-2 3-2-3C8 12 5 10 2 9z" /></svg
-        >
-      </span>
-      Tern
-      <span class="conn {status.state}" title={status.state === "offline" ? `Offline: ${status.message}` : status.state === "online" ? "Connected" : "Connecting…"}></span>
-    </div>
-    <button class="new" onclick={() => startCompose(null)} title="New message (c)"><Icon name="compose" size={17} />New message</button>
-    <MailboxList {mailboxes} selectedId={mailboxId} onSelect={selectMailbox} />
-    {#if unsynced.length}
-      <div class="local-drafts">
-        <div class="label" title="Saved on this device; they reach the server's Drafts when you're online">
-          Not yet synced
-        </div>
-        {#each unsynced as d (d.id)}
-          <button class="local" onclick={() => (compose = { draft: d, context: null, kind: null })}>
-            <Icon name="drafts" size={15} /><span>{d.subject || "(no subject)"}</span>
-          </button>
-        {/each}
-      </div>
-    {/if}
-    <footer>
-      {#if menuOpen}
-        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <div class="menu-catcher" onclick={() => (menuOpen = false)}></div>
-        <div class="menu" role="menu">
-          <div class="menu-head">
-            <strong>{account.displayName || account.username}</strong>
-            {#if account.displayName && account.displayName !== account.username}<span>{account.username}</span>{/if}
-          </div>
-          <button role="menuitem" onclick={() => ((menuOpen = false), (settingsOpen = true))}>
-            <Icon name="settings" size={16} />Settings<kbd>,</kbd>
-          </button>
-          <button role="menuitem" onclick={() => ((menuOpen = false), (shortcutsOpen = true))}>
-            <Icon name="keyboard" size={16} />Keyboard shortcuts<kbd>?</kbd>
-          </button>
-          <hr />
-          <button role="menuitem" class="danger-item" onclick={() => ((menuOpen = false), onLogout())}>
-            <Icon name="logout" size={16} />Sign out
-          </button>
-        </div>
-      {/if}
-      <button class="account" aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)} title={account.key}>
-        <Avatar address={{ name: account.displayName, email: account.username }} size={30} />
-        <span class="who">
-          {#if account.displayName && account.displayName !== account.username}
-            <span class="name">{account.displayName}</span>
-          {/if}
-          <span class="mail" class:only={account.displayName === account.username}>{account.username}</span>
-        </span>
-        <Icon name="chevron" size={15} />
-      </button>
-      <button class="ghost gear" aria-label="Settings" title="Settings (,)" onclick={() => (settingsOpen = true)}>
-        <Icon name="settings" size={18} />
-      </button>
-    </footer>
-  </aside>
+  <Sidebar
+    {place}
+    {unsynced}
+    onPlace={selectPlace}
+    onCompose={() => startCompose(null)}
+    onOpenDraft={(d) => (compose = { account: d.account, draft: d.draft, context: null, kind: null })}
+    onSettings={() => (settingsOpen = true)}
+    onShortcuts={() => (shortcutsOpen = true)}
+    onAddAccount={() => (signIn = { account: null })}
+    onSignInAgain={(account) => (signIn = { account })}
+  />
 
-  <section class="list-pane" aria-label={current ? `${current.name} messages` : "Messages"}>
+  <section class="list-pane" aria-label={title ? `${title} messages` : "Messages"}>
     <form
       class="search"
       role="search"
@@ -422,7 +496,7 @@
         type="search"
         bind:this={searchInput}
         bind:value={searchText}
-        placeholder="Search mail  ( / )"
+        placeholder={place?.kind === "unified" && several ? "Search all accounts  ( / )" : "Search mail  ( / )"}
         title={'Words or "phrases", plus from: to: subject: has:attachment is:unread is:read is:flagged before:YYYY-MM-DD after:YYYY-MM-DD'}
         aria-label="Search mail"
         onkeydown={(e) => {
@@ -439,35 +513,40 @@
     <header class="pane-title">
       {#if search}
         <h1>Results</h1>
-        <div class="scope segmented" role="group" aria-label="Search in">
-          <button aria-pressed={search.scope === "folder"} onclick={() => runSearch("folder")}>{current?.name ?? "Folder"}</button>
-          <button aria-pressed={search.scope === "all"} onclick={() => runSearch("all")}>All mail</button>
-        </div>
+        {#if searchScopes.length > 1}
+          <div class="scope segmented" role="group" aria-label="Search in">
+            {#each searchScopes as [scope, label] (scope)}
+              <button aria-pressed={search.scope === scope} onclick={() => runSearch(scope)}>{label}</button>
+            {/each}
+          </div>
+        {/if}
       {:else}
-        <h1>{current?.name ?? ""}</h1>
+        <h1>{title}</h1>
       {/if}
       <button
         class="ghost"
         aria-label="Refresh"
         onclick={() => {
-          loadMailboxes();
-          loadPage(0);
+          for (const a of accounts.list) void refreshMailboxes(a.key);
+          void loadPage(0);
         }}
         title="Refresh"><Icon name="refresh" size={16} /></button
       >
     </header>
-    {#if status.state === "offline"}
-      <p class="status pad" role="status" title={status.message}>
-        <Icon name="offline" size={14} /> Offline: showing saved mail. Reconnecting automatically…
-        {#if pending > 0}
-          {pending} {pending === 1 ? "change" : "changes"} waiting to sync.
+    {#if offlineAccounts.length}
+      <p class="status pad" role="status" title={offlineAccounts.map((a) => accounts.statuses[a.key]).map((s) => (s?.state === "offline" ? s.message : "")).join("\n")}>
+        <Icon name="offline" size={14} />
+        {several && offlineAccounts.length < accounts.list.length
+          ? `${offlineAccounts.map(accountLabel).join(", ")}: offline, showing saved mail.`
+          : "Offline: showing saved mail."}
+        Reconnecting automatically…
+        {#if pendingTotal > 0}
+          {pendingTotal} {pendingTotal === 1 ? "change" : "changes"} waiting to sync.
         {/if}
       </p>
-    {:else if status.state === "connecting"}
-      <p class="status pad" role="status">Connecting…</p>
     {/if}
     {#if search?.offline}
-      <p class="status pad" role="status">Searching mail saved on this device only.</p>
+      <p class="status pad" role="status">Some results come from mail saved on this device only.</p>
     {/if}
     {#if error}<p class="error pad" role="alert">{error}</p>{/if}
     {#if toast}
@@ -480,7 +559,8 @@
         {items}
         {total}
         loading={listLoading}
-        selectedThreadId={threadId}
+        selected={open}
+        showAccount={spansAccounts}
         onSelect={selectThread}
         onLoadMore={() => loadPage(items.length)}
       />
@@ -489,29 +569,31 @@
 
   <section class="reader-pane">
     {#if compose}
-      {#key compose.draft.id}
+      {#key compose.account + compose.draft.id}
         <Composer
+          account={compose.account}
           initial={compose.draft}
           context={compose.context}
           kind={compose.kind}
-          online={status.state === "online"}
+          online={accounts.statuses[compose.account]?.state === "online"}
           onClose={closeCompose}
         />
       {/key}
-    {:else if thread}
-      {#key threadId}
+    {:else if thread && open}
+      {#key open.account + open.threadId}
         <Reader
           bind:this={reader}
+          account={open.account}
           emails={thread}
-          {mailboxes}
-          mailbox={current}
-          onRemoteAllowed={() => threadId && loadThread(threadId, false)}
+          mailboxes={accounts.mailboxes[open.account] ?? []}
+          mailbox={readerMailbox}
+          onRemoteAllowed={() => open && loadThread(open.account, open.threadId, false)}
           onAction={onReaderAction}
         />
       {/key}
     {:else if threadLoading}
       <p class="placeholder">Loading…</p>
-    {:else if threadId && threadError}
+    {:else if open && threadError}
       <p class="placeholder">{threadError}</p>
     {:else}
       <div class="placeholder empty-state">
@@ -524,7 +606,27 @@
 </div>
 
 {#if settingsOpen}
-  <Settings {account} {status} onClose={() => (settingsOpen = false)} onLogout={() => ((settingsOpen = false), onLogout())} />
+  <Settings
+    onClose={() => (settingsOpen = false)}
+    onAddAccount={() => ((settingsOpen = false), (signIn = { account: null }))}
+    onSignInAgain={(account) => ((settingsOpen = false), (signIn = { account }))}
+  />
+{/if}
+
+{#if signIn}
+  {@const prefill = signIn.account ? accountOf(signIn.account) : undefined}
+  <div class="backdrop login-backdrop">
+    <Login
+      title={prefill ? "Sign in again" : "Add an account"}
+      lead={prefill ? `${accountLabel(prefill)} needs you to sign in again.` : "Sign in to another mail account."}
+      notice={prefill ? (accounts.authFailed[prefill.key]?.message ?? null) : null}
+      initialServer={prefill?.server ?? ""}
+      initialUsername={prefill?.username ?? ""}
+      initialMode={prefill?.auth.type === "oAuth" ? "browser" : "password"}
+      onLogin={signedIn}
+      onCancel={() => (signIn = null)}
+    />
+  </div>
 {/if}
 
 {#if shortcutsOpen}
@@ -549,187 +651,7 @@
     height: 100vh;
     background: var(--bg);
   }
-  .sidebar {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    background: var(--sidebar);
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    padding: 1rem 1.1rem 0.8rem;
-    font-weight: 700;
-    font-size: 1.1rem;
-    letter-spacing: -0.01em;
-  }
-  .logo {
-    display: grid;
-    place-items: center;
-    width: 1.9rem;
-    height: 1.9rem;
-    border-radius: 9px;
-    color: #fff;
-    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #22d3ee));
-  }
-  .conn {
-    width: 0.5rem;
-    height: 0.5rem;
-    margin-left: auto;
-    border-radius: 50%;
-    background: #f59e0b;
-  }
-  .conn.online {
-    background: var(--ok);
-  }
-  .conn.offline,
-  .conn.stopped {
-    background: var(--faint);
-  }
-  .new {
-    margin: 0.2rem 0.75rem 0.8rem;
-    padding: 0.65rem 1rem;
-    border-radius: var(--radius);
-    box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 30%, transparent);
-  }
-  .sidebar :global(nav) {
-    flex: 1;
-    overflow-y: auto;
-  }
-  .local-drafts {
-    padding: 0.5rem 0.6rem;
-    border-top: 1px solid var(--border);
-  }
-  .local-drafts .label {
-    padding: 0.2rem 0.7rem;
-    font-size: 0.75em;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--faint);
-  }
-  .local {
-    display: flex;
-    justify-content: flex-start;
-    gap: 0.6rem;
-    width: 100%;
-    padding: 0.4rem 0.7rem;
-    background: transparent;
-    color: var(--fg);
-    font-weight: normal;
-    text-align: left;
-  }
-  .local span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .local:hover {
-    background: var(--hover);
-  }
-  footer {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    padding: 0.6rem;
-    border-top: 1px solid var(--border);
-  }
-  .account {
-    flex: 1;
-    min-width: 0;
-    justify-content: flex-start;
-    gap: 0.6rem;
-    padding: 0.35rem 0.5rem;
-    background: transparent;
-    color: var(--muted);
-    font-weight: normal;
-    text-align: left;
-  }
-  .account:hover,
-  .account[aria-expanded="true"] {
-    background: var(--hover);
-    color: var(--fg);
-  }
-  .who {
-    display: grid;
-    flex: 1;
-    min-width: 0;
-  }
-  .who span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .who .name {
-    color: var(--fg);
-    font-weight: 600;
-    font-size: 0.92em;
-  }
-  .who .mail {
-    font-size: 0.78em;
-  }
-  .who .mail.only {
-    color: var(--fg);
-    font-size: 0.88em;
-    font-weight: 500;
-  }
-  .menu-catcher {
-    position: fixed;
-    inset: 0;
-    z-index: 20;
-  }
-  .menu {
-    position: absolute;
-    left: 0.6rem;
-    width: 15rem;
-    white-space: nowrap;
-    bottom: calc(100% + 0.3rem);
-    z-index: 21;
-    display: grid;
-    padding: 0.35rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface);
-    box-shadow: var(--shadow-lg);
-    animation: fade-in 0.15s var(--ease);
-  }
-  .menu-head {
-    display: grid;
-    padding: 0.5rem 0.6rem 0.6rem;
-    margin-bottom: 0.2rem;
-    border-bottom: 1px solid var(--border);
-  }
-  .menu-head span {
-    color: var(--muted);
-    font-size: 0.85em;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .menu button {
-    justify-content: flex-start;
-    gap: 0.6rem;
-    padding: 0.5rem 0.6rem;
-    background: transparent;
-    color: var(--fg);
-    font-weight: 500;
-  }
-  .menu button:hover {
-    background: var(--hover);
-  }
-  .menu kbd {
-    margin-left: auto;
-  }
-  .menu hr {
-    width: 100%;
-    margin: 0.25rem 0;
-    border: 0;
-    border-top: 1px solid var(--border);
-  }
-  .danger-item {
-    color: var(--danger) !important;
-  }
+
   .list-pane {
     display: flex;
     flex-direction: column;
@@ -881,6 +803,10 @@
   .shortcuts dd {
     margin: 0;
     color: var(--muted);
+  }
+  .login-backdrop {
+    overflow-y: auto;
+    padding: 2rem;
   }
   .or {
     color: var(--faint);

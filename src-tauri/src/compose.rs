@@ -35,17 +35,20 @@ fn new_id(prefix: &str) -> String {
     format!("{prefix}{:x}{:08x}", now_ms(), noise as u32)
 }
 
-async fn key(svc: &AccountService) -> Result<String, CommandError> {
-    Ok(svc.require_account().await?.key.as_str().to_owned())
+async fn key(svc: &AccountService, account: &str) -> Result<String, CommandError> {
+    Ok(svc.require(account).await?.key.as_str().to_owned())
 }
 
 /// Sending identities from the cache, refreshed in the background. Only
 /// waits for the server when nothing is cached yet: opening the composer must
 /// never hang on a connection that died without us noticing.
-pub async fn identities(svc: &AccountService) -> Result<Vec<Identity>, CommandError> {
-    let k = key(svc).await?;
+pub async fn identities(
+    svc: &AccountService,
+    account: &str,
+) -> Result<Vec<Identity>, CommandError> {
+    let k = key(svc, account).await?;
     let cached = with_db(svc.db(), move |s| s.identities(&k)).await?;
-    let Some(engine) = svc.engine() else {
+    let Some(engine) = svc.engine(account) else {
         return Ok(cached);
     };
     if cached.is_empty() {
@@ -60,15 +63,16 @@ pub async fn identities(svc: &AccountService) -> Result<Vec<Identity>, CommandEr
 /// The original message, from the body cache or (online) the server.
 async fn original(
     svc: &AccountService,
+    account: &str,
     email_id: &str,
     thread_id: &str,
 ) -> Result<FullEmail, CommandError> {
-    let k = key(svc).await?;
+    let k = key(svc, account).await?;
     let id = email_id.to_owned();
     if let Some(e) = with_db(svc.db(), move |s| s.body(&k, &id)).await? {
         return Ok(e);
     }
-    let engine = svc.engine_or_offline()?;
+    let engine = svc.engine_or_offline(account)?;
     engine
         .server()
         .thread_emails(thread_id)
@@ -186,12 +190,13 @@ pub struct NewDraft {
 /// A fresh draft (not saved until the user changes something).
 pub async fn new_draft(
     svc: &AccountService,
+    account: &str,
     kind: Option<ComposeKind>,
     email_id: Option<String>,
     thread_id: Option<String>,
 ) -> Result<NewDraft, CommandError> {
-    let k = key(svc).await?;
-    let ids = identities(svc).await.unwrap_or_default();
+    let k = key(svc, account).await?;
+    let ids = identities(svc, account).await.unwrap_or_default();
     let mut draft = Draft {
         id: new_id("d"),
         identity_id: ids.first().map(|i| i.id.clone()),
@@ -208,7 +213,7 @@ pub async fn new_draft(
     };
     let context = match (kind, email_id, thread_id) {
         (Some(kind), Some(email_id), Some(thread_id)) => {
-            let email = original(svc, &email_id, &thread_id).await?;
+            let email = original(svc, account, &email_id, &thread_id).await?;
             let mut own: HashSet<String> = ids.iter().map(|i| i.email.to_lowercase()).collect();
             if let Some((user, _)) = k.rsplit_once('@') {
                 own.insert(user.to_lowercase());
@@ -241,8 +246,12 @@ pub async fn new_draft(
 }
 
 /// Save locally (sanitized) and let the session push it to the server.
-pub async fn save_draft(svc: &AccountService, mut draft: Draft) -> Result<Draft, CommandError> {
-    let k = key(svc).await?;
+pub async fn save_draft(
+    svc: &AccountService,
+    account: &str,
+    mut draft: Draft,
+) -> Result<Draft, CommandError> {
+    let k = key(svc, account).await?;
     draft.html = tern_render::sanitize_compose(&draft.html);
     draft.updated_at = now_ms().max(draft.updated_at + 1);
     let total: u64 = draft.attachments.iter().map(|a| a.size).sum();
@@ -259,23 +268,91 @@ pub async fn save_draft(svc: &AccountService, mut draft: Draft) -> Result<Draft,
         .and_then(|d| d.server_email_id);
     let stored = draft.clone();
     with_db(svc.db(), move |s| s.save_draft(&k, &stored)).await?;
-    svc.kick().await;
+    svc.kick(account).await;
     Ok(draft)
 }
 
-pub async fn list_drafts(svc: &AccountService) -> Result<Vec<Draft>, CommandError> {
-    let k = key(svc).await?;
+/// Move a draft to another account (the user picked a sending address of a
+/// different account). Attachment bytes are copied; attachments that only
+/// exist on the old account's server (forwarded ones) are downloaded first,
+/// which needs a connection. The old copy is discarded (server copy too).
+pub async fn move_draft(
+    svc: &AccountService,
+    from: &str,
+    to: &str,
+    mut draft: Draft,
+) -> Result<Draft, CommandError> {
+    if from == to {
+        return save_draft(svc, to, draft).await;
+    }
+    let (from_key, to_key) = (key(svc, from).await?, key(svc, to).await?);
+    let mut data = Vec::with_capacity(draft.attachments.len());
+    for a in &draft.attachments {
+        let (k, d, id) = (from_key.clone(), draft.id.clone(), a.id.clone());
+        let local = with_db(svc.db(), move |s| s.draft_attachment_data(&k, &d, &id)).await?;
+        let bytes = match (local, &a.blob_id) {
+            (Some(bytes), _) => bytes,
+            (None, Some(blob)) => {
+                let engine = svc.engine(from).ok_or_else(|| {
+                    CommandError::new(
+                        ErrorKind::NotConnected,
+                        format!(
+                            "{} can only be moved to another account while online",
+                            a.name
+                        ),
+                    )
+                })?;
+                engine.server().download(blob).await?
+            }
+            (None, None) => {
+                return Err(CommandError::new(
+                    ErrorKind::Internal,
+                    format!("attachment {} is missing", a.name),
+                ));
+            }
+        };
+        data.push((a.id.clone(), bytes));
+    }
+    for a in &mut draft.attachments {
+        // Blob ids belong to the old account; upload again from the new one.
+        a.blob_id = None;
+    }
+    let (k, d) = (to_key.clone(), draft.id.clone());
+    with_db(svc.db(), move |s| {
+        for (id, bytes) in &data {
+            s.put_draft_attachment(&k, &d, id, bytes)?;
+        }
+        Ok(())
+    })
+    .await?;
+    // `save_draft` takes the server copy id from the new account's (absent)
+    // stored draft, so the old account's copy isn't carried over.
+    let moved = save_draft(svc, to, draft).await?;
+    discard_draft(svc, from, &moved.id).await?;
+    Ok(moved)
+}
+
+pub async fn list_drafts(svc: &AccountService, account: &str) -> Result<Vec<Draft>, CommandError> {
+    let k = key(svc, account).await?;
     Ok(with_db(svc.db(), move |s| s.drafts(&k)).await?)
 }
 
-pub async fn get_draft(svc: &AccountService, id: &str) -> Result<Option<Draft>, CommandError> {
-    let (k, id) = (key(svc).await?, id.to_owned());
+pub async fn get_draft(
+    svc: &AccountService,
+    account: &str,
+    id: &str,
+) -> Result<Option<Draft>, CommandError> {
+    let (k, id) = (key(svc, account).await?, id.to_owned());
     Ok(with_db(svc.db(), move |s| s.draft(&k, &id)).await?)
 }
 
 /// Throw a draft away, including its server copy (queued, works offline).
-pub async fn discard_draft(svc: &AccountService, id: &str) -> Result<(), CommandError> {
-    let (k, id) = (key(svc).await?, id.to_owned());
+pub async fn discard_draft(
+    svc: &AccountService,
+    account: &str,
+    id: &str,
+) -> Result<(), CommandError> {
+    let (k, id) = (key(svc, account).await?, id.to_owned());
     let had_server_copy = with_db(svc.db(), move |s| {
         let server = s.draft(&k, &id)?.and_then(|d| d.server_email_id);
         if let Some(email_id) = &server {
@@ -292,17 +369,18 @@ pub async fn discard_draft(svc: &AccountService, id: &str) -> Result<(), Command
     .await?;
     if had_server_copy {
         svc.emit(AppEvent::Synced {
+            account: account.to_owned(),
             mailboxes: true,
             emails: true,
             threads: false,
         });
-        svc.kick().await;
+        svc.kick(account).await;
     }
     Ok(())
 }
 
-pub async fn send_draft(svc: &AccountService, id: &str) -> Result<(), CommandError> {
-    let engine = svc.engine().ok_or_else(|| {
+pub async fn send_draft(svc: &AccountService, account: &str, id: &str) -> Result<(), CommandError> {
+    let engine = svc.engine(account).ok_or_else(|| {
         CommandError::new(
             ErrorKind::NotConnected,
             "you're offline: the message is saved as a draft and can be sent once you're connected",
@@ -310,26 +388,28 @@ pub async fn send_draft(svc: &AccountService, id: &str) -> Result<(), CommandErr
     })?;
     engine.send_draft(id).await?;
     svc.emit(AppEvent::Synced {
+        account: account.to_owned(),
         mailboxes: true,
         emails: true,
         threads: false,
     });
-    svc.kick().await;
+    svc.kick(account).await;
     Ok(())
 }
 
 /// Turn an existing server draft (e.g. from another device) into a local one.
 pub async fn edit_server_draft(
     svc: &AccountService,
+    account: &str,
     email_id: &str,
     thread_id: &str,
 ) -> Result<Draft, CommandError> {
-    let (k, id) = (key(svc).await?, email_id.to_owned());
+    let (k, id) = (key(svc, account).await?, email_id.to_owned());
     if let Some(local) = with_db(svc.db(), move |s| s.draft_by_server_email(&k, &id)).await? {
         return Ok(local);
     }
-    let email = original(svc, email_id, thread_id).await?;
-    let ids = identities(svc).await.unwrap_or_default();
+    let email = original(svc, account, email_id, thread_id).await?;
+    let ids = identities(svc, account).await.unwrap_or_default();
     let from = email.from.first().map(|a| a.email.to_lowercase());
     let identity_id = ids
         .iter()
@@ -350,7 +430,7 @@ pub async fn edit_server_draft(
             BodyChunk::Image { .. } => {}
         }
     }
-    if let Some(engine) = svc.engine() {
+    if let Some(engine) = svc.engine(account) {
         for part in &email.inline_parts {
             if tern_render::is_safe_image_type(&part.mime_type)
                 && let Ok(data) = engine.server().download(&part.blob_id).await
@@ -385,7 +465,7 @@ pub async fn edit_server_draft(
         server_email_id: Some(email.id.clone()),
         updated_at: now_ms(),
     };
-    let (k, stored) = (key(svc).await?, draft.clone());
+    let (k, stored) = (key(svc, account).await?, draft.clone());
     with_db(svc.db(), move |s| {
         s.save_draft(&k, &stored)?;
         // It already is on the server as-is.
@@ -461,9 +541,10 @@ fn pick_files(app: &AppHandle, images_only: bool) -> Vec<std::path::PathBuf> {
 pub async fn add_attachments(
     app: AppHandle,
     svc: &AccountService,
+    account: &str,
     draft_id: &str,
 ) -> Result<Vec<DraftAttachment>, CommandError> {
-    let k = key(svc).await?;
+    let k = key(svc, account).await?;
     let paths = tokio::task::spawn_blocking(move || pick_files(&app, false)).await?;
     let mut added = Vec::new();
     for path in paths {
@@ -500,6 +581,7 @@ pub async fn add_attachments(
 /// Store bytes the UI already has (dropped or pasted files) as an attachment.
 pub async fn add_attachment_bytes(
     svc: &AccountService,
+    account: &str,
     draft_id: &str,
     name: &str,
     data: Vec<u8>,
@@ -522,18 +604,23 @@ pub async fn add_attachment_bytes(
         name,
         blob_id: None,
     };
-    let (k, d, a) = (key(svc).await?, draft_id.to_owned(), attachment.id.clone());
+    let (k, d, a) = (
+        key(svc, account).await?,
+        draft_id.to_owned(),
+        attachment.id.clone(),
+    );
     with_db(svc.db(), move |s| s.put_draft_attachment(&k, &d, &a, &data)).await?;
     Ok(attachment)
 }
 
 pub async fn remove_attachment(
     svc: &AccountService,
+    account: &str,
     draft_id: &str,
     attachment_id: &str,
 ) -> Result<(), CommandError> {
     let (k, d, a) = (
-        key(svc).await?,
+        key(svc, account).await?,
         draft_id.to_owned(),
         attachment_id.to_owned(),
     );

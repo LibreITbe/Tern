@@ -22,7 +22,7 @@ export function displayName(a: Address): string {
 }
 
 export function addressList(list: Address[]): string {
-  return list.map((a) => (a.name ? `${a.name} <${a.email}>` : a.email)).join(", ");
+  return list.map((a) => (a.name && a.name !== a.email ? `${a.name} <${a.email}>` : a.email)).join(", ");
 }
 
 export function fileSize(bytes: number): string {

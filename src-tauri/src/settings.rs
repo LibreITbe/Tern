@@ -22,10 +22,11 @@ pub async fn save(svc: &AccountService, settings: Settings) -> Result<Settings, 
 /// Saved locally at once and pushed to the server by the session.
 pub async fn set_signature(
     svc: &AccountService,
+    account: &str,
     identity_id: &str,
     html: &str,
 ) -> Result<(), CommandError> {
-    let key = svc.require_account().await?.key.as_str().to_owned();
+    let key = svc.require(account).await?.key.as_str().to_owned();
     let html = tern_render::sanitize_compose(html);
     let text = tern_render::html_to_text(&html);
     let id = identity_id.to_owned();
@@ -39,18 +40,25 @@ pub async fn set_signature(
             "unknown sending address",
         ));
     }
-    svc.kick().await;
+    svc.kick(account).await;
     Ok(())
 }
 
-pub async fn allowed_senders(svc: &AccountService) -> Result<Vec<String>, CommandError> {
-    let key = svc.require_account().await?.key.as_str().to_owned();
+pub async fn allowed_senders(
+    svc: &AccountService,
+    account: &str,
+) -> Result<Vec<String>, CommandError> {
+    let key = svc.require(account).await?.key.as_str().to_owned();
     Ok(with_db(svc.db(), move |s| s.allowed_senders(&key)).await?)
 }
 
-pub async fn remove_allowed_sender(svc: &AccountService, sender: &str) -> Result<(), CommandError> {
+pub async fn remove_allowed_sender(
+    svc: &AccountService,
+    account: &str,
+    sender: &str,
+) -> Result<(), CommandError> {
     let (key, sender) = (
-        svc.require_account().await?.key.as_str().to_owned(),
+        svc.require(account).await?.key.as_str().to_owned(),
         sender.to_owned(),
     );
     Ok(with_db(svc.db(), move |s| {

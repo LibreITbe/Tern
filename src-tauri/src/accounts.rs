@@ -1,10 +1,10 @@
-//! Account lifecycle and the background session: sign in with basic auth,
-//! start the sync/push session for the stored account, sign out.
+//! Accounts and their background sessions: sign in (basic auth or OAuth),
+//! one sync/push session per account, sign out.
 //!
-//! The UI reads from the local cache at all times; the session keeps it
-//! fresh and reports its status through [`AppEvent`]s. The MVP supports a
-//! single account.
+//! The UI reads from the local cache at all times; the sessions keep it
+//! fresh and report through [`AppEvent`]s, each tagged with its account key.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex as StdMutex, RwLock};
 
 use serde::Serialize;
@@ -33,40 +33,65 @@ pub enum ConnStatus {
     },
 }
 
-/// Pushed to the UI (Tauri event `tern-event`).
+/// Pushed to the UI (Tauri event `tern-event`); `account` is the account key.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AppEvent {
     Status {
+        account: String,
         status: ConnStatus,
     },
     Synced {
+        account: String,
         mailboxes: bool,
         emails: bool,
         threads: bool,
     },
     /// The server rejected the stored credentials; the session has stopped.
+    /// The account and its cache stay: signing in again resumes it.
     AuthFailed {
+        account: String,
         error: CommandError,
     },
     /// A queued action was refused by the server and has been undone locally.
     ActionFailed {
+        account: String,
         message: String,
     },
+    /// Accounts were added, removed, reordered or recoloured.
+    AccountsChanged,
 }
 
 /// Tell the UI what a sync changed and which actions failed.
-fn emit_report(events: &EventSink, report: tern_sync::SyncReport) {
+fn emit_report(events: &EventSink, account: &str, report: tern_sync::SyncReport) {
     for message in report.rejected.iter().cloned() {
-        events(AppEvent::ActionFailed { message });
+        events(AppEvent::ActionFailed {
+            account: account.to_owned(),
+            message,
+        });
     }
     if report.any() {
         events(AppEvent::Synced {
+            account: account.to_owned(),
             mailboxes: report.mailboxes,
             emails: report.emails,
             threads: report.threads,
         });
     }
+}
+
+/// Colours given to accounts in the order they're added (until the user picks one).
+const ACCOUNT_COLORS: [&str; 6] = [
+    "#4f46e5", "#0d9488", "#e11d48", "#d97706", "#2563eb", "#16a34a",
+];
+
+/// An account as the UI sees it: the stored data plus its sidebar colour.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AccountInfo {
+    #[serde(flatten)]
+    pub account: Account,
+    pub color: String,
 }
 
 pub type EventSink = Arc<dyn Fn(AppEvent) + Send + Sync>;
@@ -180,15 +205,20 @@ impl Drop for Session {
     }
 }
 
+type Engines = Arc<RwLock<HashMap<String, Engine>>>;
+type Statuses = Arc<StdMutex<HashMap<String, ConnStatus>>>;
+
 pub struct AccountService {
     db: Db,
     secrets: Arc<dyn SecretStore>,
     events: EventSink,
-    session: tokio::sync::Mutex<Option<Session>>,
-    engine: Arc<RwLock<Option<Engine>>>,
-    status: Arc<StdMutex<ConnStatus>>,
+    sessions: tokio::sync::Mutex<HashMap<String, Session>>,
+    engines: Engines,
+    statuses: Statuses,
     /// Cancels the OAuth sign-in waiting for the browser, if any.
     pending_login: StdMutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    /// When background jobs keyed by name last ran (see [`Self::throttle`]).
+    last_run: StdMutex<HashMap<String, std::time::Instant>>,
 }
 
 impl AccountService {
@@ -197,10 +227,24 @@ impl AccountService {
             db,
             secrets,
             events,
-            session: tokio::sync::Mutex::new(None),
-            engine: Arc::new(RwLock::new(None)),
-            status: Arc::new(StdMutex::new(ConnStatus::Stopped)),
+            sessions: tokio::sync::Mutex::new(HashMap::new()),
+            engines: Arc::new(RwLock::new(HashMap::new())),
+            statuses: Arc::new(StdMutex::new(HashMap::new())),
             pending_login: StdMutex::new(None),
+            last_run: StdMutex::new(HashMap::new()),
+        }
+    }
+
+    /// True (and remember now) if `job` didn't run within `every`.
+    pub fn throttle(&self, job: &str, every: std::time::Duration) -> bool {
+        let mut last = self.last_run.lock().unwrap();
+        let now = std::time::Instant::now();
+        match last.get(job) {
+            Some(at) if now.duration_since(*at) < every => false,
+            _ => {
+                last.insert(job.to_owned(), now);
+                true
+            }
         }
     }
 
@@ -208,33 +252,80 @@ impl AccountService {
         &self.db
     }
 
-    /// The configured account, if any. Does not touch the network.
-    pub async fn current(&self) -> Result<Option<Account>, CommandError> {
-        Ok(with_db(&self.db, |s| s.accounts())
-            .await?
-            .into_iter()
-            .next())
+    /// All accounts in sidebar order. Does not touch the network.
+    #[cfg(test)]
+    pub async fn accounts(&self) -> Result<Vec<Account>, CommandError> {
+        Ok(with_db(&self.db, |s| s.accounts()).await?)
     }
 
-    pub async fn require_account(&self) -> Result<Account, CommandError> {
-        self.current()
+    /// All accounts with their colours (assigning one to accounts without).
+    pub async fn account_infos(&self) -> Result<Vec<AccountInfo>, CommandError> {
+        Ok(with_db(&self.db, |s| {
+            let mut out = Vec::new();
+            for (i, (account, color)) in s.accounts_with_color()?.into_iter().enumerate() {
+                let color = if color.is_empty() {
+                    let c = ACCOUNT_COLORS[i % ACCOUNT_COLORS.len()].to_owned();
+                    s.set_account_color(account.key.as_str(), &c)?;
+                    c
+                } else {
+                    color
+                };
+                out.push(AccountInfo { account, color });
+            }
+            Ok(out)
+        })
+        .await?)
+    }
+
+    pub async fn require(&self, key: &str) -> Result<Account, CommandError> {
+        let k = key.to_owned();
+        with_db(&self.db, move |s| s.account(&k))
             .await?
-            .ok_or_else(|| CommandError::new(ErrorKind::NeedsLogin, "no account configured"))
+            .ok_or_else(|| {
+                CommandError::new(ErrorKind::NeedsLogin, "unknown account; sign in again")
+            })
     }
 
     /// The live sync engine (and through it the JMAP client), if connected.
-    pub fn engine(&self) -> Option<Engine> {
-        self.engine.read().unwrap().clone()
+    pub fn engine(&self, key: &str) -> Option<Engine> {
+        self.engines.read().unwrap().get(key).cloned()
     }
 
-    pub fn engine_or_offline(&self) -> Result<Engine, CommandError> {
-        self.engine().ok_or_else(|| {
+    pub fn engine_or_offline(&self, key: &str) -> Result<Engine, CommandError> {
+        self.engine(key).ok_or_else(|| {
             CommandError::new(ErrorKind::NotConnected, "not connected to the mail server")
         })
     }
 
-    pub fn status(&self) -> ConnStatus {
-        self.status.lock().unwrap().clone()
+    #[cfg(test)]
+    pub fn status(&self, key: &str) -> ConnStatus {
+        self.statuses
+            .lock()
+            .unwrap()
+            .get(key)
+            .cloned()
+            .unwrap_or(ConnStatus::Stopped)
+    }
+
+    pub fn statuses(&self) -> HashMap<String, ConnStatus> {
+        self.statuses.lock().unwrap().clone()
+    }
+
+    pub async fn set_color(&self, key: &str, color: &str) -> Result<(), CommandError> {
+        let hex = color.trim_start_matches('#');
+        if !(hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit())) {
+            return Err(CommandError::new(ErrorKind::InvalidInput, "not a colour"));
+        }
+        let (k, c) = (key.to_owned(), color.to_owned());
+        with_db(&self.db, move |s| s.set_account_color(&k, &c)).await?;
+        self.emit(AppEvent::AccountsChanged);
+        Ok(())
+    }
+
+    pub async fn set_order(&self, keys: Vec<String>) -> Result<(), CommandError> {
+        with_db(&self.db, move |s| s.set_account_order(&keys)).await?;
+        self.emit(AppEvent::AccountsChanged);
+        Ok(())
     }
 
     /// Verify credentials against the server, store account and password, and
@@ -259,13 +350,6 @@ impl AccountService {
                 "enter a password",
             ));
         }
-        if let Some(existing) = self.current().await? {
-            return Err(CommandError::new(
-                ErrorKind::AlreadySignedIn,
-                format!("already signed in as {}; sign out first", existing.key),
-            ));
-        }
-
         let creds = Credentials::Basic {
             username: username.to_owned(),
             password: password.clone(),
@@ -283,6 +367,10 @@ impl AccountService {
             let _ = tokio::task::spawn_blocking(move || secrets.delete(&key)).await;
             return Err(e.into());
         }
+        // Signing in to an existing account (e.g. after its sign-in expired)
+        // replaces its session.
+        self.stop_session(account.key.as_str()).await;
+        self.emit(AppEvent::AccountsChanged);
 
         self.start_session(
             account.clone(),
@@ -307,12 +395,6 @@ impl AccountService {
         open_browser: impl FnOnce(&str) -> Result<(), String>,
     ) -> Result<Account, CommandError> {
         let server = ServerUrl::parse(server)?;
-        if let Some(existing) = self.current().await? {
-            return Err(CommandError::new(
-                ErrorKind::AlreadySignedIn,
-                format!("already signed in as {}; sign out first", existing.key),
-            ));
-        }
         let (provider, scopes) = match provider {
             OAuthProvider::Stalwart => (
                 Provider::Stalwart {
@@ -391,6 +473,8 @@ impl AccountService {
             self.secrets.clone(),
             account.key.clone(),
         )));
+        self.stop_session(account.key.as_str()).await;
+        self.emit(AppEvent::AccountsChanged);
         self.start_session(
             account.clone(),
             auth,
@@ -405,16 +489,18 @@ impl AccountService {
 
     /// Drop the local copy of the mail and sync it again from the server.
     /// Drafts, queued actions and settings are kept.
-    pub async fn reset_cache(&self) -> Result<(), CommandError> {
-        let key = self.require_account().await?.key.as_str().to_owned();
-        self.stop_session().await;
-        with_db(&self.db, move |s| s.clear_cache(&key)).await?;
+    pub async fn reset_cache(&self, key: &str) -> Result<(), CommandError> {
+        let account = self.require(key).await?;
+        self.stop_session(key).await;
+        let k = key.to_owned();
+        with_db(&self.db, move |s| s.clear_cache(&k)).await?;
         self.emit(AppEvent::Synced {
+            account: key.to_owned(),
             mailboxes: true,
             emails: true,
             threads: true,
         });
-        self.start().await.map(|_| ())
+        self.start(&account).await
     }
 
     /// Stop waiting for a browser sign-in.
@@ -424,12 +510,33 @@ impl AccountService {
         }
     }
 
-    /// Start (or keep) the session for the stored account. Returns at once;
+    /// Start (or keep) the sessions of all stored accounts. Returns at once;
     /// connecting and syncing happen in the background (see [`AppEvent`]).
-    pub async fn start(&self) -> Result<Account, CommandError> {
-        let account = self.require_account().await?;
-        if self.session.lock().await.is_some() {
-            return Ok(account);
+    /// An account whose secret is gone gets `AuthFailed` instead.
+    pub async fn start_all(&self) -> Result<Vec<AccountInfo>, CommandError> {
+        let infos = self.account_infos().await?;
+        for info in &infos {
+            if let Err(error) = self.start(&info.account).await {
+                self.set_status(info.account.key.as_str(), ConnStatus::Stopped);
+                self.emit(AppEvent::AuthFailed {
+                    account: info.account.key.as_str().to_owned(),
+                    error,
+                });
+            }
+        }
+        Ok(infos)
+    }
+
+    /// Start (or keep) the session of one account.
+    pub async fn start(&self, account: &Account) -> Result<(), CommandError> {
+        let account = account.clone();
+        if self
+            .sessions
+            .lock()
+            .await
+            .contains_key(account.key.as_str())
+        {
+            return Ok(());
         }
         let (secrets, key) = (self.secrets.clone(), account.key.clone());
         let secret = tokio::task::spawn_blocking(move || secrets.get(&key))
@@ -453,16 +560,16 @@ impl AccountService {
                 account.key.clone(),
             ))),
         };
-        self.start_session(account.clone(), auth, None).await;
-        Ok(account)
+        self.start_session(account, auth, None).await;
+        Ok(())
     }
 
     async fn start_session(&self, account: Account, auth: SessionAuth, first: Option<Connection>) {
-        let mut slot = self.session.lock().await;
-        if slot.is_some() {
+        let mut sessions = self.sessions.lock().await;
+        if sessions.contains_key(account.key.as_str()) {
             return;
         }
-        self.set_status(ConnStatus::Connecting);
+        self.set_status(account.key.as_str(), ConnStatus::Connecting);
 
         let first = Arc::new(StdMutex::new(first));
         let server = account.server.clone();
@@ -488,25 +595,29 @@ impl AccountService {
             }
         };
 
-        let (db, events, engine_slot, status) = (
+        let (db, events, engines, statuses) = (
             self.db.clone(),
             self.events.clone(),
-            self.engine.clone(),
-            self.status.clone(),
+            self.engines.clone(),
+            self.statuses.clone(),
         );
         let key = account.key.as_str().to_owned();
+        let k = key.clone();
         let username = account.username.clone();
         let auth_method = account.auth.clone();
         let wake = Arc::new(tokio::sync::Notify::new());
         let task = tokio::spawn(run_session(
             connect,
             db.clone(),
-            key,
+            key.clone(),
             wake.clone(),
             move |event| {
                 let set_status = |s: ConnStatus| {
-                    *status.lock().unwrap() = s.clone();
-                    events(AppEvent::Status { status: s });
+                    statuses.lock().unwrap().insert(k.clone(), s.clone());
+                    events(AppEvent::Status {
+                        account: k.clone(),
+                        status: s,
+                    });
                 };
                 match event {
                     SessionEvent::Connected(engine) => {
@@ -516,30 +627,37 @@ impl AccountService {
                         if let Ok(store) = db.lock() {
                             let _ = store.upsert_account(&fresh);
                         }
-                        *engine_slot.write().unwrap() = Some(engine);
+                        engines.write().unwrap().insert(k.clone(), engine);
                         set_status(ConnStatus::Online);
                     }
-                    SessionEvent::Synced(report) => emit_report(&events, report),
+                    SessionEvent::Synced(report) => emit_report(&events, &k, report),
                     SessionEvent::Offline { message, retry_in } => {
-                        *engine_slot.write().unwrap() = None;
+                        engines.write().unwrap().remove(&k);
                         set_status(ConnStatus::Offline {
                             message,
                             retry_in_secs: retry_in.as_secs(),
                         });
                     }
                     SessionEvent::AuthFailed(e) => {
-                        *engine_slot.write().unwrap() = None;
+                        engines.write().unwrap().remove(&k);
                         set_status(ConnStatus::Stopped);
                         let mut error: CommandError = e.into();
                         if matches!(auth_method, AuthMethod::OAuth { .. }) {
                             error.message = "your sign-in has expired; please sign in again".into();
                         }
-                        events(AppEvent::AuthFailed { error });
+                        events(AppEvent::AuthFailed {
+                            account: k.clone(),
+                            error,
+                        });
                     }
                 }
             },
         ));
-        *slot = Some(Session { task, wake });
+        sessions.insert(key, Session { task, wake });
+    }
+
+    pub fn event_sink(&self) -> EventSink {
+        self.events.clone()
     }
 
     pub fn emit(&self, event: AppEvent) {
@@ -548,36 +666,50 @@ impl AccountService {
 
     /// Ask the session to deliver queued actions now (or, while offline, to
     /// try reconnecting now) instead of waiting for the next sync.
-    pub async fn kick(&self) {
-        if let Some(session) = self.session.lock().await.as_ref() {
+    pub async fn kick(&self, key: &str) {
+        if let Some(session) = self.sessions.lock().await.get(key) {
             session.wake.notify_one();
         }
     }
 
-    pub async fn pending_count(&self) -> Result<u32, CommandError> {
-        let Some(account) = self.current().await? else {
-            return Ok(0);
-        };
-        let key = account.key.as_str().to_owned();
-        Ok(with_db(&self.db, move |s| s.pending_count(&key)).await?)
+    /// Actions not yet confirmed by the server, per account.
+    pub async fn pending_counts(&self) -> Result<HashMap<String, u32>, CommandError> {
+        Ok(with_db(&self.db, |s| {
+            let mut out = HashMap::new();
+            for account in s.accounts()? {
+                let key = account.key.as_str().to_owned();
+                let n = s.pending_count(&key)?;
+                out.insert(key, n);
+            }
+            Ok(out)
+        })
+        .await?)
     }
 
-    fn set_status(&self, s: ConnStatus) {
-        *self.status.lock().unwrap() = s.clone();
-        (self.events)(AppEvent::Status { status: s });
+    fn set_status(&self, key: &str, s: ConnStatus) {
+        self.statuses
+            .lock()
+            .unwrap()
+            .insert(key.to_owned(), s.clone());
+        (self.events)(AppEvent::Status {
+            account: key.to_owned(),
+            status: s,
+        });
     }
 
-    async fn stop_session(&self) {
+    async fn stop_session(&self, key: &str) {
         // Dropping the session aborts its task.
-        self.session.lock().await.take();
-        *self.engine.write().unwrap() = None;
-        self.set_status(ConnStatus::Stopped);
+        self.sessions.lock().await.remove(key);
+        self.engines.write().unwrap().remove(key);
+        self.set_status(key, ConnStatus::Stopped);
     }
 
-    /// Forget the account: stop the session, delete the secret and all cached data.
-    pub async fn logout(&self) -> Result<(), CommandError> {
-        self.stop_session().await;
-        let Some(account) = self.current().await? else {
+    /// Forget the account: stop its session, delete its secret and all its cached data.
+    pub async fn logout(&self, key: &str) -> Result<(), CommandError> {
+        self.stop_session(key).await;
+        self.statuses.lock().unwrap().remove(key);
+        let k = key.to_owned();
+        let Some(account) = with_db(&self.db, move |s| s.account(&k)).await? else {
             return Ok(());
         };
         if let method @ AuthMethod::OAuth { .. } = &account.auth {
@@ -598,12 +730,13 @@ impl AccountService {
         tokio::task::spawn_blocking(move || secrets.delete(&key)).await??;
         let key = account.key.as_str().to_owned();
         with_db(&self.db, move |s| s.remove_account(&key)).await?;
+        self.emit(AppEvent::AccountsChanged);
         Ok(())
     }
 
     #[cfg(test)]
-    pub async fn has_session(&self) -> bool {
-        self.session.lock().await.is_some()
+    pub async fn has_session(&self, key: &str) -> bool {
+        self.sessions.lock().await.contains_key(key)
     }
 }
 

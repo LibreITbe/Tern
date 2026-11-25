@@ -179,8 +179,12 @@ pub fn plan(
 }
 
 /// Apply the action locally (queued for the server) and start delivering it.
-pub async fn perform(svc: &AccountService, action: Action) -> Result<(), CommandError> {
-    let key = svc.require_account().await?.key.as_str().to_owned();
+pub async fn perform(
+    svc: &AccountService,
+    account: &str,
+    action: Action,
+) -> Result<(), CommandError> {
+    let key = svc.require(account).await?.key.as_str().to_owned();
     let queued = with_db(svc.db(), move |s| {
         let (threads, mailbox) = action.scope();
         let in_thread = s.emails_for_threads(&key, threads, None)?;
@@ -194,11 +198,12 @@ pub async fn perform(svc: &AccountService, action: Action) -> Result<(), Command
     .await?;
     if queued {
         svc.emit(AppEvent::Synced {
+            account: account.to_owned(),
             mailboxes: true,
             emails: true,
             threads: false,
         });
-        svc.kick().await;
+        svc.kick(account).await;
     }
     Ok(())
 }

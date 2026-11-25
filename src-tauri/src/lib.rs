@@ -9,6 +9,7 @@ mod mail;
 mod remote;
 mod search;
 mod settings;
+mod unified;
 
 use std::sync::{Arc, Mutex};
 
@@ -23,7 +24,9 @@ use tern_core::{
 use tern_store::{AccountsFile, Store};
 use tern_sync::with_db;
 
-use crate::accounts::{AccountService, AppEvent, ConnStatus};
+use std::collections::HashMap;
+
+use crate::accounts::{AccountInfo, AccountService, AppEvent, ConnStatus};
 use crate::error::{CommandError, ErrorKind};
 
 type CmdResult<T> = Result<T, CommandError>;
@@ -44,10 +47,24 @@ fn app_info() -> AppInfo {
     }
 }
 
-/// The configured account, without connecting.
+/// All accounts in sidebar order, with colours, without connecting.
 #[tauri::command]
-async fn get_account(svc: State<'_, AccountService>) -> CmdResult<Option<Account>> {
-    svc.current().await
+async fn list_accounts(svc: State<'_, AccountService>) -> CmdResult<Vec<AccountInfo>> {
+    svc.account_infos().await
+}
+
+#[tauri::command]
+async fn set_account_color(
+    svc: State<'_, AccountService>,
+    account: String,
+    color: String,
+) -> CmdResult<()> {
+    svc.set_color(&account, &color).await
+}
+
+#[tauri::command]
+async fn set_account_order(svc: State<'_, AccountService>, accounts: Vec<String>) -> CmdResult<()> {
+    svc.set_order(accounts).await
 }
 
 /// Sign in with username + (app) password. The password goes straight into a
@@ -82,27 +99,32 @@ fn cancel_login(svc: State<'_, AccountService>) {
     svc.cancel_login();
 }
 
-/// Start the background session (sync + push) for the stored account.
+/// Start the background sessions (sync + push) of all accounts.
 /// Returns at once; progress arrives as `tern-event`s.
 #[tauri::command]
-async fn start_account(svc: State<'_, AccountService>) -> CmdResult<Account> {
-    svc.start().await
+async fn start_accounts(svc: State<'_, AccountService>) -> CmdResult<Vec<AccountInfo>> {
+    svc.start_all().await
 }
 
+/// Connection state per account key.
 #[tauri::command]
-fn connection_status(svc: State<'_, AccountService>) -> ConnStatus {
-    svc.status()
+fn connection_statuses(svc: State<'_, AccountService>) -> HashMap<String, ConnStatus> {
+    svc.statuses()
 }
 
+/// Remove an account from this device.
 #[tauri::command]
-async fn logout(svc: State<'_, AccountService>) -> CmdResult<()> {
-    svc.logout().await
+async fn logout(svc: State<'_, AccountService>, account: String) -> CmdResult<()> {
+    svc.logout(&account).await
 }
 
 /// Mailboxes from the local cache.
 #[tauri::command]
-async fn list_mailboxes(svc: State<'_, AccountService>) -> CmdResult<Vec<Mailbox>> {
-    let key = svc.require_account().await?.key.as_str().to_owned();
+async fn list_mailboxes(
+    svc: State<'_, AccountService>,
+    account: String,
+) -> CmdResult<Vec<Mailbox>> {
+    let key = svc.require(&account).await?.key.as_str().to_owned();
     Ok(with_db(svc.db(), move |s| s.mailboxes(&key)).await?)
 }
 
@@ -110,32 +132,65 @@ async fn list_mailboxes(svc: State<'_, AccountService>) -> CmdResult<Vec<Mailbox
 #[tauri::command]
 async fn list_threads(
     svc: State<'_, AccountService>,
+    account: String,
     mailbox_id: String,
     position: u32,
     limit: u32,
 ) -> CmdResult<ThreadPage> {
-    mail::list_threads(&svc, &mailbox_id, position, limit.clamp(1, 200)).await
+    mail::list_threads(&svc, &account, &mailbox_id, position, limit.clamp(1, 200)).await
+}
+
+/// One page of "All inboxes", "Unread" or "Flagged" across all accounts.
+#[tauri::command]
+async fn list_unified(
+    svc: State<'_, AccountService>,
+    view: tern_store::UnifiedView,
+    position: u32,
+    limit: u32,
+) -> CmdResult<unified::UnifiedPage> {
+    unified::list(&svc, view, position, limit.clamp(1, 200)).await
+}
+
+/// Search all accounts, merged by date.
+#[tauri::command]
+async fn search_all(
+    svc: State<'_, AccountService>,
+    query: String,
+    position: u32,
+    limit: u32,
+) -> CmdResult<unified::UnifiedPage> {
+    unified::search_all(&svc, &query, position, limit.clamp(1, 200)).await
 }
 
 /// All emails of a thread, oldest first, sanitized and ready to display.
 #[tauri::command]
 async fn get_thread(
     svc: State<'_, AccountService>,
+    account: String,
     thread_id: String,
 ) -> CmdResult<Vec<EmailView>> {
-    mail::load_thread(&svc, &thread_id).await
+    mail::load_thread(&svc, &account, &thread_id).await
 }
 
 /// Search mail: server when online (cached for later), local index offline.
 #[tauri::command]
 async fn search_mail(
     svc: State<'_, AccountService>,
+    account: String,
     query: String,
     mailbox_id: Option<String>,
     position: u32,
     limit: u32,
 ) -> CmdResult<search::SearchResult> {
-    search::search(&svc, &query, mailbox_id, position, limit.clamp(1, 200)).await
+    search::search(
+        &svc,
+        &account,
+        &query,
+        mailbox_id,
+        position,
+        limit.clamp(1, 200),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -155,103 +210,144 @@ async fn save_settings(
 #[tauri::command]
 async fn set_signature(
     svc: State<'_, AccountService>,
+    account: String,
     identity_id: String,
     html: String,
 ) -> CmdResult<()> {
-    settings::set_signature(&svc, &identity_id, &html).await
+    settings::set_signature(&svc, &account, &identity_id, &html).await
 }
 
 #[tauri::command]
-async fn allowed_senders(svc: State<'_, AccountService>) -> CmdResult<Vec<String>> {
-    settings::allowed_senders(&svc).await
+async fn allowed_senders(
+    svc: State<'_, AccountService>,
+    account: String,
+) -> CmdResult<Vec<String>> {
+    settings::allowed_senders(&svc, &account).await
 }
 
 #[tauri::command]
-async fn remove_allowed_sender(svc: State<'_, AccountService>, sender: String) -> CmdResult<()> {
-    settings::remove_allowed_sender(&svc, &sender).await
+async fn remove_allowed_sender(
+    svc: State<'_, AccountService>,
+    account: String,
+    sender: String,
+) -> CmdResult<()> {
+    settings::remove_allowed_sender(&svc, &account, &sender).await
 }
 
 /// Throw away the local copy of the mail and sync it again.
 #[tauri::command]
-async fn reset_cache(svc: State<'_, AccountService>) -> CmdResult<()> {
-    svc.reset_cache().await
+async fn reset_cache(svc: State<'_, AccountService>, account: String) -> CmdResult<()> {
+    svc.reset_cache(&account).await
 }
 
 /// Allow remote images for one message, or (with `sender`) for everything from that sender.
 #[tauri::command]
 async fn allow_remote_content(
     svc: State<'_, AccountService>,
+    account: String,
     email_id: String,
     sender: Option<String>,
 ) -> CmdResult<()> {
-    mail::allow_remote(&svc, &email_id, sender.as_deref()).await
+    mail::allow_remote(&svc, &account, &email_id, sender.as_deref()).await
 }
 
 /// Mark read/unread, flag, move, archive or delete threads. Applied to the
 /// cache at once and queued for the server (works offline).
 #[tauri::command]
-async fn email_action(svc: State<'_, AccountService>, action: actions::Action) -> CmdResult<()> {
-    actions::perform(&svc, action).await
+async fn email_action(
+    svc: State<'_, AccountService>,
+    account: String,
+    action: actions::Action,
+) -> CmdResult<()> {
+    actions::perform(&svc, &account, action).await
 }
 
 /// Number of actions not yet confirmed by the server.
 #[tauri::command]
-async fn pending_actions(svc: State<'_, AccountService>) -> CmdResult<u32> {
-    svc.pending_count().await
+async fn pending_actions(svc: State<'_, AccountService>) -> CmdResult<HashMap<String, u32>> {
+    svc.pending_counts().await
 }
 
 // --- writing mail ---------------------------------------------------------------
 
 #[tauri::command]
-async fn list_identities(svc: State<'_, AccountService>) -> CmdResult<Vec<Identity>> {
-    compose::identities(&svc).await
+async fn list_identities(
+    svc: State<'_, AccountService>,
+    account: String,
+) -> CmdResult<Vec<Identity>> {
+    compose::identities(&svc, &account).await
 }
 
 /// Start a draft: blank, or a reply/reply-all/forward of `email_id`.
 #[tauri::command]
 async fn new_draft(
     svc: State<'_, AccountService>,
+    account: String,
     kind: Option<ComposeKind>,
     email_id: Option<String>,
     thread_id: Option<String>,
 ) -> CmdResult<compose::NewDraft> {
-    compose::new_draft(&svc, kind, email_id, thread_id).await
+    compose::new_draft(&svc, &account, kind, email_id, thread_id).await
 }
 
 /// Save locally (sanitized); synced to the server's Drafts in the background.
 #[tauri::command]
-async fn save_draft(svc: State<'_, AccountService>, draft: Draft) -> CmdResult<Draft> {
-    compose::save_draft(&svc, draft).await
+async fn save_draft(
+    svc: State<'_, AccountService>,
+    account: String,
+    draft: Draft,
+) -> CmdResult<Draft> {
+    compose::save_draft(&svc, &account, draft).await
+}
+
+/// The sending address changed to another account: move the draft there.
+#[tauri::command]
+async fn move_draft(
+    svc: State<'_, AccountService>,
+    from: String,
+    to: String,
+    draft: Draft,
+) -> CmdResult<Draft> {
+    compose::move_draft(&svc, &from, &to, draft).await
 }
 
 #[tauri::command]
-async fn list_drafts(svc: State<'_, AccountService>) -> CmdResult<Vec<Draft>> {
-    compose::list_drafts(&svc).await
+async fn list_drafts(svc: State<'_, AccountService>, account: String) -> CmdResult<Vec<Draft>> {
+    compose::list_drafts(&svc, &account).await
 }
 
 #[tauri::command]
-async fn get_draft(svc: State<'_, AccountService>, id: String) -> CmdResult<Option<Draft>> {
-    compose::get_draft(&svc, &id).await
+async fn get_draft(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<Option<Draft>> {
+    compose::get_draft(&svc, &account, &id).await
 }
 
 #[tauri::command]
-async fn discard_draft(svc: State<'_, AccountService>, id: String) -> CmdResult<()> {
-    compose::discard_draft(&svc, &id).await
+async fn discard_draft(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<()> {
+    compose::discard_draft(&svc, &account, &id).await
 }
 
 /// Send now (online only); the draft is removed on success.
 #[tauri::command]
-async fn send_draft(svc: State<'_, AccountService>, id: String) -> CmdResult<()> {
-    compose::send_draft(&svc, &id).await
+async fn send_draft(svc: State<'_, AccountService>, account: String, id: String) -> CmdResult<()> {
+    compose::send_draft(&svc, &account, &id).await
 }
 
 #[tauri::command]
 async fn edit_server_draft(
     svc: State<'_, AccountService>,
+    account: String,
     email_id: String,
     thread_id: String,
 ) -> CmdResult<Draft> {
-    compose::edit_server_draft(&svc, &email_id, &thread_id).await
+    compose::edit_server_draft(&svc, &account, &email_id, &thread_id).await
 }
 
 /// File dialog in Rust; the bytes are stored with the draft.
@@ -259,18 +355,20 @@ async fn edit_server_draft(
 async fn add_attachments(
     app: AppHandle,
     svc: State<'_, AccountService>,
+    account: String,
     draft_id: String,
 ) -> CmdResult<Vec<DraftAttachment>> {
-    compose::add_attachments(app, &svc, &draft_id).await
+    compose::add_attachments(app, &svc, &account, &draft_id).await
 }
 
 #[tauri::command]
 async fn remove_attachment(
     svc: State<'_, AccountService>,
+    account: String,
     draft_id: String,
     attachment_id: String,
 ) -> CmdResult<()> {
-    compose::remove_attachment(&svc, &draft_id, &attachment_id).await
+    compose::remove_attachment(&svc, &account, &draft_id, &attachment_id).await
 }
 
 /// Image picker for the body; returns a `data:` URL (or null if cancelled).
@@ -289,11 +387,12 @@ fn image_data_url(data: Vec<u8>) -> CmdResult<String> {
 #[tauri::command]
 async fn add_attachment_bytes(
     svc: State<'_, AccountService>,
+    account: String,
     draft_id: String,
     name: String,
     data: Vec<u8>,
 ) -> CmdResult<DraftAttachment> {
-    compose::add_attachment_bytes(&svc, &draft_id, &name, data).await
+    compose::add_attachment_bytes(&svc, &account, &draft_id, &name, data).await
 }
 
 /// Parse a recipient field ("Name <a@b>, c@d").
@@ -321,10 +420,11 @@ fn clean_paste(html: String) -> String {
 async fn save_attachment(
     app: AppHandle,
     svc: State<'_, AccountService>,
+    account: String,
     blob_id: String,
     name: Option<String>,
 ) -> CmdResult<Option<String>> {
-    let engine = svc.engine_or_offline()?;
+    let engine = svc.engine_or_offline(&account)?;
     let file_name = mail::safe_file_name(name.as_deref());
     let dialog_app = app.clone();
     let Some(target) = tokio::task::spawn_blocking(move || {
@@ -410,12 +510,14 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
-            get_account,
+            list_accounts,
+            set_account_color,
+            set_account_order,
             login_basic,
             login_oauth,
             cancel_login,
-            start_account,
-            connection_status,
+            start_accounts,
+            connection_statuses,
             logout,
             list_mailboxes,
             list_threads,
@@ -424,6 +526,8 @@ pub fn run() {
             email_action,
             pending_actions,
             search_mail,
+            list_unified,
+            search_all,
             get_settings,
             save_settings,
             set_signature,
@@ -434,6 +538,7 @@ pub fn run() {
             list_identities,
             new_draft,
             save_draft,
+            move_draft,
             list_drafts,
             get_draft,
             discard_draft,
