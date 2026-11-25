@@ -98,7 +98,7 @@ pub async fn save(
         if !v.is_empty() && tern_core::parse_addresses(v).map(|a| a.len()).ok() != Some(1) {
             return Err(CommandError::new(
                 ErrorKind::InvalidInput,
-                format!("“{v}” isn't an email address"),
+                format!("not a valid email address: {v}"),
             ));
         }
     }

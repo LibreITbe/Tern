@@ -18,6 +18,9 @@ fi
 step "Frontend: svelte-check"
 npm --prefix ui run check
 
+step "Frontend: translations"
+(cd ui && node scripts/check-i18n.mjs)
+
 step "Frontend: build"
 npm --prefix ui run build
 

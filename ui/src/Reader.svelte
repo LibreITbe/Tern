@@ -39,10 +39,17 @@
   import { prefs } from "./settings.svelte";
   import Icon from "./Icon.svelte";
   import WhenMenu from "./WhenMenu.svelte";
-  import { flattenMailboxes } from "./mailboxTree";
+  import { flattenMailboxes, mailboxName } from "./mailboxTree";
   import { accounts } from "./accounts.svelte";
   import { lookUp, people } from "./people.svelte";
   import FolderPicker from "./FolderPicker.svelte";
+  import { dateFormat, t, tn } from "./i18n.svelte";
+
+  /** A translated sentence split around one placeholder (shown emphasized between the parts). */
+  function around(text: string, placeholder: string): [string, string] {
+    const i = text.indexOf(placeholder);
+    return i < 0 ? [text, ""] : [text.slice(0, i), text.slice(i + placeholder.length)];
+  }
 
   let {
     account,
@@ -84,8 +91,8 @@
     const id = open?.id;
     if (!inScheduled || !id) return;
     scheduledSend(account, id)
-      .then((t) => {
-        if (open?.id === id) sendAt = t;
+      .then((when) => {
+        if (open?.id === id) sendAt = when;
       })
       .catch(() => {});
   });
@@ -142,7 +149,7 @@
     notice = null;
     try {
       const used = await saveAttachmentToFiles(account, a.blobId, a.name, a.mimeType, parent);
-      notice = `Saved to Files as ${used}.`;
+      notice = t("Saved to Files as {name}.", { name: used });
     } catch (e) {
       notice = toCommandError(e).message;
     }
@@ -175,7 +182,12 @@
     try {
       await answerInvitation(account, inviteBlob, status);
       invite = { ...invite, myStatus: status };
-      notice = status === "accepted" ? "You're going. The organizer was told." : status === "declined" ? "You declined. The organizer was told." : "Answered maybe. The organizer was told.";
+      notice =
+        status === "accepted"
+          ? t("You're going. The organizer was told.")
+          : status === "declined"
+            ? t("You declined. The organizer was told.")
+            : t("Answered maybe. The organizer was told.");
     } catch (e) {
       notice = toCommandError(e).message;
     } finally {
@@ -186,9 +198,9 @@
   const inviteWhen = (i: Invitation) => {
     const s = new Date(i.startUtc * 1000);
     const e = new Date(i.endUtc * 1000);
-    const day = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
-    const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-    return i.allDay ? `${day.format(s)} · all day` : `${day.format(s)} · ${time.format(s)} – ${time.format(e)}`;
+    const day = dateFormat({ weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const time = dateFormat({ hour: "numeric", minute: "2-digit" });
+    return i.allDay ? t("{day} · all day", { day: day.format(s) }) : `${day.format(s)} · ${time.format(s)} – ${time.format(e)}`;
   };
 
   // Read receipts: asked for (answer per settings), or one that came back.
@@ -223,7 +235,7 @@
     try {
       await answerReceipt(account, open.id, send);
       receiptAsked = null;
-      if (send) notice = "Read receipt sent.";
+      if (send) notice = t("Read receipt sent.");
     } catch (e) {
       notice = toCommandError(e).message;
     } finally {
@@ -259,7 +271,7 @@
       await addToContacts(contactAccount.key, sender.name, sender.email);
       delete people.byEmail[senderKey];
       lookUp([senderKey]);
-      notice = `${sender.name ?? sender.email} was added to your contacts.`;
+      notice = t("{name} was added to your contacts.", { name: sender.name ?? sender.email });
     } catch (e) {
       notice = toCommandError(e).message;
     }
@@ -268,6 +280,16 @@
   /** The message shown expanded (keyboard reply/forward act on it). */
   export function openEmailId(): string | null {
     return open?.id ?? null;
+  }
+
+  /** "to …, cc …" under the sender. */
+  function recipientsLine(e: EmailView): string {
+    const to = addressList(e.to);
+    const cc = addressList(e.cc);
+    if (e.to.length && e.cc.length) return t("to {to}, cc {cc}", { to, cc });
+    if (e.to.length) return t("to {to}", { to });
+    if (e.cc.length) return t("cc {cc}", { cc });
+    return "";
   }
 
   async function allowRemote(e: EmailView, sender: string | null) {
@@ -284,7 +306,7 @@
     notice = null;
     try {
       const path = await saveAttachment(account, a.blobId, a.name);
-      if (path) notice = `Saved to ${path}`;
+      if (path) notice = t("Saved to {path}", { path });
     } catch (e) {
       notice = toCommandError(e).message;
     }
@@ -302,8 +324,8 @@
 
 {#if snoozing}
   <WhenMenu
-    title="Snooze until"
-    pickLabel="Snooze"
+    title={t("Snooze until")}
+    pickLabel={t("Snooze")}
     onPick={(until) => {
       snoozing = false;
       onAction({ kind: "snooze", until });
@@ -313,76 +335,76 @@
 {/if}
 
 <article class="reader">
-  <div class="toolbar" role="toolbar" aria-label="Conversation actions">
+  <div class="toolbar" role="toolbar" aria-label={t("Conversation actions")}>
     {#if inDrafts && open}
       <button class="small" onclick={() => onAction({ kind: "editDraft", emailId: open!.id })}>
-        <Icon name="drafts" size={16} />Edit draft
+        <Icon name="drafts" size={16} />{t("Edit draft")}
       </button>
     {/if}
     {#if !inScheduled && !inDrafts && !shared}
-      <button class="ghost" title="Snooze (b)" aria-label="Snooze" onclick={() => (snoozing = true)}>
+      <button class="ghost" title={t("Snooze (b)")} aria-label={t("Snooze")} onclick={() => (snoozing = true)}>
         <Icon name="snooze" />
       </button>
     {/if}
     {#if inSnoozed && inboxId}
       <button class="small secondary" onclick={() => onAction({ kind: "move", to: inboxId! })}>
-        <Icon name="inbox" size={16} />Back to Inbox
+        <Icon name="inbox" size={16} />{t("Back to Inbox")}
       </button>
     {/if}
     {#if inScheduled}
       <!-- Moving it wouldn't stop it from going out: "Cancel sending" does. -->
     {:else}
     {#if !inArchive && !shared}
-      <button class="ghost" title="Archive (e)" aria-label="Archive" onclick={() => onAction({ kind: "archive" })}>
+      <button class="ghost" title={t("Archive (e)")} aria-label={t("Archive")} onclick={() => onAction({ kind: "archive" })}>
         <Icon name="archive" />
       </button>
     {/if}
     {#if inTrash}
       {#if confirmDelete}
-        <button class="danger small" onclick={() => onAction({ kind: "delete" })}>Delete forever?</button>
-        <button class="secondary small" onclick={() => (confirmDelete = false)}>Cancel</button>
+        <button class="danger small" onclick={() => onAction({ kind: "delete" })}>{t("Delete forever?")}</button>
+        <button class="secondary small" onclick={() => (confirmDelete = false)}>{t("Cancel")}</button>
       {:else}
-        <button class="ghost" title="Delete forever" aria-label="Delete forever" onclick={() => (confirmDelete = true)}>
+        <button class="ghost" title={t("Delete forever")} aria-label={t("Delete forever")} onclick={() => (confirmDelete = true)}>
           <Icon name="trash" />
         </button>
       {/if}
     {:else}
-      <button class="ghost" title="Delete (#)" aria-label="Delete" onclick={() => onAction({ kind: "delete" })}>
+      <button class="ghost" title={t("Delete (#)")} aria-label={t("Delete")} onclick={() => onAction({ kind: "delete" })}>
         <Icon name="trash" />
       </button>
     {/if}
-    <label class="move ghost-like" title="Move to folder">
+    <label class="move ghost-like" title={t("Move to folder")}>
       <Icon name="move" />
-      <select aria-label="Move to folder" onchange={onMove}>
-        <option value="">Move to…</option>
+      <select aria-label={t("Move to folder")} onchange={onMove}>
+        <option value="">{t("Move to…")}</option>
         {#each moveTargets as { mailbox: m, depth } (m.id)}
-          <option value={m.id}>{"\u00a0\u00a0".repeat(depth)}{m.name}</option>
+          <option value={m.id}>{"\u00a0\u00a0".repeat(depth)}{mailboxName(m)}</option>
         {/each}
       </select>
     </label>
     {/if}
     <span class="sep"></span>
     {#if anyUnread}
-      <button class="ghost" title="Mark read" aria-label="Mark read" onclick={() => onAction({ kind: "read" })}>
+      <button class="ghost" title={t("Mark read")} aria-label={t("Mark read")} onclick={() => onAction({ kind: "read" })}>
         <Icon name="check" />
       </button>
     {:else}
-      <button class="ghost" title="Mark unread (u)" aria-label="Mark unread" onclick={() => onAction({ kind: "unread" })}>
+      <button class="ghost" title={t("Mark unread (u)")} aria-label={t("Mark unread")} onclick={() => onAction({ kind: "unread" })}>
         <Icon name="mail" />
       </button>
     {/if}
     <button
       class="ghost"
       class:flagged
-      title={flagged ? "Unflag (s)" : "Flag (s)"}
-      aria-label={flagged ? "Unflag" : "Flag"}
+      title={flagged ? t("Unflag (s)") : t("Flag (s)")}
+      aria-label={flagged ? t("Unflag") : t("Flag")}
       aria-pressed={flagged}
       onclick={() => onAction({ kind: "flag", flagged: !flagged })}><Icon name="star" filled={flagged} /></button
     >
   </div>
 
   <div class="scroll">
-    <h2>{emails[0]?.subject || "(no subject)"}</h2>
+    <h2>{emails[0]?.subject || t("(no subject)")}</h2>
 
     {#if before.length}
       <div class="others">
@@ -391,36 +413,36 @@
     {/if}
 
     {#if open}
-      <section class="message" aria-label="Message from {open.from.map(displayName).join(', ')}">
+      <section class="message" aria-label={t("Message from {name}", { name: open.from.map(displayName).join(", ") })}>
         <header>
           <Avatar address={open.from[0]} size={40} />
           <div class="meta">
             <div class="from">
-              <strong>{open.from[0] ? displayName(open.from[0]) : "(no sender)"}</strong>
+              <strong>{open.from[0] ? displayName(open.from[0]) : t("(no sender)")}</strong>
               {#if open.from[0]?.name}<span class="addr">{open.from[0].email}</span>{/if}
               {#if open.senderCheck}
                 {@const c = open.senderCheck}
                 <button
                   class="ghost check {c.verdict}"
                   aria-expanded={showCheck}
-                  aria-label={CHECK_LABEL[c.verdict]}
-                  title={CHECK_LABEL[c.verdict]}
+                  aria-label={t(CHECK_LABEL[c.verdict])}
+                  title={t(CHECK_LABEL[c.verdict])}
                   onclick={() => (showCheck = !showCheck)}
                 >
                   <Icon name={c.verdict === "verified" ? "shieldCheck" : c.verdict === "failed" ? "shieldAlert" : "shield"} size={15} />
-                  {#if c.verdict === "verified"}<span>Verified</span>{/if}
+                  {#if c.verdict === "verified"}<span>{t("Verified")}</span>{/if}
                 </button>
               {/if}
               {#if senderContact === null && contactAccount}
-                <button class="ghost add-contact" title="Add to contacts" aria-label="Add {open.from[0]?.name ?? open.from[0]?.email} to contacts" onclick={addSender}>
+                <button class="ghost add-contact" title={t("Add to contacts")} aria-label={t("Add {name} to contacts", { name: open.from[0]?.name ?? open.from[0]?.email ?? "" })} onclick={addSender}>
                   <Icon name="userPlus" size={15} />
                 </button>
               {:else if senderContact}
-                <span class="in-contacts" title="In your contacts as {senderContact.name}"><Icon name="contacts" size={14} /></span>
+                <span class="in-contacts" title={t("In your contacts as {name}", { name: senderContact.name })}><Icon name="contacts" size={14} /></span>
               {/if}
             </div>
             <div class="recipients">
-              {#if open.to.length}to {addressList(open.to)}{/if}{#if open.cc.length}, cc {addressList(open.cc)}{/if}
+              {recipientsLine(open)}
             </div>
           </div>
           <time title={longDate(open.sentAt ?? open.receivedAt)}>{longDate(open.sentAt ?? open.receivedAt)}</time>
@@ -429,16 +451,16 @@
         {#if receiptAsked === open.id && open.receiptRequested}
           <div class="banner" role="status">
             <Icon name="check" size={18} />
-            <span>{displayName(open.from[0] ?? open.receiptRequested)} asked to be told when you've read this.</span>
-            <button class="small" disabled={receiptBusy} onclick={() => answerAsked(true)}>Send receipt</button>
-            <button class="small secondary" disabled={receiptBusy} onclick={() => answerAsked(false)}>Don't send</button>
+            <span>{t("{name} asked to be told when you've read this.", { name: displayName(open.from[0] ?? open.receiptRequested) })}</span>
+            <button class="small" disabled={receiptBusy} onclick={() => answerAsked(true)}>{t("Send receipt")}</button>
+            <button class="small secondary" disabled={receiptBusy} onclick={() => answerAsked(false)}>{t("Don't send")}</button>
           </div>
         {/if}
         {#if receipt}
           <div class="invite" role="status">
             <Icon name="check" size={22} />
             <div class="inv-text">
-              <strong>{receipt.kind === "displayed" ? `${receipt.reader} opened your message` : `${receipt.reader}: ${receipt.kind}`}</strong>
+              <strong>{receipt.kind === "displayed" ? t("{name} opened your message", { name: receipt.reader }) : `${receipt.reader}: ${receipt.kind}`}</strong>
               {#if receipt.subject}<span class="muted-small">{receipt.subject.replace(/^Read:\s*/i, "")}</span>{/if}
             </div>
           </div>
@@ -447,77 +469,85 @@
           <div class="banner" role="status">
             <Icon name="clock" size={18} />
             <span>
-              {#if sendAt}Will be sent {new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" }).format(new Date(sendAt * 1000))}.
-              {:else}Scheduled to be sent.{/if}
+              {#if sendAt}{t("Will be sent {when}.", { when: dateFormat({ dateStyle: "full", timeStyle: "short" }).format(new Date(sendAt * 1000)) })}
+              {:else}{t("Scheduled to be sent.")}{/if}
             </span>
-            <button class="small secondary" onclick={() => onAction({ kind: "cancelScheduled", emailId: open!.id })}>Cancel sending</button>
+            <button class="small secondary" onclick={() => onAction({ kind: "cancelScheduled", emailId: open!.id })}>{t("Cancel sending")}</button>
           </div>
         {/if}
         {#if open.senderCheck?.verdict === "failed" && !showCheck}
+        {@const [b1, b2] = around(t("Be careful: this message says it's from {domain}, but that domain didn't confirm it. It may be forged; don't trust its links or requests."), "{domain}")}
           <div class="banner danger" role="alert">
             <Icon name="shieldAlert" size={18} />
-            <span>
-              Be careful: this message says it's from <strong>{open.senderCheck.fromDomain ?? "this sender"}</strong>, but that
-              domain didn't confirm it. It may be forged; don't trust its links or requests.
-            </span>
-            <button class="ghost small" onclick={() => (showCheck = true)}>Details</button>
+            <span>{b1}<strong>{open.senderCheck.fromDomain ?? t("this sender")}</strong>{b2}</span>
+            <button class="ghost small" onclick={() => (showCheck = true)}>{t("Details")}</button>
           </div>
         {/if}
         {#if showCheck && open.senderCheck}
           {@const c = open.senderCheck}
-          <div class="checks" role="region" aria-label="Sender checks">
+          <div class="checks" role="region" aria-label={t("Sender checks")}>
             <p>
-              {#if c.verdict === "verified"}<strong>{c.fromDomain}</strong> confirmed that it sent this message.
-              {:else if c.verdict === "failed"}<strong>{c.fromDomain}</strong> did not confirm this message: it may be forged.
-              {:else}Nothing confirms that <strong>{c.fromDomain ?? "the sender"}</strong> sent this message. Many legitimate senders look like this, but be careful with requests for money or passwords.{/if}
+              {#if c.verdict === "verified"}
+                {@const [p1, p2] = around(t("{domain} confirmed that it sent this message."), "{domain}")}
+                {p1}<strong>{c.fromDomain}</strong>{p2}
+              {:else if c.verdict === "failed"}
+                {@const [p1, p2] = around(t("{domain} did not confirm this message: it may be forged."), "{domain}")}
+                {p1}<strong>{c.fromDomain}</strong>{p2}
+              {:else}
+                {@const [p1, p2] = around(t("Nothing confirms that {domain} sent this message. Many legitimate senders look like this, but be careful with requests for money or passwords."), "{domain}")}
+                {p1}<strong>{c.fromDomain ?? t("the sender")}</strong>{p2}
+              {/if}
             </p>
             <dl>
               {#each [["DMARC", c.dmarc, "the domain's policy for its From address"], ["DKIM", c.dkim, "a cryptographic signature"], ["SPF", c.spf, "the sending server is allowed"]] as [name, r, what] (name)}
                 {@const res = r as CheckResult | null}
                 <dt>{name}</dt>
                 <dd class={res?.result === "pass" ? "ok" : res && ["fail", "softfail", "permerror"].includes(res.result) ? "bad" : ""}>
-                  {res ? RESULT_LABEL[res.result] ?? res.result : "not checked"}{res?.domain ? ` · ${res.domain}` : ""}
-                  <small>{what}</small>
+                  {res ? (RESULT_LABEL[res.result] ? t(RESULT_LABEL[res.result]) : res.result) : t("not checked")}{res?.domain ? ` · ${res.domain}` : ""}
+                  <small>{t(what as string)}</small>
                 </dd>
               {/each}
             </dl>
-            <small class="muted-small">As checked by your mail server on arrival.</small>
+            <small class="muted-small">{t("As checked by your mail server on arrival.")}</small>
           </div>
         {/if}
         {#if open.remoteBlocked > 0 && !open.remoteAllowed}
           {@const sender = open.from[0]?.email ?? null}
           <div class="banner" role="status">
             <span>
-              {open.remoteBlocked} remote {open.remoteBlocked === 1 ? "image was" : "images were"} blocked
-              to protect your privacy.
+              {tn(
+                "{n} remote image was blocked to protect your privacy.",
+                "{n} remote images were blocked to protect your privacy.",
+                open.remoteBlocked,
+              )}
             </span>
-            <button class="secondary small" onclick={() => allowRemote(open!, null)}>Load images</button>
+            <button class="secondary small" onclick={() => allowRemote(open!, null)}>{t("Load images")}</button>
             {#if sender}
               <button class="secondary small" onclick={() => allowRemote(open!, sender)}>
-                Always from {sender}
+                {t("Always from {sender}", { sender })}
               </button>
             {/if}
           </div>
         {/if}
         {#if invite}
-          <div class="invite" role="region" aria-label="Invitation">
+          <div class="invite" role="region" aria-label={t("Invitation")}>
             <Icon name="calendar" size={22} />
             <div class="inv-text">
-              <strong>{invite.method === "cancel" ? "Cancelled: " : ""}{invite.title || "(no title)"}</strong>
+              <strong>{invite.method === "cancel" ? t("Cancelled: {title}", { title: invite.title || t("(no title)") }) : invite.title || t("(no title)")}</strong>
               <span>{inviteWhen(invite)}{invite.location ? ` · ${invite.location}` : ""}</span>
-              {#if invite.method === "reply"}<span class="muted-small">An answer to your invitation (your calendar is updated).</span>
-              {:else if invite.method === "cancel"}<span class="muted-small">The organizer cancelled this event.</span>
-              {:else if invite.organizer}<span class="muted-small">From {invite.organizer}</span>{/if}
+              {#if invite.method === "reply"}<span class="muted-small">{t("An answer to your invitation (your calendar is updated).")}</span>
+              {:else if invite.method === "cancel"}<span class="muted-small">{t("The organizer cancelled this event.")}</span>
+              {:else if invite.organizer}<span class="muted-small">{t("From {name}", { name: invite.organizer })}</span>{/if}
             </div>
             {#if invite.invited && invite.method === "request"}
-              <div class="inv-actions" role="group" aria-label="Going?">
+              <div class="inv-actions" role="group" aria-label={t("Going?")}>
                 {#each [["accepted", "Yes"], ["tentative", "Maybe"], ["declined", "No"]] as [s, l] (s)}
                   <button
                     class="small"
                     class:secondary={invite.myStatus !== s}
                     aria-pressed={invite.myStatus === s}
                     disabled={answering}
-                    onclick={() => answer(s as ParticipationStatus)}>{l}</button
+                    onclick={() => answer(s as ParticipationStatus)}>{t(l)}</button
                   >
                 {/each}
               </div>
@@ -525,28 +555,28 @@
           </div>
         {/if}
         {#if open.truncated}
-          <p class="banner" role="status">This message is very large and was shortened.</p>
+          <p class="banner" role="status">{t("This message is very large and was shortened.")}</p>
         {/if}
 
         <!-- No allow-scripts and no allow-same-origin: mail can't run code or reach the app.
              allow-popups only lets link clicks reach Rust, which opens them in the browser. -->
         <iframe
-          title="Message body"
+          title={t("Message body")}
           sandbox="allow-popups"
           referrerpolicy="no-referrer"
           srcdoc={open.bodyDocument}
         ></iframe>
 
         {#if open.attachments.length}
-          <ul class="attachments" aria-label="Attachments">
+          <ul class="attachments" aria-label={t("Attachments")}>
             {#each open.attachments as a (a.blobId)}
               <li>
-                <button class="secondary" onclick={() => save(a)} title="Save {a.name ?? 'attachment'}…">
+                <button class="secondary" onclick={() => save(a)} title={t("Save {name}…", { name: a.name ?? t("attachment") })}>
                   <Icon name="paperclip" size={15} />
-                  {a.name ?? "attachment"} <span class="size">{fileSize(a.size)}</span>
+                  {a.name ?? t("attachment")} <span class="size">{fileSize(a.size)}</span>
                 </button>
                 {#if filesHere}
-                  <button class="ghost to-files" title="Save to Files" aria-label="Save {a.name ?? 'attachment'} to Files" onclick={() => (savingToFiles = a)}>
+                  <button class="ghost to-files" title={t("Save to Files")} aria-label={t("Save {name} to Files", { name: a.name ?? t("attachment") })} onclick={() => (savingToFiles = a)}>
                     <Icon name="cloud" size={16} />
                   </button>
                 {/if}
@@ -557,14 +587,14 @@
         {#if notice}<p class="notice" role="status">{notice}</p>{/if}
 
         <div class="reply-bar">
-          <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "reply", emailId: open!.id })} title="Reply (r)">
-            <Icon name="reply" size={16} />Reply
+          <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "reply", emailId: open!.id })} title={t("Reply (r)")}>
+            <Icon name="reply" size={16} />{t("Reply")}
           </button>
-          <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "replyAll", emailId: open!.id })} title="Reply all (a)">
-            <Icon name="replyAll" size={16} />Reply all
+          <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "replyAll", emailId: open!.id })} title={t("Reply all (a)")}>
+            <Icon name="replyAll" size={16} />{t("Reply all")}
           </button>
-          <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "forward", emailId: open!.id })} title="Forward (f)">
-            <Icon name="forward" size={16} />Forward
+          <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "forward", emailId: open!.id })} title={t("Forward (f)")}>
+            <Icon name="forward" size={16} />{t("Forward")}
           </button>
         </div>
       </section>
@@ -581,8 +611,8 @@
 {#if savingToFiles}
   <FolderPicker
     {account}
-    title="Save {savingToFiles.name ?? 'attachment'} to Files"
-    action="Save here"
+    title={t("Save {name} to Files", { name: savingToFiles.name ?? t("attachment") })}
+    action={t("Save here")}
     onPick={saveToFiles}
     onCancel={() => (savingToFiles = null)}
   />

@@ -60,12 +60,12 @@ pub fn check_file_name(name: &str) -> Result<String, String> {
         return Err("give it a name".into());
     }
     if n == "." || n == ".." {
-        return Err(format!("“{n}” can't be used as a name"));
+        return Err(format!("not allowed as a name: {n}"));
     }
     if let Some(c) = n.chars().find(|c| {
         matches!(c, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*') || c.is_control()
     }) {
-        return Err(format!("names can't contain “{c}”"));
+        return Err(format!("names can't contain this character: {c}"));
     }
     if n.len() > 255 {
         return Err("that name is too long".into());

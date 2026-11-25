@@ -12,6 +12,7 @@
   } from "./api";
   import { accountLabel, accountOf, accounts } from "./accounts.svelte";
   import { localTimeZone } from "./caltime";
+  import { dateFormat, t, tn } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import RecipientInput from "./RecipientInput.svelte";
 
@@ -37,8 +38,8 @@
   const pad = (n: number) => String(n).padStart(2, "0");
   /** Naive "YYYY-MM-DDTHH:MM:SS" arithmetic in seconds (wall time, no zone). */
   const naive = (s: string) => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10), +s.slice(11, 13) || 0, +s.slice(14, 16) || 0) / 1000;
-  const fromNaive = (t: number) => {
-    const d = new Date(t * 1000);
+  const fromNaive = (secs: number) => {
+    const d = new Date(secs * 1000);
     return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:00`;
   };
 
@@ -92,26 +93,30 @@
   let saving = $state(false);
   let error = $state<string | null>(null);
 
-  const WEEKDAYS: [string, string][] = [
-    ["mo", "Mo"],
-    ["tu", "Tu"],
-    ["we", "We"],
-    ["th", "Th"],
-    ["fr", "Fr"],
-    ["sa", "Sa"],
-    ["su", "Su"],
-  ];
-  const ALERTS: [number, string][] = [
-    [0, "At the start"],
-    [5, "5 minutes before"],
-    [10, "10 minutes before"],
-    [15, "15 minutes before"],
-    [30, "30 minutes before"],
-    [60, "1 hour before"],
-    [120, "2 hours before"],
-    [1440, "1 day before"],
-    [10080, "1 week before"],
-  ];
+  /** Server weekday codes, Monday first; labels come from the locale (1 Jan 2024 was a Monday). */
+  const WEEKDAYS = ["mo", "tu", "we", "th", "fr", "sa", "su"];
+  const weekdayLabel = (i: number) => dateFormat({ weekday: "short" }).format(new Date(2024, 0, 1 + i)).slice(0, 2);
+  const ALERTS = [0, 5, 10, 15, 30, 60, 120, 1440, 10080];
+  function alertLabel(m: number): string {
+    if (m === 0) return t("At the start");
+    if (m % 10080 === 0) return tn("{n} week before", "{n} weeks before", m / 10080);
+    if (m % 1440 === 0) return tn("{n} day before", "{n} days before", m / 1440);
+    if (m % 60 === 0) return tn("{n} hour before", "{n} hours before", m / 60);
+    return tn("{n} minute before", "{n} minutes before", m);
+  }
+  const STATUS_LABEL: Record<string, string> = {
+    accepted: "Going",
+    tentative: "Maybe",
+    declined: "Not going",
+    "needs-action": "Not answered",
+    delegated: "Delegated",
+  };
+  const UNITS: Record<Recurrence["frequency"], [string, string]> = {
+    daily: ["day", "days"],
+    weekly: ["week", "weeks"],
+    monthly: ["month", "months"],
+    yearly: ["year", "years"],
+  };
 
   const writable = $derived(calendars.filter((c) => c.mayWrite));
   const several = $derived(new Set(writable.map((c) => c.account)).size > 1);
@@ -158,7 +163,7 @@
       durationSecs = naive(`${endDate}T${endTime}:00`) - naive(start);
     }
     if (durationSecs < 0) {
-      error = "The event ends before it starts.";
+      error = t("The event ends before it starts.");
       return;
     }
     const recurrence: Recurrence | null =
@@ -217,7 +222,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && onCancel()}>
-  <div class="wrap" role="dialog" aria-modal="true" aria-label={isNew ? "New event" : "Edit event"}>
+  <div class="wrap" role="dialog" aria-modal="true" aria-label={isNew ? t("New event") : t("Edit event")}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <form
     class="editor"
@@ -228,54 +233,54 @@
     }}
   >
     <header>
-      <h2>{isNew ? "New event" : recurrenceId ? "Edit this occurrence" : "Edit event"}</h2>
-      <button type="button" class="ghost" aria-label="Close" onclick={onCancel}><Icon name="close" /></button>
+      <h2>{isNew ? t("New event") : recurrenceId ? t("Edit this occurrence") : t("Edit event")}</h2>
+      <button type="button" class="ghost" aria-label={t("Close")} onclick={onCancel}><Icon name="close" /></button>
     </header>
 
-    <input class="title" bind:value={title} placeholder="Title" aria-label="Title" use:focusFirst />
+    <input class="title" bind:value={title} placeholder={t("Title")} aria-label={t("Title")} use:focusFirst />
 
     <div class="when">
-      <label class="check"><input type="checkbox" bind:checked={allDay} />All day</label>
+      <label class="check"><input type="checkbox" bind:checked={allDay} />{t("All day")}</label>
       <div class="times">
-        <input type="date" bind:value={startDate} aria-label="Start date" onchange={startChanged} />
-        {#if !allDay}<input type="time" bind:value={startTime} aria-label="Start time" onchange={startChanged} />{/if}
+        <input type="date" bind:value={startDate} aria-label={t("Start date")} onchange={startChanged} />
+        {#if !allDay}<input type="time" bind:value={startTime} aria-label={t("Start time")} onchange={startChanged} />{/if}
         <span class="dash">–</span>
-        <input type="date" bind:value={endDate} aria-label="End date" />
-        {#if !allDay}<input type="time" bind:value={endTime} aria-label="End time" />{/if}
+        <input type="date" bind:value={endDate} aria-label={t("End date")} />
+        {#if !allDay}<input type="time" bind:value={endTime} aria-label={t("End time")} />{/if}
       </div>
-      {#if otherZone && !allDay}<p class="hint">Times in {timeZone}.</p>{/if}
+      {#if otherZone && !allDay}<p class="hint">{t("Times in {zone}.", { zone: timeZone })}</p>{/if}
     </div>
 
     {#if !recurrenceId}
       <div class="row">
         <Icon name="repeat" size={17} />
         {#if event.recurrenceCustom}
-          <span class="hint">Repeats by a custom rule (kept as it is).</span>
+          <span class="hint">{t("Repeats by a custom rule (kept as it is).")}</span>
         {:else}
-          <select bind:value={repeat} aria-label="Repeat">
-            <option value="none">Doesn't repeat</option>
-            <option value="daily">Daily</option>
-            <option value="weekly">Weekly</option>
-            <option value="monthly">Monthly</option>
-            <option value="yearly">Yearly</option>
+          <select bind:value={repeat} aria-label={t("Repeat")}>
+            <option value="none">{t("Doesn't repeat")}</option>
+            <option value="daily">{t("Daily")}</option>
+            <option value="weekly">{t("Weekly")}</option>
+            <option value="monthly">{t("Monthly")}</option>
+            <option value="yearly">{t("Yearly")}</option>
           </select>
           {#if repeat !== "none"}
-            <label class="inline">every <input type="number" min="1" max="99" bind:value={interval} aria-label="Interval" />
-              {{ daily: "days", weekly: "weeks", monthly: "months", yearly: "years" }[repeat]}</label
+            <label class="inline">{t("every")} <input type="number" min="1" max="99" bind:value={interval} aria-label={t("Interval")} />
+              {tn(UNITS[repeat][0], UNITS[repeat][1], interval)}</label
             >
           {/if}
         {/if}
       </div>
       {#if repeat === "weekly" && !event.recurrenceCustom}
-        <div class="row days" role="group" aria-label="On days">
+        <div class="row days" role="group" aria-label={t("On days")}>
           <span class="spacer-icon"></span>
-          {#each WEEKDAYS as [d, l] (d)}
+          {#each WEEKDAYS as d, i (d)}
             <button
               type="button"
               class="day"
               class:on={byDay.includes(d)}
               aria-pressed={byDay.includes(d)}
-              onclick={() => (byDay = byDay.includes(d) ? byDay.filter((x) => x !== d) : [...byDay, d])}>{l}</button
+              onclick={() => (byDay = byDay.includes(d) ? byDay.filter((x) => x !== d) : [...byDay, d])}>{weekdayLabel(i)}</button
             >
           {/each}
         </div>
@@ -283,37 +288,37 @@
       {#if repeat !== "none" && !event.recurrenceCustom}
         <div class="row">
           <span class="spacer-icon"></span>
-          <select bind:value={ends} aria-label="Ends">
-            <option value="never">Forever</option>
-            <option value="on">Until</option>
-            <option value="after">Times</option>
+          <select bind:value={ends} aria-label={t("Ends")}>
+            <option value="never">{t("Forever")}</option>
+            <option value="on">{t("Until")}</option>
+            <option value="after">{t("Times")}</option>
           </select>
-          {#if ends === "on"}<input type="date" bind:value={until} aria-label="Last day" />{/if}
-          {#if ends === "after"}<input type="number" min="1" max="999" bind:value={count} aria-label="Number of times" class="num" />{/if}
+          {#if ends === "on"}<input type="date" bind:value={until} aria-label={t("Last day")} />{/if}
+          {#if ends === "after"}<input type="number" min="1" max="999" bind:value={count} aria-label={t("Number of times")} class="num" />{/if}
         </div>
       {/if}
     {/if}
 
-    <div class="row"><Icon name="pin" size={17} /><input bind:value={location} placeholder="Location" aria-label="Location" /></div>
+    <div class="row"><Icon name="pin" size={17} /><input bind:value={location} placeholder={t("Location")} aria-label={t("Location")} /></div>
 
     <div class="row top">
       <Icon name="contacts" size={17} />
       <div class="people">
         {#each attendees as p (p.email)}
           <div class="person">
-            <span class="status {p.status}" title={p.status}></span>
+            <span class="status {p.status}" title={t(STATUS_LABEL[p.status] ?? p.status)}></span>
             <span class="who">{p.name || p.email}{#if p.name}<small>{p.email}</small>{/if}</span>
-            <button type="button" class="ghost tiny" aria-label="Remove {p.email}" onclick={() => (participants = participants.filter((x) => x !== p))}
+            <button type="button" class="ghost tiny" aria-label={t("Remove {email}", { email: p.email })} onclick={() => (participants = participants.filter((x) => x !== p))}
               ><Icon name="close" size={13} /></button
             >
           </div>
         {/each}
         <div class="invite">
-          <RecipientInput bind:value={inviteText} label="Invite" onchange={() => {}} />
-          <button type="button" class="secondary small" onclick={addInvitees}>Invite</button>
+          <RecipientInput bind:value={inviteText} label={t("Invite")} onchange={() => {}} />
+          <button type="button" class="secondary small" onclick={addInvitees}>{t("Invite")}</button>
         </div>
         {#if attendees.length}
-          <label class="check small-text"><input type="checkbox" bind:checked={notify} />Send {isNew ? "invitations" : "updates"} by email</label>
+          <label class="check small-text"><input type="checkbox" bind:checked={notify} />{isNew ? t("Send invitations by email") : t("Send updates by email")}</label>
         {/if}
       </div>
     </div>
@@ -323,32 +328,32 @@
       <div class="alerts">
         {#each alerts as _, i (i)}
           <div class="alert">
-            <select bind:value={alerts[i]} aria-label="Reminder">
-              {#each ALERTS as [m, l] (m)}<option value={m}>{l}</option>{/each}
+            <select bind:value={alerts[i]} aria-label={t("Reminder")}>
+              {#each ALERTS as m (m)}<option value={m}>{alertLabel(m)}</option>{/each}
             </select>
-            <button type="button" class="ghost tiny" aria-label="Remove reminder" onclick={() => alerts.splice(i, 1)}><Icon name="close" size={13} /></button>
+            <button type="button" class="ghost tiny" aria-label={t("Remove reminder")} onclick={() => alerts.splice(i, 1)}><Icon name="close" size={13} /></button>
           </div>
         {/each}
-        <button type="button" class="ghost small add" onclick={() => alerts.push(10)}><Icon name="plus" size={14} />Reminder</button>
+        <button type="button" class="ghost small add" onclick={() => alerts.push(10)}><Icon name="plus" size={14} />{t("Reminder")}</button>
       </div>
     </div>
 
     <div class="row">
       <Icon name="calendar" size={17} />
-      <select bind:value={target} aria-label="Calendar" disabled={!isNew && !several && writable.filter((c) => c.account === initialAccount).length < 2}>
+      <select bind:value={target} aria-label={t("Calendar")} disabled={!isNew && !several && writable.filter((c) => c.account === initialAccount).length < 2}>
         {#each writable.filter((c) => isNew || c.account === initialAccount) as c (c.account + c.id)}
-          <option value="{c.account}|{c.id}">{c.isDefault && c.name.startsWith("Stalwart") ? "Calendar" : c.name}{several ? ` (${accountLabel(accountOf(c.account))})` : ""}</option>
+          <option value="{c.account}|{c.id}">{c.isDefault && c.name.startsWith("Stalwart") ? t("Calendar") : c.name}{several ? ` (${accountLabel(accountOf(c.account))})` : ""}</option>
         {/each}
       </select>
-      <label class="check small-text"><input type="checkbox" bind:checked={busy} />Show as busy</label>
+      <label class="check small-text"><input type="checkbox" bind:checked={busy} />{t("Show as busy")}</label>
     </div>
 
-    <textarea bind:value={description} rows="3" placeholder="Description" aria-label="Description"></textarea>
+    <textarea bind:value={description} rows="3" placeholder={t("Description")} aria-label={t("Description")}></textarea>
 
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <footer>
-      <button type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
-      <button type="button" class="secondary" onclick={onCancel}>Cancel</button>
+      <button type="submit" disabled={saving}>{saving ? t("Saving…") : t("Save")}</button>
+      <button type="button" class="secondary" onclick={onCancel}>{t("Cancel")}</button>
     </footer>
   </form>
   </div>

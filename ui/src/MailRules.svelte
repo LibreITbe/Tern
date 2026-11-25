@@ -11,7 +11,8 @@
   } from "./api";
   import { accountLabel, accounts, isAway } from "./accounts.svelte";
   import Icon from "./Icon.svelte";
-  import { flattenMailboxes } from "./mailboxTree";
+  import { flattenMailboxes, mailboxName } from "./mailboxTree";
+  import { t } from "./i18n.svelte";
 
   let {
     section,
@@ -78,6 +79,7 @@
   }
 
   // --- rules ---------------------------------------------------------------------
+  // Values are data (stored in the filters JSON); labels are translated where rendered.
 
   const FIELDS: [string, string][] = [
     ["from", "From"],
@@ -140,7 +142,7 @@
 
 {#if several}
   <div class="row">
-    <label class="label" for="rules-account">Account</label>
+    <label class="label" for="rules-account">{t("Account")}</label>
     <select id="rules-account" bind:value={account}>
       {#each accounts.list.filter((x) => !x.sharedFrom) as a (a.key)}<option value={a.key}>{accountLabel(a)}</option>{/each}
     </select>
@@ -148,107 +150,114 @@
 {/if}
 
 {#if loading && !draft}
-  <p class="hint">Loading…</p>
+  <p class="hint">{t("Loading…")}</p>
 {:else if !draft || !stored}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  <button class="secondary" onclick={load}>Try again</button>
+  <button class="secondary" onclick={load}>{t("Try again")}</button>
 {:else if section === "vacation"}
   {#if !stored.vacationSupported && !stored.filtersSupported}
-    <p class="hint">This mail server doesn't offer an out-of-office reply.</p>
+    <p class="hint">{t("This mail server doesn't offer an out-of-office reply.")}</p>
   {:else}
     {@const v = draft.vacation}
-    <p class="hint">Automatically answer mail while you're away. Each sender gets the reply at most once every few days; mailing lists and automated mail are never answered.</p>
+    <p class="hint">
+      {t("Automatically answer mail while you're away. Each sender gets the reply at most once every few days; mailing lists and automated mail are never answered.")}
+    </p>
     <label class="switch">
       <input type="checkbox" bind:checked={v.enabled} />
-      <span>Send an out-of-office reply</span>
+      <span>{t("Send an out-of-office reply")}</span>
     </label>
     <fieldset class="vacation" disabled={!v.enabled}>
       <div class="dates">
-        <label class="stack"><span>From (optional)</span><input type="date" value={v.fromDate ?? ""} onchange={(e) => (v.fromDate = e.currentTarget.value || null)} /></label>
-        <label class="stack"><span>Until (optional)</span><input type="date" value={v.toDate ?? ""} onchange={(e) => (v.toDate = e.currentTarget.value || null)} /></label>
+        <label class="stack"><span>{t("From (optional)")}</span><input type="date" value={v.fromDate ?? ""} onchange={(e) => (v.fromDate = e.currentTarget.value || null)} /></label>
+        <label class="stack"><span>{t("Until (optional)")}</span><input type="date" value={v.toDate ?? ""} onchange={(e) => (v.toDate = e.currentTarget.value || null)} /></label>
       </div>
-      <label class="stack"><span>Subject</span><input bind:value={v.subject} placeholder="Out of office" /></label>
-      <label class="stack"><span>Message</span><textarea bind:value={v.text} rows="6" placeholder="I'm away until … and will answer when I'm back."></textarea></label>
+      <label class="stack"><span>{t("Subject")}</span><input bind:value={v.subject} placeholder={t("Out of office")} /></label>
+      <label class="stack"><span>{t("Message")}</span><textarea
+          bind:value={v.text}
+          rows="6"
+          placeholder={t("I'm away until … and will answer when I'm back.")}
+        ></textarea></label>
     </fieldset>
   {/if}
 {:else}
   {#if !stored.filtersSupported}
-    <p class="hint">This mail server doesn't offer filters.</p>
+    <p class="hint">{t("This mail server doesn't offer filters.")}</p>
   {:else}
-    <p class="hint">Rules run on the server as mail arrives, in this order, even when Tern is closed.</p>
+    <p class="hint">{t("Rules run on the server as mail arrives, in this order, even when Tern is closed.")}</p>
     {#if stored.otherActive}
       <p class="warning" role="status">
-        Filters set up elsewhere (“{stored.otherActive}”) are active. Saving here switches them off (they're kept on the
-        server).
+        {t("Filters set up elsewhere (“{name}”) are active. Saving here switches them off (they're kept on the server).", {
+          name: stored.otherActive,
+        })}
       </p>
     {/if}
     {#each draft.rules as rule, i (i)}
       <section class="rule" class:off={!rule.enabled}>
         <header>
-          <input type="checkbox" bind:checked={rule.enabled} aria-label="Rule enabled" title={rule.enabled ? "On" : "Off"} />
-          <input class="name" bind:value={rule.name} placeholder="Rule {i + 1}" aria-label="Rule name" />
-          <button class="ghost tiny" aria-label="Move up" disabled={i === 0} onclick={() => moveRule(i, -1)}>▲</button>
-          <button class="ghost tiny" aria-label="Move down" disabled={i === draft.rules.length - 1} onclick={() => moveRule(i, 1)}>▼</button>
-          <button class="ghost" aria-label="Delete rule" title="Delete rule" onclick={() => draft!.rules.splice(i, 1)}><Icon name="trash" size={16} /></button>
+          <input type="checkbox" bind:checked={rule.enabled} aria-label={t("Rule enabled")} title={rule.enabled ? t("On") : t("Off")} />
+          <input class="name" bind:value={rule.name} placeholder={t("Rule {n}", { n: i + 1 })} aria-label={t("Rule name")} />
+          <button class="ghost tiny" aria-label={t("Move up")} disabled={i === 0} onclick={() => moveRule(i, -1)}>▲</button>
+          <button class="ghost tiny" aria-label={t("Move down")} disabled={i === draft.rules.length - 1} onclick={() => moveRule(i, 1)}>▼</button>
+          <button class="ghost" aria-label={t("Delete rule")} title={t("Delete rule")} onclick={() => draft!.rules.splice(i, 1)}><Icon name="trash" size={16} /></button>
         </header>
         <div class="when">
-          If
-          <select bind:value={rule.any} aria-label="Match">
-            <option value={false}>all</option>
-            <option value={true}>any</option>
+          {t("If")}
+          <select bind:value={rule.any} aria-label={t("Match")}>
+            <option value={false}>{t("all")}</option>
+            <option value={true}>{t("any")}</option>
           </select>
-          of these match:
+          {t("of these match:")}
         </div>
         {#each rule.conditions as c, j (j)}
           <div class="line">
-            <select bind:value={c.field} aria-label="Field">
-              {#each FIELDS as [v, l] (v)}<option value={v}>{l}</option>{/each}
+            <select bind:value={c.field} aria-label={t("Field")}>
+              {#each FIELDS as [v, l] (v)}<option value={v}>{t(l)}</option>{/each}
             </select>
-            <select bind:value={c.op} aria-label="Comparison">
-              {#each OPS as [v, l] (v)}<option value={v}>{l}</option>{/each}
+            <select bind:value={c.op} aria-label={t("Comparison")}>
+              {#each OPS as [v, l] (v)}<option value={v}>{t(l)}</option>{/each}
             </select>
-            <input bind:value={c.value} aria-label="Value" placeholder={c.field === "from" ? "name or address" : "text"} />
-            <button class="ghost" aria-label="Remove condition" disabled={rule.conditions.length === 1} onclick={() => rule.conditions.splice(j, 1)}><Icon name="close" size={14} /></button>
+            <input bind:value={c.value} aria-label={t("Value")} placeholder={c.field === "from" ? t("name or address") : t("text")} />
+            <button class="ghost" aria-label={t("Remove condition")} disabled={rule.conditions.length === 1} onclick={() => rule.conditions.splice(j, 1)}><Icon name="close" size={14} /></button>
           </div>
         {/each}
         <button class="ghost small add" onclick={() => rule.conditions.push({ field: "subject", op: "contains", value: "" })}>
-          <Icon name="plus" size={14} />Condition
+          <Icon name="plus" size={14} />{t("Condition")}
         </button>
-        <div class="when">Then:</div>
+        <div class="when">{t("Then:")}</div>
         {#each rule.actions as a, j (j)}
           <div class="line">
-            <select value={a.type} aria-label="Action" onchange={(e) => (rule.actions[j] = makeAction(e.currentTarget.value as FilterAction["type"]))}>
-              {#each ACTIONS as [v, l] (v)}<option value={v}>{l}</option>{/each}
+            <select value={a.type} aria-label={t("Action")} onchange={(e) => (rule.actions[j] = makeAction(e.currentTarget.value as FilterAction["type"]))}>
+              {#each ACTIONS as [v, l] (v)}<option value={v}>{t(l)}</option>{/each}
             </select>
             {#if a.type === "move"}
-              <select class="wide" value={a.mailboxId} aria-label="Folder" onchange={(e) => setFolder(a, e.currentTarget.value)}>
-                <option value="">Choose a folder…</option>
-                {#if missingFolder(a)}<option value={a.mailboxId}>{a.mailboxName} (missing)</option>{/if}
+              <select class="wide" value={a.mailboxId} aria-label={t("Folder")} onchange={(e) => setFolder(a, e.currentTarget.value)}>
+                <option value="">{t("Choose a folder…")}</option>
+                {#if missingFolder(a)}<option value={a.mailboxId}>{t("{folder} (missing)", { folder: a.mailboxName })}</option>{/if}
                 {#each folders as { mailbox: m, depth } (m.id)}
-                  <option value={m.id}>{"  ".repeat(depth)}{m.name}</option>
+                  <option value={m.id}>{"  ".repeat(depth)}{mailboxName(m)}</option>
                 {/each}
               </select>
             {:else if a.type === "forward"}
-              <input bind:value={a.address} type="email" placeholder="name@example.com" aria-label="Forward to" />
-              <label class="keep"><input type="checkbox" bind:checked={a.keep} />Keep a copy</label>
+              <input bind:value={a.address} type="email" placeholder="name@example.com" aria-label={t("Forward to")} />
+              <label class="keep"><input type="checkbox" bind:checked={a.keep} />{t("Keep a copy")}</label>
             {:else}
               <span class="fill"></span>
             {/if}
-            <button class="ghost" aria-label="Remove action" disabled={rule.actions.length === 1} onclick={() => rule.actions.splice(j, 1)}><Icon name="close" size={14} /></button>
+            <button class="ghost" aria-label={t("Remove action")} disabled={rule.actions.length === 1} onclick={() => rule.actions.splice(j, 1)}><Icon name="close" size={14} /></button>
           </div>
         {/each}
-        <button class="ghost small add" onclick={() => rule.actions.push(makeAction("markRead"))}><Icon name="plus" size={14} />Action</button>
+        <button class="ghost small add" onclick={() => rule.actions.push(makeAction("markRead"))}><Icon name="plus" size={14} />{t("Action")}</button>
       </section>
     {:else}
-      <p class="empty">No rules yet.</p>
+      <p class="empty">{t("No rules yet.")}</p>
     {/each}
     <div class="actions">
-      <button class="secondary" onclick={() => draft!.rules.push(newRule())}><Icon name="plus" size={16} />Add rule</button>
-      <button class="ghost small" onclick={() => (showExtra = !showExtra)}>{showExtra ? "Hide" : "Advanced:"} Sieve</button>
+      <button class="secondary" onclick={() => draft!.rules.push(newRule())}><Icon name="plus" size={16} />{t("Add rule")}</button>
+      <button class="ghost small" onclick={() => (showExtra = !showExtra)}>{showExtra ? t("Hide Sieve") : t("Advanced: Sieve")}</button>
     </div>
     {#if showExtra}
       <label class="stack extra">
-        <span>Extra Sieve, run after the rules (checked by the server when you save)</span>
+        <span>{t("Extra Sieve, run after the rules (checked by the server when you save)")}</span>
         <textarea bind:value={draft.extra} rows="6" spellcheck="false" placeholder={'require "fileinto";\nif size :over 20M { fileinto "Large"; }'}></textarea>
       </label>
     {/if}
@@ -258,9 +267,9 @@
 {#if draft && stored}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div class="actions save">
-    <button onclick={save} disabled={saving || !dirty}>{saving ? "Saving…" : "Save"}</button>
-    {#if dirty}<button class="secondary" onclick={() => (draft = structuredClone($state.snapshot(stored!.filters)))}>Undo changes</button>{/if}
-    {#if saved && !dirty}<span class="ok" role="status">Saved on the server.</span>{/if}
+    <button onclick={save} disabled={saving || !dirty}>{saving ? t("Saving…") : t("Save")}</button>
+    {#if dirty}<button class="secondary" onclick={() => (draft = structuredClone($state.snapshot(stored!.filters)))}>{t("Undo changes")}</button>{/if}
+    {#if saved && !dirty}<span class="ok" role="status">{t("Saved on the server.")}</span>{/if}
   </div>
 {/if}
 

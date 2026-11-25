@@ -8,6 +8,7 @@
     type CommandError,
     type OAuthProvider,
   } from "./api";
+  import { t } from "./i18n.svelte";
 
   let {
     onLogin,
@@ -15,8 +16,8 @@
     initialUsername = "",
     initialMode = "password",
     notice = null,
-    title = "Welcome to Tern",
-    lead = "Sign in to your mail account.",
+    title,
+    lead,
     onCancel,
   }: {
     onLogin: (account: Account) => void;
@@ -91,13 +92,13 @@
       ><path d="M2 9c4-1 7 0 10 4 3-4 6-5 10-4-3 1-6 3-8 7l-2 3-2-3C8 12 5 10 2 9z" /></svg
     >
   </div>
-  <h1>{title}</h1>
-  <p class="lead">{lead}</p>
+  <h1>{title ?? t("Welcome to Tern")}</h1>
+  <p class="lead">{lead ?? t("Sign in to your mail account.")}</p>
   {#if notice}
     <p class="notice" role="status">{notice}</p>
   {/if}
 
-  <div class="modes segmented" role="radiogroup" aria-label="Sign-in method">
+  <div class="modes segmented" role="radiogroup" aria-label={t("Sign-in method")}>
     <button
       type="button"
       role="radio"
@@ -106,7 +107,7 @@
       onclick={() => {
         mode = "password";
         error = null;
-      }}>Password</button
+      }}>{t("Password")}</button
     >
     <button
       type="button"
@@ -116,12 +117,12 @@
       onclick={() => {
         mode = "browser";
         error = null;
-      }}>Browser</button
+      }}>{t("Browser")}</button
     >
   </div>
 
   <label>
-    Server
+    {t("Server")}
     <input
       bind:value={server}
       placeholder="mail.example.com"
@@ -133,7 +134,7 @@
   </label>
   {#if mode === "password"}
     <label>
-      Username
+      {t("Username")}
       <input
         bind:value={username}
         placeholder="you@example.com"
@@ -144,28 +145,27 @@
       />
     </label>
     <label>
-      Password
+      {t("Password")}
       <input type="password" bind:value={password} autocomplete="current-password" required />
       <small>
-        Two-factor authentication? Use "Browser" above, or an app password from your mail
-        server's account settings.
+        {t('Two-factor authentication? Use "Browser" above, or an app password from your mail server\'s account settings.')}
       </small>
     </label>
   {:else}
     <fieldset disabled={waiting}>
-      <legend>Sign in with</legend>
+      <legend>{t("Sign in with")}</legend>
       <label class="radio">
         <input type="radio" bind:group={providerKind} value="stalwart" />
-        This mail server
+        {t("This mail server")}
       </label>
       <label class="radio">
         <input type="radio" bind:group={providerKind} value="oidc" />
-        Another identity provider (e.g. Authentik)
+        {t("Another identity provider (e.g. Authentik)")}
       </label>
     </fieldset>
     {#if providerKind === "oidc"}
       <label>
-        Issuer URL
+        {t("Issuer URL")}
         <input
           bind:value={issuer}
           placeholder="https://auth.example.com/application/o/tern/"
@@ -176,12 +176,12 @@
         />
       </label>
       <label>
-        Client ID
+        {t("Client ID")}
         <input bind:value={clientId} autocapitalize="off" spellcheck="false" required disabled={waiting} />
-        <small>From your administrator (a public client with redirect http://127.0.0.1/callback).</small>
+        <small>{t("From your administrator (a public client with redirect {url}).", { url: "http://127.0.0.1/callback" })}</small>
       </label>
     {:else}
-      <small>Your browser opens your mail server's sign-in page. Two-factor codes are entered there.</small>
+      <small>{t("Your browser opens your mail server's sign-in page. Two-factor codes are entered there.")}</small>
     {/if}
   {/if}
 
@@ -190,14 +190,14 @@
   {/if}
 
   {#if waiting}
-    <p class="notice" role="status">Waiting for you to finish signing in in your browser…</p>
-    <button type="button" class="secondary" onclick={cancel}>Cancel</button>
+    <p class="notice" role="status">{t("Waiting for you to finish signing in in your browser…")}</p>
+    <button type="button" class="secondary" onclick={cancel}>{t("Cancel")}</button>
   {:else}
     <button type="submit" disabled={busy}>
-      {busy ? "Signing in…" : mode === "browser" ? "Continue in browser" : "Sign in"}
+      {busy ? t("Signing in…") : mode === "browser" ? t("Continue in browser") : t("Sign in")}
     </button>
     {#if onCancel}
-      <button type="button" class="secondary" onclick={onCancel} disabled={busy}>Cancel</button>
+      <button type="button" class="secondary" onclick={onCancel} disabled={busy}>{t("Cancel")}</button>
     {/if}
   {/if}
 </form>

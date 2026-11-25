@@ -91,7 +91,7 @@ export function toCommandError(e: unknown): CommandError {
 }
 
 /** Messages from Rust are English; translate them whole, or as "part: part". */
-function translateMessage(m: string): string {
+export function translateMessage(m: string): string {
   const whole = t(m);
   if (whole !== m) return whole;
   return m

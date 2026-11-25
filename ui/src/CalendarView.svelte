@@ -34,6 +34,7 @@
   } from "./caltime";
   import EventEditor from "./EventEditor.svelte";
   import Icon from "./Icon.svelte";
+  import { t } from "./i18n.svelte";
 
   let { active }: { active: boolean } = $props();
 
@@ -80,14 +81,14 @@
   const days = $derived(Array.from({ length: Math.round((range[1].getTime() - range[0].getTime()) / 86_400_000) }, (_, i) => addDays(range[0], i)));
 
   async function load() {
-    const t = ++token;
+    const req = ++token;
     try {
       const [occ, cals] = await Promise.all([listOccurrences(unix(range[0]), unix(range[1])), listCalendars()]);
-      if (t !== token) return;
+      if (req !== token) return;
       rows = occ;
       calendars = cals;
     } catch (e) {
-      if (t === token) error = toCommandError(e).message;
+      if (req === token) error = toCommandError(e).message;
     }
   }
 
@@ -137,7 +138,7 @@
       : view === "week"
         ? monthTitle(addDays(startOfWeek(anchor), 3))
         : view === "agenda"
-          ? `From ${dayTitle(anchor)}`
+          ? t("From {date}", { date: dayTitle(anchor) })
           : monthTitle(anchor),
   );
 
@@ -149,8 +150,8 @@
 
   function onKeydown(e: KeyboardEvent) {
     if (!active || editing || ask) return;
-    const t = e.target as HTMLElement;
-    if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+    const el = e.target as HTMLElement;
+    if (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
     const keys: Record<string, () => void> = {
       t: () => (anchor = startOfDay(new Date())),
       j: () => move(1),
@@ -247,7 +248,7 @@
   function newEvent(at?: Date, allDay = false) {
     const target = defaultTarget();
     if (!target) {
-      error = "There's no calendar to add events to.";
+      error = t("There's no calendar to add events to.");
       return;
     }
     let start = at;
@@ -319,7 +320,7 @@
     if (r.allDay) {
       const first = parseYmd(r.startDate!);
       const last = addDays(parseYmd(r.endDate!), -1);
-      return sameDay(first, last) ? `${dayTitle(first)} · all day` : `${dayTitle(first)} – ${dayTitle(last)}`;
+      return sameDay(first, last) ? t("{day} · all day", { day: dayTitle(first) }) : `${dayTitle(first)} – ${dayTitle(last)}`;
     }
     const s = fromUnix(r.startUtc);
     const e = fromUnix(r.endUtc);
@@ -338,7 +339,7 @@
 
   /** Stalwart's default "Stalwart Calendar (address)" reads as just "Calendar". */
   const calName = (c: CalendarInfo | undefined) =>
-    !c ? "Calendar" : c.isDefault && c.name.startsWith("Stalwart") ? "Calendar" : c.name;
+    !c ? t("Calendar") : c.isDefault && c.name.startsWith("Stalwart") ? t("Calendar") : c.name;
 
   function toggle(c: CalendarInfo) {
     const k = calKey(c.account, c.id);
@@ -358,13 +359,13 @@
 
 <div class="layout">
   <aside class="side">
-    <h2>Calendar</h2>
-    <button class="new" onclick={() => newEvent()} title="New event (c)"><Icon name="plus" size={17} />New event</button>
+    <h2>{t("Calendar")}</h2>
+    <button class="new" onclick={() => newEvent()} title={t("New event (c)")}><Icon name="plus" size={17} />{t("New event")}</button>
     <div class="mini">
       <div class="mini-head">
-        <button class="ghost tiny" aria-label="Previous month" onclick={() => (miniMonth = new Date(miniMonth.getFullYear(), miniMonth.getMonth() - 1, 1))}><Icon name="left" size={14} /></button>
+        <button class="ghost tiny" aria-label={t("Previous month")} onclick={() => (miniMonth = new Date(miniMonth.getFullYear(), miniMonth.getMonth() - 1, 1))}><Icon name="left" size={14} /></button>
         <span>{monthTitle(miniMonth)}</span>
-        <button class="ghost tiny" aria-label="Next month" onclick={() => (miniMonth = new Date(miniMonth.getFullYear(), miniMonth.getMonth() + 1, 1))}><Icon name="right" size={14} /></button>
+        <button class="ghost tiny" aria-label={t("Next month")} onclick={() => (miniMonth = new Date(miniMonth.getFullYear(), miniMonth.getMonth() + 1, 1))}><Icon name="right" size={14} /></button>
       </div>
       <div class="mini-grid">
         {#each miniDays.slice(0, 7) as d (ymd(d))}<span class="wd">{weekdayShort(d).slice(0, 2)}</span>{/each}
@@ -393,15 +394,15 @@
     </div>
   </aside>
 
-  <section class="main" aria-label="Calendar">
+  <section class="main" aria-label={t("Calendar")}>
     <header class="bar">
-      <button class="secondary" onclick={() => (anchor = startOfDay(new Date()))} title="Today (t)">Today</button>
-      <button class="ghost" aria-label="Previous" title="Previous (k)" onclick={() => move(-1)}><Icon name="left" /></button>
-      <button class="ghost" aria-label="Next" title="Next (j)" onclick={() => move(1)}><Icon name="right" /></button>
+      <button class="secondary" onclick={() => (anchor = startOfDay(new Date()))} title={t("Today (t)")}>{t("Today")}</button>
+      <button class="ghost" aria-label={t("Previous")} title={t("Previous (k)")} onclick={() => move(-1)}><Icon name="left" /></button>
+      <button class="ghost" aria-label={t("Next")} title={t("Next (j)")} onclick={() => move(1)}><Icon name="right" /></button>
       <h1>{title}</h1>
-      <div class="segmented views" role="radiogroup" aria-label="View">
+      <div class="segmented views" role="radiogroup" aria-label={t("View")}>
         {#each [["day", "Day"], ["week", "Week"], ["month", "Month"], ["agenda", "Agenda"]] as [v, l] (v)}
-          <button role="radio" aria-checked={view === v} onclick={() => (view = v as View)}>{l}</button>
+          <button role="radio" aria-checked={view === v} onclick={() => (view = v as View)}>{t(l)}</button>
         {/each}
       </div>
     </header>
@@ -417,10 +418,10 @@
             <button class="num" onclick={() => ((anchor = d), (view = "day"))}>{d.getDate()}</button>
             {#each list.slice(0, 3) as r (r.account + r.eventId + (r.recurrenceId ?? ""))}
               <button class="chip" class:all={r.allDay} class:pending={r.myStatus === "needs-action"} style:--c={colorOf(r.account, r.calendarId)} onclick={() => open(r)}>
-                {#if !r.allDay}<span class="t">{timeLabel(fromUnix(r.startUtc))}</span>{/if}{r.title || "(no title)"}
+                {#if !r.allDay}<span class="t">{timeLabel(fromUnix(r.startUtc))}</span>{/if}{r.title || t("(no title)")}
               </button>
             {/each}
-            {#if list.length > 3}<button class="more" onclick={() => ((anchor = d), (view = "day"))}>+{list.length - 3} more</button>{/if}
+            {#if list.length > 3}<button class="more" onclick={() => ((anchor = d), (view = "day"))}>{t("+{n} more", { n: list.length - 3 })}</button>{/if}
           </div>
         {/each}
       </div>
@@ -435,18 +436,18 @@
                 {#each list as r (r.account + r.eventId + (r.recurrenceId ?? ""))}
                   <button class="ag-item" style:--c={colorOf(r.account, r.calendarId)} onclick={() => open(r)}>
                     <span class="sw"></span>
-                    <span class="ag-time">{r.allDay ? "All day" : `${timeLabel(fromUnix(r.startUtc))} – ${timeLabel(fromUnix(r.endUtc))}`}</span>
-                    <span class="ag-title">{r.title || "(no title)"}{#if r.location}<small> · {r.location}</small>{/if}</span>
-                    {#if r.myStatus === "needs-action"}<span class="tag">Invitation</span>{/if}
+                    <span class="ag-time">{r.allDay ? t("All day") : `${timeLabel(fromUnix(r.startUtc))} – ${timeLabel(fromUnix(r.endUtc))}`}</span>
+                    <span class="ag-title">{r.title || t("(no title)")}{#if r.location}<small> · {r.location}</small>{/if}</span>
+                    {#if r.myStatus === "needs-action"}<span class="tag">{t("Invitation")}</span>{/if}
                   </button>
                 {/each}
               </div>
             </div>
           {/if}
         {:else}
-          <p class="empty">Nothing planned.</p>
+          <p class="empty">{t("Nothing planned.")}</p>
         {/each}
-        {#if !visible.length}<p class="empty">Nothing planned in the next 30 days.</p>{/if}
+        {#if !visible.length}<p class="empty">{t("Nothing planned in the next 30 days.")}</p>{/if}
       </div>
     {:else}
       <div class="week" style:--days={days.length}>
@@ -459,12 +460,12 @@
           {/each}
         </div>
         <div class="wk-allday">
-          <span class="gutter label">all day</span>
+          <span class="gutter label">{t("all day")}</span>
           {#each days as d (ymd(d))}
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div class="ad-cell" ondblclick={() => newEvent(d, true)}>
               {#each onDay(d).filter((r) => r.allDay) as r (r.account + r.eventId + (r.recurrenceId ?? ""))}
-                <button class="chip all" style:--c={colorOf(r.account, r.calendarId)} onclick={() => open(r)}>{r.title || "(no title)"}</button>
+                <button class="chip all" style:--c={colorOf(r.account, r.calendarId)} onclick={() => open(r)}>{r.title || t("(no title)")}</button>
               {/each}
             </div>
           {/each}
@@ -501,7 +502,7 @@
                   onclick={() => open(p.row)}
                   ondblclick={(e) => e.stopPropagation()}
                 >
-                  <strong>{p.row.title || "(no title)"}</strong>
+                  <strong>{p.row.title || t("(no title)")}</strong>
                   {#if p.height > 34}<span>{timeLabel(fromUnix(p.row.startUtc)) + (p.row.location ? ` · ${p.row.location}` : "")}</span>{/if}
                 </button>
               {/each}
@@ -520,44 +521,44 @@
     <div class="detail" role="dialog" aria-modal="true" aria-label={r.title} style:--c={colorOf(r.account, r.calendarId)}>
       <header>
         <span class="sw big"></span>
-        <h2>{r.title || "(no title)"}</h2>
-        <button class="ghost" aria-label="Close" onclick={() => (selected = null)}><Icon name="close" /></button>
+        <h2>{r.title || t("(no title)")}</h2>
+        <button class="ghost" aria-label={t("Close")} onclick={() => (selected = null)}><Icon name="close" /></button>
       </header>
       <p class="info-line"><Icon name="clock" size={16} />{when(r)}</p>
-      {#if r.recurring}<p class="info-line"><Icon name="repeat" size={16} />Repeats</p>{/if}
+      {#if r.recurring}<p class="info-line"><Icon name="repeat" size={16} />{t("Repeats")}</p>{/if}
       {#if r.location}<p class="info-line"><Icon name="pin" size={16} />{r.location}</p>{/if}
       <p class="info-line"><Icon name="calendar" size={16} />{calName(calendars.find((c) => c.account === r.account && c.id === r.calendarId))}{several ? ` · ${accountLabel(accountOf(r.account))}` : ""}</p>
       {#if detail?.participants.length}
         <div class="people">
           {#each detail.participants as p (p.email)}
             <div class="person">
-              <span class="st {p.status}" title={STATUS_LABEL[p.status]}></span>
-              <span>{p.name || p.email}{#if p.role === "owner"}<small>{" · organizer"}</small>{/if}</span>
-              <small class="muted">{STATUS_LABEL[p.status]}</small>
+              <span class="st {p.status}" title={t(STATUS_LABEL[p.status])}></span>
+              <span>{p.name || p.email}{#if p.role === "owner"}<small>{" · " + t("organizer")}</small>{/if}</span>
+              <small class="muted">{t(STATUS_LABEL[p.status])}</small>
             </div>
           {/each}
         </div>
       {/if}
       {#if detail?.description}<p class="desc">{detail.description}</p>{/if}
       {#if r.myStatus}
-        <div class="rsvp" role="group" aria-label="Your answer">
-          <span>Going?</span>
+        <div class="rsvp" role="group" aria-label={t("Your answer")}>
+          <span>{t("Going?")}</span>
           {#each [["accepted", "Yes"], ["tentative", "Maybe"], ["declined", "No"]] as [s, l] (s)}
-            <button class:secondary={r.myStatus !== s} disabled={busy} aria-pressed={r.myStatus === s} onclick={() => respond(r, s as ParticipationStatus)}>{l}</button>
+            <button class:secondary={r.myStatus !== s} disabled={busy} aria-pressed={r.myStatus === s} onclick={() => respond(r, s as ParticipationStatus)}>{t(l)}</button>
           {/each}
         </div>
       {/if}
       {#if ask}
         <div class="ask">
-          <p>{ask.action === "edit" ? "Change" : "Delete"} only this occurrence, or the whole series?</p>
-          <button onclick={() => (ask!.action === "edit" ? edit(ask!.row, "one") : remove(ask!.row, "one"))}>Only this one</button>
-          <button class="secondary" onclick={() => (ask!.action === "edit" ? edit(ask!.row, "all") : remove(ask!.row, "all"))}>All of them</button>
-          <button class="ghost" onclick={() => (ask = null)}>Cancel</button>
+          <p>{ask.action === "edit" ? t("Change only this occurrence, or the whole series?") : t("Delete only this occurrence, or the whole series?")}</p>
+          <button onclick={() => (ask!.action === "edit" ? edit(ask!.row, "one") : remove(ask!.row, "one"))}>{t("Only this one")}</button>
+          <button class="secondary" onclick={() => (ask!.action === "edit" ? edit(ask!.row, "all") : remove(ask!.row, "all"))}>{t("All of them")}</button>
+          <button class="ghost" onclick={() => (ask = null)}>{t("Cancel")}</button>
         </div>
       {:else if calendars.find((c) => c.account === r.account && c.id === r.calendarId)?.mayWrite}
         <div class="actions">
-          {#if !r.myStatus}<button class="secondary" disabled={!detail || busy} onclick={() => edit(r)}>Edit</button>{/if}
-          <button class="ghost danger-text" disabled={busy} onclick={() => remove(r)}><Icon name="trash" size={16} />Delete</button>
+          {#if !r.myStatus}<button class="secondary" disabled={!detail || busy} onclick={() => edit(r)}>{t("Edit")}</button>{/if}
+          <button class="ghost danger-text" disabled={busy} onclick={() => remove(r)}><Icon name="trash" size={16} />{t("Delete")}</button>
         </div>
       {/if}
       {#if error}<p class="error">{error}</p>{/if}

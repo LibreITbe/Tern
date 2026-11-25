@@ -780,7 +780,7 @@ impl JmapClient {
             .map_err(JmapError::from_client)?;
         let created = res.created("new").map_err(|e| match e {
             jmap_client::Error::Set(e) => JmapError::Rejected(format!(
-                "could not create the {name} folder: {}",
+                "could not create a folder: {name}: {}",
                 e.description().unwrap_or("refused")
             )),
             other => JmapError::from_client(other),

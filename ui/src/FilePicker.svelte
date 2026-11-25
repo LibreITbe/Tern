@@ -4,6 +4,7 @@
   import { accountLabel, accounts } from "./accounts.svelte";
   import { fileSize } from "./format";
   import Icon from "./Icon.svelte";
+  import { t } from "./i18n.svelte";
 
   let {
     initialAccount,
@@ -57,15 +58,15 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && onCancel()}>
-  <div class="picker" role="dialog" aria-modal="true" aria-label="Attach from Files">
-    <h2>Attach from Files</h2>
+  <div class="picker" role="dialog" aria-modal="true" aria-label={t("Attach from Files")}>
+    <h2>{t("Attach from Files")}</h2>
     {#if fileAccounts.length > 1}
-      <select aria-label="Account" value={account} onchange={(e) => switchAccount(e.currentTarget.value)}>
+      <select aria-label={t("Account")} value={account} onchange={(e) => switchAccount(e.currentTarget.value)}>
         {#each fileAccounts as a (a.key)}<option value={a.key}>{accountLabel(a)}</option>{/each}
       </select>
     {/if}
-    <nav class="crumbs" aria-label="Folder path">
-      <button class="crumb" onclick={() => (folder = null)}><Icon name="cloud" size={15} />Files</button>
+    <nav class="crumbs" aria-label={t("Folder path")}>
+      <button class="crumb" onclick={() => (folder = null)}><Icon name="cloud" size={15} />{t("Files")}</button>
       {#each view.path as p (p.id)}
         <span class="sep">/</span>
         <button class="crumb" onclick={() => (folder = p.id)}>{p.name}</button>
@@ -87,15 +88,15 @@
           {/if}
         </li>
       {:else}
-        <li class="empty">{folder ? "This folder is empty." : "No files yet."}</li>
+        <li class="empty">{folder ? t("This folder is empty.") : t("No files yet.")}</li>
       {/each}
     </ul>
     {#if error}<p class="error">{error}</p>{/if}
     <div class="actions">
       <button disabled={!chosen.length} onclick={() => onPick(account, chosen.map((c) => c.id))}>
-        Attach{chosen.length ? ` ${chosen.length} (${fileSize(total)})` : ""}
+        {chosen.length ? t("Attach {n} ({size})", { n: chosen.length, size: fileSize(total) }) : t("Attach")}
       </button>
-      <button class="secondary" onclick={onCancel}>Cancel</button>
+      <button class="secondary" onclick={onCancel}>{t("Cancel")}</button>
     </div>
   </div>
 </div>

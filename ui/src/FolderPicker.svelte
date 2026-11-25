@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
   import { listFileFolders, toCommandError, type FolderChoice } from "./api";
   import Icon from "./Icon.svelte";
+  import { t } from "./i18n.svelte";
 
   let {
     account,
@@ -50,10 +51,10 @@
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && onCancel()}>
   <div class="picker" role="dialog" aria-modal="true" aria-label={title}>
     <h2>{title}</h2>
-    <ul role="listbox" aria-label="Folders">
+    <ul role="listbox" aria-label={t("Folders")}>
       <li>
         <button class:selected={chosen === null} role="option" aria-selected={chosen === null} onclick={() => (chosen = null)}>
-          <Icon name="cloud" size={17} /><span>Files (top level)</span>
+          <Icon name="cloud" size={17} /><span>{t("Files (top level)")}</span>
         </button>
       </li>
       {#each folders as f (f.id)}
@@ -76,7 +77,7 @@
     {#if error}<p class="error">{error}</p>{/if}
     <div class="actions">
       <button onclick={() => onPick(chosen)}>{action}</button>
-      <button class="secondary" onclick={onCancel}>Cancel</button>
+      <button class="secondary" onclick={onCancel}>{t("Cancel")}</button>
     </div>
   </div>
 </div>

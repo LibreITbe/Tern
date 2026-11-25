@@ -3,6 +3,7 @@
   // one being typed: contacts and people written to (all accounts, from Rust).
   import { suggestAddresses, type Suggestion } from "./api";
   import Avatar from "./Avatar.svelte";
+  import { t } from "./i18n.svelte";
 
   let {
     value = $bindable(""),
@@ -32,17 +33,17 @@
 
   function typed() {
     onchange();
-    const t = currentToken();
-    token = t;
+    const tok = currentToken();
+    token = tok;
     clearTimeout(timer);
     // Already a full "Name <address>": nothing to suggest.
-    if (t.text.length < 1 || t.text.includes("<")) {
+    if (tok.text.length < 1 || tok.text.includes("<")) {
       suggestions = [];
       return;
     }
     const ticket = ++asked;
     timer = setTimeout(async () => {
-      const found = await suggestAddresses(t.text).catch(() => []);
+      const found = await suggestAddresses(tok.text).catch(() => []);
       if (ticket !== asked) return;
       suggestions = found;
       active = 0;
@@ -121,7 +122,7 @@
               {#if s.name}<span class="name">{s.name}</span>{/if}
               <span class="email">{s.email}</span>
             </span>
-            {#if s.contact}<span class="tag">contact</span>{/if}
+            {#if s.contact}<span class="tag">{t("contact")}</span>{/if}
           </button>
         </li>
       {/each}

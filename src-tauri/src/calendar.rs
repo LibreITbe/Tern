@@ -187,7 +187,7 @@ fn check(event: &Event) -> Result<(), CommandError> {
     }
     for p in &event.participants {
         if tern_core::parse_addresses(&p.email).map(|a| a.len()).ok() != Some(1) {
-            return bad(&format!("“{}” isn't an email address", p.email));
+            return bad(&format!("not a valid email address: {}", p.email));
         }
     }
     Ok(())
@@ -452,9 +452,67 @@ pub struct Reminder {
     pub body: String,
 }
 
+/// Language of the desktop notifications (the UI translates itself; these
+/// are built in Rust).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lang {
+    En,
+    Nl,
+}
+
+impl Lang {
+    /// The `language` setting: "en", "nl", or "system" (the environment's locale).
+    pub fn resolve(pref: &str) -> Self {
+        match pref {
+            "nl" => Lang::Nl,
+            "en" => Lang::En,
+            _ => Self::from_locale(|k| std::env::var(k).ok()),
+        }
+    }
+
+    /// POSIX precedence: LC_ALL, then LC_MESSAGES, then LANG. Dutch if it starts
+    /// with "nl", otherwise English (also when nothing is set, as on Windows).
+    fn from_locale(var: impl Fn(&str) -> Option<String>) -> Self {
+        let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+            .into_iter()
+            .find_map(|k| var(k).filter(|v| !v.is_empty()))
+            .unwrap_or_default();
+        if locale.to_ascii_lowercase().starts_with("nl") {
+            Lang::Nl
+        } else {
+            Lang::En
+        }
+    }
+
+    /// When the event starts, relative to now ("in 10 min").
+    fn when(self, all_day: bool, minutes: i64) -> String {
+        match (self, all_day, minutes) {
+            (Lang::En, true, _) => "today".into(),
+            (Lang::Nl, true, _) => "vandaag".into(),
+            (Lang::En, false, m) if m > 0 => format!("in {m} min"),
+            (Lang::Nl, false, m) if m > 0 => format!("over {m} min"),
+            (Lang::En, false, 0) => "now".into(),
+            (Lang::Nl, false, 0) => "nu".into(),
+            (Lang::En, false, _) => "started".into(),
+            (Lang::Nl, false, _) => "begonnen".into(),
+        }
+    }
+
+    fn untitled(self) -> &'static str {
+        match self {
+            Lang::En => "(no title)",
+            Lang::Nl => "(geen titel)",
+        }
+    }
+}
+
 /// Reminders due since the last check (at most `LOOKBACK` late), each once.
 pub async fn due_reminders(svc: &AccountService, now: i64) -> Result<Vec<Reminder>, CommandError> {
     const LOOKBACK: i64 = 10 * 60;
+    let lang = match crate::settings::get(svc).await {
+        Ok(settings) => Lang::resolve(&settings.language),
+        Err(_) => Lang::resolve("system"),
+    };
     let mut out = Vec::new();
     for info in svc.account_infos().await? {
         if info.account.shared_from.is_some() {
@@ -490,15 +548,7 @@ pub async fn due_reminders(svc: &AccountService, now: i64) -> Result<Vec<Reminde
             let o = &d.occurrence;
             // Rounded up: 9 min 55 s reads "in 10 min".
             let minutes = (o.start_utc - now + 59).div_euclid(60);
-            let when = if o.all_day {
-                "today".to_owned()
-            } else if minutes > 0 {
-                format!("in {minutes} min")
-            } else if minutes == 0 {
-                "now".to_owned()
-            } else {
-                "started".to_owned()
-            };
+            let when = lang.when(o.all_day, minutes);
             let body = if o.location.is_empty() {
                 when
             } else {
@@ -506,7 +556,7 @@ pub async fn due_reminders(svc: &AccountService, now: i64) -> Result<Vec<Reminde
             };
             out.push(Reminder {
                 title: if o.title.is_empty() {
-                    "(no title)".into()
+                    lang.untitled().into()
                 } else {
                     o.title.clone()
                 },
@@ -611,4 +661,43 @@ pub async fn delete_task(
     let _ = with_db(svc.db(), move |s| s.drop_event(&k, &id)).await;
     svc.kick(account).await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Lang;
+
+    #[test]
+    fn reminder_wording() {
+        assert_eq!(Lang::Nl.when(false, 10), "over 10 min");
+        assert_eq!(Lang::Nl.when(false, 0), "nu");
+        assert_eq!(Lang::Nl.when(false, -2), "begonnen");
+        assert_eq!(Lang::Nl.when(true, 30), "vandaag");
+        assert_eq!(Lang::Nl.untitled(), "(geen titel)");
+        assert_eq!(Lang::En.when(false, 10), "in 10 min");
+        assert_eq!(Lang::En.when(true, 0), "today");
+    }
+
+    #[test]
+    fn language_setting() {
+        assert_eq!(Lang::resolve("nl"), Lang::Nl);
+        assert_eq!(Lang::resolve("en"), Lang::En);
+        let env = |vars: &'static [(&'static str, &'static str)]| {
+            move |k: &str| {
+                vars.iter()
+                    .find(|(name, _)| *name == k)
+                    .map(|(_, v)| (*v).to_owned())
+            }
+        };
+        assert_eq!(Lang::from_locale(env(&[("LANG", "nl_NL.UTF-8")])), Lang::Nl);
+        assert_eq!(
+            Lang::from_locale(env(&[("LANG", "nl_BE.UTF-8"), ("LC_ALL", "en_US.UTF-8")])),
+            Lang::En
+        );
+        assert_eq!(
+            Lang::from_locale(env(&[("LC_ALL", ""), ("LC_MESSAGES", "nl_NL")])),
+            Lang::Nl
+        );
+        assert_eq!(Lang::from_locale(env(&[])), Lang::En);
+    }
 }

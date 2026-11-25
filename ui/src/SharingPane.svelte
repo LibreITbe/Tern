@@ -14,7 +14,8 @@
     type ShareKind,
   } from "./api";
   import { accountLabel, accounts } from "./accounts.svelte";
-  import { flattenMailboxes } from "./mailboxTree";
+  import { flattenMailboxes, mailboxName } from "./mailboxTree";
+  import { t } from "./i18n.svelte";
 
   const own = $derived(accounts.list.filter((a) => !a.sharedFrom && a.capabilities.includes(SHARE_CAPABILITY)));
   const shared = $derived(accounts.list.filter((a) => a.sharedFrom));
@@ -51,10 +52,10 @@
     shares = null;
     error = null;
     if (!a || !m) return;
-    const t = ++token;
+    const req = ++token;
     listShares(a, k, m)
-      .then((s) => t === token && (shares = s))
-      .catch((e) => t === token && (error = toCommandError(e).message));
+      .then((s) => req === token && (shares = s))
+      .catch((e) => req === token && (error = toCommandError(e).message));
   });
 
   async function add(e: Event) {
@@ -83,6 +84,7 @@
     }
   }
 
+  // Labels are translated where rendered.
   const ACCESS = $derived<[ShareAccess, string][]>(
     kind === "calendar"
       ? [
@@ -97,12 +99,14 @@
 </script>
 
 {#if own.length === 0}
-  <p class="empty">Your mail server doesn't support sharing folders.</p>
+  <p class="empty">{t("Your mail server doesn't support sharing folders.")}</p>
 {:else}
-  <p class="hint">Share a mail folder or a calendar with people who have an account on the same mail server. It appears in their app as a separate section.</p>
+  <p class="hint">
+    {t("Share a mail folder or a calendar with people who have an account on the same mail server. It appears in their app as a separate section.")}
+  </p>
   {#if own.length > 1}
     <div class="row">
-      <label class="label" for="share-account">Account</label>
+      <label class="label" for="share-account">{t("Account")}</label>
       <select id="share-account" bind:value={account}>
         {#each own as a (a.key)}<option value={a.key}>{accountLabel(a)}</option>{/each}
       </select>
@@ -110,68 +114,68 @@
   {/if}
   {#if canShareCalendars}
     <div class="row">
-      <div class="label" id="share-kind">Share</div>
+      <div class="label" id="share-kind">{t("Share")}</div>
       <div class="segmented" role="radiogroup" aria-labelledby="share-kind">
-        <button role="radio" aria-checked={kind === "mailbox"} onclick={() => (kind = "mailbox")}>A mail folder</button>
-        <button role="radio" aria-checked={kind === "calendar"} onclick={() => (kind = "calendar")}>A calendar</button>
+        <button role="radio" aria-checked={kind === "mailbox"} onclick={() => (kind = "mailbox")}>{t("A mail folder")}</button>
+        <button role="radio" aria-checked={kind === "calendar"} onclick={() => (kind = "calendar")}>{t("A calendar")}</button>
       </div>
     </div>
   {/if}
   <div class="row">
-    <label class="label" for="share-folder">{kind === "calendar" ? "Calendar" : "Folder"}</label>
+    <label class="label" for="share-folder">{kind === "calendar" ? t("Calendar") : t("Folder")}</label>
     <select id="share-folder" bind:value={mailbox}>
       {#if kind === "calendar"}
         {#each ownCalendars as c (c.id)}
-          <option value={c.id}>{c.isDefault && c.name.startsWith("Stalwart") ? "Calendar" : c.name}</option>
+          <option value={c.id}>{c.isDefault && c.name.startsWith("Stalwart") ? t("Calendar") : c.name}</option>
         {/each}
       {:else}
         {#each folders as { mailbox: m, depth } (m.id)}
-          <option value={m.id}>{"  ".repeat(depth)}{m.name}</option>
+          <option value={m.id}>{"  ".repeat(depth)}{mailboxName(m)}</option>
         {/each}
       {/if}
     </select>
   </div>
 
-  <h4>Shared with</h4>
+  <h4>{t("Shared with")}</h4>
   {#if shares === null && !error}
-    <p class="empty">Loading…</p>
+    <p class="empty">{t("Loading…")}</p>
   {:else if shares && shares.length === 0}
-    <p class="empty">Nobody yet.</p>
+    <p class="empty">{t("Nobody yet.")}</p>
   {:else if shares}
     <ul class="people">
       {#each shares as s (s.principalId)}
         <li>
           <span class="who">{s.name}</span>
-          <select aria-label="Access for {s.name}" value={s.access} disabled={busy} onchange={(e) => change(s, e.currentTarget.value as ShareAccess)}>
-            {#each ACCESS as [v, l] (v)}<option value={v}>{l}</option>{/each}
+          <select aria-label={t("Access for {name}", { name: s.name })} value={s.access} disabled={busy} onchange={(e) => change(s, e.currentTarget.value as ShareAccess)}>
+            {#each ACCESS as [v, l] (v)}<option value={v}>{t(l)}</option>{/each}
           </select>
-          <button class="ghost small" disabled={busy} onclick={() => change(s, null)}>Stop sharing</button>
+          <button class="ghost small" disabled={busy} onclick={() => change(s, null)}>{t("Stop sharing")}</button>
         </li>
       {/each}
     </ul>
   {/if}
 
   <form class="add" onsubmit={add}>
-    <input type="email" placeholder="Their email address" aria-label="Email address to share with" bind:value={email} required />
-    <select aria-label="Access" bind:value={access}>
-      {#each ACCESS as [v, l] (v)}<option value={v}>{l}</option>{/each}
+    <input type="email" placeholder={t("Their email address")} aria-label={t("Email address to share with")} bind:value={email} required />
+    <select aria-label={t("Access")} bind:value={access}>
+      {#each ACCESS as [v, l] (v)}<option value={v}>{t(l)}</option>{/each}
     </select>
-    <button type="submit" disabled={busy || !email.trim() || !mailbox}>Share</button>
+    <button type="submit" disabled={busy || !email.trim() || !mailbox}>{t("Share")}</button>
   </form>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 {/if}
 
 {#if shared.length}
-  <h4>Shared with you</h4>
+  <h4>{t("Shared with you")}</h4>
   <ul class="people">
     {#each shared as a (a.key)}
       <li>
         <span class="who">{accountLabel(a)}</span>
-        <span class="muted">via {accountLabel(accounts.list.find((x) => x.key === a.sharedFrom))}</span>
+        <span class="muted">{t("via {account}", { account: accountLabel(accounts.list.find((x) => x.key === a.sharedFrom)) })}</span>
       </li>
     {/each}
   </ul>
-  <p class="hint">These appear in the sidebar. They go away when their owner stops sharing.</p>
+  <p class="hint">{t("These appear in the sidebar. They go away when their owner stops sharing.")}</p>
 {/if}
 
 <style>

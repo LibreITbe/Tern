@@ -1,3 +1,4 @@
+import { lang, t } from "./i18n.svelte";
 import type { Mailbox } from "./api";
 
 export interface MailboxNode {
@@ -41,4 +42,22 @@ export function flattenMailboxes(mailboxes: Mailbox[]): MailboxNode[] {
   };
   visit(null, 0);
   return out;
+}
+
+const ROLE_NAMES: Record<string, string> = {
+  inbox: "Inbox",
+  drafts: "Drafts",
+  sent: "Sent",
+  archive: "Archive",
+  junk: "Junk",
+  trash: "Trash",
+  scheduled: "Scheduled",
+  snoozed: "Snoozed",
+};
+
+/** A folder's name as shown: special folders (inbox, sent, …) in the user's
+ * language when it isn't English; otherwise the name the server gives. */
+export function mailboxName(m: { name: string; role: string | null }): string {
+  const role = m.role ? ROLE_NAMES[m.role] : undefined;
+  return role && lang.value !== "en" ? t(`folder:${role}`) : m.name;
 }

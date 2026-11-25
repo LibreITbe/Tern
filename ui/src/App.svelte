@@ -9,6 +9,7 @@
   import Login from "./Login.svelte";
   import MailView from "./MailView.svelte";
   import { forgetPeople } from "./people.svelte";
+  import { t } from "./i18n.svelte";
 
   type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
   type Module = "mail" | "calendar" | "contacts" | "files";
@@ -68,44 +69,44 @@
 
 <main class:full={view.name === "main"}>
   {#if view.name === "loading"}
-    <p class="starting">Starting…</p>
+    <p class="starting">{t("Starting…")}</p>
   {:else if view.name === "login"}
     <Login onLogin={signedIn} notice={view.notice} />
   {:else}
     <div class="shell" class:with-rail={showRail}>
       {#if showRail}
-        <nav class="rail" aria-label="Apps">
-          <button class:active={module === "mail"} aria-current={module === "mail" ? "page" : undefined} title="Mail (Ctrl+1)" onclick={() => (module = "mail")}>
-            <Icon name="mail" size={20} /><span>Mail</span>
+        <nav class="rail" aria-label={t("Apps")}>
+          <button class:active={module === "mail"} aria-current={module === "mail" ? "page" : undefined} title={t("Mail") + " (Ctrl+1)"} onclick={() => (module = "mail")}>
+            <Icon name="mail" size={20} /><span>{t("Mail")}</span>
           </button>
           {#if hasCalendar}
             <button
               class:active={module === "calendar"}
               aria-current={module === "calendar" ? "page" : undefined}
-              title="Calendar (Ctrl+2)"
+              title={t("Calendar") + " (Ctrl+2)"}
               onclick={() => (module = "calendar")}
             >
-              <Icon name="calendar" size={20} /><span>Calendar</span>
+              <Icon name="calendar" size={20} /><span>{t("Calendar")}</span>
             </button>
           {/if}
           {#if hasContacts}
             <button
               class:active={module === "contacts"}
               aria-current={module === "contacts" ? "page" : undefined}
-              title="Contacts (Ctrl+3)"
+              title={t("Contacts") + " (Ctrl+3)"}
               onclick={() => (module = "contacts")}
             >
-              <Icon name="contacts" size={20} /><span>Contacts</span>
+              <Icon name="contacts" size={20} /><span>{t("Contacts")}</span>
             </button>
           {/if}
           {#if hasFiles}
             <button
               class:active={module === "files"}
               aria-current={module === "files" ? "page" : undefined}
-              title="Files (Ctrl+4)"
+              title={t("Files") + " (Ctrl+4)"}
               onclick={() => (module = "files")}
             >
-              <Icon name="cloud" size={20} /><span>Files</span>
+              <Icon name="cloud" size={20} /><span>{t("Files")}</span>
             </button>
           {/if}
         </nav>

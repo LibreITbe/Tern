@@ -5,6 +5,7 @@
   import { displayName, shortDate } from "./format";
   import Icon from "./Icon.svelte";
   import { prefs } from "./settings.svelte";
+  import { t, tn } from "./i18n.svelte";
 
   let {
     items,
@@ -55,12 +56,12 @@
   });
 
   function senders(e: Row): string {
-    if (outgoing) return e.to.length ? `To ${e.to.map(displayName).join(", ")}` : "(no recipients)";
-    return e.from.length ? e.from.map(displayName).join(", ") : "(no sender)";
+    if (outgoing) return e.to.length ? t("To {names}", { names: e.to.map(displayName).join(", ") }) : t("(no recipients)");
+    return e.from.length ? e.from.map(displayName).join(", ") : t("(no sender)");
   }
 </script>
 
-<ul class="list" class:compact aria-label="Messages">
+<ul class="list" class:compact aria-label={t("Messages")}>
   {#each items as e (e.account + "/" + e.id)}
     <li>
       <button
@@ -75,15 +76,15 @@
         {#if !compact}<Avatar address={outgoing ? (e.to[0] ?? e.from[0]) : e.from[0]} size={36} />{/if}
         <span class="body">
           <span class="top">
-            {#if !e.seen}<span class="dot" aria-label="unread"></span>{/if}
+            {#if !e.seen}<span class="dot" aria-label={t("unread")}></span>{/if}
             <span class="from">{senders(e)}</span>
-            {#if e.threadSize > 1 && prefs.value.threaded}<span class="badge" aria-label="{e.threadSize} messages">{e.threadSize}</span>{/if}
+            {#if e.threadSize > 1 && prefs.value.threaded}<span class="badge" aria-label={tn("{n} message", "{n} messages", e.threadSize)}>{e.threadSize}</span>{/if}
             <time>{shortDate(e.receivedAt)}</time>
           </span>
           <span class="mid">
-            <span class="subject">{e.subject || "(no subject)"}</span>
-            {#if e.hasAttachment}<span class="icon" title="Has attachments" aria-label="has attachments"><Icon name="paperclip" size={14} /></span>{/if}
-            {#if e.flagged}<span class="icon flag" title="Flagged" aria-label="flagged"><Icon name="star" size={14} filled /></span>{/if}
+            <span class="subject">{e.subject || t("(no subject)")}</span>
+            {#if e.hasAttachment}<span class="icon" title={t("Has attachments")} aria-label={t("has attachments")}><Icon name="paperclip" size={14} /></span>{/if}
+            {#if e.flagged}<span class="icon flag" title={t("Flagged")} aria-label={t("flagged")}><Icon name="star" size={14} filled /></span>{/if}
           </span>
           {#if lines > 0 && e.preview}
             <span class="preview" style:-webkit-line-clamp={lines}>{e.preview}</span>
@@ -95,18 +96,18 @@
     {#if !loading}
       <li class="empty">
         <Icon name="inbox" size={40} />
-        <span>Nothing here</span>
+        <span>{t("Nothing here")}</span>
       </li>
     {/if}
   {/each}
   {#if hasMore}
     <li bind:this={sentinel} class="more">
       <button class="secondary" disabled={loading} onclick={onLoadMore}>
-        {loading ? "Loading…" : "Load more"}
+        {loading ? t("Loading…") : t("Load more")}
       </button>
     </li>
   {:else if loading}
-    <li class="more">Loading…</li>
+    <li class="more">{t("Loading…")}</li>
   {/if}
 </ul>
 

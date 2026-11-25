@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import { cleanHtml, cleanPaste, imageDataUrl, pickInlineImage, toCommandError } from "./api";
   import Icon from "./Icon.svelte";
+  import { t } from "./i18n.svelte";
 
   let {
     initialHtml = "",
@@ -166,7 +167,7 @@
 
   function applyLink() {
     if (linkUrl && /^(https?:|mailto:)/i.test(linkUrl.trim())) exec("createLink", linkUrl.trim());
-    else if (linkUrl) fail("Links must start with https://, http:// or mailto:");
+    else if (linkUrl) fail(t("Links must start with https://, http:// or mailto:"));
     linkUrl = null;
   }
 
@@ -203,18 +204,18 @@
     };
   }
 
-  async function insertTransfer(t: ReturnType<typeof readTransfer>) {
-    if (t.images.length || t.others.length) {
-      for (const f of t.images) await imageFromFile(f);
-      if (t.others.length) {
-        if (onFiles) onFiles(t.others);
-        else fail("Files can't be added here.");
+  async function insertTransfer(d: ReturnType<typeof readTransfer>) {
+    if (d.images.length || d.others.length) {
+      for (const f of d.images) await imageFromFile(f);
+      if (d.others.length) {
+        if (onFiles) onFiles(d.others);
+        else fail(t("Files can't be added here."));
       }
-    } else if (t.html) {
+    } else if (d.html) {
       // WebKitGTK bakes computed styles into foreign HTML: keep structure only.
-      await insertHtml(await cleanPaste(t.html));
-    } else if (t.text) {
-      exec("insertText", t.text);
+      await insertHtml(await cleanPaste(d.html));
+    } else if (d.text) {
+      exec("insertText", d.text);
     }
   }
 
@@ -249,70 +250,70 @@
 </script>
 
 <div class="rich">
-  <div class="toolbar" role="toolbar" aria-label="Formatting">
+  <div class="toolbar" role="toolbar" aria-label={t("Formatting")}>
     {#if !compact}
       <select
-        aria-label="Paragraph style"
+        aria-label={t("Paragraph style")}
         onmousedown={rememberSelection}
         onchange={(e) => {
           exec("formatBlock", select(e).value);
           select(e).value = "";
         }}
       >
-        <option value="">Style</option>
-        <option value="<p>">Normal</option>
-        <option value="<h1>">Heading 1</option>
-        <option value="<h2>">Heading 2</option>
-        <option value="<h3>">Heading 3</option>
-        <option value="<blockquote>">Quote</option>
-        <option value="<pre>">Code</option>
+        <option value="">{t("Style")}</option>
+        <option value="<p>">{t("Normal")}</option>
+        <option value="<h1>">{t("Heading 1")}</option>
+        <option value="<h2>">{t("Heading 2")}</option>
+        <option value="<h3>">{t("Heading 3")}</option>
+        <option value="<blockquote>">{t("Quote")}</option>
+        <option value="<pre>">{t("Code")}</option>
       </select>
       <select
-        aria-label="Font"
+        aria-label={t("Font")}
         onmousedown={rememberSelection}
         onchange={(e) => {
           exec("fontName", select(e).value === "System" ? "system-ui" : select(e).value);
           select(e).value = "";
         }}
       >
-        <option value="">Font</option>
-        {#each FONTS as f (f)}<option value={f}>{f}</option>{/each}
+        <option value="">{t("Font")}</option>
+        {#each FONTS as f (f)}<option value={f}>{f === "System" ? t("System") : f}</option>{/each}
       </select>
       <select
-        aria-label="Size"
+        aria-label={t("Size")}
         onmousedown={rememberSelection}
         onchange={(e) => {
           exec("fontSize", select(e).value);
           select(e).value = "";
         }}
       >
-        <option value="">Size</option>
-        {#each SIZES as [v, label] (v)}<option value={v}>{label}</option>{/each}
+        <option value="">{t("Size")}</option>
+        {#each SIZES as [v, label] (v)}<option value={v}>{t(label)}</option>{/each}
       </select>
       <span class="sep"></span>
     {/if}
     {#each [["bold", "B", "Bold"], ["italic", "I", "Italic"], ["underline", "U", "Underline"], ["strikeThrough", "S", "Strikethrough"]] as [cmd, label, title] (cmd)}
-      <button type="button" class="ghost tool {cmd}" {title} aria-label={title} onmousedown={(e) => e.preventDefault()} onclick={() => exec(cmd)}
+      <button type="button" class="ghost tool {cmd}" title={t(title)} aria-label={t(title)} onmousedown={(e) => e.preventDefault()} onclick={() => exec(cmd)}
         >{label}</button
       >
     {/each}
-    <label class="tool color" title="Text color">
+    <label class="tool color" title={t("Text color")}>
       <span aria-hidden="true">A</span>
       <input
         type="color"
-        aria-label="Text color"
+        aria-label={t("Text color")}
         onmousedown={rememberSelection}
         onchange={(e) => exec("foreColor", (e.currentTarget as HTMLInputElement).value)}
       />
     </label>
     <span class="sep"></span>
-    <button type="button" class="ghost tool" title="Bulleted list" aria-label="Bulleted list" onmousedown={(e) => e.preventDefault()} onclick={() => exec("insertUnorderedList")}>•≡</button>
-    <button type="button" class="ghost tool" title="Numbered list" aria-label="Numbered list" onmousedown={(e) => e.preventDefault()} onclick={() => exec("insertOrderedList")}>1≡</button>
+    <button type="button" class="ghost tool" title={t("Bulleted list")} aria-label={t("Bulleted list")} onmousedown={(e) => e.preventDefault()} onclick={() => exec("insertUnorderedList")}>•≡</button>
+    <button type="button" class="ghost tool" title={t("Numbered list")} aria-label={t("Numbered list")} onmousedown={(e) => e.preventDefault()} onclick={() => exec("insertOrderedList")}>1≡</button>
     <button
       type="button"
       class="ghost tool"
-      title="Link"
-      aria-label="Link"
+      title={t("Link")}
+      aria-label={t("Link")}
       onmousedown={(e) => {
         e.preventDefault();
         rememberSelection();
@@ -323,8 +324,8 @@
       <button
         type="button"
         class="ghost tool"
-        title="Table"
-        aria-label="Table"
+        title={t("Table")}
+        aria-label={t("Table")}
         onmousedown={(e) => {
           e.preventDefault();
           rememberSelection();
@@ -332,11 +333,11 @@
         onclick={() => (tableSize = { rows: 2, cols: 2 })}>▦</button
       >
     {/if}
-    <button type="button" class="ghost tool" title="Insert image" aria-label="Insert image" onmousedown={(e) => e.preventDefault()} onclick={chooseImage}>🖼</button>
-    <button type="button" class="ghost tool" title="Clear formatting" aria-label="Clear formatting" onmousedown={(e) => e.preventDefault()} onclick={() => exec("removeFormat")}>Tx</button>
+    <button type="button" class="ghost tool" title={t("Insert image")} aria-label={t("Insert image")} onmousedown={(e) => e.preventDefault()} onclick={chooseImage}>🖼</button>
+    <button type="button" class="ghost tool" title={t("Clear formatting")} aria-label={t("Clear formatting")} onmousedown={(e) => e.preventDefault()} onclick={() => exec("removeFormat")}>Tx</button>
     {#if onAttach}
       <span class="sep"></span>
-      <button type="button" class="ghost tool" title="Attach files" aria-label="Attach files" onclick={onAttach}>
+      <button type="button" class="ghost tool" title={t("Attach files")} aria-label={t("Attach files")} onclick={onAttach}>
         <Icon name="paperclip" size={16} />
       </button>
     {/if}
@@ -345,17 +346,17 @@
   {#if linkUrl !== null}
     <div class="inline-form">
       <!-- svelte-ignore a11y_autofocus -->
-      <input bind:value={linkUrl} aria-label="Link address" autofocus onkeydown={(e) => e.key === "Enter" && (e.preventDefault(), applyLink())} />
-      <button type="button" class="secondary small" onclick={applyLink}>Add link</button>
-      <button type="button" class="ghost small" onclick={() => (linkUrl = null)}>Cancel</button>
+      <input bind:value={linkUrl} aria-label={t("Link address")} autofocus onkeydown={(e) => e.key === "Enter" && (e.preventDefault(), applyLink())} />
+      <button type="button" class="secondary small" onclick={applyLink}>{t("Add link")}</button>
+      <button type="button" class="ghost small" onclick={() => (linkUrl = null)}>{t("Cancel")}</button>
     </div>
   {/if}
   {#if tableSize}
     <div class="inline-form">
-      <label>Rows <input type="number" min="1" max="20" bind:value={tableSize.rows} /></label>
-      <label>Columns <input type="number" min="1" max="10" bind:value={tableSize.cols} /></label>
-      <button type="button" class="secondary small" onclick={applyTable}>Insert table</button>
-      <button type="button" class="ghost small" onclick={() => (tableSize = null)}>Cancel</button>
+      <label>{t("Rows")} <input type="number" min="1" max="20" bind:value={tableSize.rows} /></label>
+      <label>{t("Columns")} <input type="number" min="1" max="10" bind:value={tableSize.cols} /></label>
+      <button type="button" class="secondary small" onclick={applyTable}>{t("Insert table")}</button>
+      <button type="button" class="ghost small" onclick={() => (tableSize = null)}>{t("Cancel")}</button>
     </div>
   {/if}
 
@@ -366,7 +367,7 @@
     contenteditable="true"
     role="textbox"
     aria-multiline="true"
-    aria-label="Message"
+    aria-label={t("Message")}
     tabindex="0"
     oninput={onChange}
     onkeyup={rememberSelection}

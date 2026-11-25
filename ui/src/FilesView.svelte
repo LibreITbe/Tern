@@ -21,6 +21,7 @@
   import FolderPicker from "./FolderPicker.svelte";
   import { fileSize, shortDate, usage } from "./format";
   import Icon from "./Icon.svelte";
+  import { t, tn } from "./i18n.svelte";
 
   let { active }: { active: boolean } = $props();
 
@@ -52,18 +53,18 @@
 
   async function load() {
     if (!account) return;
-    const t = ++token;
+    const req = ++token;
     try {
       const v = await listFiles(account, folder);
-      if (t !== token) return;
+      if (req !== token) return;
       view = v;
       if (selectedId && !v.items.some((n) => n.id === selectedId)) selectedId = null;
     } catch (e) {
       // The folder may be gone (deleted elsewhere): back to the top.
-      if (t === token && folder) {
+      if (req === token && folder) {
         folder = null;
         void load();
-      } else if (t === token) error = toCommandError(e).message;
+      } else if (req === token) error = toCommandError(e).message;
     }
   }
 
@@ -130,9 +131,9 @@
   }
 
   const upload = () =>
-    run("Uploading…", async () => {
+    run(t("Uploading…"), async () => {
       const names = await uploadFiles(account, folder);
-      if (names.length) notice = names.length === 1 ? `Uploaded ${names[0]}.` : `Uploaded ${names.length} files.`;
+      if (names.length) notice = names.length === 1 ? t("Uploaded {name}.", { name: names[0] }) : tn("Uploaded {n} file.", "Uploaded {n} files.", names.length);
     });
 
   function onDrop(e: DragEvent) {
@@ -140,26 +141,26 @@
     dragging = false;
     const files = [...(e.dataTransfer?.files ?? [])];
     if (!files.length || !online) return;
-    void run("Uploading…", async () => {
+    void run(t("Uploading…"), async () => {
       for (const f of files) {
-        if (f.size > MAX_DROP) throw { kind: "invalidInput", message: `${f.name} is large: use Upload for files over 25 MB.` };
+        if (f.size > MAX_DROP) throw { kind: "invalidInput", message: t("{name} is large: use Upload for files over 25 MB.", { name: f.name }) };
         await uploadFileBytes(account, folder, f.name, new Uint8Array(await f.arrayBuffer()));
       }
-      notice = files.length === 1 ? `Uploaded ${files[0].name}.` : `Uploaded ${files.length} files.`;
+      notice = files.length === 1 ? t("Uploaded {name}.", { name: files[0].name }) : tn("Uploaded {n} file.", "Uploaded {n} files.", files.length);
     });
   }
 
   const createFolder = () => {
     const name = newFolder ?? "";
     newFolder = null;
-    void run("Creating…", () => createFileFolder(account, folder, name));
+    void run(t("Creating…"), () => createFileFolder(account, folder, name));
   };
 
   const commitRename = () => {
     if (!renaming) return;
     const { id, name } = renaming;
     renaming = null;
-    if (name.trim() && name.trim() !== view.items.find((n) => n.id === id)?.name) void run("Renaming…", () => renameFile(account, id, name));
+    if (name.trim() && name.trim() !== view.items.find((n) => n.id === id)?.name) void run(t("Renaming…"), () => renameFile(account, id, name));
   };
 
   const remove = () => {
@@ -167,15 +168,15 @@
     const n = selected;
     confirmDelete = false;
     selectedId = null;
-    void run("Deleting…", () => deleteFiles(account, [n.id]), `${n.name} was deleted.`);
+    void run(t("Deleting…"), () => deleteFiles(account, [n.id]), t("{name} was deleted.", { name: n.name }));
   };
 
   const download = () => {
     if (!selected) return;
     const n = selected;
-    void run("Downloading…", async () => {
+    void run(t("Downloading…"), async () => {
       const path = await downloadFile(account, n.id);
-      if (path) notice = `Saved to ${path}`;
+      if (path) notice = t("Saved to {path}", { path });
     });
   };
 
@@ -183,13 +184,13 @@
     moving = false;
     if (!selected) return;
     const n = selected;
-    void run("Moving…", () => moveFiles(account, [n.id], parent), `${n.name} was moved.`);
+    void run(t("Moving…"), () => moveFiles(account, [n.id], parent), t("{name} was moved.", { name: n.name }));
   }
 
   function onKeydown(e: KeyboardEvent) {
     if (!active || renaming || newFolder !== null || moving) return;
-    const t = e.target as HTMLElement;
-    if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
+    const el = e.target as HTMLElement;
+    if (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
     if (e.key === "Backspace" && view.path.length) {
       e.preventDefault();
       open(view.path.at(-2)?.id ?? null);
@@ -206,9 +207,9 @@
   }
 
   function kind(n: FileNode): string {
-    if (n.isFolder) return "Folder";
+    if (n.isFolder) return t("Folder");
     const ext = n.name.includes(".") ? n.name.split(".").pop()!.toUpperCase() : "";
-    return ext ? `${ext} file` : (n.mediaType ?? "File");
+    return ext ? t("{ext} file", { ext }) : (n.mediaType ?? t("File"));
   }
 
   function focusInput(el: HTMLInputElement) {
@@ -224,7 +225,7 @@
 <div class="layout" class:single={!several}>
   {#if several}
     <aside class="accounts">
-      <h2>Files</h2>
+      <h2>{t("Files")}</h2>
       {#each fileAccounts as a (a.key)}
         <button class="acc" class:selected={a.key === account} style:--acc={a.color} onclick={() => open(null, a.key)}>
           <span class="dot"></span>
@@ -240,7 +241,7 @@
   <section
     class="main"
     class:dragging
-    aria-label="Files"
+    aria-label={t("Files")}
     ondragover={(e) => {
       e.preventDefault();
       dragging = online;
@@ -251,8 +252,8 @@
     ondrop={onDrop}
   >
     <header class="bar">
-      <nav class="crumbs" aria-label="Folder path">
-        <button class="crumb" onclick={() => open(null)}><Icon name="cloud" size={16} />{several ? accountLabel(accounts.list.find((a) => a.key === account)) : "Files"}</button>
+      <nav class="crumbs" aria-label={t("Folder path")}>
+        <button class="crumb" onclick={() => open(null)}><Icon name="cloud" size={16} />{several ? accountLabel(accounts.list.find((a) => a.key === account)) : t("Files")}</button>
         {#each view.path as p (p.id)}
           <span class="sep">/</span>
           <button class="crumb" onclick={() => open(p.id)}>{p.name}</button>
@@ -260,23 +261,23 @@
       </nav>
       <span class="spacer"></span>
       {#if busy}<span class="busy" role="status">{busy}</span>{/if}
-      <button class="secondary" disabled={!online} title={online ? "New folder" : "Connect to change files"} onclick={() => (newFolder = "")}>
-        <Icon name="folderPlus" size={16} />New folder
+      <button class="secondary" disabled={!online} title={online ? t("New folder") : t("Connect to change files")} onclick={() => (newFolder = "")}>
+        <Icon name="folderPlus" size={16} />{t("New folder")}
       </button>
-      <button disabled={!online} title={online ? "Upload files (or drop them here)" : "Connect to upload"} onclick={upload}>
-        <Icon name="upload" size={16} />Upload
+      <button disabled={!online} title={online ? t("Upload files (or drop them here)") : t("Connect to upload")} onclick={upload}>
+        <Icon name="upload" size={16} />{t("Upload")}
       </button>
     </header>
 
     {#if !online && account}
-      <p class="status" role="status"><Icon name="offline" size={14} /> Offline: showing the saved list. Changes and downloads need a connection.</p>
+      <p class="status" role="status"><Icon name="offline" size={14} /> {t("Offline: showing the saved list. Changes and downloads need a connection.")}</p>
     {/if}
     {#if error}<p class="error pad" role="alert">{error}</p>{/if}
     {#if notice}<p class="ok pad" role="status">{notice}</p>{/if}
 
-    <div class="table" role="grid" aria-label="Folder contents">
+    <div class="table" role="grid" aria-label={t("Folder contents")}>
       <div class="row head" role="row">
-        <span role="columnheader">Name</span><span role="columnheader">Size</span><span role="columnheader">Modified</span>
+        <span role="columnheader">{t("Name")}</span><span role="columnheader">{t("Size")}</span><span role="columnheader">{t("Modified")}</span>
       </div>
       {#if newFolder !== null}
         <div class="row" role="row">
@@ -285,8 +286,8 @@
             <input
               bind:value={newFolder}
               autofocus
-              placeholder="Folder name"
-              aria-label="New folder name"
+              placeholder={t("Folder name")}
+              aria-label={t("New folder name")}
               onkeydown={(e) => {
                 if (e.key === "Enter") createFolder();
                 if (e.key === "Escape") newFolder = null;
@@ -314,7 +315,7 @@
               <input
                 bind:value={renaming.name}
                 use:focusInput
-                aria-label="New name"
+                aria-label={t("New name")}
                 onclick={(e) => e.stopPropagation()}
                 onkeydown={(e) => {
                   if (e.key === "Enter") commitRename();
@@ -333,15 +334,15 @@
         {#if newFolder === null}
           <div class="empty">
             <Icon name="cloud" size={44} />
-            <p>{folder ? "This folder is empty." : "No files yet."}</p>
-            {#if online}<p class="tip">Drop files here, or use Upload.</p>{/if}
+            <p>{folder ? t("This folder is empty.") : t("No files yet.")}</p>
+            {#if online}<p class="tip">{t("Drop files here, or use Upload.")}</p>{/if}
           </div>
         {/if}
       {/each}
     </div>
-    {#if dragging}<div class="drop-hint">Drop to upload into {view.path.at(-1)?.name ?? "Files"}</div>{/if}
+    {#if dragging}<div class="drop-hint">{t("Drop to upload into {folder}", { folder: view.path.at(-1)?.name ?? t("Files") })}</div>{/if}
     {#if quota && !several}
-      <footer class="quota">{usage(quota.used, quota.limit)} used</footer>
+      <footer class="quota">{t("{usage} used", { usage: usage(quota.used, quota.limit) })}</footer>
     {/if}
   </section>
 
@@ -353,9 +354,9 @@
           {#if n.isFolder}
             <Icon name="folder" size={64} />
           {:else if previewing}
-            <span class="muted">Loading preview…</span>
+            <span class="muted">{t("Loading preview…")}</span>
           {:else if preview?.kind === "image"}
-            <img src={preview.dataUrl} alt="Preview of {n.name}" />
+            <img src={preview.dataUrl} alt={t("Preview of {name}", { name: n.name })} />
           {:else if preview?.kind === "text"}
             <pre>{preview.text}</pre>
           {:else}
@@ -364,31 +365,31 @@
         </div>
         <h3 title={n.name}>{n.name}</h3>
         <dl>
-          <dt>Kind</dt><dd>{kind(n)}</dd>
-          {#if !n.isFolder}<dt>Size</dt><dd>{fileSize(n.size)}</dd>{/if}
-          {#if n.modified}<dt>Modified</dt><dd>{shortDate(n.modified)}</dd>{/if}
+          <dt>{t("Kind")}</dt><dd>{kind(n)}</dd>
+          {#if !n.isFolder}<dt>{t("Size")}</dt><dd>{fileSize(n.size)}</dd>{/if}
+          {#if n.modified}<dt>{t("Modified")}</dt><dd>{shortDate(n.modified)}</dd>{/if}
         </dl>
         <div class="actions">
           {#if n.isFolder}
-            <button onclick={() => open(n.id)}>Open</button>
+            <button onclick={() => open(n.id)}>{t("Open")}</button>
           {:else}
-            <button disabled={!online} onclick={download}><Icon name="download" size={16} />Download</button>
+            <button disabled={!online} onclick={download}><Icon name="download" size={16} />{t("Download")}</button>
           {/if}
-          <button class="secondary" disabled={!online} onclick={() => (renaming = { id: n.id, name: n.name })}>Rename</button>
-          <button class="secondary" disabled={!online} onclick={() => (moving = true)}>Move…</button>
+          <button class="secondary" disabled={!online} onclick={() => (renaming = { id: n.id, name: n.name })}>{t("Rename")}</button>
+          <button class="secondary" disabled={!online} onclick={() => (moving = true)}>{t("Move…")}</button>
           {#if confirmDelete}
-            <button class="danger" onclick={remove}>{n.isFolder ? "Delete folder and contents?" : "Delete for good?"}</button>
-            <button class="secondary" onclick={() => (confirmDelete = false)}>Cancel</button>
+            <button class="danger" onclick={remove}>{n.isFolder ? t("Delete folder and contents?") : t("Delete for good?")}</button>
+            <button class="secondary" onclick={() => (confirmDelete = false)}>{t("Cancel")}</button>
           {:else}
-            <button class="ghost" aria-label="Delete" title="Delete" disabled={!online} onclick={() => (confirmDelete = true)}><Icon name="trash" size={18} /></button>
+            <button class="ghost" aria-label={t("Delete")} title={t("Delete")} disabled={!online} onclick={() => (confirmDelete = true)}><Icon name="trash" size={18} /></button>
           {/if}
         </div>
-        {#if confirmDelete}<p class="warn">Files have no trash: this can't be undone.</p>{/if}
+        {#if confirmDelete}<p class="warn">{t("Files have no trash: this can't be undone.")}</p>{/if}
       </div>
     {:else}
       <div class="placeholder">
         <Icon name="file" size={48} />
-        <p>Select a file to see it here.</p>
+        <p>{t("Select a file to see it here.")}</p>
       </div>
     {/if}
   </aside>
@@ -397,8 +398,8 @@
 {#if moving && selected}
   <FolderPicker
     {account}
-    title="Move {selected.name}"
-    action="Move here"
+    title={t("Move {name}", { name: selected.name })}
+    action={t("Move here")}
     exclude={selected.isFolder ? [selected.id] : []}
     onPick={moveTo}
     onCancel={() => (moving = false)}

@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import type { Draft, UnifiedView } from "./api";
+  import { translateMessage } from "./api";
 
   /** What the message list shows. */
   export type Place = { kind: "unified"; view: UnifiedView } | { kind: "mailbox"; account: string; mailboxId: string };
@@ -17,6 +18,7 @@
   import MailboxList from "./MailboxList.svelte";
   import { prefs } from "./settings.svelte";
   import { usage } from "./format";
+  import { t, tn } from "./i18n.svelte";
 
   let {
     place,
@@ -69,12 +71,12 @@
   ];
 
   function statusTitle(key: string): string {
-    if (accounts.authFailed[key]) return accounts.authFailed[key].message;
+    if (accounts.authFailed[key]) return translateMessage(accounts.authFailed[key].message);
     const s = accounts.statuses[key];
-    if (!s || s.state === "connecting") return "Connecting…";
-    if (s.state === "offline") return `Offline: ${s.message}`;
-    if (s.state === "stopped") return "Not connected";
-    return "Connected";
+    if (!s || s.state === "connecting") return t("Connecting…");
+    if (s.state === "offline") return t("Offline: {reason}", { reason: translateMessage(s.message) });
+    if (s.state === "stopped") return t("Not connected");
+    return t("Connected");
   }
 </script>
 
@@ -88,20 +90,20 @@
     Tern
     <span
       class="conn {overall}"
-      title={several ? "Connection (see each account below)" : first ? statusTitle(first.key) : ""}
+      title={several ? t("Connection (see each account below)") : first ? statusTitle(first.key) : ""}
     ></span>
   </div>
-  <button class="new" onclick={onCompose} title="New message (c)"><Icon name="compose" size={17} />New message</button>
+  <button class="new" onclick={onCompose} title={t("New message") + " (c)"}><Icon name="compose" size={17} />{t("New message")}</button>
 
   <div class="folders">
     {#if showUnified}
-      <ul class="unified" aria-label="All accounts">
+      <ul class="unified" aria-label={t("All accounts")}>
         {#each UNIFIED as [view, label, icon] (view)}
           {@const active = place?.kind === "unified" && place.view === view}
           <li>
             <button class:selected={active} aria-current={active ? "true" : undefined} onclick={() => onPlace({ kind: "unified", view })}>
               <Icon name={icon} size={17} filled={view === "flagged" && active} />
-              <span class="name">{label}</span>
+              <span class="name">{t(label)}</span>
               {#if view === "inboxes" && unreadInboxes > 0}<span class="count">{unreadInboxes}</span>{/if}
             </button>
           </li>
@@ -123,23 +125,23 @@
             <span class="chev" class:closed={collapsed[account.key]}><Icon name="chevron" size={13} /></span>
             <span class="dot"></span>
             <span class="label">{accountLabel(account)}</span>
-            {#if account.sharedFrom}<span class="shared-tag" title="Shared with you">shared</span>{/if}
+            {#if account.sharedFrom}<span class="shared-tag" title={t("Shared with you")}>{t("shared")}</span>{/if}
             {#if failed}
-              <span class="warn" aria-label="needs sign-in">!</span>
+              <span class="warn" aria-label={t("needs sign-in")}>!</span>
             {:else if state === "offline" || state === "stopped"}
-              <span class="state-icon" aria-label="offline"><Icon name="offline" size={13} /></span>
+              <span class="state-icon" aria-label={t("offline")}><Icon name="offline" size={13} /></span>
             {/if}
           </button>
         {/if}
         {#if failed}
           <div class="signin">
-            <span>{several ? "Sign-in expired." : failed.message}</span>
-            <button class="small" onclick={() => onSignInAgain(account.key)}>Sign in again</button>
+            <span>{several ? t("Sign-in expired.") : translateMessage(failed.message)}</span>
+            <button class="small" onclick={() => onSignInAgain(account.key)}>{t("Sign in again")}</button>
           </div>
         {/if}
         {#if accounts.away[account.key]}
-          <button class="away" onclick={() => onOutOfOffice(account.key)} title="Change the out-of-office reply">
-            <span class="away-dot"></span>Out-of-office reply is on
+          <button class="away" onclick={() => onOutOfOffice(account.key)} title={t("Change the out-of-office reply")}>
+            <span class="away-dot"></span>{t("Out-of-office reply is on")}
           </button>
         {/if}
         {#if !several || !collapsed[account.key]}
@@ -151,7 +153,7 @@
           {@const quota = accounts.quotas[account.key]}
           {#if quota}
             {@const share = Math.min(quota.used / quota.limit, 1)}
-            <div class="quota" title="Storage used on the server: {usage(quota.used, quota.limit)}">
+            <div class="quota" title={t("Storage used on the server: {usage}", { usage: usage(quota.used, quota.limit) })}>
               <div class="bar"><span class:full={share > 0.9} style:width="{Math.max(share * 100, 1.5)}%"></span></div>
               <span class="quota-text">{usage(quota.used, quota.limit)}</span>
             </div>
@@ -163,12 +165,12 @@
 
   {#if unsynced.length}
     <div class="local-drafts">
-      <div class="small-label" title="Saved on this device; they reach the server's Drafts when you're online">
-        Not yet synced
+      <div class="small-label" title={t("Saved on this device; they reach the server's Drafts when you're online")}>
+        {t("Not yet synced")}
       </div>
       {#each unsynced as d (d.account + d.draft.id)}
         <button class="local" style:--acc={accounts.list.find((a) => a.key === d.account)?.color} onclick={() => onOpenDraft(d)}>
-          <Icon name="drafts" size={15} /><span>{d.draft.subject || "(no subject)"}</span>
+          <Icon name="drafts" size={15} /><span>{d.draft.subject || t("(no subject)")}</span>
           {#if several}<span class="dot"></span>{/if}
         </button>
       {/each}
@@ -188,13 +190,13 @@
         {/each}
         <hr />
         <button role="menuitem" onclick={() => ((menuOpen = false), onAddAccount())}>
-          <Icon name="plus" size={16} />Add account
+          <Icon name="plus" size={16} />{t("Add account")}
         </button>
         <button role="menuitem" onclick={() => ((menuOpen = false), onSettings())}>
-          <Icon name="settings" size={16} />Settings<kbd>,</kbd>
+          <Icon name="settings" size={16} />{t("Settings")}<kbd>,</kbd>
         </button>
         <button role="menuitem" onclick={() => ((menuOpen = false), onShortcuts())}>
-          <Icon name="keyboard" size={16} />Keyboard shortcuts<kbd>?</kbd>
+          <Icon name="keyboard" size={16} />{t("Keyboard shortcuts")}<kbd>?</kbd>
         </button>
       </div>
     {/if}
@@ -203,14 +205,14 @@
         <span class="stack" aria-hidden="true">
           {#each accounts.list.slice(0, 3) as a (a.key)}<span class="mini" style:background={a.color}></span>{/each}
         </span>
-        <span class="who"><span class="name">{accounts.list.length} accounts</span></span>
+        <span class="who"><span class="name">{tn("{n} account", "{n} accounts", accounts.list.length)}</span></span>
       {:else if first}
         <Avatar address={{ name: first.displayName, email: first.username }} size={30} />
         <span class="who"><span class="name">{accountLabel(first)}</span></span>
       {/if}
       <Icon name="chevron" size={15} />
     </button>
-    <button class="ghost gear" aria-label="Settings" title="Settings (,)" onclick={onSettings}>
+    <button class="ghost gear" aria-label={t("Settings")} title={t("Settings") + " (,)"} onclick={onSettings}>
       <Icon name="settings" size={18} />
     </button>
   </footer>

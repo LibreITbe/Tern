@@ -137,7 +137,7 @@ async fn upload_one(
         return Err(CommandError::new(
             ErrorKind::InvalidInput,
             format!(
-                "{file_name} is larger than the server allows ({} MB)",
+                "larger than the server allows: {file_name} (max {} MB)",
                 max / 1_000_000
             ),
         ));

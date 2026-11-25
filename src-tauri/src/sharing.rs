@@ -52,7 +52,7 @@ pub async fn add(
     let Some(principal) = found else {
         return Err(CommandError::new(
             ErrorKind::Rejected,
-            format!("{} has no account on this mail server", email.trim()),
+            format!("no account on this mail server: {}", email.trim()),
         ));
     };
     if principal == server.mail_account_id() {

@@ -1,4 +1,4 @@
-import { dateFormat } from "./i18n.svelte";
+import { dateFormat, t } from "./i18n.svelte";
 import type { Address } from "./api";
 
 const timeFmt = () => dateFormat({ hour: "2-digit", minute: "2-digit" });
@@ -40,7 +40,7 @@ export function fileSize(bytes: number): string {
 
 /** "1.2 GB of 5 GB" style usage text. */
 export function usage(used: number, limit: number): string {
-  return `${fileSize(used)} of ${fileSize(limit)}`;
+  return t("{used} of {limit}", { used: fileSize(used), limit: fileSize(limit) });
 }
 
 /** Escape text for inclusion in HTML. */

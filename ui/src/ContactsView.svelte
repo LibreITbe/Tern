@@ -21,6 +21,7 @@
   import { accountLabel, accountOf, accounts } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
+  import { t, tn } from "./i18n.svelte";
   import { forgetPeople, loadPhoto, photoFor } from "./people.svelte";
 
   let {
@@ -202,7 +203,7 @@
     }
   }
 
-  const labelText = (labels: [ContactLabel, string][], l: ContactLabel) => labels.find(([v]) => v === l)?.[1] ?? "";
+  const labelText = (labels: [ContactLabel, string][], l: ContactLabel) => t(labels.find(([v]) => v === l)?.[1] ?? "");
   const editPhoto = $derived(
     editing
       ? editing.draft.newPhoto === ""
@@ -217,11 +218,11 @@
 
 <div class="layout">
   <aside class="books">
-    <h2>Contacts</h2>
-    <button class="new" onclick={startNew} disabled={!contactAccounts.length}><Icon name="plus" size={17} />New contact</button>
-    <nav aria-label="Address books">
+    <h2>{t("Contacts")}</h2>
+    <button class="new" onclick={startNew} disabled={!contactAccounts.length}><Icon name="plus" size={17} />{t("New contact")}</button>
+    <nav aria-label={t("Address books")}>
       <button class="book" class:selected={!scope.account} onclick={() => setScope(null, null)}>
-        <Icon name="contacts" size={17} /><span>All contacts</span>
+        <Icon name="contacts" size={17} /><span>{t("All contacts")}</span>
       </button>
       {#each contactAccounts as a (a.key)}
         {#if several}
@@ -234,22 +235,22 @@
             onclick={() => setScope(a.key, b.id)}
             title={b.name}
           >
-            <Icon name="book" size={17} /><span>{b.isDefault && b.name.startsWith("Stalwart") ? "Personal" : b.name}</span>
+            <Icon name="book" size={17} /><span>{b.isDefault && b.name.startsWith("Stalwart") ? t("Personal") : b.name}</span>
           </button>
         {/each}
       {/each}
     </nav>
     {#if !contactAccounts.length}
-      <p class="hint">None of your accounts' servers offer contacts.</p>
+      <p class="hint">{t("None of your accounts' servers offer contacts.")}</p>
     {/if}
   </aside>
 
-  <section class="list-pane" aria-label="Contact list">
+  <section class="list-pane" aria-label={t("Contact list")}>
     <form class="search" role="search" onsubmit={(e) => e.preventDefault()}>
       <Icon name="search" size={16} />
-      <input type="search" bind:value={query} placeholder="Search contacts" aria-label="Search contacts" oninput={loadList} />
+      <input type="search" bind:value={query} placeholder={t("Search contacts")} aria-label={t("Search contacts")} oninput={loadList} />
     </form>
-    <div class="count">{loading ? "Loading…" : `${rows.length} ${rows.length === 1 ? "contact" : "contacts"}`}</div>
+    <div class="count">{loading ? t("Loading…") : tn("{n} contact", "{n} contacts", rows.length)}</div>
     <ul class="list">
       {#each rows as r (r.account + "/" + r.id)}
         {@const isSel = selected?.account === r.account && selected.id === r.id}
@@ -261,14 +262,14 @@
               {#if primary(r) && primary(r) !== r.displayName}<span class="sub">{primary(r)}</span>
               {:else if r.organization}<span class="sub">{r.organization}</span>{/if}
             </span>
-            {#if r.id.startsWith("local-")}<span class="pending" title="Not on the server yet">●</span>{/if}
+            {#if r.id.startsWith("local-")}<span class="pending" title={t("Not on the server yet")}>●</span>{/if}
           </button>
         </li>
       {:else}
         {#if !loading}
           <li class="empty">
             <Icon name="contacts" size={40} />
-            <span>{query ? "No contacts match." : "No contacts yet."}</span>
+            <span>{query ? t("No contacts match.") : t("No contacts yet.")}</span>
           </li>
         {/if}
       {/each}
@@ -288,67 +289,67 @@
         <header class="edit-head">
           <Avatar address={{ name: `${d.given} ${d.surname}`.trim() || null, email: d.emails[0]?.value || "?" }} size={72} photo={editPhoto} />
           <div class="photo-actions">
-            <button type="button" class="secondary small" onclick={choosePhoto}>Choose photo…</button>
+            <button type="button" class="secondary small" onclick={choosePhoto}>{t("Choose photo…")}</button>
             {#if editPhoto}
-              <button type="button" class="ghost small" onclick={() => (d.newPhoto = "")}>Remove photo</button>
+              <button type="button" class="ghost small" onclick={() => (d.newPhoto = "")}>{t("Remove photo")}</button>
             {/if}
           </div>
         </header>
         {#if !d.id && several}
-          <label class="row-field"><span>Account</span>
+          <label class="row-field"><span>{t("Account")}</span>
             <select bind:value={editing.account} onchange={() => (d.addressBookIds = [])}>
               {#each contactAccounts as a (a.key)}<option value={a.key}>{accountLabel(a)}</option>{/each}
             </select>
           </label>
         {/if}
         {#if !d.id && editBooks.length > 1}
-          <label class="row-field"><span>Address book</span>
+          <label class="row-field"><span>{t("Address book")}</span>
             <select value={d.addressBookIds[0] ?? ""} onchange={(e) => (d.addressBookIds = e.currentTarget.value ? [e.currentTarget.value] : [])}>
-              <option value="">Default</option>
+              <option value="">{t("Default")}</option>
               {#each editBooks as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
             </select>
           </label>
         {/if}
         <div class="two">
-          <label class="stack"><span>First name</span><input bind:value={d.given} autocomplete="off" /></label>
-          <label class="stack"><span>Last name</span><input bind:value={d.surname} autocomplete="off" /></label>
+          <label class="stack"><span>{t("First name")}</span><input bind:value={d.given} autocomplete="off" /></label>
+          <label class="stack"><span>{t("Last name")}</span><input bind:value={d.surname} autocomplete="off" /></label>
         </div>
-        <label class="stack"><span>Organization</span><input bind:value={d.organization} autocomplete="off" /></label>
+        <label class="stack"><span>{t("Organization")}</span><input bind:value={d.organization} autocomplete="off" /></label>
 
         <fieldset>
-          <legend>Email</legend>
+          <legend>{t("Email")}</legend>
           {#each d.emails as entry, i (i)}
             <div class="entry">
-              <select bind:value={entry.label} aria-label="Kind of address">
-                {#each EMAIL_LABELS as [v, l] (v)}<option value={v}>{l}</option>{/each}
+              <select bind:value={entry.label} aria-label={t("Kind of address")}>
+                {#each EMAIL_LABELS as [v, l] (v)}<option value={v}>{t(l)}</option>{/each}
               </select>
-              <input type="email" bind:value={entry.value} placeholder="name@example.com" aria-label="Email address" autocomplete="off" spellcheck="false" />
-              <button type="button" class="ghost" aria-label="Remove address" onclick={() => d.emails.splice(i, 1)}><Icon name="close" size={15} /></button>
+              <input type="email" bind:value={entry.value} placeholder="name@example.com" aria-label={t("Email address")} autocomplete="off" spellcheck="false" />
+              <button type="button" class="ghost" aria-label={t("Remove address")} onclick={() => d.emails.splice(i, 1)}><Icon name="close" size={15} /></button>
             </div>
           {/each}
-          <button type="button" class="ghost small add" onclick={() => addEntry(d.emails, "other")}><Icon name="plus" size={14} />Add email</button>
+          <button type="button" class="ghost small add" onclick={() => addEntry(d.emails, "other")}><Icon name="plus" size={14} />{t("Add email")}</button>
         </fieldset>
 
         <fieldset>
-          <legend>Phone</legend>
+          <legend>{t("Phone")}</legend>
           {#each d.phones as entry, i (i)}
             <div class="entry">
-              <select bind:value={entry.label} aria-label="Kind of number">
-                {#each PHONE_LABELS as [v, l] (v)}<option value={v}>{l}</option>{/each}
+              <select bind:value={entry.label} aria-label={t("Kind of number")}>
+                {#each PHONE_LABELS as [v, l] (v)}<option value={v}>{t(l)}</option>{/each}
               </select>
-              <input type="tel" bind:value={entry.value} placeholder="+31 6 1234 5678" aria-label="Phone number" autocomplete="off" />
-              <button type="button" class="ghost" aria-label="Remove number" onclick={() => d.phones.splice(i, 1)}><Icon name="close" size={15} /></button>
+              <input type="tel" bind:value={entry.value} placeholder="+31 6 1234 5678" aria-label={t("Phone number")} autocomplete="off" />
+              <button type="button" class="ghost" aria-label={t("Remove number")} onclick={() => d.phones.splice(i, 1)}><Icon name="close" size={15} /></button>
             </div>
           {/each}
-          <button type="button" class="ghost small add" onclick={() => addEntry(d.phones, "mobile")}><Icon name="plus" size={14} />Add phone</button>
+          <button type="button" class="ghost small add" onclick={() => addEntry(d.phones, "mobile")}><Icon name="plus" size={14} />{t("Add phone")}</button>
         </fieldset>
 
-        <label class="stack"><span>Note</span><textarea bind:value={d.note} rows="3"></textarea></label>
+        <label class="stack"><span>{t("Note")}</span><textarea bind:value={d.note} rows="3"></textarea></label>
 
         {#if error}<p class="error" role="alert">{error}</p>{/if}
         <div class="actions">
-          <button type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</button>
-          <button type="button" class="secondary" onclick={() => ((editing = null), (error = null))}>Cancel</button>
+          <button type="submit" disabled={saving}>{saving ? t("Saving…") : t("Save")}</button>
+          <button type="button" class="secondary" onclick={() => ((editing = null), (error = null))}>{t("Cancel")}</button>
         </div>
       </form>
     {:else if contact && selected}
@@ -361,37 +362,37 @@
             <h1>{c.displayName}</h1>
             {#if c.organization}<div class="org">{c.organization}</div>{/if}
             {#if several}<div class="acc" style:--acc={accountOf(acc)?.color}><span class="dot"></span>{accountLabel(accountOf(acc))}</div>{/if}
-            {#if selected.id.startsWith("local-")}<div class="sync-note">Saved on this device; it reaches the server when you're online.</div>{/if}
+            {#if selected.id.startsWith("local-")}<div class="sync-note">{t("Saved on this device; it reaches the server when you're online.")}</div>{/if}
           </div>
         </header>
         <div class="card-actions">
           {#if c.emails[0]}
-            <button onclick={() => onWrite(acc, { name: c.displayName, email: c.emails[0].value })}><Icon name="compose" size={16} />Write</button>
+            <button onclick={() => onWrite(acc, { name: c.displayName, email: c.emails[0].value })}><Icon name="compose" size={16} />{t("Write")}</button>
           {/if}
-          <button class="secondary" onclick={startEdit}>Edit</button>
+          <button class="secondary" onclick={startEdit}>{t("Edit")}</button>
           {#if confirmDelete}
-            <button class="danger" onclick={remove}>Delete {c.displayName}?</button>
-            <button class="secondary" onclick={() => (confirmDelete = false)}>Cancel</button>
+            <button class="danger" onclick={remove}>{t("Delete {name}?", { name: c.displayName })}</button>
+            <button class="secondary" onclick={() => (confirmDelete = false)}>{t("Cancel")}</button>
           {:else}
-            <button class="ghost" aria-label="Delete contact" title="Delete contact" onclick={() => (confirmDelete = true)}><Icon name="trash" size={18} /></button>
+            <button class="ghost" aria-label={t("Delete contact")} title={t("Delete contact")} onclick={() => (confirmDelete = true)}><Icon name="trash" size={18} /></button>
           {/if}
         </div>
         {#if error}<p class="error" role="alert">{error}</p>{/if}
 
         {#if c.emails.length}
           <section class="facts">
-            <h3>Email</h3>
+            <h3>{t("Email")}</h3>
             {#each c.emails as e, i (i)}
               <div class="fact">
                 <span class="label">{labelText(EMAIL_LABELS, e.label)}</span>
-                <button class="link" onclick={() => onWrite(acc, { name: c.displayName, email: e.value })} title="Write to {e.value}">{e.value}</button>
+                <button class="link" onclick={() => onWrite(acc, { name: c.displayName, email: e.value })} title={t("Write to {address}", { address: e.value })}>{e.value}</button>
               </div>
             {/each}
           </section>
         {/if}
         {#if c.phones.length}
           <section class="facts">
-            <h3>Phone</h3>
+            <h3>{t("Phone")}</h3>
             {#each c.phones as p, i (i)}
               <div class="fact">
                 <span class="label">{labelText(PHONE_LABELS, p.label)}</span>
@@ -402,7 +403,7 @@
         {/if}
         {#if c.note.trim()}
           <section class="facts">
-            <h3>Note</h3>
+            <h3>{t("Note")}</h3>
             <p class="note">{c.note}</p>
           </section>
         {/if}
@@ -410,7 +411,7 @@
     {:else}
       <div class="placeholder">
         <Icon name="contacts" size={56} />
-        <p>Select a contact, or create one.</p>
+        <p>{t("Select a contact, or create one.")}</p>
       </div>
     {/if}
   </section>

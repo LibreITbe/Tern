@@ -143,7 +143,7 @@ pub fn validate(filters: &Filters) -> Result<(), String> {
                 Action::Forward { address, .. }
                     if crate::parse_addresses(address).map(|a| a.len()).ok() != Some(1) =>
                 {
-                    return Err(format!("{name}: “{address}” isn't an email address"));
+                    return Err(format!("{name}: not a valid email address: {address}"));
                 }
                 _ => {}
             }
@@ -156,7 +156,7 @@ pub fn validate(filters: &Filters) -> Result<(), String> {
     for d in [&v.from_date, &v.to_date].into_iter().flatten() {
         // Compared as text (here and in Sieve): exactly YYYY-MM-DD.
         if d.len() != 10 || crate::parse_date(d).is_none() {
-            return Err(format!("Out of office: “{d}” isn't a date (YYYY-MM-DD)"));
+            return Err(format!("Out of office: not a date (YYYY-MM-DD): {d}"));
         }
     }
     if let (Some(a), Some(b)) = (&v.from_date, &v.to_date)

@@ -318,7 +318,7 @@ pub async fn move_draft(
                     CommandError::new(
                         ErrorKind::NotConnected,
                         format!(
-                            "{} can only be moved to another account while online",
+                            "can only be moved to another account while online: {}",
                             a.name
                         ),
                     )
@@ -328,7 +328,7 @@ pub async fn move_draft(
             (None, None) => {
                 return Err(CommandError::new(
                     ErrorKind::Internal,
-                    format!("attachment {} is missing", a.name),
+                    format!("attachment missing: {}", a.name),
                 ));
             }
         };
@@ -698,7 +698,7 @@ pub async fn add_attachments(
         if data.len() as u64 > MAX_ATTACHMENTS {
             return Err(CommandError::new(
                 ErrorKind::InvalidInput,
-                format!("{name} is larger than 25 MB"),
+                format!("larger than 25 MB: {name}"),
             ));
         }
         let attachment = DraftAttachment {
@@ -726,7 +726,7 @@ pub async fn add_attachment_bytes(
     if data.len() as u64 > MAX_ATTACHMENTS {
         return Err(CommandError::new(
             ErrorKind::InvalidInput,
-            format!("{name} is larger than 25 MB"),
+            format!("larger than 25 MB: {name}"),
         ));
     }
     let name = std::path::Path::new(name)

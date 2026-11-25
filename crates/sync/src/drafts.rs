@@ -157,7 +157,7 @@ impl<S: MailServer + 'static> SyncEngine<S> {
                     })
                     .await?
                     .ok_or_else(|| {
-                        SyncError::Internal(format!("attachment {} is missing", a.name))
+                        SyncError::Internal(format!("attachment missing: {}", a.name))
                     })?;
                     let id = self.server.upload(data, &a.mime_type).await?;
                     let mut done = a.clone();

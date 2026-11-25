@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { mailboxName } from "./mailboxTree";
   import { onDestroy, untrack } from "svelte";
   import {
     CALENDARS_CAPABILITY,
@@ -23,6 +24,7 @@
     type EmailView,
     type Mailbox,
     type Row,
+    translateMessage,
   } from "./api";
   import {
     accountLabel,
@@ -46,6 +48,7 @@
   import Sidebar, { type LocalDraft, type Place } from "./Sidebar.svelte";
   import { prefs, updatePrefs } from "./settings.svelte";
   import AgendaPanel from "./AgendaPanel.svelte";
+  import { t, tn, dateFormat } from "./i18n.svelte";
 
   let {
     active = true,
@@ -104,7 +107,7 @@
   const spansAccounts = $derived(several && (place?.kind === "unified" || search?.scope === "all"));
   const UNIFIED_TITLES = { inboxes: "All inboxes", unread: "Unread", flagged: "Flagged" };
   const title = $derived(
-    place?.kind === "unified" ? UNIFIED_TITLES[place.view] : (currentMailbox?.name ?? ""),
+    place?.kind === "unified" ? t(UNIFIED_TITLES[place.view]) : (currentMailbox ? mailboxName(currentMailbox) : ""),
   );
   const offlineAccounts = $derived(
     accounts.list.filter((a) => ["offline", "stopped"].includes(accounts.statuses[a.key]?.state ?? "") && !accounts.authFailed[a.key]),
@@ -122,7 +125,7 @@
     }, ms);
   }
 
-  const whenFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const whenFmt = () => dateFormat({ weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
   /** Reopen a held or scheduled message as a draft. */
   async function unsend(account: string, emailId: string, threadId: string, submissionId: string | null) {
@@ -131,7 +134,7 @@
     try {
       const draft = await cancelSend(account, emailId, threadId, submissionId);
       compose = { account, draft, context: null, kind: null };
-      showToast("Not sent. It's back in the editor.", false);
+      showToast(t("Not sent. It's back in the editor."), false);
     } catch (e) {
       showToast(toCommandError(e).message);
     }
@@ -318,11 +321,11 @@
     const account = compose?.account;
     compose = null;
     if (sent && account) {
-      const undo = { label: "Undo", run: () => void unsend(account, sent.emailId, sent.threadId, sent.submissionId) };
+      const undo = { label: t("Undo"), run: () => void unsend(account, sent.emailId, sent.threadId, sent.submissionId) };
       const left = sent.sendAt === null ? 0 : sent.sendAt * 1000 - Date.now();
-      if (sent.sendAt === null) showToast("Message sent.", false);
-      else if (left > 60_000) showToast(`Scheduled for ${whenFmt.format(new Date(sent.sendAt * 1000))}.`, false, undo, 10_000);
-      else showToast("Sending…", false, undo, Math.max(left, 1000));
+      if (sent.sendAt === null) showToast(t("Message sent."), false);
+      else if (left > 60_000) showToast(t("Scheduled for {when}.", { when: whenFmt().format(new Date(sent.sendAt * 1000)) }), false, undo, 10_000);
+      else showToast(t("Sending…"), false, undo, Math.max(left, 1000));
     }
     void refreshDrafts();
     if (open) void loadThread(open.account, open.threadId, false);
@@ -344,7 +347,7 @@
     const box = actionMailbox(openRow);
     if (!box) return;
     if (box.role === "scheduled" && ["archive", "delete", "move", "snooze"].includes(a.kind)) {
-      showToast('Moving a scheduled message won\'t stop it. Use "Cancel sending" first.');
+      showToast(t('Moving a scheduled message won\'t stop it. Use "Cancel sending" first.'));
       return;
     }
     const base = { threadIds: [open.threadId], mailboxId: box.id };
@@ -369,7 +372,7 @@
     else if (a.kind === "move") await run(account, { type: "move", ...base, toMailboxId: a.to }, only);
     else if (a.kind === "snooze") {
       await run(account, { type: "snooze", ...base, until: a.until }, only);
-      showToast(`Snoozed until ${whenFmt.format(new Date(a.until * 1000))}.`, false);
+      showToast(t("Snoozed until {when}.", { when: whenFmt().format(new Date(a.until * 1000)) }), false);
     }
     else if (a.kind === "unread") {
       clearTimeout(markReadTimer);
@@ -450,7 +453,7 @@
     } else if (e.type === "synced") void synced(e.account, e.mailboxes, e.emails || e.threads);
     else if (e.type === "actionFailed") {
       const who = several ? `${accountLabel(accountOf(e.account))}: ` : "";
-      showToast(who + e.message);
+      showToast(who + translateMessage(e.message));
     } else if (e.type === "authFailed") accounts.authFailed[e.account] = e.error;
     if (e.type === "status" || e.type === "synced") {
       void refreshPending();
@@ -482,7 +485,7 @@
     const wasAdding = signIn?.account === null;
     signIn = null;
     await accountsChanged();
-    if (wasAdding) showToast("Account added. Its mail is being downloaded…", false);
+    if (wasAdding) showToast(t("Account added. Its mail is being downloaded…"), false);
   }
 
   // --- keyboard shortcuts ----------------------------------------------------------
@@ -561,8 +564,8 @@
     place?.kind === "unified"
       ? []
       : [
-          ["folder", currentMailbox?.name ?? "Folder"],
-          ...(several ? ([["account", accountLabel(accountOf(placeAccount))], ["all", "All accounts"]] as ["account" | "all", string][]) : []),
+          ["folder", currentMailbox ? mailboxName(currentMailbox) : t("Folder")],
+          ...(several ? ([["account", accountLabel(accountOf(placeAccount))], ["all", t("All accounts")]] as ["account" | "all", string][]) : []),
         ],
   );
 </script>
@@ -583,7 +586,7 @@
     onOutOfOffice={(account) => ((settingsAt = { tab: "vacation", account }), (settingsOpen = true))}
   />
 
-  <section class="list-pane" aria-label={title ? `${title} messages` : "Messages"}>
+  <section class="list-pane" aria-label={title ? t("{folder} messages", { folder: title }) : t("Messages")}>
     <form
       class="search"
       role="search"
@@ -597,9 +600,9 @@
         type="search"
         bind:this={searchInput}
         bind:value={searchText}
-        placeholder={place?.kind === "unified" && several ? "Search all accounts  ( / )" : "Search mail  ( / )"}
-        title={'Words or "phrases", plus from: to: subject: has:attachment is:unread is:read is:flagged before:YYYY-MM-DD after:YYYY-MM-DD'}
-        aria-label="Search mail"
+        placeholder={place?.kind === "unified" && several ? t("Search all accounts") + "  ( / )" : t("Search mail") + "  ( / )"}
+        title={t('Words or "phrases", plus {operators}', { operators: "from: to: subject: has:attachment is:unread is:read is:flagged before:YYYY-MM-DD after:YYYY-MM-DD" })}
+        aria-label={t("Search mail")}
         onkeydown={(e) => {
           if (e.key === "Escape") {
             clearSearch();
@@ -608,14 +611,14 @@
         }}
       />
       {#if search}
-        <button type="button" class="ghost clear" onclick={clearSearch} aria-label="Clear search"><Icon name="close" size={15} /></button>
+        <button type="button" class="ghost clear" onclick={clearSearch} aria-label={t("Clear search")}><Icon name="close" size={15} /></button>
       {/if}
     </form>
     <header class="pane-title">
       {#if search}
-        <h1>Results</h1>
+        <h1>{t("Results")}</h1>
         {#if searchScopes.length > 1}
-          <div class="scope segmented" role="group" aria-label="Search in">
+          <div class="scope segmented" role="group" aria-label={t("Search in")}>
             {#each searchScopes as [scope, label] (scope)}
               <button aria-pressed={search.scope === scope} onclick={() => runSearch(scope)}>{label}</button>
             {/each}
@@ -625,34 +628,34 @@
         <h1>{title}</h1>
       {/if}
       {#if hasCalendar && !showAgenda}
-        <button class="ghost" aria-label="Show calendar and tasks" title="Show calendar and tasks" onclick={() => void updatePrefs({ agendaPanel: true })}>
+        <button class="ghost" aria-label={t("Show calendar and tasks")} title={t("Show calendar and tasks")} onclick={() => void updatePrefs({ agendaPanel: true })}>
           <Icon name="calendar" size={17} />
         </button>
       {/if}
       <button
         class="ghost"
-        aria-label="Refresh"
+        aria-label={t("Refresh")}
         onclick={() => {
           for (const a of accounts.list) void refreshMailboxes(a.key);
           void loadPage(0);
         }}
-        title="Refresh"><Icon name="refresh" size={16} /></button
+        title={t("Refresh")}><Icon name="refresh" size={16} /></button
       >
     </header>
     {#if offlineAccounts.length}
-      <p class="status pad" role="status" title={offlineAccounts.map((a) => accounts.statuses[a.key]).map((s) => (s?.state === "offline" ? s.message : "")).join("\n")}>
+      <p class="status pad" role="status" title={offlineAccounts.map((a) => accounts.statuses[a.key]).map((s) => (s?.state === "offline" ? translateMessage(s.message) : "")).join("\n")}>
         <Icon name="offline" size={14} />
         {several && offlineAccounts.length < accounts.list.length
-          ? `${offlineAccounts.map(accountLabel).join(", ")}: offline, showing saved mail.`
-          : "Offline: showing saved mail."}
-        Reconnecting automatically…
+          ? t("{accounts}: offline, showing saved mail.", { accounts: offlineAccounts.map(accountLabel).join(", ") })
+          : t("Offline: showing saved mail.")}
+        {t("Reconnecting automatically…")}
         {#if pendingTotal > 0}
-          {pendingTotal} {pendingTotal === 1 ? "change" : "changes"} waiting to sync.
+          {tn("{n} change waiting to sync.", "{n} changes waiting to sync.", pendingTotal)}
         {/if}
       </p>
     {/if}
     {#if search?.offline}
-      <p class="status pad" role="status">Some results come from mail saved on this device only.</p>
+      <p class="status pad" role="status">{t("Some results come from mail saved on this device only.")}</p>
     {/if}
     {#if error}<p class="error pad" role="alert">{error}</p>{/if}
     {#if toast}
@@ -702,14 +705,15 @@
         />
       {/key}
     {:else if threadLoading}
-      <p class="placeholder">Loading…</p>
+      <p class="placeholder">{t("Loading…")}</p>
     {:else if open && threadError}
       <p class="placeholder">{threadError}</p>
     {:else}
+      {@const tip = t("Tip: press {key} for keyboard shortcuts.").split("{key}")}
       <div class="placeholder empty-state">
         <Icon name="mail" size={56} />
-        <p>Select a conversation to read it.</p>
-        <p class="tip">Tip: press <kbd>?</kbd> for keyboard shortcuts.</p>
+        <p>{t("Select a conversation to read it.")}</p>
+        <p class="tip">{tip[0]}<kbd>?</kbd>{tip[1] ?? ""}</p>
       </div>
     {/if}
   </section>
@@ -732,9 +736,9 @@
   {@const prefill = signIn.account ? accountOf(signIn.account) : undefined}
   <div class="backdrop login-backdrop">
     <Login
-      title={prefill ? "Sign in again" : "Add an account"}
-      lead={prefill ? `${accountLabel(prefill)} needs you to sign in again.` : "Sign in to another mail account."}
-      notice={prefill ? (accounts.authFailed[prefill.key]?.message ?? null) : null}
+      title={prefill ? t("Sign in again") : t("Add an account")}
+      lead={prefill ? t("{account} needs you to sign in again.", { account: accountLabel(prefill) }) : t("Sign in to another mail account.")}
+      notice={prefill ? translateMessage(accounts.authFailed[prefill.key]?.message ?? "") || null : null}
       initialServer={prefill?.server ?? ""}
       initialUsername={prefill?.username ?? ""}
       initialMode={prefill?.auth.type === "oAuth" ? "browser" : "password"}
@@ -747,12 +751,12 @@
 {#if shortcutsOpen}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="backdrop" onclick={() => (shortcutsOpen = false)}>
-    <div class="shortcuts" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
-      <h2>Keyboard shortcuts</h2>
+    <div class="shortcuts" role="dialog" aria-modal="true" aria-label={t("Keyboard shortcuts")}>
+      <h2>{t("Keyboard shortcuts")}</h2>
       <dl>
         {#each SHORTCUTS as [keys, what] (keys)}
-          <dt>{#each keys.split(/\s+/) as k, i (i)}{#if k === "/" && keys.includes(" / ")}<span class="or">/</span>{:else if k === "or"}<span class="or">or</span>{:else}<kbd>{k}</kbd>{/if}{/each}</dt>
-          <dd>{what}</dd>
+          <dt>{#each keys.split(/\s+/) as k, i (i)}{#if k === "/" && keys.includes(" / ")}<span class="or">/</span>{:else if k === "or"}<span class="or">{t("or")}</span>{:else}<kbd>{k}</kbd>{/if}{/each}</dt>
+          <dd>{t(what)}</dd>
         {/each}
       </dl>
     </div>

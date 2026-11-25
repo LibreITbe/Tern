@@ -1185,6 +1185,12 @@ async fn calendar_views_and_reminders_work_from_the_cache() {
     assert_eq!(cals[0].calendar.name, "Work");
 
     // The reminder 10 minutes before the second instance fires once.
+    // English regardless of the machine's locale.
+    let english = tern_core::Settings {
+        language: "en".into(),
+        ..Default::default()
+    };
+    crate::settings::save(&f.svc, english).await.unwrap();
     let at = start + 86_400 - 600;
     let due = crate::calendar::due_reminders(&f.svc, at + 5)
         .await

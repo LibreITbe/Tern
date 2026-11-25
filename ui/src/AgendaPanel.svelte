@@ -15,6 +15,7 @@
   import { accountOf, accounts } from "./accounts.svelte";
   import { addDays, dayTitle, fromUnix, sameDay, startOfDay, timeLabel, unix, weekdayShort, ymd } from "./caltime";
   import Icon from "./Icon.svelte";
+  import { dateFormat, t } from "./i18n.svelte";
 
   let { onOpenCalendar, onClose }: { onOpenCalendar: () => void; onClose: () => void } = $props();
 
@@ -62,31 +63,31 @@
   });
 
   // Open tasks by due date (undated last), then done ones.
-  const dueKey = (t: TaskRow) => t.due ?? "9999";
-  const open = $derived(tasks.filter((t) => !t.done).sort((a, b) => dueKey(a).localeCompare(dueKey(b)) || a.title.localeCompare(b.title)));
-  const done = $derived(tasks.filter((t) => t.done));
-  const overdue = (t: TaskRow) => !!t.due && new Date(t.due).getTime() < now.getTime();
+  const dueKey = (task: TaskRow) => task.due ?? "9999";
+  const open = $derived(tasks.filter((task) => !task.done).sort((a, b) => dueKey(a).localeCompare(dueKey(b)) || a.title.localeCompare(b.title)));
+  const done = $derived(tasks.filter((task) => task.done));
+  const overdue = (task: TaskRow) => !!task.due && new Date(task.due).getTime() < now.getTime();
 
-  function dueLabel(t: TaskRow): string {
-    if (!t.due) return "";
-    const d = new Date(t.due);
+  function dueLabel(task: TaskRow): string {
+    if (!task.due) return "";
+    const d = new Date(task.due);
     const day = sameDay(d, now)
-      ? "Today"
+      ? t("Today")
       : sameDay(d, addDays(now, 1))
-        ? "Tomorrow"
+        ? t("Tomorrow")
         : sameDay(d, addDays(now, -1))
-          ? "Yesterday"
-          : new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" }).format(d);
-    return t.due.endsWith("T00:00:00") ? day : `${day} ${timeLabel(d)}`;
+          ? t("Yesterday")
+          : dateFormat({ weekday: "short", day: "numeric", month: "short" }).format(d);
+    return task.due.endsWith("T00:00:00") ? day : `${day} ${timeLabel(d)}`;
   }
 
-  async function toggle(t: TaskRow) {
-    const was = t.done;
-    t.done = !t.done; // at once; the server follows
+  async function toggle(task: TaskRow) {
+    const was = task.done;
+    task.done = !task.done; // at once; the server follows
     try {
-      await saveTask(t.account, { ...t, done: t.done });
+      await saveTask(task.account, { ...task, done: task.done });
     } catch (e) {
-      t.done = was;
+      task.done = was;
       error = toCommandError(e).message;
     }
   }
@@ -105,10 +106,10 @@
     }
   }
 
-  async function remove(t: TaskRow) {
+  async function remove(task: TaskRow) {
     try {
-      await deleteTask(t.account, t.id);
-      tasks = tasks.filter((x) => x !== t);
+      await deleteTask(task.account, task.id);
+      tasks = tasks.filter((x) => x !== task);
     } catch (e) {
       error = toCommandError(e).message;
     }
@@ -118,67 +119,68 @@
   const colorOf = (account: string) => accountOf(account)?.color ?? "var(--accent)";
 </script>
 
-<aside class="agenda" aria-label="Calendar and tasks">
+<aside class="agenda" aria-label={t("Calendar and tasks")}>
   <header>
     <h2>{dayTitle(now)}</h2>
-    <button class="ghost" aria-label="Open the calendar" title="Open the calendar (Ctrl+2)" onclick={onOpenCalendar}><Icon name="calendar" size={17} /></button>
-    <button class="ghost" aria-label="Hide this panel" title="Hide this panel" onclick={onClose}><Icon name="close" size={16} /></button>
+    <button class="ghost" aria-label={t("Open the calendar")}
+      title={t("Open the calendar ({key})", { key: "Ctrl+2" })} onclick={onOpenCalendar}><Icon name="calendar" size={17} /></button>
+    <button class="ghost" aria-label={t("Hide this panel")} title={t("Hide this panel")} onclick={onClose}><Icon name="close" size={16} /></button>
   </header>
 
   <section aria-labelledby="agenda-coming">
-    <h3 id="agenda-coming">Coming up</h3>
+    <h3 id="agenda-coming">{t("Coming up")}</h3>
     {#each days as { day, list } (ymd(day))}
       <div class="day">
-        <div class="day-name">{sameDay(day, now) ? "Today" : sameDay(day, addDays(now, 1)) ? "Tomorrow" : `${weekdayShort(day)} ${day.getDate()}`}</div>
+        <div class="day-name">{sameDay(day, now) ? t("Today") : sameDay(day, addDays(now, 1)) ? t("Tomorrow") : `${weekdayShort(day)} ${day.getDate()}`}</div>
         <ul>
           {#each list as r (r.account + r.eventId + (r.recurrenceId ?? ""))}
             <li style:--c={colorOf(r.account)}>
               <button class="event" onclick={onOpenCalendar}>
                 <span class="bar"></span>
-                <span class="time">{r.allDay ? "All day" : timeLabel(fromUnix(r.startUtc))}</span>
-                <span class="what">{r.title || "(no title)"}{#if r.location}<small>{r.location}</small>{/if}</span>
+                <span class="time">{r.allDay ? t("All day") : timeLabel(fromUnix(r.startUtc))}</span>
+                <span class="what">{r.title || t("(no title)")}{#if r.location}<small>{r.location}</small>{/if}</span>
               </button>
             </li>
           {/each}
         </ul>
       </div>
     {:else}
-      <p class="empty">Nothing in the next 7 days.</p>
+      <p class="empty">{t("Nothing in the next 7 days.")}</p>
     {/each}
   </section>
 
   <section aria-labelledby="agenda-tasks">
-    <h3 id="agenda-tasks">Tasks</h3>
+    <h3 id="agenda-tasks">{t("Tasks")}</h3>
     {#if calendarAccounts.length}
       <form onsubmit={add}>
         <Icon name="plus" size={16} />
-        <input bind:value={title} placeholder="Add a task" aria-label="New task" />
+        <input bind:value={title} placeholder={t("Add a task")} aria-label={t("New task")} />
       </form>
     {/if}
     <ul class="tasks">
-      {#each open as t (t.account + t.id)}
-        <li style:--c={colorOf(t.account)}>
-          <input type="checkbox" checked={false} aria-label="Done: {t.title}" onchange={() => toggle(t)} />
+      {#each open as task (task.account + task.id)}
+        <li style:--c={colorOf(task.account)}>
+          <input type="checkbox" checked={false} aria-label={t("Done: {title}", { title: task.title })} onchange={() => toggle(task)} />
           <span class="task-title">
-            {t.title}
-            {#if t.due}<small class:late={overdue(t)}>{dueLabel(t)}</small>{/if}
-            {#if several}<small class="acc">{accountOf(t.account)?.displayName}</small>{/if}
+            {task.title}
+            {#if task.due}<small class:late={overdue(task)}>{dueLabel(task)}</small>{/if}
+            {#if several}<small class="acc">{accountOf(task.account)?.displayName}</small>{/if}
           </span>
-          <button class="ghost tiny" aria-label="Delete {t.title}" title="Delete" onclick={() => remove(t)}><Icon name="close" size={13} /></button>
+          <button class="ghost tiny" aria-label={t("Delete {title}", { title: task.title })} title={t("Delete")} onclick={() => remove(task)}><Icon name="close" size={13} /></button>
         </li>
       {:else}
-        <li class="empty">No open tasks.</li>
+        <li class="empty">{t("No open tasks.")}</li>
       {/each}
     </ul>
     {#if done.length}
-      <button class="ghost small" aria-expanded={showDone} onclick={() => (showDone = !showDone)}>Completed ({done.length})</button>
+      <button class="ghost small" aria-expanded={showDone} onclick={() => (showDone = !showDone)}>{t("Completed ({n})", { n: done.length })}</button>
       {#if showDone}
         <ul class="tasks done">
-          {#each done as t (t.account + t.id)}
+          {#each done as task (task.account + task.id)}
             <li>
-              <input type="checkbox" checked aria-label="Not done: {t.title}" onchange={() => toggle(t)} />
-              <span class="task-title">{t.title}</span>
-              <button class="ghost tiny" aria-label="Delete {t.title}" title="Delete" onclick={() => remove(t)}><Icon name="close" size={13} /></button>
+              <input type="checkbox" checked aria-label={t("Not done: {title}", { title: task.title })} onchange={() => toggle(task)} />
+              <span class="task-title">{task.title}</span>
+              <button class="ghost tiny" aria-label={t("Delete {title}", { title: task.title })} title={t("Delete")} onclick={() => remove(task)}><Icon name="close" size={13} /></button>
             </li>
           {/each}
         </ul>

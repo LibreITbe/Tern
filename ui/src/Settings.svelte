@@ -22,6 +22,7 @@
   import MailRules from "./MailRules.svelte";
   import SharingPane from "./SharingPane.svelte";
   import { prefs, updatePrefs } from "./settings.svelte";
+  import { t } from "./i18n.svelte";
 
   type Tab = "appearance" | "reading" | "writing" | "vacation" | "rules" | "sharing" | "accounts";
 
@@ -54,8 +55,10 @@
   let error = $state<string | null>(null);
   /** Account with a pending confirmation ("reset" or "remove"). */
   let confirm = $state<{ account: string; what: "reset" | "remove" } | null>(null);
+  /** Account whose saved mail was just cleared (the notice is rendered in the current language). */
   let notice = $state<string | null>(null);
 
+  // Labels are translated where rendered, so a language change shows at once.
   const TABS: [Tab, string][] = [
     ["appearance", "Appearance"],
     ["reading", "Reading"],
@@ -120,7 +123,7 @@
     try {
       await resetCache(account);
       confirm = null;
-      notice = `${accountLabel(accountOf(account))}: saved mail cleared, syncing again…`;
+      notice = account;
     } catch (e) {
       error = toCommandError(e).message;
     }
@@ -152,10 +155,10 @@
   }
 
   function statusLabel(key: string): [string, string] {
-    if (accounts.authFailed[key]) return ["Needs sign-in", "failed"];
+    if (accounts.authFailed[key]) return [t("Needs sign-in"), "failed"];
     const state = accounts.statuses[key]?.state ?? "connecting";
     return [
-      { stopped: "Not connected", connecting: "Connecting…", online: "Connected", offline: "Offline" }[state],
+      { stopped: t("Not connected"), connecting: t("Connecting…"), online: t("Connected"), offline: t("Offline") }[state],
       state,
     ];
   }
@@ -179,40 +182,42 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && onClose()}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div class="dialog" role="dialog" aria-modal="true" aria-label="Settings" tabindex="-1" onkeydown={onKeydown}>
-    <nav aria-label="Settings sections">
-      <h2>Settings</h2>
+  <div class="dialog" role="dialog" aria-modal="true" aria-label={t("Settings")} tabindex="-1" onkeydown={onKeydown}>
+    <nav aria-label={t("Settings sections")}>
+      <h2>{t("Settings")}</h2>
       {#each TABS as [id, name] (id)}
         <button class="tab" class:active={tab === id} aria-current={tab === id ? "page" : undefined} onclick={() => (tab = id)}
-          >{name}</button
+          >{t(name)}</button
         >
       {/each}
     </nav>
 
     <section class="content">
-      <button class="ghost close" aria-label="Close settings" onclick={onClose}><Icon name="close" /></button>
+      <button class="ghost close" aria-label={t("Close settings")} onclick={onClose}><Icon name="close" /></button>
 
       {#if tab === "appearance"}
-        <h3>Appearance</h3>
+        <h3>{t("Appearance")}</h3>
         <div class="row">
-          <div class="label" id="language-label">Language</div>
+          <div class="label" id="language-label">{t("Language")}</div>
           <div class="segmented" role="radiogroup" aria-labelledby="language-label">
             {#each [["system", "Like the computer"], ["en", "English"], ["nl", "Nederlands"]] as [v, l] (v)}
-              <button role="radio" aria-checked={p.language === v} onclick={() => set({ language: v as typeof p.language })}>{l}</button>
+              <button role="radio" aria-checked={p.language === v} onclick={() => set({ language: v as typeof p.language })}
+                >{v === "system" ? t(l) : l}</button
+              >
             {/each}
           </div>
         </div>
         <div class="row">
-          <div class="label">Theme</div>
-          <div class="segmented" role="radiogroup" aria-label="Theme">
+          <div class="label">{t("Theme")}</div>
+          <div class="segmented" role="radiogroup" aria-label={t("Theme")}>
             {#each [["system", "System"], ["light", "Light"], ["dark", "Dark"]] as [v, l] (v)}
-              <button role="radio" aria-checked={p.theme === v} onclick={() => set({ theme: v as typeof p.theme })}>{l}</button>
+              <button role="radio" aria-checked={p.theme === v} onclick={() => set({ theme: v as typeof p.theme })}>{t(l)}</button>
             {/each}
           </div>
         </div>
         <div class="row">
-          <div class="label">Accent colour</div>
-          <div class="swatches" role="radiogroup" aria-label="Accent colour">
+          <div class="label">{t("Accent colour")}</div>
+          <div class="swatches" role="radiogroup" aria-label={t("Accent colour")}>
             {#each ACCENTS as c (c)}
               <button
                 class="swatch"
@@ -225,67 +230,67 @@
                 {#if p.accent.toLowerCase() === c}<Icon name="check" size={14} />{/if}
               </button>
             {/each}
-            <label class="swatch custom" title="Custom colour" style:--c={p.accent}>
+            <label class="swatch custom" title={t("Custom colour")} style:--c={p.accent}>
               <span aria-hidden="true">+</span>
-              <input type="color" aria-label="Custom accent colour" value={p.accent} onchange={(e) => set({ accent: e.currentTarget.value })} />
+              <input type="color" aria-label={t("Custom accent colour")} value={p.accent} onchange={(e) => set({ accent: e.currentTarget.value })} />
             </label>
           </div>
         </div>
         <div class="row">
-          <div class="label">Density</div>
-          <div class="segmented" role="radiogroup" aria-label="Density">
+          <div class="label">{t("Density")}</div>
+          <div class="segmented" role="radiogroup" aria-label={t("Density")}>
             {#each [["comfortable", "Comfortable"], ["compact", "Compact"]] as [v, l] (v)}
-              <button role="radio" aria-checked={p.density === v} onclick={() => set({ density: v as typeof p.density })}>{l}</button>
+              <button role="radio" aria-checked={p.density === v} onclick={() => set({ density: v as typeof p.density })}>{t(l)}</button>
             {/each}
           </div>
         </div>
         <div class="row">
-          <div class="label">Message preview</div>
-          <div class="segmented" role="radiogroup" aria-label="Preview lines">
+          <div class="label">{t("Message preview")}</div>
+          <div class="segmented" role="radiogroup" aria-label={t("Preview lines")}>
             {#each [[0, "None"], [1, "1 line"], [2, "2 lines"]] as [v, l] (v)}
-              <button role="radio" aria-checked={p.previewLines === v} onclick={() => set({ previewLines: v as number })}>{l}</button>
+              <button role="radio" aria-checked={p.previewLines === v} onclick={() => set({ previewLines: v as number })}>{t(l as string)}</button>
             {/each}
           </div>
         </div>
         {#if several}
           <div class="row">
-            <span class="label">Combined views</span>
+            <span class="label">{t("Combined views")}</span>
             <label class="check">
               <input type="checkbox" checked={p.unifiedViews} onchange={(e) => set({ unifiedViews: e.currentTarget.checked })} />
-              Show "All inboxes", "Unread" and "Flagged" for all accounts
+              {t('Show "All inboxes", "Unread" and "Flagged" for all accounts')}
             </label>
           </div>
         {/if}
         {#if accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY))}
           <div class="row">
-            <span class="label">Side panel</span>
+            <span class="label">{t("Side panel")}</span>
             <label class="check">
               <input type="checkbox" checked={p.agendaPanel} onchange={(e) => set({ agendaPanel: e.currentTarget.checked })} />
-              Show the coming week and your tasks next to your mail
+              {t("Show the coming week and your tasks next to your mail")}
             </label>
           </div>
         {/if}
       {:else if tab === "reading"}
-        <h3>Reading</h3>
+        <h3>{t("Reading")}</h3>
         <div class="row">
-          <div class="label" id="threaded-label">Show mail as</div>
+          <div class="label" id="threaded-label">{t("Show mail as")}</div>
           <div class="segmented" role="radiogroup" aria-labelledby="threaded-label">
             {#each [[true, "Conversations"], [false, "Separate messages"]] as [v, l] (String(v))}
-              <button role="radio" aria-checked={p.threaded === v} onclick={() => set({ threaded: v as boolean })}>{l}</button>
+              <button role="radio" aria-checked={p.threaded === v} onclick={() => set({ threaded: v as boolean })}>{t(l as string)}</button>
             {/each}
           </div>
         </div>
         <div class="row">
-          <div class="label">Mark as read</div>
-          <div class="segmented" role="radiogroup" aria-label="Mark as read">
+          <div class="label">{t("Mark as read")}</div>
+          <div class="segmented" role="radiogroup" aria-label={t("Mark as read")}>
             {#each [["immediately", "When opened"], ["afterDelay", "After a delay"], ["manually", "Manually"]] as [v, l] (v)}
-              <button role="radio" aria-checked={p.markRead === v} onclick={() => set({ markRead: v as typeof p.markRead })}>{l}</button>
+              <button role="radio" aria-checked={p.markRead === v} onclick={() => set({ markRead: v as typeof p.markRead })}>{t(l)}</button>
             {/each}
           </div>
         </div>
         {#if p.markRead === "afterDelay"}
           <div class="row">
-            <label class="label" for="delay">Delay</label>
+            <label class="label" for="delay">{t("Delay")}</label>
             <div class="inline">
               <input
                 id="delay"
@@ -295,22 +300,21 @@
                 value={p.markReadDelay}
                 onchange={(e) => set({ markReadDelay: Number(e.currentTarget.value) || 3 })}
               />
-              seconds
+              {t("seconds")}
             </div>
           </div>
         {/if}
         <div class="row">
-          <div class="label" id="receipts-label">Read receipts</div>
+          <div class="label" id="receipts-label">{t("Read receipts")}</div>
           <div class="segmented" role="radiogroup" aria-labelledby="receipts-label">
             {#each [["ask", "Ask me"], ["always", "Always send"], ["never", "Never send"]] as [v, l] (v)}
-              <button role="radio" aria-checked={p.readReceipts === v} onclick={() => set({ readReceipts: v as typeof p.readReceipts })}>{l}</button>
+              <button role="radio" aria-checked={p.readReceipts === v} onclick={() => set({ readReceipts: v as typeof p.readReceipts })}>{t(l)}</button>
             {/each}
           </div>
         </div>
-        <h4>Remote images</h4>
+        <h4>{t("Remote images")}</h4>
         <p class="hint">
-          Images from the internet are blocked until you allow them, so senders can't see when you read their mail.
-          These senders are always allowed:
+          {t("Images from the internet are blocked until you allow them, so senders can't see when you read their mail. These senders are always allowed:")}
         </p>
         {#if Object.values(senders).some((l) => l.length)}
           {#each accounts.list as a (a.key)}
@@ -320,32 +324,32 @@
                 {#each senders[a.key] as s (s)}
                   <li>
                     <span>{s}</span>
-                    <button class="ghost small" onclick={() => forget(a.key, s)}>Remove</button>
+                    <button class="ghost small" onclick={() => forget(a.key, s)}>{t("Remove")}</button>
                   </li>
                 {/each}
               </ul>
             {/if}
           {/each}
         {:else}
-          <p class="empty">No senders allowed yet. Use "Always from …" on a message to add one.</p>
+          <p class="empty">{t('No senders allowed yet. Use "Always from …" on a message to add one.')}</p>
         {/if}
       {:else if tab === "writing"}
-        <h3>Writing</h3>
+        <h3>{t("Writing")}</h3>
         <div class="row">
-          <label class="label" for="from">Send from</label>
+          <label class="label" for="from">{t("Send from")}</label>
           <select id="from" value={defaultFrom} onchange={(e) => set({ defaultIdentity: e.currentTarget.value || null })}>
-            <option value="">{several ? "The account I'm looking at" : identities[0] ? label(identities[0].identity) : "Default"}</option>
+            <option value="">{several ? t("The account I'm looking at") : identities[0] ? label(identities[0].identity) : t("Default")}</option>
             {#each identities as i (i.value)}
               <option value={i.value}>{label(i.identity)}{several ? ` (${accountLabel(accountOf(i.account))})` : ""}</option>
             {/each}
           </select>
         </div>
         <div class="row">
-          <div class="label">When replying</div>
-          <div class="segmented" role="radiogroup" aria-label="Reply position">
+          <div class="label">{t("When replying")}</div>
+          <div class="segmented" role="radiogroup" aria-label={t("Reply position")}>
             {#each [["above", "Write above the quote"], ["below", "Write below"]] as [v, l] (v)}
               <button role="radio" aria-checked={p.replyPosition === v} onclick={() => set({ replyPosition: v as typeof p.replyPosition })}
-                >{l}</button
+                >{t(l)}</button
               >
             {/each}
           </div>
@@ -354,27 +358,27 @@
           <span class="label"></span>
           <label class="check">
             <input type="checkbox" checked={p.includeQuote} onchange={(e) => set({ includeQuote: e.currentTarget.checked })} />
-            Quote the original message in replies
+            {t("Quote the original message in replies")}
           </label>
         </div>
         <div class="row">
-          <div class="label" id="undo-label">Undo send</div>
+          <div class="label" id="undo-label">{t("Undo send")}</div>
           <div class="segmented" role="radiogroup" aria-labelledby="undo-label">
             {#each [[0, "Off"], [5, "5 s"], [10, "10 s"], [20, "20 s"], [30, "30 s"]] as [v, l] (v)}
-              <button role="radio" aria-checked={p.undoSendSecs === v} onclick={() => set({ undoSendSecs: v as number })}>{l}</button>
+              <button role="radio" aria-checked={p.undoSendSecs === v} onclick={() => set({ undoSendSecs: v as number })}>{v === 0 ? t("Off") : l}</button>
             {/each}
           </div>
         </div>
 
-        <h4>Signature</h4>
+        <h4>{t("Signature")}</h4>
         {#if identities.length === 0}
-          <p class="empty">Sending addresses load once you're connected.</p>
+          <p class="empty">{t("Sending addresses load once you're connected.")}</p>
         {:else}
-          <p class="hint">Saved on your mail server, so webmail and your other devices use it too.</p>
+          <p class="hint">{t("Saved on your mail server, so webmail and your other devices use it too.")}</p>
           {#if identities.length > 1}
             <select
               class="identity"
-              aria-label="Signature for"
+              aria-label={t("Signature for")}
               bind:value={sigIdentity}
               onchange={() => (sigState = "clean")}
             >
@@ -401,28 +405,28 @@
           </div>
           <div class="actions">
             <button onclick={saveSignature} disabled={sigState !== "dirty"}>
-              {sigState === "saving" ? "Saving…" : "Save signature"}
+              {sigState === "saving" ? t("Saving…") : t("Save signature")}
             </button>
             {#if sigState === "saved"}
               <span class="ok" role="status">
-                Saved{sigCurrent && accounts.statuses[sigCurrent.account]?.state === "online"
-                  ? ""
-                  : " on this device; it reaches the server when you're online"}.
+                {sigCurrent && accounts.statuses[sigCurrent.account]?.state === "online"
+                  ? t("Saved.")
+                  : t("Saved on this device; it reaches the server when you're online.")}
               </span>
             {/if}
           </div>
         {/if}
       {:else if tab === "vacation"}
-        <h3>Out of office</h3>
+        <h3>{t("Out of office")}</h3>
         <MailRules section="vacation" bind:account={rulesAccount} />
       {:else if tab === "rules"}
-        <h3>Filters</h3>
+        <h3>{t("Filters")}</h3>
         <MailRules section="rules" bind:account={rulesAccount} />
       {:else if tab === "sharing"}
-        <h3>Sharing</h3>
+        <h3>{t("Sharing")}</h3>
         <SharingPane />
       {:else}
-        <h3>{several ? "Accounts" : "Account"}</h3>
+        <h3>{several ? t("Accounts") : t("Account")}</h3>
         {#each accounts.list as a, i (a.key)}
           {@const [statusText, statusClass] = statusLabel(a.key)}
           <div class="account-card" style:--acc={a.color}>
@@ -432,25 +436,29 @@
                 <strong>{accountLabel(a)}</strong>
                 <div class="muted small-text">
                   {#if a.sharedFrom}
-                    Shared with you · seen through {accountLabel(accounts.list.find((x) => x.key === a.sharedFrom))}
+                    {t("Shared with you · seen through {account}", { account: accountLabel(accounts.list.find((x) => x.key === a.sharedFrom)) })}
                   {:else}
                     {a.username !== accountLabel(a) ? `${a.username} · ` : ""}{new URL(a.server).host} ·
-                    {a.auth.type === "oAuth" ? `browser sign-in (${new URL(a.auth.issuer).host})` : "password in your system keyring"}
+                    {a.auth.type === "oAuth"
+                      ? t("browser sign-in ({host})", { host: new URL(a.auth.issuer).host })
+                      : t("password in your system keyring")}
                   {/if}
                 </div>
                 {#if accounts.quotas[a.key]}
                   {@const q = accounts.quotas[a.key]!}
-                  <div class="muted small-text">Storage: {usage(q.used, q.limit)} ({Math.round((q.used / q.limit) * 100)}%)</div>
+                  <div class="muted small-text">
+                    {t("Storage: {usage} ({percent}%)", { usage: usage(q.used, q.limit), percent: Math.round((q.used / q.limit) * 100) })}
+                  </div>
                 {/if}
               </div>
               <span class="pill {statusClass}">{statusText}</span>
               {#if several}
                 <div class="order">
-                  <button class="ghost tiny" aria-label="Move up" title="Move up" disabled={i === 0} onclick={() => move(a.key, -1)}>▲</button>
+                  <button class="ghost tiny" aria-label={t("Move up")} title={t("Move up")} disabled={i === 0} onclick={() => move(a.key, -1)}>▲</button>
                   <button
                     class="ghost tiny"
-                    aria-label="Move down"
-                    title="Move down"
+                    aria-label={t("Move down")}
+                    title={t("Move down")}
                     disabled={i === accounts.list.length - 1}
                     onclick={() => move(a.key, 1)}>▼</button
                   >
@@ -458,7 +466,7 @@
               {/if}
             </div>
             {#if several}
-              <div class="swatches small-swatches" role="radiogroup" aria-label="Colour of {accountLabel(a)}">
+              <div class="swatches small-swatches" role="radiogroup" aria-label={t("Colour of {account}", { account: accountLabel(a) })}>
                 {#each ACCOUNT_COLORS as c (c)}
                   <button
                     class="swatch"
@@ -473,38 +481,41 @@
             {/if}
             <div class="actions">
               {#if accounts.authFailed[a.key]}
-                <button onclick={() => onSignInAgain(a.key)}>Sign in again</button>
+                <button onclick={() => onSignInAgain(a.key)}>{t("Sign in again")}</button>
               {/if}
               {#if confirm?.account === a.key && confirm.what === "reset"}
-                <span class="confirm-text">Download all mail of this account again?</span>
-                <button class="danger" onclick={() => reset(a.key)}>Clear and sync again</button>
-                <button class="secondary" onclick={() => (confirm = null)}>Cancel</button>
+                <span class="confirm-text">{t("Download all mail of this account again?")}</span>
+                <button class="danger" onclick={() => reset(a.key)}>{t("Clear and sync again")}</button>
+                <button class="secondary" onclick={() => (confirm = null)}>{t("Cancel")}</button>
               {:else if confirm?.account === a.key && confirm.what === "remove"}
-                <span class="confirm-text">Remove {accountLabel(a)} and its saved mail from this device?</span>
-                <button class="danger" onclick={() => remove(a.key)}>Remove</button>
-                <button class="secondary" onclick={() => (confirm = null)}>Cancel</button>
+                <span class="confirm-text">{t("Remove {account} and its saved mail from this device?", { account: accountLabel(a) })}</span>
+                <button class="danger" onclick={() => remove(a.key)}>{t("Remove")}</button>
+                <button class="secondary" onclick={() => (confirm = null)}>{t("Cancel")}</button>
               {:else}
                 <button
                   class="secondary"
-                  title="Keeps drafts and changes waiting to sync"
-                  onclick={() => ((confirm = { account: a.key, what: "reset" }), (notice = null))}>Clear saved mail…</button
+                  title={t("Keeps drafts and changes waiting to sync")}
+                  onclick={() => ((confirm = { account: a.key, what: "reset" }), (notice = null))}>{t("Clear saved mail…")}</button
                 >
                 {#if !a.sharedFrom}
                   <button class="secondary danger-text" onclick={() => (confirm = { account: a.key, what: "remove" })}>
-                    <Icon name="logout" size={16} />{several ? "Remove" : "Sign out"}
+                    <Icon name="logout" size={16} />{several ? t("Remove") : t("Sign out")}
                   </button>
                 {/if}
               {/if}
             </div>
           </div>
         {/each}
-        {#if notice}<p class="ok" role="status">{notice}</p>{/if}
+        {#if notice}
+          <p class="ok" role="status">
+            {t("{account}: saved mail cleared, syncing again…", { account: accountLabel(accountOf(notice)) })}
+          </p>
+        {/if}
         <div class="actions">
-          <button onclick={onAddAccount}><Icon name="plus" size={16} />Add account</button>
+          <button onclick={onAddAccount}><Icon name="plus" size={16} />{t("Add account")}</button>
         </div>
         <p class="hint add-hint">
-          Each account keeps its own saved mail. Removing one deletes only its saved mail and sign-in from this device; the
-          mail stays on the server.
+          {t("Each account keeps its own saved mail. Removing one deletes only its saved mail and sign-in from this device; the mail stays on the server.")}
         </p>
       {/if}
 

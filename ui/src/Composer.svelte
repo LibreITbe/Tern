@@ -28,6 +28,7 @@
   import WhenMenu from "./WhenMenu.svelte";
   import { prefs } from "./settings.svelte";
   import { accountLabel, accounts } from "./accounts.svelte";
+  import { t } from "./i18n.svelte";
 
   let {
     account: initialAccount,
@@ -88,18 +89,18 @@
   const replyBelow = $derived(kind !== "forward" && context !== null && prefs.value.replyPosition === "below");
 
   function attribution(ctx: ComposeContext): string {
-    const who = ctx.originalFrom.map((a) => a.name ?? a.email).join(", ") || "someone";
-    return `On ${escapeHtml(longDate(ctx.originalDate))}, ${escapeHtml(who)} wrote:`;
+    const who = ctx.originalFrom.map((a) => a.name ?? a.email).join(", ") || t("someone");
+    return t("On {date}, {name} wrote:", { date: escapeHtml(longDate(ctx.originalDate)), name: escapeHtml(who) });
   }
 
   function forwardHeader(ctx: ComposeContext): string {
     const row = (k: string, v: string) => `${k}: ${escapeHtml(v)}<br>`;
     return (
-      "<p>---------- Forwarded message ----------<br>" +
-      row("From", addressList(ctx.originalFrom)) +
-      row("Date", longDate(ctx.originalDate)) +
-      row("Subject", ctx.originalSubject) +
-      row("To", addressList(ctx.originalTo)) +
+      `<p>${escapeHtml(t("---------- Forwarded message ----------"))}<br>` +
+      row(t("From"), addressList(ctx.originalFrom)) +
+      row(t("Date"), longDate(ctx.originalDate)) +
+      row(t("Subject"), ctx.originalSubject) +
+      row(t("To"), addressList(ctx.originalTo)) +
       "</p>"
     );
   }
@@ -196,9 +197,9 @@
       clearTimeout(saveTimer);
       status = "saving";
       try {
-        draft.to = await parseField(toText, "To");
-        draft.cc = await parseField(ccText, "Cc");
-        draft.bcc = await parseField(bccText, "Bcc");
+        draft.to = await parseField(toText, t("To"));
+        draft.cc = await parseField(ccText, t("Cc"));
+        draft.bcc = await parseField(bccText, t("Bcc"));
         draft.html = rich?.getHtml() ?? draft.html;
         const stored = await saveDraft(account, $state.snapshot(draft) as Draft);
         draft.updatedAt = stored.updatedAt;
@@ -280,23 +281,23 @@
   const statusText = $derived(
     {
       idle: "",
-      dirty: "Editing…",
-      saving: "Saving…",
-      saved: online ? "Saved" : "Saved on this device (you're offline)",
-      error: "Not saved",
+      dirty: t("Editing…"),
+      saving: t("Saving…"),
+      saved: online ? t("Saved") : t("Saved on this device (you're offline)"),
+      error: t("Not saved"),
     }[status],
   );
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="composer" aria-label="New message" onkeydown={onKeydown}>
+<section class="composer" aria-label={t("New message")} onkeydown={onKeydown}>
   <header class="head">
-    <h2>{kind === "forward" ? "Forward" : context ? "Reply" : "New message"}</h2>
+    <h2>{kind === "forward" ? t("Forward") : context ? t("Reply") : t("New message")}</h2>
     <span class="status" role="status">{statusText}</span>
     <button
       class="ghost"
-      title="Close (saved as a draft)"
-      aria-label="Close"
+      title={t("Close (saved as a draft)")}
+      aria-label={t("Close")}
       onclick={async () => {
         await save();
         onClose(null);
@@ -306,7 +307,7 @@
 
   <div class="fields">
     <label>
-      <span>From</span>
+      <span>{t("From")}</span>
       <select bind:value={fromValue} onchange={senderChanged} disabled={sending}>
         {#each accounts.list as a (a.key)}
           {@const mine = choices.filter((c) => c.account === a.key)}
@@ -325,20 +326,20 @@
       </select>
     </label>
     <label>
-      <span>To</span>
-      <RecipientInput bind:value={toText} label="To" onchange={changed} />
+      <span>{t("To")}</span>
+      <RecipientInput bind:value={toText} label={t("To")} onchange={changed} />
       {#if !showCcBcc}
         <button class="ghost small" onclick={() => (showCcBcc = true)}>Cc / Bcc</button>
       {/if}
     </label>
     {#if showCcBcc}
       <!-- svelte-ignore a11y_label_has_associated_control -->
-      <label><span>Cc</span><RecipientInput bind:value={ccText} label="Cc" onchange={changed} /></label>
+      <label><span>{t("Cc")}</span><RecipientInput bind:value={ccText} label={t("Cc")} onchange={changed} /></label>
       <!-- svelte-ignore a11y_label_has_associated_control -->
-      <label><span>Bcc</span><RecipientInput bind:value={bccText} label="Bcc" onchange={changed} /></label>
+      <label><span>{t("Bcc")}</span><RecipientInput bind:value={bccText} label={t("Bcc")} onchange={changed} /></label>
     {/if}
     <label>
-      <span>Subject</span>
+      <span>{t("Subject")}</span>
       <input bind:value={draft.subject} oninput={changed} />
     </label>
   </div>
@@ -352,12 +353,12 @@
   />
 
   {#if draft.attachments.length}
-    <ul class="attachments" aria-label="Attachments">
+    <ul class="attachments" aria-label={t("Attachments")}>
       {#each draft.attachments as a (a.id)}
         <li>
           <Icon name="paperclip" size={14} />
           {a.name} <span class="size">{fileSize(a.size)}</span>
-          <button class="ghost x" aria-label="Remove {a.name}" onclick={() => detach(a.id)}><Icon name="close" size={13} /></button>
+          <button class="ghost x" aria-label={t("Remove {name}", { name: a.name })} onclick={() => detach(a.id)}><Icon name="close" size={13} /></button>
         </li>
       {/each}
     </ul>
@@ -365,37 +366,37 @@
 
   <footer>
     <div class="send-group">
-      <button class="send" onclick={() => send()} disabled={sending} title="Send (Ctrl+Enter)">
-        <Icon name="sent" size={16} />{sending ? "Sending…" : "Send"}
+      <button class="send" onclick={() => send()} disabled={sending} title={t("Send (Ctrl+Enter)")}>
+        <Icon name="sent" size={16} />{sending ? t("Sending…") : t("Send")}
       </button>
       <button
         class="send-more"
         disabled={sending || !online}
-        aria-label="Send later"
-        title={online ? "Send later" : "Send later needs a connection"}
+        aria-label={t("Send later")}
+        title={online ? t("Send later") : t("Send later needs a connection")}
         onclick={() => (later = true)}><Icon name="clock" size={16} /></button
       >
     </div>
-    <label class="receipt" title="Ask the recipients to confirm when they've opened it (they may decline)">
+    <label class="receipt" title={t("Ask the recipients to confirm when they've opened it (they may decline)")}>
       <input type="checkbox" checked={!!draft.requestReceipt} onchange={(e) => ((draft.requestReceipt = e.currentTarget.checked), changed())} />
-      Read receipt
+      {t("Read receipt")}
     </label>
     {#if hasFiles}
-      <button class="ghost" title="Attach from Files" onclick={() => (pickingFiles = true)}><Icon name="cloud" size={17} />From Files</button>
+      <button class="ghost" title={t("Attach from Files")} onclick={() => (pickingFiles = true)}><Icon name="cloud" size={17} />{t("From Files")}</button>
     {/if}
     {#if message}<span class="error" role="alert">{message}</span>{/if}
     <span class="spacer"></span>
     {#if confirmDiscard}
-      <button class="danger" onclick={discard}>Discard draft?</button>
-      <button class="secondary" onclick={() => (confirmDiscard = false)}>Keep</button>
+      <button class="danger" onclick={discard}>{t("Discard draft?")}</button>
+      <button class="secondary" onclick={() => (confirmDiscard = false)}>{t("Keep")}</button>
     {:else}
-      <button class="ghost" title="Discard draft" aria-label="Discard draft" onclick={() => (confirmDiscard = true)}
+      <button class="ghost" title={t("Discard draft")} aria-label={t("Discard draft")} onclick={() => (confirmDiscard = true)}
         ><Icon name="trash" size={18} /></button
       >
     {/if}
   </footer>
   {#if later}
-    <WhenMenu title="Send later" pickLabel="Schedule" onPick={(at) => send(at)} onCancel={() => (later = false)} />
+    <WhenMenu title={t("Send later")} pickLabel={t("Schedule")} onPick={(at) => send(at)} onCancel={() => (later = false)} />
   {/if}
 </section>
 

@@ -1,7 +1,8 @@
 <script lang="ts">
   import type { Mailbox } from "./api";
   import Icon, { iconForRole } from "./Icon.svelte";
-  import { flattenMailboxes } from "./mailboxTree";
+  import { flattenMailboxes, mailboxName } from "./mailboxTree";
+  import { t } from "./i18n.svelte";
 
   let {
     mailboxes,
@@ -12,7 +13,7 @@
   let nodes = $derived(flattenMailboxes(mailboxes));
 </script>
 
-<nav aria-label="Folders">
+<nav aria-label={t("Folders")}>
   <ul>
     {#each nodes as { mailbox, depth } (mailbox.id)}
       <li>
@@ -23,9 +24,9 @@
           onclick={() => onSelect(mailbox)}
         >
           <Icon name={iconForRole[mailbox.role ?? ""] ?? "folder"} size={17} />
-          <span class="name">{mailbox.name}</span>
+          <span class="name">{mailboxName(mailbox)}</span>
           {#if mailbox.unreadEmails > 0}
-            <span class="count" aria-label="{mailbox.unreadEmails} unread">{mailbox.unreadEmails}</span>
+            <span class="count" aria-label={t("{n} unread", { n: mailbox.unreadEmails })}>{mailbox.unreadEmails}</span>
           {/if}
         </button>
       </li>
