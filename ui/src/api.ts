@@ -97,7 +97,7 @@ export type ConnStatus =
 
 export type AppEvent =
   | { type: "status"; account: string; status: ConnStatus }
-  | { type: "synced"; account: string; mailboxes: boolean; emails: boolean; threads: boolean }
+  | { type: "synced"; account: string; mailboxes: boolean; emails: boolean; threads: boolean; contacts: boolean }
   | { type: "authFailed"; account: string; error: CommandError }
   | { type: "actionFailed"; account: string; message: string }
   | { type: "accountsChanged" };
@@ -384,3 +384,93 @@ export const getQuota = (account: string): Promise<Quota | null> => invoke<Quota
 /** The sending address now belongs to another account: move the draft there. */
 export const moveDraft = (from: string, to: string, draft: Draft): Promise<Draft> =>
   invoke<Draft>("move_draft", { from, to, draft });
+
+// --- Contacts -----------------------------------------------------------------
+
+export const CONTACTS_CAPABILITY = "urn:ietf:params:jmap:contacts";
+
+export interface AddressBook {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  sortOrder: number;
+  mayWrite: boolean;
+}
+
+export type ContactLabel = "work" | "home" | "mobile" | "other";
+
+export interface ContactEntry {
+  key: string | null;
+  value: string;
+  label: ContactLabel;
+}
+
+export interface Contact {
+  /** Server id, or `local-…` until synced. Empty for a new contact. */
+  id: string;
+  addressBookIds: string[];
+  displayName: string;
+  given: string;
+  surname: string;
+  emails: ContactEntry[];
+  phones: ContactEntry[];
+  organization: string;
+  note: string;
+  photo: { key: string; blobId: string | null; uri: string | null; mediaType: string | null } | null;
+  /** New photo (`data:` URL); "" removes it. */
+  newPhoto: string | null;
+}
+
+export interface ContactRow extends Contact {
+  account: string;
+}
+
+export interface Suggestion {
+  name: string | null;
+  email: string;
+  contact: boolean;
+}
+
+/** A contact known for an address. */
+export interface Person {
+  email: string;
+  account: string;
+  contactId: string;
+  name: string;
+  hasPhoto: boolean;
+}
+
+export const emptyContact = (): Contact => ({
+  id: "",
+  addressBookIds: [],
+  displayName: "",
+  given: "",
+  surname: "",
+  emails: [],
+  phones: [],
+  organization: "",
+  note: "",
+  photo: null,
+  newPhoto: null,
+});
+
+export const listAddressBooks = (account: string): Promise<AddressBook[]> =>
+  invoke<AddressBook[]>("list_address_books", { account });
+export const listContacts = (
+  account: string | null,
+  addressBook: string | null,
+  query: string,
+  limit: number,
+): Promise<ContactRow[]> => invoke<ContactRow[]>("list_contacts", { account, addressBook, query, limit });
+export const getContact = (account: string, id: string): Promise<Contact | null> =>
+  invoke<Contact | null>("get_contact", { account, id });
+export const saveContact = (account: string, contact: Contact): Promise<Contact> =>
+  invoke<Contact>("save_contact", { account, contact });
+export const deleteContact = (account: string, id: string): Promise<void> => invoke<void>("delete_contact", { account, id });
+export const addToContacts = (account: string, name: string | null, email: string): Promise<Contact> =>
+  invoke<Contact>("add_to_contacts", { account, name, email });
+export const suggestAddresses = (query: string, limit = 8): Promise<Suggestion[]> =>
+  invoke<Suggestion[]>("suggest_addresses", { query, limit });
+export const findPeople = (addresses: string[]): Promise<Person[]> => invoke<Person[]>("find_people", { addresses });
+export const contactPhoto = (account: string, id: string): Promise<string | null> =>
+  invoke<string | null>("contact_photo", { account, id });

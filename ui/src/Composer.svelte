@@ -20,6 +20,7 @@
   import { addressList, escapeHtml, fileSize, longDate } from "./format";
   import Icon from "./Icon.svelte";
   import RichEditor from "./RichEditor.svelte";
+  import RecipientInput from "./RecipientInput.svelte";
   import { prefs } from "./settings.svelte";
   import { accountLabel, accounts } from "./accounts.svelte";
 
@@ -305,14 +306,16 @@
     </label>
     <label>
       <span>To</span>
-      <input bind:value={toText} oninput={changed} autocomplete="off" spellcheck="false" />
+      <RecipientInput bind:value={toText} label="To" onchange={changed} />
       {#if !showCcBcc}
         <button class="ghost small" onclick={() => (showCcBcc = true)}>Cc / Bcc</button>
       {/if}
     </label>
     {#if showCcBcc}
-      <label><span>Cc</span><input bind:value={ccText} oninput={changed} autocomplete="off" spellcheck="false" /></label>
-      <label><span>Bcc</span><input bind:value={bccText} oninput={changed} autocomplete="off" spellcheck="false" /></label>
+      <!-- svelte-ignore a11y_label_has_associated_control -->
+      <label><span>Cc</span><RecipientInput bind:value={ccText} label="Cc" onchange={changed} /></label>
+      <!-- svelte-ignore a11y_label_has_associated_control -->
+      <label><span>Bcc</span><RecipientInput bind:value={bccText} label="Bcc" onchange={changed} /></label>
     {/if}
     <label>
       <span>Subject</span>

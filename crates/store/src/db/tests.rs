@@ -1304,11 +1304,35 @@ fn address_suggestions_mix_contacts_and_history() {
     }];
     s.apply_email_changes(A, &[sent], &[], Some("e1")).unwrap();
 
+    // Senders: only those replied to.
+    let mut replied = email("r1", "tr", 6, &["sent"]);
+    replied.from = vec![Address {
+        name: Some("Carmen Replied".into()),
+        email: "carmen@r.example".into(),
+    }];
+    replied.answered = true;
+    let mut ignored = email("r2", "tr2", 7, &["sent"]);
+    ignored.from = vec![Address {
+        name: Some("Cargo News".into()),
+        email: "news@cargo.example".into(),
+    }];
+    s.apply_email_changes(A, &[replied, ignored], &[], Some("e2"))
+        .unwrap();
+    let carmen = s.suggest_addresses("carmen", 10).unwrap();
+    assert_eq!(carmen.len(), 1);
+    assert_eq!(carmen[0].name.as_deref(), Some("Carmen Replied"));
+    assert!(s.suggest_addresses("news", 10).unwrap().is_empty());
+
     let got = s.suggest_addresses("car", 10).unwrap();
     let emails: Vec<&str> = got.iter().map(|x| x.email.as_str()).collect();
     assert_eq!(
         emails,
-        ["carol@work.example", "carl@mail.example", "cara@d.example"]
+        [
+            "carol@work.example",
+            "carl@mail.example",
+            "carmen@r.example",
+            "cara@d.example"
+        ]
     );
     assert!(got[0].contact && !got[1].contact);
     assert_eq!(got[0].name.as_deref(), Some("Carol Jones"));

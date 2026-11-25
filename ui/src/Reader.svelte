@@ -12,7 +12,9 @@
 
 <script lang="ts">
   import {
+    addToContacts,
     allowRemoteContent,
+    CONTACTS_CAPABILITY,
     saveAttachment,
     toCommandError,
     type Attachment,
@@ -23,6 +25,8 @@
   import { addressList, displayName, fileSize, longDate, shortDate } from "./format";
   import Icon from "./Icon.svelte";
   import { flattenMailboxes } from "./mailboxTree";
+  import { accounts } from "./accounts.svelte";
+  import { lookUp, people } from "./people.svelte";
 
   let {
     account,
@@ -74,6 +78,32 @@
   let before = $derived(emails.slice(0, Math.max(openIndex, 0)));
   let open = $derived(openIndex >= 0 ? emails[openIndex] : null);
   let after = $derived(openIndex >= 0 ? emails.slice(openIndex + 1) : []);
+
+  // "Add to contacts" for the sender of the open message.
+  const sender = $derived(open?.from[0]);
+  const senderKey = $derived(sender?.email.toLowerCase() ?? "");
+  $effect(() => {
+    if (senderKey) lookUp([senderKey]);
+  });
+  /** undefined: not known yet; null: not a contact. */
+  const senderContact = $derived(senderKey ? people.byEmail[senderKey] : undefined);
+  const contactAccount = $derived(
+    accounts.list.find((a) => a.key === account && a.capabilities.includes(CONTACTS_CAPABILITY)) ??
+      accounts.list.find((a) => a.capabilities.includes(CONTACTS_CAPABILITY)),
+  );
+
+  async function addSender() {
+    if (!sender || !contactAccount) return;
+    notice = null;
+    try {
+      await addToContacts(contactAccount.key, sender.name, sender.email);
+      delete people.byEmail[senderKey];
+      lookUp([senderKey]);
+      notice = `${sender.name ?? sender.email} was added to your contacts.`;
+    } catch (e) {
+      notice = toCommandError(e).message;
+    }
+  }
 
   /** The message shown expanded (keyboard reply/forward act on it). */
   export function openEmailId(): string | null {
@@ -182,6 +212,13 @@
             <div class="from">
               <strong>{open.from[0] ? displayName(open.from[0]) : "(no sender)"}</strong>
               {#if open.from[0]?.name}<span class="addr">{open.from[0].email}</span>{/if}
+              {#if senderContact === null && contactAccount}
+                <button class="ghost add-contact" title="Add to contacts" aria-label="Add {open.from[0]?.name ?? open.from[0]?.email} to contacts" onclick={addSender}>
+                  <Icon name="userPlus" size={15} />
+                </button>
+              {:else if senderContact}
+                <span class="in-contacts" title="In your contacts as {senderContact.name}"><Icon name="contacts" size={14} /></span>
+              {/if}
             </div>
             <div class="recipients">
               {#if open.to.length}to {addressList(open.to)}{/if}{#if open.cc.length}, cc {addressList(open.cc)}{/if}
@@ -384,6 +421,17 @@
   }
   .from {
     overflow-wrap: anywhere;
+  }
+  .add-contact {
+    padding: 0.1rem 0.3rem;
+    margin-left: 0.2rem;
+    vertical-align: middle;
+  }
+  .in-contacts {
+    display: inline-flex;
+    margin-left: 0.35rem;
+    color: var(--faint);
+    vertical-align: middle;
   }
   .addr {
     margin-left: 0.35rem;

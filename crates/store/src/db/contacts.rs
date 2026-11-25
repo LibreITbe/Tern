@@ -407,7 +407,7 @@ impl Store {
 
     /// Address suggestions for `query` (start of a word of the name, or of
     /// the address), across all accounts: contacts first, then people written
-    /// to (from this device, or found in cached Sent mail), most used first.
+    /// to (from this device, in cached Sent mail, or replied to), most used first.
     pub fn suggest_addresses(&self, query: &str, limit: u32) -> Result<Vec<Suggestion>> {
         let q = query.trim().to_lowercase();
         if q.is_empty() {
@@ -456,6 +456,11 @@ impl Store {
                 JOIN email_mailbox m ON m.account = e.account AND m.email_id = e.id
                 JOIN mailbox b ON b.account = m.account AND b.id = m.mailbox_id AND b.role = 'sent',
                      json_each(e.recipients) r
+                UNION ALL
+                -- People you replied to (not every sender: that would suggest newsletters).
+                SELECT lower(json_extract(f.value, '$.email')), json_extract(f.value, '$.name'), 1, e.received_at
+                FROM email e, json_each(e.sender) f
+                WHERE e.answered = 1
              )
              WHERE address LIKE ?1 ESCAPE '\\' OR lower(name) LIKE ?1 ESCAPE '\\'
              GROUP BY address ORDER BY n DESC, t DESC LIMIT 200",

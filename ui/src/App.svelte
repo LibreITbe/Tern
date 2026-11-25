@@ -1,18 +1,28 @@
 <script lang="ts">
-  import { startAccounts, toCommandError } from "./api";
+  import { onDestroy } from "svelte";
+  import { CONTACTS_CAPABILITY, onAppEvent, startAccounts, toCommandError, type Address } from "./api";
   import { accounts, refreshAccounts } from "./accounts.svelte";
+  import ContactsView from "./ContactsView.svelte";
+  import Icon from "./Icon.svelte";
   import Login from "./Login.svelte";
   import MailView from "./MailView.svelte";
+  import { forgetPeople } from "./people.svelte";
 
-  type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "mail" };
+  type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
+  type Module = "mail" | "contacts";
 
   let view = $state<View>({ name: "loading" });
+  let module = $state<Module>("mail");
+  let mail = $state<MailView | null>(null);
+
+  /** The rail shows once any account's server has contacts. */
+  const hasContacts = $derived(accounts.list.some((a) => a.capabilities.includes(CONTACTS_CAPABILITY)));
 
   async function start() {
     try {
       // Cached mail shows right away; connecting happens in the background.
       accounts.list = await startAccounts();
-      view = accounts.list.length ? { name: "mail" } : { name: "login", notice: null };
+      view = accounts.list.length ? { name: "main" } : { name: "login", notice: null };
     } catch (e) {
       view = { name: "login", notice: toCommandError(e).message };
     }
@@ -20,19 +30,67 @@
 
   async function signedIn() {
     await refreshAccounts();
-    view = { name: "mail" };
+    view = { name: "main" };
+  }
+
+  function write(account: string, to: Address) {
+    module = "mail";
+    void mail?.composeTo(account, to);
+  }
+
+  // Contact changes (here or elsewhere): photos and "is a contact" are asked again.
+  const unlisten = onAppEvent((e) => {
+    if (e.type === "synced" && e.contacts) forgetPeople();
+  });
+  onDestroy(() => {
+    unlisten.then((f) => f());
+  });
+
+  function onKeydown(e: KeyboardEvent) {
+    if (view.name !== "main" || !e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === "1") module = "mail";
+    else if (e.key === "2" && hasContacts) module = "contacts";
+    else return;
+    e.preventDefault();
   }
 
   start();
 </script>
 
-<main class:full={view.name === "mail"}>
+<svelte:window onkeydown={onKeydown} />
+
+<main class:full={view.name === "main"}>
   {#if view.name === "loading"}
     <p class="starting">Starting…</p>
   {:else if view.name === "login"}
     <Login onLogin={signedIn} notice={view.notice} />
   {:else}
-    <MailView onNoAccounts={() => (view = { name: "login", notice: null })} />
+    <div class="shell" class:with-rail={hasContacts}>
+      {#if hasContacts}
+        <nav class="rail" aria-label="Apps">
+          <button class:active={module === "mail"} aria-current={module === "mail" ? "page" : undefined} title="Mail (Ctrl+1)" onclick={() => (module = "mail")}>
+            <Icon name="mail" size={20} /><span>Mail</span>
+          </button>
+          <button
+            class:active={module === "contacts"}
+            aria-current={module === "contacts" ? "page" : undefined}
+            title="Contacts (Ctrl+2)"
+            onclick={() => (module = "contacts")}
+          >
+            <Icon name="contacts" size={20} /><span>Contacts</span>
+          </button>
+        </nav>
+      {/if}
+      <!-- Both stay mounted so switching keeps your place (and an open draft). -->
+      <div class="module" class:hidden={module !== "mail"}>
+        <MailView bind:this={mail} active={module === "mail"} onNoAccounts={() => (view = { name: "login", notice: null })} />
+      </div>
+      {#if hasContacts}
+        <div class="module" class:hidden={module !== "contacts"}>
+          <ContactsView active={module === "contacts"} onWrite={write} />
+        </div>
+      {/if}
+    </div>
   {/if}
 </main>
 
@@ -58,5 +116,50 @@
     place-items: normal;
     padding: 0;
     background: var(--bg);
+  }
+  .shell {
+    display: grid;
+    grid-template-columns: 1fr;
+    height: 100vh;
+  }
+  .shell.with-rail {
+    grid-template-columns: 4.25rem 1fr;
+  }
+  .module {
+    min-width: 0;
+    grid-row: 1;
+    grid-column: -2;
+  }
+  .module.hidden {
+    display: none;
+  }
+  .rail {
+    grid-row: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.8rem 0.4rem;
+    background: color-mix(in srgb, var(--sidebar) 70%, var(--bg));
+    border-right: 1px solid var(--border);
+  }
+  .rail button {
+    display: grid;
+    justify-items: center;
+    gap: 0.15rem;
+    width: 3.4rem;
+    padding: 0.5rem 0.2rem 0.4rem;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.7rem;
+    font-weight: 600;
+  }
+  .rail button:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .rail button.active {
+    background: var(--accent-soft);
+    color: var(--accent);
   }
 </style>

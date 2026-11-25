@@ -1,7 +1,17 @@
 <script lang="ts">
   import type { Address } from "./api";
+  import { lookUp, photoForEmail } from "./people.svelte";
 
-  let { address, size = 36 }: { address: Address | undefined; size?: number } = $props();
+  let {
+    address,
+    size = 36,
+    photo = null,
+  }: {
+    address: Address | undefined;
+    size?: number;
+    /** A known photo (e.g. in the contact editor); otherwise the contact's photo is looked up. */
+    photo?: string | null;
+  } = $props();
 
   // Stable colour per address: a hue from a simple string hash.
   function hue(s: string): number {
@@ -21,17 +31,26 @@
     return letters.toUpperCase();
   }
 
+  $effect(() => {
+    if (!photo && address?.email) lookUp([address.email]);
+  });
+
   const h = $derived(hue(address?.email.toLowerCase() ?? ""));
+  const shown = $derived(photo || photoForEmail(address?.email));
 </script>
 
-<span
-  class="avatar"
-  style:width="{size}px"
-  style:height="{size}px"
-  style:font-size="{Math.round(size * 0.38)}px"
-  style:--h={h}
-  aria-hidden="true">{initials(address)}</span
->
+{#if shown}
+  <img class="avatar" src={shown} alt="" style:width="{size}px" style:height="{size}px" />
+{:else}
+  <span
+    class="avatar"
+    style:width="{size}px"
+    style:height="{size}px"
+    style:font-size="{Math.round(size * 0.38)}px"
+    style:--h={h}
+    aria-hidden="true">{initials(address)}</span
+  >
+{/if}
 
 <style>
   .avatar {
@@ -44,6 +63,7 @@
     color: hsl(var(--h) 45% 32%);
     background: hsl(var(--h) 70% 88%);
     user-select: none;
+    object-fit: cover;
   }
   :global([data-resolved-theme="dark"]) .avatar {
     color: hsl(var(--h) 70% 85%);

@@ -13,6 +13,7 @@
     searchMail,
     toCommandError,
     type Action,
+    type Address,
     type ComposeContext,
     type ComposeKind,
     type Draft,
@@ -41,7 +42,7 @@
   import Sidebar, { type LocalDraft, type Place } from "./Sidebar.svelte";
   import { prefs } from "./settings.svelte";
 
-  let { onNoAccounts }: { onNoAccounts: () => void } = $props();
+  let { active = true, onNoAccounts }: { active?: boolean; onNoAccounts: () => void } = $props();
 
   const PAGE = 50;
 
@@ -249,6 +250,17 @@
     }
   }
 
+  /** A new message to `to` from `account` (e.g. "Write" in Contacts). */
+  export async function composeTo(account: string, to: Address) {
+    try {
+      const nd = await newDraft(account);
+      nd.draft.to = [to];
+      compose = { account, ...nd, kind: null };
+    } catch (e) {
+      showToast(toCommandError(e).message);
+    }
+  }
+
   function closeCompose(sent: boolean) {
     compose = null;
     if (sent) showToast("Message sent.", false);
@@ -408,6 +420,7 @@
     ["/", "Search"],
     ["Ctrl+Enter", "Send (while writing)"],
     ["Esc", "Close / clear search"],
+    ["Ctrl+1 / Ctrl+2", "Mail / Contacts"],
     [",", "Settings"],
     ["?", "This list"],
   ];
@@ -429,7 +442,7 @@
       if (shortcutsOpen) shortcutsOpen = false;
       return;
     }
-    if (settingsOpen || signIn || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+    if (!active || settingsOpen || signIn || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
     const openId = reader?.openEmailId() ?? null;
     const flagged = thread?.some((m) => m.flagged) ?? false;
     const acc = open?.account;
