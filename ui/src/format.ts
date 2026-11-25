@@ -1,20 +1,21 @@
+import { dateFormat } from "./i18n.svelte";
 import type { Address } from "./api";
 
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-const dayFmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
-const dateFmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
-const fullFmt = new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" });
+const timeFmt = () => dateFormat({ hour: "2-digit", minute: "2-digit" });
+const dayFmt = () => dateFormat({ day: "numeric", month: "short" });
+const dateFmt = () => dateFormat({ day: "numeric", month: "short", year: "numeric" });
+const fullFmt = () => dateFormat({ dateStyle: "full", timeStyle: "short" });
 
 /** Compact date for lists: time today, day+month this year, else full date. */
 export function shortDate(unixSeconds: number, now = new Date()): string {
   const d = new Date(unixSeconds * 1000);
-  if (d.toDateString() === now.toDateString()) return timeFmt.format(d);
-  if (d.getFullYear() === now.getFullYear()) return dayFmt.format(d);
-  return dateFmt.format(d);
+  if (d.toDateString() === now.toDateString()) return timeFmt().format(d);
+  if (d.getFullYear() === now.getFullYear()) return dayFmt().format(d);
+  return dateFmt().format(d);
 }
 
 export function longDate(unixSeconds: number): string {
-  return fullFmt.format(new Date(unixSeconds * 1000));
+  return fullFmt().format(new Date(unixSeconds * 1000));
 }
 
 export function displayName(a: Address): string {

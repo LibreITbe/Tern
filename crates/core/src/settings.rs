@@ -69,6 +69,8 @@ pub struct Settings {
     pub threaded: bool,
     /// The agenda panel on the right of Mail.
     pub agenda_panel: bool,
+    /// "system", "en" or "nl".
+    pub language: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -97,6 +99,7 @@ impl Default for Settings {
             read_receipts: ReceiptPolicy::Ask,
             threaded: true,
             agenda_panel: false,
+            language: "system".into(),
         }
     }
 }
@@ -107,6 +110,9 @@ impl Settings {
         self.preview_lines = self.preview_lines.min(2);
         self.mark_read_delay = self.mark_read_delay.clamp(1, 30);
         self.undo_send_secs = self.undo_send_secs.min(30);
+        if !matches!(self.language.as_str(), "system" | "en" | "nl") {
+            self.language = "system".into();
+        }
         let hex = self.accent.trim_start_matches('#');
         if !(hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit())) {
             self.accent = ACCENTS[0].to_owned();

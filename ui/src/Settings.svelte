@@ -195,6 +195,14 @@
       {#if tab === "appearance"}
         <h3>Appearance</h3>
         <div class="row">
+          <div class="label" id="language-label">Language</div>
+          <div class="segmented" role="radiogroup" aria-labelledby="language-label">
+            {#each [["system", "Like the computer"], ["en", "English"], ["nl", "Nederlands"]] as [v, l] (v)}
+              <button role="radio" aria-checked={p.language === v} onclick={() => set({ language: v as typeof p.language })}>{l}</button>
+            {/each}
+          </div>
+        </div>
+        <div class="row">
           <div class="label">Theme</div>
           <div class="segmented" role="radiogroup" aria-label="Theme">
             {#each [["system", "System"], ["light", "Light"], ["dark", "Dark"]] as [v, l] (v)}

@@ -1,5 +1,6 @@
 // Typed wrappers around Tauri commands. All server and storage access goes
 // through Rust; the UI only calls these.
+import { t } from "./i18n.svelte";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
@@ -83,9 +84,20 @@ export interface CommandError {
 /** Normalise anything thrown by `invoke` into a CommandError. */
 export function toCommandError(e: unknown): CommandError {
   if (typeof e === "object" && e !== null && "kind" in e && "message" in e) {
-    return e as CommandError;
+    const err = e as CommandError;
+    return { ...err, message: translateMessage(err.message) };
   }
   return { kind: "internal", message: String(e) };
+}
+
+/** Messages from Rust are English; translate them whole, or as "part: part". */
+function translateMessage(m: string): string {
+  const whole = t(m);
+  if (whole !== m) return whole;
+  return m
+    .split(": ")
+    .map((part) => t(part))
+    .join(": ");
 }
 
 export const appInfo = (): Promise<AppInfo> => invoke<AppInfo>("app_info");
@@ -436,6 +448,7 @@ export interface Settings {
   threaded: boolean;
   /** The calendar & tasks panel on the right of Mail. */
   agendaPanel: boolean;
+  language: "system" | "en" | "nl";
 }
 
 export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706"];

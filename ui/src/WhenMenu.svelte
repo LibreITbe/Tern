@@ -2,6 +2,7 @@
   // Pick a moment: quick choices plus a date and time. Used by "Send later"
   // and "Snooze". Calls onPick with unix seconds.
   import { onMount } from "svelte";
+  import { dateFormat, t } from "./i18n.svelte";
 
   let {
     title,
@@ -20,19 +21,19 @@
 
   function choices(now: Date): { label: string; when: Date }[] {
     const list: { label: string; when: Date }[] = [];
-    if (now.getHours() < 17) list.push({ label: "This evening", when: at(now, 18) });
-    else if (now.getHours() < 21) list.push({ label: "Later tonight", when: at(now, now.getHours() + 2) });
-    list.push({ label: "Tomorrow morning", when: at(addDays(now, 1), 8) });
-    list.push({ label: "Tomorrow afternoon", when: at(addDays(now, 1), 13) });
+    if (now.getHours() < 17) list.push({ label: t("This evening"), when: at(now, 18) });
+    else if (now.getHours() < 21) list.push({ label: t("Later tonight"), when: at(now, now.getHours() + 2) });
+    list.push({ label: t("Tomorrow morning"), when: at(addDays(now, 1), 8) });
+    list.push({ label: t("Tomorrow afternoon"), when: at(addDays(now, 1), 13) });
     const day = now.getDay(); // 0 = Sunday
-    if (day >= 1 && day <= 4) list.push({ label: "This weekend", when: at(addDays(now, 6 - day), 9) });
-    list.push({ label: "Next week", when: at(addDays(now, ((8 - day) % 7) || 7), 8) });
+    if (day >= 1 && day <= 4) list.push({ label: t("This weekend"), when: at(addDays(now, 6 - day), 9) });
+    list.push({ label: t("Next week"), when: at(addDays(now, ((8 - day) % 7) || 7), 8) });
     return list;
   }
 
   const now = new Date();
   const options = choices(now);
-  const fmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const fmt = dateFormat({ weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
   const pad = (n: number) => String(n).padStart(2, "0");
   const local = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -46,9 +47,9 @@
     e.preventDefault();
     const d = new Date(custom);
     if (Number.isNaN(d.getTime())) {
-      error = "Choose a date and time.";
+      error = t("Choose a date and time.");
     } else if (d.getTime() <= Date.now() + 60_000) {
-      error = "Choose a moment in the future.";
+      error = t("Choose a moment in the future.");
     } else {
       onPick(Math.floor(d.getTime() / 1000));
     }
@@ -83,14 +84,14 @@
       {/each}
     </ul>
     <form onsubmit={pickCustom}>
-      <label for="when-custom">Pick a date and time</label>
+      <label for="when-custom">{t("Pick a date and time")}</label>
       <div class="row">
         <input id="when-custom" type="datetime-local" bind:value={custom} min={local(now)} />
         <button type="submit">{pickLabel}</button>
       </div>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
     </form>
-    <button class="ghost cancel" onclick={onCancel}>Cancel</button>
+    <button class="ghost cancel" onclick={onCancel}>{t("Cancel")}</button>
   </div>
 </div>
 

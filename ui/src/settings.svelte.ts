@@ -1,5 +1,6 @@
 // App-wide preferences, loaded once and applied to the document.
 import { getSettings, saveSettings, type Settings } from "./api";
+import { setLanguage } from "./i18n.svelte";
 
 const defaults: Settings = {
   theme: "system",
@@ -16,6 +17,7 @@ const defaults: Settings = {
   readReceipts: "ask",
   threaded: true,
   agendaPanel: false,
+  language: "system",
 };
 
 export const prefs = $state<{ value: Settings }>({ value: { ...defaults } });
@@ -29,6 +31,7 @@ function apply(s: Settings) {
   root.dataset.resolvedTheme = s.theme === "system" ? (darkQuery.matches ? "dark" : "light") : s.theme;
   root.dataset.density = s.density;
   root.style.setProperty("--accent", s.accent);
+  setLanguage(s.language);
 }
 
 darkQuery.addEventListener("change", () => apply(prefs.value));

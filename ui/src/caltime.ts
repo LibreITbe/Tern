@@ -1,3 +1,4 @@
+import { dateFormat } from "./i18n.svelte";
 // Local date helpers for the calendar views (the computer's time zone).
 
 export const DAY = 86_400;
@@ -42,15 +43,15 @@ export function hm(d: Date): string {
 
 export const sameDay = (a: Date, b: Date): boolean => ymd(a) === ymd(b);
 
-const timeFmt = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
-export const timeLabel = (d: Date): string => timeFmt.format(d);
+const timeFmt = () => dateFormat({ hour: "numeric", minute: "2-digit" });
+export const timeLabel = (d: Date): string => timeFmt().format(d);
 
 export const monthTitle = (d: Date): string =>
-  new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" }).format(d);
+  dateFormat({ month: "long", year: "numeric" }).format(d);
 
 export const dayTitle = (d: Date): string =>
-  new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(d);
+  dateFormat({ weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(d);
 
-export const weekdayShort = (d: Date): string => new Intl.DateTimeFormat(undefined, { weekday: "short" }).format(d);
+export const weekdayShort = (d: Date): string => dateFormat({ weekday: "short" }).format(d);
 
 export const localTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC";
