@@ -474,3 +474,55 @@ export const suggestAddresses = (query: string, limit = 8): Promise<Suggestion[]
 export const findPeople = (addresses: string[]): Promise<Person[]> => invoke<Person[]>("find_people", { addresses });
 export const contactPhoto = (account: string, id: string): Promise<string | null> =>
   invoke<string | null>("contact_photo", { account, id });
+
+// --- Filters & out of office ------------------------------------------------------
+
+export interface Vacation {
+  enabled: boolean;
+  fromDate: string | null;
+  toDate: string | null;
+  subject: string;
+  text: string;
+}
+
+export type FilterField = "from" | "to" | "subject" | "body";
+export type FilterOp = "contains" | "notContains" | "is" | "isNot";
+
+export interface FilterCondition {
+  field: FilterField;
+  op: FilterOp;
+  value: string;
+}
+
+export type FilterAction =
+  | { type: "move"; mailboxId: string; mailboxName: string }
+  | { type: "markRead" }
+  | { type: "flag" }
+  | { type: "forward"; address: string; keep: boolean }
+  | { type: "delete" }
+  | { type: "stop" };
+
+export interface FilterRule {
+  name: string;
+  enabled: boolean;
+  any: boolean;
+  conditions: FilterCondition[];
+  actions: FilterAction[];
+}
+
+export interface Filters {
+  rules: FilterRule[];
+  vacation: Vacation;
+  extra: string;
+}
+
+export interface FilterState {
+  filters: Filters;
+  filtersSupported: boolean;
+  vacationSupported: boolean;
+  otherActive: string | null;
+}
+
+export const getFilters = (account: string): Promise<FilterState> => invoke<FilterState>("get_filters", { account });
+export const saveFilters = (account: string, filters: Filters): Promise<FilterState> =>
+  invoke<FilterState>("save_filters", { account, filters });

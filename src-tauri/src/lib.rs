@@ -6,6 +6,7 @@ mod actions;
 mod compose;
 mod contacts;
 mod error;
+mod filters;
 mod mail;
 mod remote;
 mod search;
@@ -242,6 +243,27 @@ async fn get_quota(
     account: String,
 ) -> CmdResult<Option<tern_jmap::Quota>> {
     Ok(svc.quota(&account).await)
+}
+
+// --- filters -------------------------------------------------------------------
+
+/// Filters and out-of-office reply as stored on the server (online only).
+#[tauri::command]
+async fn get_filters(
+    svc: State<'_, AccountService>,
+    account: String,
+) -> CmdResult<tern_jmap::FilterState> {
+    filters::load(&svc, &account).await
+}
+
+/// Save filters and out-of-office reply; returns what the server now has.
+#[tauri::command]
+async fn save_filters(
+    svc: State<'_, AccountService>,
+    account: String,
+    filters: tern_core::Filters,
+) -> CmdResult<tern_jmap::FilterState> {
+    filters::save(&svc, &account, filters).await
 }
 
 // --- contacts ------------------------------------------------------------------
@@ -636,6 +658,8 @@ pub fn run() {
             remove_allowed_sender,
             reset_cache,
             get_quota,
+            get_filters,
+            save_filters,
             list_address_books,
             list_contacts,
             get_contact,

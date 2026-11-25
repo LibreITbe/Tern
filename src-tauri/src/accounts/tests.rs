@@ -1004,3 +1004,36 @@ async fn contacts_are_edited_locally_and_looked_up() {
             .any(|e| matches!(e, AppEvent::Synced { contacts: true, .. }))
     );
 }
+
+#[tokio::test]
+async fn filters_need_a_connection_and_valid_rules() {
+    let f = fixture().await;
+    let acc = login(&f).await;
+    let key = acc.key.as_str();
+    wait_for(&f.events, |e| {
+        is_status(e, |s| matches!(s, ConnStatus::Offline { .. }))
+    })
+    .await;
+    let incomplete = tern_core::Filters {
+        rules: vec![tern_core::Rule {
+            name: "Half".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let err = crate::filters::save(&f.svc, key, incomplete)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (err.kind, err.message.as_str()),
+        (ErrorKind::InvalidInput, "Half: add a condition")
+    );
+    let err = crate::filters::save(&f.svc, key, tern_core::Filters::default())
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::NotConnected);
+    assert_eq!(
+        crate::filters::load(&f.svc, key).await.unwrap_err().kind,
+        ErrorKind::NotConnected
+    );
+}

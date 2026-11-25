@@ -18,9 +18,10 @@
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
   import RichEditor from "./RichEditor.svelte";
+  import MailRules from "./MailRules.svelte";
   import { prefs, updatePrefs } from "./settings.svelte";
 
-  type Tab = "appearance" | "reading" | "writing" | "accounts";
+  type Tab = "appearance" | "reading" | "writing" | "vacation" | "rules" | "accounts";
 
   let {
     initialTab = "appearance",
@@ -52,6 +53,8 @@
     ["appearance", "Appearance"],
     ["reading", "Reading"],
     ["writing", "Writing"],
+    ["vacation", "Out of office"],
+    ["rules", "Filters"],
     ["accounts", accounts.list.length > 1 ? "Accounts" : "Account"],
   ];
 
@@ -360,6 +363,12 @@
             {/if}
           </div>
         {/if}
+      {:else if tab === "vacation"}
+        <h3>Out of office</h3>
+        <MailRules section="vacation" />
+      {:else if tab === "rules"}
+        <h3>Filters</h3>
+        <MailRules section="rules" />
       {:else}
         <h3>{several ? "Accounts" : "Account"}</h3>
         {#each accounts.list as a, i (a.key)}

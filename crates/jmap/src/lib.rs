@@ -8,6 +8,7 @@
 mod compose;
 mod contacts;
 mod error;
+mod filters;
 mod mail;
 mod raw;
 mod server;
@@ -20,6 +21,7 @@ use tern_core::{Account, AccountKey, Secret, ServerUrl};
 pub use compose::{OutgoingMessage, OutgoingPart, PartContent};
 pub use contacts::{CardSet, CardSetResult};
 pub use error::JmapError;
+pub use filters::FilterState;
 pub use raw::Quota;
 pub use server::{
     Changes, MailServer, OpOutcome, PageStart, QueryPage, Snapshot, StateChange, search_filter,

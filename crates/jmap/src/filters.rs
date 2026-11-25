@@ -1,0 +1,194 @@
+//! Mail filters (JMAP Sieve, RFC 9661) and the out-of-office reply
+//! (VacationResponse, RFC 8621 §8).
+//!
+//! Stalwart treats "out of office on" as "its own `managed` script is
+//! active", and only one script can be active. So:
+//! - without filters, the out-of-office reply uses the standard
+//!   VacationResponse (other clients see it);
+//! - with filters, Tern's script "tern" is active and contains the
+//!   out-of-office reply too.
+//!
+//! The "tern" script also keeps disabled rules (in its JSON header) when it
+//! isn't needed, then it's stored inactive.
+
+use serde::Serialize;
+use serde_json::{Value, json};
+use tern_core::{Filters, SCRIPT_NAME, Vacation, filters_from_script, sieve_script};
+
+use crate::{JmapClient, JmapError};
+
+const CORE: &str = "urn:ietf:params:jmap:core";
+const SIEVE: &str = "urn:ietf:params:jmap:sieve";
+const VACATION: &str = "urn:ietf:params:jmap:vacationresponse";
+
+/// Filters as stored on the server, for the settings screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FilterState {
+    pub filters: Filters,
+    /// The server supports filters (Sieve).
+    pub filters_supported: bool,
+    /// The server supports an out-of-office reply.
+    pub vacation_supported: bool,
+    /// Another app's active script, which saving Tern's filters replaces.
+    pub other_active: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct Script {
+    id: String,
+    name: String,
+    blob_id: String,
+    is_active: bool,
+}
+
+fn set_failure(r: &Value) -> Option<String> {
+    for field in ["notCreated", "notUpdated", "notDestroyed"] {
+        if let Some((_, e)) = r[field].as_object().and_then(|m| m.iter().next()) {
+            let kind = e["type"].as_str().unwrap_or("error");
+            return Some(match e["description"].as_str() {
+                Some(d) => format!("{kind}: {d}"),
+                None => kind.to_owned(),
+            });
+        }
+    }
+    None
+}
+
+fn vacation_from(v: &Value) -> Vacation {
+    let day = |k: &str| v[k].as_str().and_then(|s| s.get(..10)).map(str::to_owned);
+    Vacation {
+        enabled: v["isEnabled"].as_bool().unwrap_or(false),
+        from_date: day("fromDate"),
+        to_date: day("toDate"),
+        subject: v["subject"].as_str().unwrap_or_default().to_owned(),
+        text: v["textBody"].as_str().unwrap_or_default().to_owned(),
+    }
+}
+
+impl JmapClient {
+    fn has(&self, capability: &str) -> bool {
+        self.inner.session().has_capability(capability)
+    }
+
+    async fn scripts(&self) -> Result<Vec<Script>, JmapError> {
+        let args = json!({ "accountId": self.mail_account_id });
+        let r = self
+            .raw_call(&[CORE, SIEVE], vec![("SieveScript/get", args)])
+            .await?;
+        Ok(r[0]["list"]
+            .as_array()
+            .map(|l| {
+                l.iter()
+                    .map(|s| Script {
+                        id: s["id"].as_str().unwrap_or_default().to_owned(),
+                        name: s["name"].as_str().unwrap_or_default().to_owned(),
+                        blob_id: s["blobId"].as_str().unwrap_or_default().to_owned(),
+                        is_active: s["isActive"].as_bool().unwrap_or(false),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
+    async fn vacation(&self) -> Result<Vacation, JmapError> {
+        let args = json!({ "accountId": self.mail_account_id, "ids": ["singleton"] });
+        let r = self
+            .raw_call(&[CORE, VACATION], vec![("VacationResponse/get", args)])
+            .await?;
+        Ok(r[0]["list"].get(0).map(vacation_from).unwrap_or_default())
+    }
+
+    async fn set_vacation(&self, v: &Vacation) -> Result<(), JmapError> {
+        let day = |d: &Option<String>, time: &str| d.as_ref().map(|d| format!("{d}T{time}Z"));
+        let patch = json!({
+            "isEnabled": v.enabled,
+            "fromDate": day(&v.from_date, "00:00:00"),
+            "toDate": day(&v.to_date, "23:59:59"),
+            "subject": if v.subject.trim().is_empty() { Value::Null } else { json!(v.subject.trim()) },
+            "textBody": if v.text.trim().is_empty() { Value::Null } else { json!(v.text.trim()) },
+            "htmlBody": null,
+        });
+        let args = json!({ "accountId": self.mail_account_id, "update": { "singleton": patch } });
+        let r = self
+            .raw_call(&[CORE, VACATION], vec![("VacationResponse/set", args)])
+            .await?;
+        match set_failure(&r[0]) {
+            Some(reason) => Err(JmapError::Rejected(reason)),
+            None => Ok(()),
+        }
+    }
+
+    pub async fn load_filters(&self) -> Result<FilterState, JmapError> {
+        let (filters_supported, vacation_supported) = (self.has(SIEVE), self.has(VACATION));
+        let mut filters = Filters::default();
+        let mut ours_active = false;
+        let mut other_active = None;
+        if filters_supported {
+            let scripts = self.scripts().await?;
+            if let Some(ours) = scripts.iter().find(|s| s.name == SCRIPT_NAME) {
+                let bytes = self.download(&ours.blob_id).await?;
+                filters = filters_from_script(&String::from_utf8_lossy(&bytes)).unwrap_or_default();
+                ours_active = ours.is_active;
+            }
+            other_active = scripts
+                .iter()
+                .find(|s| s.is_active && s.name != SCRIPT_NAME && s.name != "managed")
+                .map(|s| s.name.clone());
+        }
+        // Our active script holds the out-of-office reply; otherwise the server's setting does.
+        if !ours_active && vacation_supported {
+            filters.vacation = self.vacation().await?;
+        }
+        Ok(FilterState {
+            filters,
+            filters_supported,
+            vacation_supported,
+            other_active,
+        })
+    }
+
+    /// Store the filters. `own_addresses` limit the out-of-office reply to
+    /// mail sent to this account.
+    pub async fn save_filters(
+        &self,
+        filters: &Filters,
+        own_addresses: &[String],
+    ) -> Result<(), JmapError> {
+        if !self.has(SIEVE) {
+            if filters.needs_script() {
+                return Err(JmapError::Rejected(
+                    "this server doesn't support filters".into(),
+                ));
+            }
+            return self.set_vacation(&filters.vacation).await;
+        }
+        let scripts = self.scripts().await?;
+        let ours = scripts.iter().find(|s| s.name == SCRIPT_NAME);
+        let active = filters.needs_script();
+        let text = sieve_script(filters, own_addresses);
+        let blob = self.upload(text.into_bytes(), "application/sieve").await?;
+        let mut args = json!({ "accountId": self.mail_account_id });
+        match ours {
+            Some(s) => args["update"] = json!({ s.id.clone(): { "blobId": blob } }),
+            None => args["create"] = json!({ "t": { "name": SCRIPT_NAME, "blobId": blob } }),
+        }
+        if active {
+            args["onSuccessActivateScript"] = json!(ours.map_or("#t".to_owned(), |s| s.id.clone()));
+        } else if ours.is_some_and(|s| s.is_active) {
+            args["onSuccessDeactivateScript"] = json!(true);
+        }
+        let r = self
+            .raw_call(&[CORE, SIEVE], vec![("SieveScript/set", args)])
+            .await?;
+        if let Some(reason) = set_failure(&r[0]) {
+            return Err(JmapError::Rejected(reason));
+        }
+        if !active && self.has(VACATION) {
+            // No filters: the server's own out-of-office setting (which on
+            // Stalwart activates its script when switched on).
+            self.set_vacation(&filters.vacation).await?;
+        }
+        Ok(())
+    }
+}

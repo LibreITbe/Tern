@@ -4,6 +4,7 @@
 mod account;
 mod compose;
 mod contact;
+mod filters;
 mod mail;
 mod ops;
 mod search;
@@ -19,6 +20,10 @@ pub use compose::{
 pub use contact::{
     AddressBook, Contact, ContactEntry, Label, PhotoRef, address_book_from_json, card_for_new,
     contact_from_card, patch_for,
+};
+pub use filters::{
+    Action as FilterAction, Condition, Field, Filters, Op, Rule, SCRIPT_NAME, Vacation,
+    filters_from_script, sieve_script, validate as validate_filters,
 };
 pub use mail::{
     Address, Attachment, BodyPart, EmailSummary, EmailView, FullEmail, InlinePart, Mailbox, Thread,
