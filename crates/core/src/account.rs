@@ -19,6 +19,11 @@ impl AccountKey {
         Self(format!("{username}@{authority}"))
     }
 
+    /// A mail account someone shared with `parent`'s user (`parent#accountId`).
+    pub fn shared(parent: &AccountKey, account_id: &str) -> Self {
+        Self(format!("{}#{account_id}", parent.0))
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -81,6 +86,10 @@ pub struct Account {
     /// Accounts stored before OAuth support default to password sign-in.
     #[serde(default)]
     pub auth: AuthMethod,
+    /// Someone else's mail shared with the user of this account: it signs in
+    /// as that account (no secret of its own) and holds mail only.
+    #[serde(default)]
+    pub shared_from: Option<AccountKey>,
 }
 
 #[cfg(test)]

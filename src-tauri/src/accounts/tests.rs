@@ -374,6 +374,7 @@ fn legacy_accounts_json_is_migrated_once() {
     let file = AccountsFile::new(dir.join("accounts.json"));
     let server = ServerUrl::parse("mail.example.com").unwrap();
     let account = Account {
+        shared_from: None,
         key: tern_core::AccountKey::new(&server, "alice"),
         server,
         username: "alice".into(),

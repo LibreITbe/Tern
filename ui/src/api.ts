@@ -32,7 +32,29 @@ export interface Account {
   uploadUrl: string;
   downloadUrl: string;
   capabilities: string[];
+  /** Someone else's mail shared with this account's user (mail only). */
+  sharedFrom?: string | null;
 }
+
+export const SHARE_CAPABILITY = "urn:ietf:params:jmap:mail:share";
+
+export type ShareAccess = "read" | "organize";
+
+export interface Share {
+  principalId: string;
+  name: string;
+  access: ShareAccess;
+}
+
+export const listShares = (account: string, mailboxId: string): Promise<Share[]> =>
+  invoke<Share[]>("list_shares", { account, mailboxId });
+
+export const shareFolder = (account: string, mailboxId: string, email: string, access: ShareAccess): Promise<Share[]> =>
+  invoke<Share[]>("share_folder", { account, mailboxId, email, access });
+
+/** Change someone's access, or stop sharing (null). */
+export const setShare = (account: string, mailboxId: string, principalId: string, access: ShareAccess | null): Promise<Share[]> =>
+  invoke<Share[]>("set_share", { account, mailboxId, principalId, access });
 
 export type ErrorKind =
   | "invalidInput"
@@ -313,6 +335,8 @@ export interface ComposeContext {
 export interface NewDraft {
   draft: Draft;
   context: ComposeContext | null;
+  /** Where the draft lives (replies to shared mail come from your own account). */
+  account: string;
 }
 
 export const listIdentities = (account: string): Promise<Identity[]> =>

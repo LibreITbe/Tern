@@ -21,7 +21,7 @@ fn set_error(e: &Value) -> JmapError {
 
 impl JmapClient {
     pub fn supports_calendars(&self) -> bool {
-        self.inner.session().has_capability(CALENDARS)
+        !self.mail_only && self.inner.session().has_capability(CALENDARS)
     }
 
     fn calendars_account(&self) -> String {

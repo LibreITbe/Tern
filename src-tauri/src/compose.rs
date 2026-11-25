@@ -186,6 +186,9 @@ pub fn context(email: &FullEmail, kind: ComposeKind, own: &HashSet<String>) -> C
 pub struct NewDraft {
     pub draft: Draft,
     pub context: Option<ComposeContext>,
+    /// The account the draft belongs to: replies to mail in a shared account
+    /// are written from the user's own account.
+    pub account: String,
 }
 
 /// A fresh draft (not saved until the user changes something).
@@ -196,6 +199,14 @@ pub async fn new_draft(
     email_id: Option<String>,
     thread_id: Option<String>,
 ) -> Result<NewDraft, CommandError> {
+    // The message replied to lives in `source`; the draft in the user's own account.
+    let source = account;
+    let own_account = svc
+        .require(account)
+        .await?
+        .shared_from
+        .map(|p| p.as_str().to_owned());
+    let account = own_account.as_deref().unwrap_or(account);
     let k = key(svc, account).await?;
     let ids = identities(svc, account).await.unwrap_or_default();
     let mut draft = Draft {
@@ -215,12 +226,16 @@ pub async fn new_draft(
     };
     let context = match (kind, email_id, thread_id) {
         (Some(kind), Some(email_id), Some(thread_id)) => {
-            let email = original(svc, account, &email_id, &thread_id).await?;
+            let email = original(svc, source, &email_id, &thread_id).await?;
             let mut own: HashSet<String> = ids.iter().map(|i| i.email.to_lowercase()).collect();
             if let Some((user, _)) = k.rsplit_once('@') {
                 own.insert(user.to_lowercase());
             }
-            let ctx = context(&email, kind, &own);
+            let mut ctx = context(&email, kind, &own);
+            if source != account {
+                // Attachments are blobs of the other account: not reusable from ours.
+                ctx.attachments.clear();
+            }
             // Answer from the identity the original was addressed to, if any.
             let addressed: HashSet<String> = email
                 .to
@@ -244,7 +259,11 @@ pub async fn new_draft(
         }
         _ => None,
     };
-    Ok(NewDraft { draft, context })
+    Ok(NewDraft {
+        draft,
+        context,
+        account: account.to_owned(),
+    })
 }
 
 /// Save locally (sanitized) and let the session push it to the server.

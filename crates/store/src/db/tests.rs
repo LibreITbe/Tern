@@ -76,6 +76,7 @@ fn accounts_roundtrip_and_removal_clears_only_that_account() {
     let mut s = store();
     let server = ServerUrl::parse("mail.example").unwrap();
     let account = Account {
+        shared_from: None,
         key: AccountKey::new(&server, "alice"),
         server,
         username: "alice".into(),
@@ -919,6 +920,7 @@ fn clearing_the_cache_keeps_account_drafts_and_queue() {
 fn account_named(name: &str) -> Account {
     let server = ServerUrl::parse("mail.example").unwrap();
     Account {
+        shared_from: None,
         key: AccountKey::new(&server, name),
         server,
         username: name.into(),

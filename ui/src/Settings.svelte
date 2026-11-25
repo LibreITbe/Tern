@@ -19,9 +19,10 @@
   import Icon from "./Icon.svelte";
   import RichEditor from "./RichEditor.svelte";
   import MailRules from "./MailRules.svelte";
+  import SharingPane from "./SharingPane.svelte";
   import { prefs, updatePrefs } from "./settings.svelte";
 
-  type Tab = "appearance" | "reading" | "writing" | "vacation" | "rules" | "accounts";
+  type Tab = "appearance" | "reading" | "writing" | "vacation" | "rules" | "sharing" | "accounts";
 
   let {
     initialTab = "appearance",
@@ -60,6 +61,7 @@
     ["writing", "Writing"],
     ["vacation", "Out of office"],
     ["rules", "Filters"],
+    ["sharing", "Sharing"],
     ["accounts", accounts.list.length > 1 ? "Accounts" : "Account"],
   ];
 
@@ -390,18 +392,25 @@
       {:else if tab === "rules"}
         <h3>Filters</h3>
         <MailRules section="rules" bind:account={rulesAccount} />
+      {:else if tab === "sharing"}
+        <h3>Sharing</h3>
+        <SharingPane />
       {:else}
         <h3>{several ? "Accounts" : "Account"}</h3>
         {#each accounts.list as a, i (a.key)}
           {@const [statusText, statusClass] = statusLabel(a.key)}
           <div class="account-card" style:--acc={a.color}>
             <div class="account-top">
-              <Avatar address={{ name: a.displayName, email: a.username }} size={44} />
+              <Avatar address={{ name: a.displayName, email: a.sharedFrom ? a.displayName : a.username }} size={44} />
               <div class="grow">
                 <strong>{accountLabel(a)}</strong>
                 <div class="muted small-text">
-                  {a.username !== accountLabel(a) ? `${a.username} · ` : ""}{new URL(a.server).host} ·
-                  {a.auth.type === "oAuth" ? `browser sign-in (${new URL(a.auth.issuer).host})` : "password in your system keyring"}
+                  {#if a.sharedFrom}
+                    Shared with you · seen through {accountLabel(accounts.list.find((x) => x.key === a.sharedFrom))}
+                  {:else}
+                    {a.username !== accountLabel(a) ? `${a.username} · ` : ""}{new URL(a.server).host} ·
+                    {a.auth.type === "oAuth" ? `browser sign-in (${new URL(a.auth.issuer).host})` : "password in your system keyring"}
+                  {/if}
                 </div>
                 {#if accounts.quotas[a.key]}
                   {@const q = accounts.quotas[a.key]!}
@@ -454,9 +463,11 @@
                   title="Keeps drafts and changes waiting to sync"
                   onclick={() => ((confirm = { account: a.key, what: "reset" }), (notice = null))}>Clear saved mail…</button
                 >
-                <button class="secondary danger-text" onclick={() => (confirm = { account: a.key, what: "remove" })}>
-                  <Icon name="logout" size={16} />{several ? "Remove" : "Sign out"}
-                </button>
+                {#if !a.sharedFrom}
+                  <button class="secondary danger-text" onclick={() => (confirm = { account: a.key, what: "remove" })}>
+                    <Icon name="logout" size={16} />{several ? "Remove" : "Sign out"}
+                  </button>
+                {/if}
               {/if}
             </div>
           </div>

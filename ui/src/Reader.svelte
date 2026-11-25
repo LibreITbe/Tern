@@ -63,7 +63,9 @@
 
   let flagged = $derived(emails.some((e) => e.flagged));
   let anyUnread = $derived(emails.some((e) => !e.seen));
-  let inTrash = $derived(mailbox?.role === "trash");
+  /** Someone else's mail shared with you: no Archive / Snooze, deleting is for good. */
+  const shared = $derived(!!accounts.list.find((a) => a.key === account)?.sharedFrom);
+  let inTrash = $derived(mailbox?.role === "trash" || shared);
   let inArchive = $derived(mailbox?.role === "archive");
   let inDrafts = $derived(mailbox?.role === "drafts");
   let inScheduled = $derived(mailbox?.role === "scheduled");
@@ -71,7 +73,7 @@
   let snoozing = $state(false);
   /** Open the snooze menu (shortcut b). */
   export function snooze() {
-    if (!inScheduled && !inDrafts) snoozing = true;
+    if (!inScheduled && !inDrafts && !shared) snoozing = true;
   }
   const inboxId = $derived(mailboxes.find((m) => m.role === "inbox")?.id);
 
@@ -317,7 +319,7 @@
         <Icon name="drafts" size={16} />Edit draft
       </button>
     {/if}
-    {#if !inScheduled && !inDrafts}
+    {#if !inScheduled && !inDrafts && !shared}
       <button class="ghost" title="Snooze (b)" aria-label="Snooze" onclick={() => (snoozing = true)}>
         <Icon name="snooze" />
       </button>
@@ -330,7 +332,7 @@
     {#if inScheduled}
       <!-- Moving it wouldn't stop it from going out: "Cancel sending" does. -->
     {:else}
-    {#if !inArchive}
+    {#if !inArchive && !shared}
       <button class="ghost" title="Archive (e)" aria-label="Archive" onclick={() => onAction({ kind: "archive" })}>
         <Icon name="archive" />
       </button>

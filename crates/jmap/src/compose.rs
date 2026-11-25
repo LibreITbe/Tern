@@ -80,6 +80,9 @@ fn rejected(e: jmap_client::Error, what: &str) -> JmapError {
 
 impl JmapClient {
     pub async fn identities(&self) -> Result<Vec<Identity>, JmapError> {
+        if self.mail_only {
+            return Ok(Vec::new()); // can't send from someone else's account
+        }
         let mut req = self.inner.build();
         req.get_identity().account_id(&self.mail_account_id);
         let _permit = self.permit().await;

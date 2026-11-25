@@ -14,6 +14,7 @@ mod receipts;
 mod remote;
 mod search;
 mod settings;
+mod sharing;
 mod unified;
 
 use std::sync::{Arc, Mutex};
@@ -351,6 +352,21 @@ async fn answer_invitation(
 }
 
 /// Show due event reminders as desktop notifications (checked every 30 s).
+/// Add or remove the mail others share with each account as its session finds it.
+fn run_shared_discovery(app: AppHandle) {
+    let Some(mut found) = app.state::<AccountService>().take_discoveries() else {
+        return;
+    };
+    tauri::async_runtime::spawn(async move {
+        while let Some((parent, shared)) = found.recv().await {
+            let svc = app.state::<AccountService>();
+            if let Err(e) = svc.update_shared(&parent, shared).await {
+                eprintln!("shared mail: {}", e.message);
+            }
+        }
+    });
+}
+
 fn run_reminders(app: AppHandle) {
     use tauri_plugin_notification::NotificationExt;
     tauri::async_runtime::spawn(async move {
@@ -753,6 +769,37 @@ async fn read_receipt(
 }
 
 #[tauri::command]
+async fn list_shares(
+    svc: State<'_, AccountService>,
+    account: String,
+    mailbox_id: String,
+) -> CmdResult<Vec<tern_jmap::Share>> {
+    sharing::list(&svc, &account, &mailbox_id).await
+}
+
+#[tauri::command]
+async fn share_folder(
+    svc: State<'_, AccountService>,
+    account: String,
+    mailbox_id: String,
+    email: String,
+    access: tern_jmap::Access,
+) -> CmdResult<Vec<tern_jmap::Share>> {
+    sharing::add(&svc, &account, &mailbox_id, &email, access).await
+}
+
+#[tauri::command]
+async fn set_share(
+    svc: State<'_, AccountService>,
+    account: String,
+    mailbox_id: String,
+    principal_id: String,
+    access: Option<tern_jmap::Access>,
+) -> CmdResult<Vec<tern_jmap::Share>> {
+    sharing::set(&svc, &account, &mailbox_id, &principal_id, access).await
+}
+
+#[tauri::command]
 async fn scheduled_send(
     svc: State<'_, AccountService>,
     account: String,
@@ -917,6 +964,7 @@ pub fn run() {
             });
             app.manage(AccountService::new(db, Arc::new(KeyringStore), events));
             run_reminders(app.handle().clone());
+            run_shared_discovery(app.handle().clone());
 
             // Built here rather than in tauri.conf.json so we can police navigation.
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -1002,6 +1050,9 @@ pub fn run() {
             cancel_send,
             scheduled_send,
             answer_receipt,
+            list_shares,
+            share_folder,
+            set_share,
             read_receipt,
             add_attachments,
             remove_attachment,

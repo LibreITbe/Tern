@@ -237,12 +237,26 @@ pub async fn perform(
     account: &str,
     action: Action,
 ) -> Result<(), CommandError> {
-    let key = svc.require(account).await?.key.as_str().to_owned();
+    let acc = svc.require(account).await?;
+    let shared = acc.shared_from.is_some();
+    if shared && matches!(action, Action::Archive { .. } | Action::Snooze { .. }) {
+        // They'd need the owner's Archive / Snoozed folder.
+        return Err(CommandError::new(
+            crate::error::ErrorKind::InvalidInput,
+            "that isn't possible in a shared folder",
+        ));
+    }
+    let key = acc.key.as_str().to_owned();
     let queued = with_db(svc.db(), move |s| {
         let (threads, mailbox) = action.scope();
         let in_thread = s.emails_for_threads(&key, threads, None)?;
         let in_mailbox = s.emails_for_threads(&key, threads, Some(mailbox))?;
-        let role = s.mailbox(&key, mailbox)?.and_then(|m| m.role);
+        // Someone else's mail has no Trash of ours: deleting there is for good.
+        let role = if shared && matches!(action, Action::Delete { .. }) {
+            Some("trash".to_owned())
+        } else {
+            s.mailbox(&key, mailbox)?.and_then(|m| m.role)
+        };
         let ops = plan_all(&action, &in_thread, &in_mailbox, role.as_deref());
         for op in &ops {
             s.enqueue(&key, op)?;

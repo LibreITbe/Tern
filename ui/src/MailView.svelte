@@ -270,7 +270,7 @@
     if (!account) return;
     try {
       const nd = await newDraft(account, kind ?? undefined, emailId, emailId ? open?.threadId : undefined);
-      compose = { account, ...nd, kind };
+      compose = { ...nd, kind };
     } catch (e) {
       showToast(toCommandError(e).message);
     }
@@ -281,7 +281,7 @@
     try {
       const nd = await newDraft(account);
       nd.draft.to = [to];
-      compose = { account, ...nd, kind: null };
+      compose = { ...nd, kind: null };
     } catch (e) {
       showToast(toCommandError(e).message);
     }
@@ -508,9 +508,10 @@
       f: () => openId && startCompose("forward", acc, openId),
       j: () => moveSelection(1),
       k: () => moveSelection(-1),
-      e: () => thread && onReaderAction({ kind: "archive" }),
-      "#": () => thread && onReaderAction({ kind: "delete" }),
-      Delete: () => thread && actionMailbox(openRow)?.role !== "trash" && onReaderAction({ kind: "delete" }),
+      // In shared folders deleting is permanent (confirmed in the reader) and there's no Archive.
+      e: () => thread && !openShared && onReaderAction({ kind: "archive" }),
+      "#": () => thread && !openShared && onReaderAction({ kind: "delete" }),
+      Delete: () => thread && !openShared && actionMailbox(openRow)?.role !== "trash" && onReaderAction({ kind: "delete" }),
       s: () => thread && onReaderAction({ kind: "flag", flagged: !flagged }),
       u: () => thread && onReaderAction({ kind: "unread" }),
       b: () => thread && reader?.snooze(),
@@ -523,6 +524,7 @@
     }
   }
 
+  const openShared = $derived(!!open && !!accounts.list.find((a) => a.key === open!.account)?.sharedFrom);
   const readerMailbox = $derived(open ? (actionMailbox(openRow) ?? null) : null);
   const searchScopes = $derived<["folder" | "account" | "all", string][]>(
     place?.kind === "unified"

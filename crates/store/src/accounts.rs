@@ -110,6 +110,7 @@ mod tests {
     fn account(user: &str, name: &str) -> Account {
         let server = ServerUrl::parse("mail.example.com").unwrap();
         Account {
+            shared_from: None,
             key: AccountKey::new(&server, user),
             server,
             username: user.into(),

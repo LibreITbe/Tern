@@ -16,6 +16,7 @@ mod mail;
 mod mdn;
 mod raw;
 mod server;
+mod sharing;
 
 use std::time::Duration;
 
@@ -31,10 +32,12 @@ pub use raw::Quota;
 pub use server::{
     Changes, MailServer, OpOutcome, PageStart, QueryPage, Snapshot, StateChange, search_filter,
 };
+pub use sharing::{Access, Share};
 pub use tern_core::{BodyPart, FullEmail, InlinePart};
 
 /// Capability a server must offer for Tern to be useful.
 pub const CAP_MAIL: &str = "urn:ietf:params:jmap:mail";
+pub const CAP_CORE: &str = "urn:ietf:params:jmap:core";
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -67,7 +70,30 @@ pub struct JmapClient {
     mail_account_id: String,
     /// The server's `maxConcurrentRequests` (Stalwart: 4). Sync, searches,
     /// downloads and sends can overlap; going over the limit fails requests.
+    /// Shared by every client of the same user on the same server (the limit
+    /// is per user, and shared mail runs as its own session).
     limit: std::sync::Arc<tokio::sync::Semaphore>,
+    /// A shared (not the user's own) mail account: mail only, no sending.
+    mail_only: bool,
+}
+
+/// Mail accounts others shared with this user (from the session).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SharedAccount {
+    pub id: String,
+    pub name: String,
+    pub read_only: bool,
+}
+
+/// One request limiter per user and server.
+fn limiter(server: &ServerUrl, user: &str, max: usize) -> std::sync::Arc<tokio::sync::Semaphore> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+    static LIMITS: OnceLock<Mutex<HashMap<String, Arc<tokio::sync::Semaphore>>>> = OnceLock::new();
+    let mut map = LIMITS.get_or_init(Default::default).lock().unwrap();
+    map.entry(format!("{user}@{}", server.as_str()))
+        .or_insert_with(|| Arc::new(tokio::sync::Semaphore::new(max.clamp(1, 16))))
+        .clone()
 }
 
 impl std::fmt::Debug for JmapClient {
@@ -111,11 +137,13 @@ impl JmapClient {
             }
             _ => 4,
         };
+        let user = inner.session().username().to_owned();
         Ok(Self {
-            limit: std::sync::Arc::new(tokio::sync::Semaphore::new(max.clamp(1, 16))),
+            limit: limiter(server, &user, max),
             inner,
             server: server.clone(),
             mail_account_id,
+            mail_only: false,
         })
     }
 
@@ -132,6 +160,41 @@ impl JmapClient {
         self.inner.session().username().to_owned()
     }
 
+    /// Mail accounts others shared with this user.
+    pub fn shared_accounts(&self) -> Vec<SharedAccount> {
+        let session = self.inner.session();
+        let mut list: Vec<SharedAccount> = session
+            .accounts()
+            .filter_map(|id| {
+                let a = session.account(id)?;
+                (!a.is_personal() && a.capabilities().any(|c| c == CAP_MAIL)).then(|| {
+                    SharedAccount {
+                        id: id.clone(),
+                        name: a.name().to_owned(),
+                        read_only: a.is_read_only(),
+                    }
+                })
+            })
+            .collect();
+        list.sort_by(|a, b| a.name.cmp(&b.name));
+        list
+    }
+
+    /// Work on a shared account instead of the user's own (mail only).
+    pub fn use_shared(mut self, account_id: &str) -> Result<Self, JmapError> {
+        if !self.shared_accounts().iter().any(|a| a.id == account_id) {
+            return Err(JmapError::NoMailAccount);
+        }
+        self.inner.set_default_account_id(account_id);
+        self.mail_account_id = account_id.to_owned();
+        self.mail_only = true;
+        Ok(self)
+    }
+
+    pub fn is_shared(&self) -> bool {
+        self.mail_only
+    }
+
     /// The JMAP `accountId` of the user's primary mail account.
     pub fn mail_account_id(&self) -> &str {
         &self.mail_account_id
@@ -145,8 +208,14 @@ impl JmapClient {
             .map(|a| a.name().to_owned())
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| session.username().to_owned());
+        // Session-wide plus the mail account's own (Stalwart lists e.g.
+        // `mail:share` only per account).
         let mut capabilities: Vec<String> = session.capabilities().cloned().collect();
+        if let Some(a) = session.account(&self.mail_account_id) {
+            capabilities.extend(a.capabilities().cloned());
+        }
         capabilities.sort();
+        capabilities.dedup();
         Account {
             key: AccountKey::new(&self.server, username),
             server: self.server.clone(),
@@ -160,6 +229,19 @@ impl JmapClient {
             download_url: session.download_url().to_owned(),
             capabilities,
             auth: Default::default(),
+            shared_from: None,
+        }
+    }
+
+    /// The [`Account`] record of a shared account, seen through `parent`.
+    pub fn shared_account(parent: &Account, shared: &SharedAccount) -> Account {
+        Account {
+            key: AccountKey::shared(&parent.key, &shared.id),
+            display_name: shared.name.clone(),
+            jmap_account_id: shared.id.clone(),
+            capabilities: vec![CAP_CORE.to_owned(), CAP_MAIL.to_owned()],
+            shared_from: Some(parent.key.clone()),
+            ..parent.clone()
         }
     }
 }

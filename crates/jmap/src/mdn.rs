@@ -30,9 +30,11 @@ pub struct Receipt {
 
 impl JmapClient {
     pub fn supports_mdn(&self) -> bool {
-        self.inner
-            .session()
-            .has_capability("urn:ietf:params:jmap:mdn")
+        !self.mail_only
+            && self
+                .inner
+                .session()
+                .has_capability("urn:ietf:params:jmap:mdn")
     }
 
     /// Send a "displayed" receipt for `email_id` and mark it `$mdnsent`.

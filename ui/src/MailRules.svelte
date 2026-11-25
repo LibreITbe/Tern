@@ -30,7 +30,7 @@
   let saved = $state(false);
   let showExtra = $state(false);
 
-  const several = $derived(accounts.list.length > 1);
+  const several = $derived(accounts.list.filter((a) => !a.sharedFrom).length > 1);
   const folders = $derived(flattenMailboxes(accounts.mailboxes[account] ?? []));
   const dirty = $derived(!!stored && !!draft && JSON.stringify(stored.filters) !== JSON.stringify(draft));
 
@@ -142,7 +142,7 @@
   <div class="row">
     <label class="label" for="rules-account">Account</label>
     <select id="rules-account" bind:value={account}>
-      {#each accounts.list as a (a.key)}<option value={a.key}>{accountLabel(a)}</option>{/each}
+      {#each accounts.list.filter((x) => !x.sharedFrom) as a (a.key)}<option value={a.key}>{accountLabel(a)}</option>{/each}
     </select>
   </div>
 {/if}

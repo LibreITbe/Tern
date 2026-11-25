@@ -230,11 +230,24 @@ pub struct AccountService {
     last_run: StdMutex<HashMap<String, std::time::Instant>>,
     /// Last known storage quota per account (None inside: no limit).
     quotas: StdMutex<HashMap<String, Option<tern_jmap::Quota>>>,
+    /// How each own account signs in, reused by the mail others share with it
+    /// (one token holder per login: OAuth refresh tokens rotate).
+    auths: StdMutex<HashMap<String, SessionAuth>>,
+    /// Shared accounts seen when an account connects: (account key, list).
+    discovered: tokio::sync::mpsc::UnboundedSender<Discovery>,
+    discoveries: StdMutex<Option<tokio::sync::mpsc::UnboundedReceiver<Discovery>>>,
 }
+
+/// The mail accounts shared with an account's user, as its session found them.
+pub type Discovery = (String, Vec<tern_jmap::SharedAccount>);
 
 impl AccountService {
     pub fn new(db: Db, secrets: Arc<dyn SecretStore>, events: EventSink) -> Self {
+        let (discovered, discoveries) = tokio::sync::mpsc::unbounded_channel();
         Self {
+            auths: StdMutex::new(HashMap::new()),
+            discovered,
+            discoveries: StdMutex::new(Some(discoveries)),
             db,
             secrets,
             events,
@@ -542,7 +555,10 @@ impl AccountService {
     /// An account whose secret is gone gets `AuthFailed` instead.
     pub async fn start_all(&self) -> Result<Vec<AccountInfo>, CommandError> {
         let infos = self.account_infos().await?;
-        for info in &infos {
+        // Own accounts first: shared ones sign in through them.
+        let (own, shared): (Vec<&AccountInfo>, Vec<&AccountInfo>) =
+            infos.iter().partition(|i| i.account.shared_from.is_none());
+        for info in own.into_iter().chain(shared) {
             if let Err(error) = self.start(&info.account).await {
                 self.set_status(info.account.key.as_str(), ConnStatus::Stopped);
                 self.emit(AppEvent::AuthFailed {
@@ -563,6 +579,15 @@ impl AccountService {
             .await
             .contains_key(account.key.as_str())
         {
+            return Ok(());
+        }
+        if let Some(parent) = &account.shared_from {
+            // Shared mail signs in as the account it was shared with.
+            let auth = self.auths.lock().unwrap().get(parent.as_str()).cloned();
+            match auth {
+                Some(auth) => self.start_session(account, auth, None).await,
+                None => self.set_status(account.key.as_str(), ConnStatus::Stopped),
+            }
             return Ok(());
         }
         let (secrets, key) = (self.secrets.clone(), account.key.clone());
@@ -597,11 +622,26 @@ impl AccountService {
             return;
         }
         self.set_status(account.key.as_str(), ConnStatus::Connecting);
+        if account.shared_from.is_none() {
+            self.auths
+                .lock()
+                .unwrap()
+                .insert(account.key.as_str().to_owned(), auth.clone());
+        }
 
         let first = Arc::new(StdMutex::new(first));
         let server = account.server.clone();
+        let shared_id = account
+            .shared_from
+            .as_ref()
+            .map(|_| account.jmap_account_id.clone());
         let connect = move || {
-            let (first, server, auth) = (first.clone(), server.clone(), auth.clone());
+            let (first, server, auth, shared_id) = (
+                first.clone(),
+                server.clone(),
+                auth.clone(),
+                shared_id.clone(),
+            );
             async move {
                 // Reuse the connection from login for the first round.
                 let reuse = first.lock().unwrap().take();
@@ -615,8 +655,12 @@ impl AccountService {
                         (Credentials::Bearer(access), renew)
                     }
                 };
+                let client = JmapClient::connect(&server, &creds).await?;
                 Ok(Connection {
-                    client: JmapClient::connect(&server, &creds).await?,
+                    client: match &shared_id {
+                        Some(id) => client.use_shared(id)?,
+                        None => client,
+                    },
                     renew_after,
                 })
             }
@@ -632,6 +676,8 @@ impl AccountService {
         let k = key.clone();
         let username = account.username.clone();
         let auth_method = account.auth.clone();
+        let is_shared = account.shared_from.is_some();
+        let discovered = self.discovered.clone();
         let wake = Arc::new(tokio::sync::Notify::new());
         let task = tokio::spawn(run_session(
             connect,
@@ -648,11 +694,19 @@ impl AccountService {
                 };
                 match event {
                     SessionEvent::Connected(engine) => {
-                        // Session URLs and capabilities may change between connections.
-                        let mut fresh = engine.server().account(&username);
-                        fresh.auth = auth_method.clone();
-                        if let Ok(store) = db.lock() {
-                            let _ = store.upsert_account(&fresh);
+                        if !is_shared {
+                            // Session URLs and capabilities may change between connections.
+                            let mut fresh = engine.server().account(&username);
+                            fresh.auth = auth_method.clone();
+                            let changed = db.lock().ok().is_some_and(|store| {
+                                let before = store.account(&k).ok().flatten();
+                                let _ = store.upsert_account(&fresh);
+                                before.as_ref() != Some(&fresh)
+                            });
+                            if changed {
+                                events(AppEvent::AccountsChanged);
+                            }
+                            let _ = discovered.send((k.clone(), engine.server().shared_accounts()));
                         }
                         engines.write().unwrap().insert(k.clone(), engine);
                         set_status(ConnStatus::Online);
@@ -731,7 +785,61 @@ impl AccountService {
         self.set_status(key, ConnStatus::Stopped);
     }
 
+    /// The receiver of shared-account discoveries (taken once, by the app).
+    pub fn take_discoveries(&self) -> Option<tokio::sync::mpsc::UnboundedReceiver<Discovery>> {
+        self.discoveries.lock().unwrap().take()
+    }
+
+    /// Bring the shared accounts of `parent` in line with what its session
+    /// found: add (and start) new ones, forget those no longer shared.
+    pub async fn update_shared(
+        &self,
+        parent: &str,
+        found: Vec<tern_jmap::SharedAccount>,
+    ) -> Result<(), CommandError> {
+        let p = parent.to_owned();
+        let Some(parent) = with_db(&self.db, move |s| s.account(&p)).await? else {
+            return Ok(());
+        };
+        let existing: Vec<Account> = with_db(&self.db, |s| s.accounts())
+            .await?
+            .into_iter()
+            .filter(|a| a.shared_from.as_ref() == Some(&parent.key))
+            .collect();
+        let mut changed = false;
+        for shared in &found {
+            let account = JmapClient::shared_account(&parent, shared);
+            if !existing.iter().any(|a| a.key == account.key) {
+                let stored = account.clone();
+                with_db(&self.db, move |s| s.upsert_account(&stored)).await?;
+                changed = true;
+            }
+            self.start(&account).await?;
+        }
+        for gone in existing
+            .iter()
+            .filter(|a| !found.iter().any(|f| f.id == a.jmap_account_id))
+        {
+            self.forget(gone).await?;
+            changed = true;
+        }
+        if changed {
+            self.emit(AppEvent::AccountsChanged);
+        }
+        Ok(())
+    }
+
+    /// Stop an account's session and delete its cached data (not its secret).
+    async fn forget(&self, account: &Account) -> Result<(), CommandError> {
+        let key = account.key.as_str().to_owned();
+        self.stop_session(&key).await;
+        self.statuses.lock().unwrap().remove(&key);
+        with_db(&self.db, move |s| s.remove_account(&key)).await?;
+        Ok(())
+    }
+
     /// Forget the account: stop its session, delete its secret and all its cached data.
+    /// Mail shared with it goes too; a shared account itself has no secret.
     pub async fn logout(&self, key: &str) -> Result<(), CommandError> {
         self.stop_session(key).await;
         self.statuses.lock().unwrap().remove(key);
@@ -739,6 +847,19 @@ impl AccountService {
         let Some(account) = with_db(&self.db, move |s| s.account(&k)).await? else {
             return Ok(());
         };
+        if account.shared_from.is_some() {
+            self.forget(&account).await?;
+            self.emit(AppEvent::AccountsChanged);
+            return Ok(());
+        }
+        for child in with_db(&self.db, |s| s.accounts())
+            .await?
+            .into_iter()
+            .filter(|a| a.shared_from.as_ref() == Some(&account.key))
+        {
+            self.forget(&child).await?;
+        }
+        self.auths.lock().unwrap().remove(key);
         if let method @ AuthMethod::OAuth { .. } = &account.auth {
             // Revoke the refresh token so it can't be used again (best effort:
             // signing out must also work offline).

@@ -123,6 +123,7 @@
             <span class="chev" class:closed={collapsed[account.key]}><Icon name="chevron" size={13} /></span>
             <span class="dot"></span>
             <span class="label">{accountLabel(account)}</span>
+            {#if account.sharedFrom}<span class="shared-tag" title="Shared with you">shared</span>{/if}
             {#if failed}
               <span class="warn" aria-label="needs sign-in">!</span>
             {:else if state === "offline" || state === "stopped"}
@@ -310,6 +311,16 @@
     font-weight: 700;
     line-height: 1.35rem;
     text-align: center;
+  }
+  .shared-tag {
+    padding: 0 0.4rem;
+    border-radius: 999px;
+    background: var(--hover);
+    color: var(--muted);
+    font-size: 0.72em;
+    font-weight: 600;
+    text-transform: none;
+    letter-spacing: 0;
   }
   .account-head {
     display: flex;

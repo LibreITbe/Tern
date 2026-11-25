@@ -112,7 +112,7 @@ impl JmapClient {
     /// The account's storage quota, if the server sets one (None: unlimited,
     /// or the server doesn't support quotas).
     pub async fn quota(&self) -> Result<Option<Quota>, JmapError> {
-        if !self.inner.session().has_capability(QUOTA) {
+        if self.mail_only || !self.inner.session().has_capability(QUOTA) {
             return Ok(None);
         }
         let args = json!({ "accountId": self.mail_account_id, "ids": null });

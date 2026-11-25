@@ -51,7 +51,7 @@ fn changes_error(e: JmapError) -> JmapError {
 
 impl JmapClient {
     pub fn supports_contacts(&self) -> bool {
-        self.inner.session().has_capability(CONTACTS)
+        !self.mail_only && self.inner.session().has_capability(CONTACTS)
     }
 
     fn contacts_account(&self) -> String {

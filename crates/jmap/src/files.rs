@@ -37,7 +37,7 @@ impl JmapClient {
     }
 
     pub fn supports_files(&self) -> bool {
-        self.inner.session().has_capability(FILES)
+        !self.mail_only && self.inner.session().has_capability(FILES)
     }
 
     fn files_account(&self) -> String {
