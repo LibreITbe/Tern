@@ -202,6 +202,7 @@ pub async fn perform(
             mailboxes: true,
             emails: true,
             threads: false,
+            contacts: false,
         });
         svc.kick(account).await;
     }

@@ -124,7 +124,7 @@ fn builder_with(src: Arc<SrcFilter>, styles: bool) -> ammonia::Builder<'static> 
 }
 
 /// Parse a `data:image/...;base64,` URL into (mime type, bytes) if it's a safe raster image.
-fn decode_data_image(url: &str) -> Option<(String, Vec<u8>)> {
+pub fn decode_data_image(url: &str) -> Option<(String, Vec<u8>)> {
     let rest = url.strip_prefix("data:")?;
     let (meta, data) = rest.split_once(',')?;
     let mime = meta.strip_suffix(";base64")?.to_ascii_lowercase();

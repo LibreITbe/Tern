@@ -108,6 +108,7 @@ pub struct StateChange {
     pub mailbox: bool,
     pub email: bool,
     pub thread: bool,
+    pub contacts: bool,
 }
 
 pub trait MailServer: Send + Sync {
@@ -168,6 +169,28 @@ pub trait MailServer: Send + Sync {
         &self,
         identity: &Identity,
     ) -> impl Future<Output = Result<(), JmapError>> + Send;
+
+    // --- contacts (only called when `supports_contacts`) ---------------------------
+
+    fn supports_contacts(&self) -> bool;
+
+    fn address_books(
+        &self,
+    ) -> impl Future<Output = Result<Vec<tern_core::AddressBook>, JmapError>> + Send;
+
+    fn all_cards(
+        &self,
+    ) -> impl Future<Output = Result<Snapshot<serde_json::Value>, JmapError>> + Send;
+
+    fn card_changes(
+        &self,
+        since: &str,
+    ) -> impl Future<Output = Result<Changes<serde_json::Value>, JmapError>> + Send;
+
+    fn set_cards(
+        &self,
+        set: &crate::CardSet,
+    ) -> impl Future<Output = Result<crate::CardSetResult, JmapError>> + Send;
 
     /// Upload bytes as a blob; returns the blob id.
     fn upload(
@@ -409,6 +432,26 @@ impl MailServer for JmapClient {
 
     async fn set_signature(&self, identity: &Identity) -> Result<(), JmapError> {
         JmapClient::set_signature(self, identity).await
+    }
+
+    fn supports_contacts(&self) -> bool {
+        JmapClient::supports_contacts(self)
+    }
+
+    async fn address_books(&self) -> Result<Vec<tern_core::AddressBook>, JmapError> {
+        JmapClient::address_books(self).await
+    }
+
+    async fn all_cards(&self) -> Result<Snapshot<serde_json::Value>, JmapError> {
+        JmapClient::all_cards(self).await
+    }
+
+    async fn card_changes(&self, since: &str) -> Result<Changes<serde_json::Value>, JmapError> {
+        JmapClient::card_changes(self, since).await
+    }
+
+    async fn set_cards(&self, set: &crate::CardSet) -> Result<crate::CardSetResult, JmapError> {
+        JmapClient::set_cards(self, set).await
     }
 
     async fn upload(&self, data: Vec<u8>, mime_type: &str) -> Result<String, JmapError> {
@@ -677,7 +720,7 @@ async fn send(
 }
 
 impl JmapClient {
-    /// Subscribe to push notifications (EventSource) for mail-related types.
+    /// Subscribe to push notifications (EventSource) for mail and contacts.
     /// The stream ends or errors when the connection drops; reconnect then.
     pub async fn push_events(
         &self,
@@ -689,7 +732,13 @@ impl JmapClient {
         let stream = self
             .inner
             .event_source(
-                Some([DataType::Mailbox, DataType::Email, DataType::Thread]),
+                Some([
+                    DataType::Mailbox,
+                    DataType::Email,
+                    DataType::Thread,
+                    DataType::AddressBook,
+                    DataType::ContactCard,
+                ]),
                 false,
                 Some(ping_seconds),
                 None,
@@ -705,8 +754,11 @@ impl JmapClient {
                             mailbox: types.contains(&DataType::Mailbox),
                             email: types.contains(&DataType::Email),
                             thread: types.contains(&DataType::Thread),
+                            contacts: types.contains(&DataType::AddressBook)
+                                || types.contains(&DataType::ContactCard),
                         };
-                        (change.mailbox || change.email || change.thread).then_some(Ok(change))
+                        (change.mailbox || change.email || change.thread || change.contacts)
+                            .then_some(Ok(change))
                     })
                 }
                 Ok(_) => None,

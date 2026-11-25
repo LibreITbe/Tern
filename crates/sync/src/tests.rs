@@ -27,6 +27,52 @@ struct Fake {
     outgoing: StdMutex<Vec<OutgoingMessage>>,
     uploads: StdMutex<u32>,
     searches: StdMutex<VecDeque<Result<QueryPage, JmapError>>>,
+    /// A tiny contacts server (None: the server has no JMAP Contacts).
+    contacts: StdMutex<Option<FakeContacts>>,
+}
+
+#[derive(Default)]
+struct FakeContacts {
+    cards: std::collections::BTreeMap<String, serde_json::Value>,
+    state: u32,
+    /// (state after the change, card id, destroyed)
+    log: Vec<(u32, String, bool)>,
+    next_id: u32,
+    /// Refuse every change with this reason.
+    refuse: Option<String>,
+    /// `/changes` fails with cannotCalculateChanges.
+    forgot: bool,
+}
+
+impl FakeContacts {
+    fn touch(&mut self, id: &str, destroyed: bool) {
+        self.state += 1;
+        self.log.push((self.state, id.to_owned(), destroyed));
+    }
+    /// A change made by another client.
+    fn put(&mut self, card: serde_json::Value) {
+        let id = card["id"].as_str().unwrap().to_owned();
+        self.cards.insert(id.clone(), card);
+        self.touch(&id, false);
+    }
+}
+
+/// Apply a JMAP patch (top-level properties and "a/b" paths).
+fn apply_patch(card: &mut serde_json::Value, patch: &serde_json::Map<String, serde_json::Value>) {
+    for (path, value) in patch {
+        let parts: Vec<&str> = path.split('/').collect();
+        let (last, parents) = parts.split_last().unwrap();
+        let mut target = &mut *card;
+        for p in parents {
+            target = &mut target[*p];
+        }
+        let obj = target.as_object_mut().expect("patch parent exists");
+        if value.is_null() {
+            obj.remove(*last);
+        } else {
+            obj.insert(last.to_string(), value.clone());
+        }
+    }
 }
 
 fn next<T>(q: &StdMutex<VecDeque<Result<T, JmapError>>>, what: &str) -> Result<T, JmapError> {
@@ -115,6 +161,108 @@ impl MailServer for Fake {
             text_signature: String::new(),
             html_signature: String::new(),
         }])
+    }
+    fn supports_contacts(&self) -> bool {
+        self.contacts.lock().unwrap().is_some()
+    }
+    async fn address_books(&self) -> Result<Vec<tern_core::AddressBook>, JmapError> {
+        self.log("AddressBook/get".into());
+        Ok(vec![tern_core::AddressBook {
+            id: "book".into(),
+            name: "Personal".into(),
+            is_default: true,
+            sort_order: 0,
+            may_write: true,
+        }])
+    }
+    async fn all_cards(&self) -> Result<Snapshot<serde_json::Value>, JmapError> {
+        self.log("ContactCard/get all".into());
+        let c = self.contacts.lock().unwrap();
+        let c = c.as_ref().unwrap();
+        Ok(Snapshot {
+            state: c.state.to_string(),
+            list: c.cards.values().cloned().collect(),
+        })
+    }
+    async fn card_changes(&self, since: &str) -> Result<Changes<serde_json::Value>, JmapError> {
+        self.log(format!("ContactCard/changes {since}"));
+        let c = self.contacts.lock().unwrap();
+        let c = c.as_ref().unwrap();
+        if c.forgot {
+            return Err(JmapError::CannotCalculateChanges);
+        }
+        let since: u32 = since.parse().unwrap();
+        let mut changed = Vec::new();
+        let mut destroyed = Vec::new();
+        for (state, id, gone) in &c.log {
+            if *state <= since {
+                continue;
+            }
+            changed.retain(|x| x != id);
+            destroyed.retain(|x| x != id);
+            if *gone {
+                destroyed.push(id.clone())
+            } else {
+                changed.push(id.clone())
+            }
+        }
+        Ok(Changes {
+            new_state: c.state.to_string(),
+            has_more: false,
+            changed: changed
+                .iter()
+                .filter_map(|id| c.cards.get(id).cloned())
+                .collect(),
+            destroyed,
+        })
+    }
+    async fn set_cards(
+        &self,
+        set: &tern_jmap::CardSet,
+    ) -> Result<tern_jmap::CardSetResult, JmapError> {
+        self.log(format!(
+            "ContactCard/set create={} update={} destroy={}",
+            set.create.len(),
+            set.update.len(),
+            set.destroy.len()
+        ));
+        let mut guard = self.contacts.lock().unwrap();
+        let c = guard.as_mut().unwrap();
+        let mut out = tern_jmap::CardSetResult::default();
+        if let Some(reason) = &c.refuse {
+            for key in set
+                .create
+                .iter()
+                .map(|(k, _)| k)
+                .chain(set.update.iter().map(|(k, _)| k))
+                .chain(set.destroy.iter())
+            {
+                out.failed.insert(key.clone(), reason.clone());
+            }
+            return Ok(out);
+        }
+        for (key, card) in &set.create {
+            c.next_id += 1;
+            let id = format!("srv{}", c.next_id);
+            let mut full = card.clone();
+            full["id"] = serde_json::json!(id);
+            c.cards.insert(id.clone(), full.clone());
+            c.touch(&id, false);
+            out.created.insert(key.clone(), full);
+        }
+        for (id, patch) in &set.update {
+            let Some(card) = c.cards.get_mut(id) else {
+                out.failed.insert(id.clone(), "notFound".into());
+                continue;
+            };
+            apply_patch(card, patch);
+            c.touch(id, false);
+        }
+        for id in &set.destroy {
+            c.cards.remove(id);
+            c.touch(id, true);
+        }
+        Ok(out)
     }
     async fn set_signature(&self, identity: &Identity) -> Result<(), JmapError> {
         self.log(format!(
@@ -261,6 +409,7 @@ async fn initial(fake: &Fake, engine: &SyncEngine<Fake>) {
             mailboxes: true,
             emails: true,
             threads: false,
+            contacts: fake.contacts.lock().unwrap().is_some(),
             rejected: vec![],
         }
     );
@@ -324,6 +473,7 @@ async fn incremental_sync_applies_changes_and_follows_has_more() {
             mailboxes: false,
             emails: true,
             threads: true,
+            contacts: false,
             rejected: vec![],
         }
     );
@@ -1011,4 +1161,183 @@ async fn edited_signatures_are_pushed_once() {
         .filter(|c| c.starts_with("Identity/set"))
         .collect();
     assert_eq!(pushes, ["Identity/set i1 \"Cheers, Alice\""]);
+}
+
+// --- contacts -------------------------------------------------------------------
+
+fn server_card(id: &str, given: &str, email: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": id, "addressBookIds": {"book": true},
+        "name": {"full": given, "components": [{"kind": "given", "value": given}]},
+        "emails": {"e1": {"address": email}},
+        "nicknames": {"k1": {"name": "only on the server"}},
+    })
+}
+
+fn with_contacts(fake: &Fake, cards: &[serde_json::Value]) {
+    let mut c = FakeContacts::default();
+    for card in cards {
+        c.put(card.clone());
+    }
+    *fake.contacts.lock().unwrap() = Some(c);
+}
+
+fn fake_contacts<T>(fake: &Fake, f: impl FnOnce(&mut FakeContacts) -> T) -> T {
+    f(fake.contacts.lock().unwrap().as_mut().unwrap())
+}
+
+fn names(db: &Db) -> Vec<String> {
+    db.lock()
+        .unwrap()
+        .contacts(Some(ACC), None, "", 100)
+        .unwrap()
+        .into_iter()
+        .map(|(_, c)| c.display_name)
+        .collect()
+}
+
+#[tokio::test]
+async fn contacts_are_fetched_then_kept_up_to_date() {
+    let (fake, db, engine) = setup();
+    with_contacts(
+        &fake,
+        &[
+            server_card("c1", "Zoe", "zoe@x.org"),
+            server_card("c2", "Adam", "adam@y.org"),
+        ],
+    );
+    initial(&fake, &engine).await;
+    assert_eq!(names(&db), ["Adam", "Zoe"]);
+    assert_eq!(state(&db, StateKind::ContactCard).as_deref(), Some("2"));
+    assert_eq!(
+        db.lock().unwrap().address_books(ACC).unwrap()[0].name,
+        "Personal"
+    );
+
+    // Nothing new: one cheap /changes call, nothing reported.
+    quiet_pull(&fake);
+    let report = engine.sync_all().await.unwrap();
+    assert!(!report.contacts);
+
+    // Changed elsewhere: an edit and a deletion arrive.
+    fake_contacts(&fake, |c| {
+        c.put(server_card("c1", "Zoey", "zoe@x.org"));
+        c.cards.remove("c2");
+        c.touch("c2", true);
+    });
+    quiet_pull(&fake);
+    assert!(engine.sync_all().await.unwrap().contacts);
+    assert_eq!(names(&db), ["Zoey"]);
+}
+
+#[tokio::test]
+async fn local_contact_edits_reach_the_server() {
+    let (fake, db, engine) = setup();
+    with_contacts(&fake, &[server_card("c1", "Zoe", "zoe@x.org")]);
+    initial(&fake, &engine).await;
+
+    // New contact (offline-style: saved locally first).
+    let new = tern_core::Contact {
+        given: "Dave".into(),
+        emails: vec![tern_core::ContactEntry {
+            key: None,
+            value: "dave@d.org".into(),
+            label: tern_core::Label::Work,
+        }],
+        ..Default::default()
+    };
+    db.lock().unwrap().save_contact(ACC, &new).unwrap();
+    // Edit of an existing one.
+    let mut zoe = db.lock().unwrap().contact(ACC, "c1").unwrap().unwrap();
+    zoe.surname = "Smith".into();
+    db.lock().unwrap().save_contact(ACC, &zoe).unwrap();
+
+    quiet_pull(&fake);
+    let report = engine.sync_all().await.unwrap();
+    assert!(report.contacts && report.rejected.is_empty());
+    assert!(db.lock().unwrap().pending_contacts(ACC).unwrap().is_empty());
+    assert_eq!(names(&db), ["Dave", "Zoe Smith"]);
+
+    fake_contacts(&fake, |c| {
+        let dave = c
+            .cards
+            .values()
+            .find(|v| v["name"]["full"] == "Dave")
+            .unwrap();
+        assert_eq!(
+            dave["addressBookIds"],
+            serde_json::json!({"book": true}),
+            "default book"
+        );
+        let zoe = &c.cards["c1"];
+        assert_eq!(zoe["name"]["full"], "Zoe Smith");
+        assert_eq!(zoe["nicknames"]["k1"]["name"], "only on the server", "kept");
+    });
+
+    // Delete.
+    db.lock().unwrap().delete_contact(ACC, "c1").unwrap();
+    quiet_pull(&fake);
+    engine.sync_all().await.unwrap();
+    assert!(fake_contacts(&fake, |c| !c.cards.contains_key("c1")));
+    assert_eq!(names(&db), ["Dave"]);
+    // Unchanged contacts aren't sent again.
+    let sets = fake
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("ContactCard/set"))
+        .count();
+    assert_eq!(sets, 2);
+}
+
+#[tokio::test]
+async fn refused_contact_edits_are_rolled_back_and_reported() {
+    let (fake, db, engine) = setup();
+    with_contacts(&fake, &[server_card("c1", "Zoe", "zoe@x.org")]);
+    initial(&fake, &engine).await;
+    fake_contacts(&fake, |c| c.refuse = Some("forbidden: read-only".into()));
+    let mut zoe = db.lock().unwrap().contact(ACC, "c1").unwrap().unwrap();
+    zoe.given = "Nope".into();
+    db.lock().unwrap().save_contact(ACC, &zoe).unwrap();
+
+    quiet_pull(&fake);
+    let report = engine.sync_all().await.unwrap();
+    assert_eq!(
+        report.rejected,
+        ["Couldn't save Nope: forbidden: read-only"]
+    );
+    assert_eq!(names(&db), ["Zoe"], "the server's version is back");
+    assert!(db.lock().unwrap().pending_contacts(ACC).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn lost_contact_state_means_a_full_refetch() {
+    let (fake, db, engine) = setup();
+    with_contacts(&fake, &[server_card("c1", "Zoe", "zoe@x.org")]);
+    initial(&fake, &engine).await;
+    fake_contacts(&fake, |c| {
+        c.forgot = true;
+        c.put(server_card("c9", "Nina", "nina@n.org"));
+    });
+    quiet_pull(&fake);
+    assert!(engine.sync_all().await.unwrap().contacts);
+    assert_eq!(names(&db), ["Nina", "Zoe"]);
+    assert!(
+        fake.calls()
+            .iter()
+            .filter(|c| *c == "ContactCard/get all")
+            .count()
+            == 2
+    );
+}
+
+#[tokio::test]
+async fn servers_without_contacts_are_left_alone() {
+    let (fake, _db, engine) = setup();
+    initial(&fake, &engine).await;
+    assert!(
+        !fake
+            .calls()
+            .iter()
+            .any(|c| c.contains("Contact") || c.contains("AddressBook"))
+    );
 }

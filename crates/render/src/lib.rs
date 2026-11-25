@@ -23,8 +23,8 @@ use base64::Engine as _;
 
 mod compose;
 pub use compose::{
-    InlinePart, MAX_INLINE_IMAGE, extract_inline_images, html_to_text, quote_body,
-    sanitize_compose, sanitize_paste,
+    InlinePart, MAX_INLINE_IMAGE, decode_data_image, extract_inline_images, html_to_text,
+    quote_body, sanitize_compose, sanitize_paste,
 };
 
 /// CSP for the rendered document. Matches the rule in CLAUDE.md.

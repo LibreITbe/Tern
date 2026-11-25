@@ -373,6 +373,7 @@ pub async fn discard_draft(
             mailboxes: true,
             emails: true,
             threads: false,
+            contacts: false,
         });
         svc.kick(account).await;
     }
@@ -386,12 +387,24 @@ pub async fn send_draft(svc: &AccountService, account: &str, id: &str) -> Result
             "you're offline: the message is saved as a draft and can be sent once you're connected",
         )
     })?;
+    let (k, d) = (account.to_owned(), id.to_owned());
+    let recipients = with_db(svc.db(), move |s| s.draft(&k, &d))
+        .await?
+        .map(|d| [d.to, d.cc, d.bcc].concat())
+        .unwrap_or_default();
     engine.send_draft(id).await?;
+    // Remembered for address suggestions.
+    let k = account.to_owned();
+    let _ = with_db(svc.db(), move |s| {
+        s.record_recipients(&k, &recipients, now_ms() / 1000)
+    })
+    .await;
     svc.emit(AppEvent::Synced {
         account: account.to_owned(),
         mailboxes: true,
         emails: true,
         threads: false,
+        contacts: false,
     });
     svc.kick(account).await;
     Ok(())

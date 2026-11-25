@@ -4,6 +4,7 @@
 mod accounts;
 mod actions;
 mod compose;
+mod contacts;
 mod error;
 mod mail;
 mod remote;
@@ -241,6 +242,97 @@ async fn get_quota(
     account: String,
 ) -> CmdResult<Option<tern_jmap::Quota>> {
     Ok(svc.quota(&account).await)
+}
+
+// --- contacts ------------------------------------------------------------------
+
+#[tauri::command]
+async fn list_address_books(
+    svc: State<'_, AccountService>,
+    account: String,
+) -> CmdResult<Vec<tern_core::AddressBook>> {
+    contacts::address_books(&svc, &account).await
+}
+
+/// Contacts by name; `account`/`address_book` narrow it down, `query` filters
+/// on name and address.
+#[tauri::command]
+async fn list_contacts(
+    svc: State<'_, AccountService>,
+    account: Option<String>,
+    address_book: Option<String>,
+    query: String,
+    limit: u32,
+) -> CmdResult<Vec<contacts::ContactRow>> {
+    contacts::list(&svc, account, address_book, query, limit.clamp(1, 5000)).await
+}
+
+#[tauri::command]
+async fn get_contact(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<Option<tern_core::Contact>> {
+    contacts::get(&svc, &account, &id).await
+}
+
+/// Save a new or edited contact (locally first; synced in the background).
+#[tauri::command]
+async fn save_contact(
+    svc: State<'_, AccountService>,
+    account: String,
+    contact: tern_core::Contact,
+) -> CmdResult<tern_core::Contact> {
+    contacts::save(&svc, &account, contact).await
+}
+
+#[tauri::command]
+async fn delete_contact(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<()> {
+    contacts::delete(&svc, &account, &id).await
+}
+
+/// "Add to contacts" for a sender or recipient.
+#[tauri::command]
+async fn add_to_contacts(
+    svc: State<'_, AccountService>,
+    account: String,
+    name: Option<String>,
+    email: String,
+) -> CmdResult<tern_core::Contact> {
+    contacts::add_person(&svc, &account, name, &email).await
+}
+
+/// Recipient suggestions (contacts and people written to), all accounts.
+#[tauri::command]
+async fn suggest_addresses(
+    svc: State<'_, AccountService>,
+    query: String,
+    limit: u32,
+) -> CmdResult<Vec<tern_store::Suggestion>> {
+    contacts::suggest(&svc, query, limit.clamp(1, 50)).await
+}
+
+/// Which of these addresses are contacts.
+#[tauri::command]
+async fn find_people(
+    svc: State<'_, AccountService>,
+    addresses: Vec<String>,
+) -> CmdResult<Vec<contacts::Person>> {
+    contacts::people(&svc, addresses).await
+}
+
+/// A contact's photo as a checked `data:` URL.
+#[tauri::command]
+async fn contact_photo(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<Option<String>> {
+    contacts::photo(&svc, &account, &id).await
 }
 
 /// Throw away the local copy of the mail and sync it again.
@@ -544,6 +636,15 @@ pub fn run() {
             remove_allowed_sender,
             reset_cache,
             get_quota,
+            list_address_books,
+            list_contacts,
+            get_contact,
+            save_contact,
+            delete_contact,
+            add_to_contacts,
+            suggest_addresses,
+            find_people,
+            contact_photo,
             save_attachment,
             list_identities,
             new_draft,

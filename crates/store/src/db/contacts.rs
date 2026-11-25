@@ -1,0 +1,492 @@
+//! Contacts cache: address books, cards (server JSON plus local edits waiting
+//! to be pushed) and recipients for address suggestions.
+
+use rusqlite::{OptionalExtension, Transaction, params};
+use serde_json::Value;
+use tern_core::{AddressBook, Contact, contact_from_card};
+
+use super::{Result, StateKind, Store, from_json, json};
+
+/// A contact edit waiting for the server.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingContact {
+    pub id: String,
+    /// The server card (None: not created on the server yet).
+    pub card: Option<Value>,
+    /// The edited contact (None when only deleted).
+    pub edit: Option<Contact>,
+    pub deleted: bool,
+}
+
+/// A recipient suggestion.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestion {
+    pub name: Option<String>,
+    pub email: String,
+    /// From a contact (rather than only mail history).
+    pub contact: bool,
+}
+
+fn view(id: &str, card: Option<&str>, pending: Option<&str>) -> Result<Contact> {
+    let mut c = match (pending, card) {
+        (Some(p), _) => from_json::<Contact>(p)?,
+        (None, Some(card)) => contact_from_card(&from_json::<Value>(card)?),
+        (None, None) => Contact::default(),
+    };
+    c.id = id.to_owned();
+    Ok(c)
+}
+
+fn index_fields(c: &Contact) -> (String, String) {
+    let addresses = format!(" {} ", c.addresses().join(" "));
+    (c.sort_name(), addresses)
+}
+
+/// Escape `%`, `_` and `\\` for a LIKE pattern (ESCAPE '\\').
+fn like_term(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for ch in s.to_lowercase().chars() {
+        if matches!(ch, '%' | '_' | '\\') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn upsert_card(tx: &Transaction, account: &str, card: &Value) -> Result<()> {
+    let id = card["id"].as_str().unwrap_or_default();
+    if id.is_empty() {
+        return Ok(());
+    }
+    let pending: Option<String> = tx
+        .query_row(
+            "SELECT pending FROM contact WHERE account = ?1 AND id = ?2",
+            params![account, id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten();
+    // A local edit wins in the index until it's pushed.
+    let shown = view(id, Some(&card.to_string()), pending.as_deref())?;
+    let (sort_name, addresses) = index_fields(&shown);
+    tx.execute(
+        "INSERT INTO contact (account, id, card, sort_name, addresses) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (account, id) DO UPDATE SET card = excluded.card,
+             sort_name = excluded.sort_name, addresses = excluded.addresses",
+        params![account, id, card.to_string(), sort_name, addresses],
+    )?;
+    Ok(())
+}
+
+impl Store {
+    // --- address books ------------------------------------------------------------
+
+    pub fn replace_address_books(&mut self, account: &str, books: &[AddressBook]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM address_book WHERE account = ?1", [account])?;
+        for b in books {
+            tx.execute(
+                "INSERT INTO address_book (account, id, data) VALUES (?1, ?2, ?3)",
+                params![account, b.id, json(b)],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn address_books(&self, account: &str) -> Result<Vec<AddressBook>> {
+        let mut stmt = self
+            .conn
+            .prepare_cached("SELECT data FROM address_book WHERE account = ?1")?;
+        let rows = stmt.query_map([account], |r| r.get::<_, String>(0))?;
+        let mut books: Vec<AddressBook> = rows.map(|r| from_json(&r?)).collect::<Result<_>>()?;
+        books.sort_by(|a, b| {
+            b.is_default
+                .cmp(&a.is_default)
+                .then(a.sort_order.cmp(&b.sort_order))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        Ok(books)
+    }
+
+    // --- cards from the server ------------------------------------------------------
+
+    /// Apply `/changes` results.
+    pub fn apply_card_changes(
+        &mut self,
+        account: &str,
+        upserted: &[Value],
+        destroyed: &[String],
+        state: &str,
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for card in upserted {
+            upsert_card(&tx, account, card)?;
+        }
+        for id in destroyed {
+            // Deleted on the server: that wins over a local edit.
+            tx.execute(
+                "DELETE FROM contact WHERE account = ?1 AND id = ?2",
+                params![account, id],
+            )?;
+        }
+        set_state(&tx, account, StateKind::ContactCard, state)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Full resync: the server's cards replace the cached ones. Contacts not
+    /// yet created on the server are kept.
+    pub fn replace_cards(&mut self, account: &str, cards: &[Value], state: &str) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "CREATE TEMP TABLE IF NOT EXISTS keep_ids (id TEXT PRIMARY KEY)",
+            [],
+        )?;
+        tx.execute("DELETE FROM keep_ids", [])?;
+        for card in cards {
+            if let Some(id) = card["id"].as_str() {
+                tx.execute("INSERT OR IGNORE INTO keep_ids (id) VALUES (?1)", [id])?;
+            }
+        }
+        tx.execute(
+            "DELETE FROM contact WHERE account = ?1 AND card IS NOT NULL
+               AND id NOT IN (SELECT id FROM keep_ids)",
+            [account],
+        )?;
+        for card in cards {
+            upsert_card(&tx, account, card)?;
+        }
+        set_state(&tx, account, StateKind::ContactCard, state)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    // --- reading -------------------------------------------------------------------
+
+    pub fn contact(&self, account: &str, id: &str) -> Result<Option<Contact>> {
+        let row: Option<(Option<String>, Option<String>)> = self
+            .conn
+            .query_row(
+                "SELECT card, pending FROM contact WHERE account = ?1 AND id = ?2 AND deleted = 0",
+                params![account, id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        row.map(|(card, pending)| view(id, card.as_deref(), pending.as_deref()))
+            .transpose()
+    }
+
+    /// Contacts by name, of one account (or all), optionally one address book,
+    /// matching `query` (name or address contains it).
+    pub fn contacts(
+        &self,
+        account: Option<&str>,
+        address_book: Option<&str>,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<(String, Contact)>> {
+        let term = format!("%{}%", like_term(query.trim()));
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT account, id, card, pending FROM contact
+             WHERE deleted = 0 AND (?1 IS NULL OR account = ?1)
+               AND (sort_name LIKE ?2 ESCAPE '\\' OR addresses LIKE ?2 ESCAPE '\\')
+             ORDER BY sort_name = '', sort_name, id
+             LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![account, term, limit], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (acc, id, card, pending) = row?;
+            let c = view(&id, card.as_deref(), pending.as_deref())?;
+            if address_book.is_none_or(|b| c.address_book_ids.iter().any(|x| x == b)) {
+                out.push((acc, c));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Contacts (any account) having one of these addresses.
+    pub fn contacts_by_address(&self, addresses: &[String]) -> Result<Vec<(String, Contact)>> {
+        let mut out = Vec::new();
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT account, id, card, pending FROM contact
+             WHERE deleted = 0 AND addresses LIKE ?1 ESCAPE '\\'",
+        )?;
+        for address in addresses {
+            let term = format!("% {} %", like_term(address.trim()));
+            let rows = stmt.query_map([term], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                ))
+            })?;
+            for row in rows {
+                let (acc, id, card, pending) = row?;
+                if !out
+                    .iter()
+                    .any(|(a, c): &(String, Contact)| a == &acc && c.id == id)
+                {
+                    out.push((acc, view(&id, card.as_deref(), pending.as_deref())?));
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    // --- local edits -----------------------------------------------------------------
+
+    /// Save an edit (or a new contact: empty id) locally; it's pushed on the
+    /// next sync. Returns the stored contact (new ones get a `local-` id).
+    pub fn save_contact(&self, account: &str, contact: &Contact) -> Result<Contact> {
+        let mut c = contact.clone().cleaned();
+        if c.id.is_empty() {
+            let n: i64 = self.conn.query_row(
+                "SELECT COUNT(*) FROM contact WHERE account = ?1",
+                [account],
+                |r| r.get(0),
+            )?;
+            c.id = format!("local-{}-{n}", super::now_millis());
+        }
+        let (sort_name, addresses) = index_fields(&c);
+        self.conn.execute(
+            "INSERT INTO contact (account, id, pending, sort_name, addresses) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (account, id) DO UPDATE SET pending = excluded.pending, deleted = 0,
+                 sort_name = excluded.sort_name, addresses = excluded.addresses",
+            params![account, c.id, json(&c), sort_name, addresses],
+        )?;
+        Ok(c)
+    }
+
+    pub fn delete_contact(&self, account: &str, id: &str) -> Result<()> {
+        // Never on the server: just forget it.
+        self.conn.execute(
+            "DELETE FROM contact WHERE account = ?1 AND id = ?2 AND card IS NULL",
+            params![account, id],
+        )?;
+        self.conn.execute(
+            "UPDATE contact SET deleted = 1, pending = NULL WHERE account = ?1 AND id = ?2",
+            params![account, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn pending_contacts(&self, account: &str) -> Result<Vec<PendingContact>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT id, card, pending, deleted FROM contact
+             WHERE account = ?1 AND (pending IS NOT NULL OR deleted = 1)",
+        )?;
+        let rows = stmt.query_map([account], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, bool>(3)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, card, pending, deleted) = row?;
+            out.push(PendingContact {
+                id,
+                card: card.map(|c| from_json(&c)).transpose()?,
+                edit: pending.map(|p| from_json(&p)).transpose()?,
+                deleted,
+            });
+        }
+        Ok(out)
+    }
+
+    /// The server accepted `pushed`. `created` is the new card (with its
+    /// server id) for a contact that was only local. The pending edit is
+    /// cleared unless it changed again meanwhile.
+    pub fn contact_pushed(
+        &mut self,
+        account: &str,
+        pushed: &PendingContact,
+        created: Option<&Value>,
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        if pushed.deleted {
+            tx.execute(
+                "DELETE FROM contact WHERE account = ?1 AND id = ?2 AND deleted = 1",
+                params![account, pushed.id],
+            )?;
+        } else if let Some(card) = created {
+            // Replace the local row by the server's card (unless edited again).
+            let still: Option<Option<String>> = tx
+                .query_row(
+                    "SELECT pending FROM contact WHERE account = ?1 AND id = ?2",
+                    params![account, pushed.id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let pushed_json = pushed.edit.as_ref().map(json);
+            tx.execute(
+                "DELETE FROM contact WHERE account = ?1 AND id = ?2",
+                params![account, pushed.id],
+            )?;
+            upsert_card(&tx, account, card)?;
+            if let Some(Some(now)) = still
+                && Some(&now) != pushed_json.as_ref()
+            {
+                // Edited while being created: keep that edit for the new id.
+                let mut edit: Contact = from_json(&now)?;
+                edit.id = card["id"].as_str().unwrap_or_default().to_owned();
+                tx.execute(
+                    "UPDATE contact SET pending = ?3 WHERE account = ?1 AND id = ?2",
+                    params![account, edit.id, json(&edit)],
+                )?;
+            }
+        } else if let Some(edit) = &pushed.edit {
+            tx.execute(
+                "UPDATE contact SET pending = NULL WHERE account = ?1 AND id = ?2 AND pending = ?3",
+                params![account, pushed.id, json(edit)],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The server refused the change: drop it (the server's copy is shown again).
+    pub fn contact_rejected(&mut self, account: &str, id: &str) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM contact WHERE account = ?1 AND id = ?2 AND card IS NULL",
+            params![account, id],
+        )?;
+        tx.execute(
+            "UPDATE contact SET pending = NULL, deleted = 0 WHERE account = ?1 AND id = ?2",
+            params![account, id],
+        )?;
+        // Re-index from the server card.
+        let card: Option<Option<String>> = tx
+            .query_row(
+                "SELECT card FROM contact WHERE account = ?1 AND id = ?2",
+                params![account, id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(Some(card)) = card {
+            upsert_card(&tx, account, &from_json(&card)?)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    // --- recipients ------------------------------------------------------------------
+
+    /// Remember who was written to (for suggestions).
+    pub fn record_recipients(
+        &self,
+        account: &str,
+        people: &[tern_core::Address],
+        at: i64,
+    ) -> Result<()> {
+        for p in people {
+            self.conn.execute(
+                "INSERT INTO recipient (account, address, name, uses, last_used) VALUES (?1, ?2, ?3, 1, ?4)
+                 ON CONFLICT (account, address) DO UPDATE SET uses = uses + 1,
+                     last_used = excluded.last_used, name = COALESCE(excluded.name, name)",
+                params![account, p.email.trim().to_lowercase(), p.name, at],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Address suggestions for `query` (start of a word of the name, or of
+    /// the address), across all accounts: contacts first, then people written
+    /// to (from this device, or found in cached Sent mail), most used first.
+    pub fn suggest_addresses(&self, query: &str, limit: u32) -> Result<Vec<Suggestion>> {
+        let q = query.trim().to_lowercase();
+        if q.is_empty() {
+            return Ok(vec![]);
+        }
+        let starts = |text: &str| {
+            text.to_lowercase()
+                .split(|c: char| {
+                    c.is_whitespace() || matches!(c, '.' | '-' | '_' | '@' | '"' | '\'')
+                })
+                .any(|w| w.starts_with(&q))
+                || text.to_lowercase().starts_with(&q)
+        };
+        let mut out: Vec<Suggestion> = Vec::new();
+        let push = |s: Suggestion, out: &mut Vec<Suggestion>| {
+            if !out.iter().any(|o| o.email.eq_ignore_ascii_case(&s.email)) {
+                out.push(s);
+            }
+        };
+
+        for (_, c) in self.contacts(None, None, &q, 200)? {
+            let name_hit = starts(&c.display_name);
+            for e in &c.emails {
+                if name_hit || starts(&e.value) {
+                    let name = (!c.display_name.is_empty() && c.display_name != e.value)
+                        .then(|| c.display_name.clone());
+                    push(
+                        Suggestion {
+                            name,
+                            email: e.value.clone(),
+                            contact: true,
+                        },
+                        &mut out,
+                    );
+                }
+            }
+        }
+
+        let term = format!("%{}%", like_term(&q));
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT address, MAX(name), SUM(uses) AS n, MAX(last_used) AS t FROM (
+                SELECT address, name, uses, last_used FROM recipient
+                UNION ALL
+                SELECT lower(json_extract(r.value, '$.email')), json_extract(r.value, '$.name'), 1, e.received_at
+                FROM email e
+                JOIN email_mailbox m ON m.account = e.account AND m.email_id = e.id
+                JOIN mailbox b ON b.account = m.account AND b.id = m.mailbox_id AND b.role = 'sent',
+                     json_each(e.recipients) r
+             )
+             WHERE address LIKE ?1 ESCAPE '\\' OR lower(name) LIKE ?1 ESCAPE '\\'
+             GROUP BY address ORDER BY n DESC, t DESC LIMIT 200",
+        )?;
+        let rows = stmt.query_map([term], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+        })?;
+        for row in rows {
+            let (email, name) = row?;
+            if starts(&email) || name.as_deref().is_some_and(starts) {
+                let name = name.filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case(&email));
+                push(
+                    Suggestion {
+                        name,
+                        email,
+                        contact: false,
+                    },
+                    &mut out,
+                );
+            }
+        }
+        out.truncate(limit as usize);
+        Ok(out)
+    }
+}
+
+fn set_state(tx: &Transaction, account: &str, kind: StateKind, state: &str) -> Result<()> {
+    tx.execute(
+        "INSERT INTO sync_state (account, kind, state) VALUES (?1, ?2, ?3)
+         ON CONFLICT (account, kind) DO UPDATE SET state = excluded.state",
+        params![account, kind.as_str(), state],
+    )?;
+    Ok(())
+}

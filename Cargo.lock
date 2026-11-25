@@ -4967,6 +4967,7 @@ name = "tern-sync"
 version = "0.1.0"
 dependencies = [
  "futures-util",
+ "serde_json",
  "tern-core",
  "tern-jmap",
  "tern-render",

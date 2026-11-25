@@ -6,6 +6,7 @@
 //! come with later milestones.
 
 mod compose;
+mod contacts;
 mod error;
 mod mail;
 mod raw;
@@ -17,6 +18,7 @@ use jmap_client::client::Client;
 use tern_core::{Account, AccountKey, Secret, ServerUrl};
 
 pub use compose::{OutgoingMessage, OutgoingPart, PartContent};
+pub use contacts::{CardSet, CardSetResult};
 pub use error::JmapError;
 pub use raw::Quota;
 pub use server::{

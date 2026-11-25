@@ -193,6 +193,37 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE account ADD COLUMN color TEXT NOT NULL DEFAULT '';
     UPDATE account SET position = rowid;
     "#,
+    // v8: contacts (milestone 11). `card` is the server's JSContact JSON
+    // (NULL until a new contact is created there), `pending` an edit not yet
+    // on the server (tern_core::Contact JSON).
+    r#"
+    CREATE TABLE address_book (
+        account TEXT NOT NULL,
+        id TEXT NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY (account, id)
+    );
+    CREATE TABLE contact (
+        account TEXT NOT NULL,
+        id TEXT NOT NULL,
+        card TEXT,
+        pending TEXT,
+        deleted INTEGER NOT NULL DEFAULT 0,
+        sort_name TEXT NOT NULL,
+        addresses TEXT NOT NULL,   -- ' a@b c@d ' (lower case) for lookups
+        PRIMARY KEY (account, id)
+    );
+    CREATE INDEX contact_by_name ON contact (account, sort_name);
+    -- People written to from this device (recipient suggestions).
+    CREATE TABLE recipient (
+        account TEXT NOT NULL,
+        address TEXT NOT NULL,
+        name TEXT,
+        uses INTEGER NOT NULL,
+        last_used INTEGER NOT NULL,
+        PRIMARY KEY (account, address)
+    );
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -201,6 +232,7 @@ pub enum StateKind {
     Mailbox,
     Email,
     Thread,
+    ContactCard,
 }
 
 impl StateKind {
@@ -209,6 +241,7 @@ impl StateKind {
             StateKind::Mailbox => "Mailbox",
             StateKind::Email => "Email",
             StateKind::Thread => "Thread",
+            StateKind::ContactCard => "ContactCard",
         }
     }
 }
@@ -245,6 +278,13 @@ impl From<rusqlite::Error> for StoreError {
 
 fn json<T: serde::Serialize>(v: &T) -> String {
     serde_json::to_string(v).expect("cache types serialize")
+}
+
+fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or_default()
 }
 
 fn from_json<T: serde::de::DeserializeOwned>(s: &str) -> Result<T> {
@@ -378,6 +418,9 @@ impl Store {
             "blob",
             "remote_allow",
             "op_queue",
+            "address_book",
+            "contact",
+            "recipient",
             "mailbox_page",
             "identity",
             "draft",
@@ -940,9 +983,11 @@ fn upsert_mailboxes(
     Ok(())
 }
 
+mod contacts;
 mod drafts;
 mod search;
 mod unified;
+pub use contacts::{PendingContact, Suggestion};
 pub use search::fts_match;
 pub use unified::UnifiedView;
 mod queue;

@@ -887,3 +887,120 @@ async fn throttled_jobs_run_once_per_period() {
         "after the period"
     );
 }
+
+#[tokio::test]
+async fn contacts_are_edited_locally_and_looked_up() {
+    use tern_core::{Contact, ContactEntry, Label};
+    let f = fixture().await;
+    let acc = login(&f).await;
+    let key = acc.key.as_str();
+
+    // From a message: "Carol Jones <carol@x.org>".
+    let carol =
+        crate::contacts::add_person(&f.svc, key, Some("Carol Ann Jones".into()), "carol@x.org")
+            .await
+            .unwrap();
+    assert!(carol.id.starts_with("local-"), "pushed later");
+    assert_eq!(
+        (carol.given.as_str(), carol.surname.as_str()),
+        ("Carol Ann", "Jones")
+    );
+    let only_mail =
+        crate::contacts::add_person(&f.svc, key, Some("dave@y.org".into()), "dave@y.org")
+            .await
+            .unwrap();
+    assert_eq!(
+        only_mail.display_name, "dave@y.org",
+        "an address isn't a name"
+    );
+
+    let people = crate::contacts::people(&f.svc, vec!["CAROL@x.org".into(), "nobody@z".into()])
+        .await
+        .unwrap();
+    assert_eq!(people.len(), 1);
+    assert_eq!(
+        (people[0].name.as_str(), people[0].account.as_str()),
+        ("Carol Ann Jones", key)
+    );
+    assert!(!people[0].has_photo);
+
+    let listed = crate::contacts::list(&f.svc, None, None, "jon".into(), 50)
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    let suggestions = crate::contacts::suggest(&f.svc, "car".into(), 10)
+        .await
+        .unwrap();
+    assert_eq!(suggestions[0].email, "carol@x.org");
+
+    // Validation.
+    let bad = Contact {
+        given: "X".into(),
+        emails: vec![ContactEntry {
+            key: None,
+            value: "not an address".into(),
+            label: Label::Other,
+        }],
+        ..Default::default()
+    };
+    assert_eq!(
+        crate::contacts::save(&f.svc, key, bad)
+            .await
+            .unwrap_err()
+            .kind,
+        ErrorKind::InvalidInput
+    );
+    let nameless = Contact::default();
+    assert_eq!(
+        crate::contacts::save(&f.svc, key, nameless)
+            .await
+            .unwrap_err()
+            .kind,
+        ErrorKind::InvalidInput
+    );
+    let svg = Contact {
+        given: "Y".into(),
+        new_photo: Some("data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        crate::contacts::save(&f.svc, key, svg)
+            .await
+            .unwrap_err()
+            .kind,
+        ErrorKind::InvalidInput
+    );
+
+    // A photo chosen in the editor is shown before it's synced.
+    let png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+    let mut with_photo = carol.clone();
+    with_photo.new_photo = Some(png.into());
+    let saved = crate::contacts::save(&f.svc, key, with_photo)
+        .await
+        .unwrap();
+    assert_eq!(
+        crate::contacts::photo(&f.svc, key, &saved.id)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(png)
+    );
+
+    // Deleting a contact the server never had just removes it.
+    crate::contacts::delete(&f.svc, key, &saved.id)
+        .await
+        .unwrap();
+    assert!(
+        crate::contacts::get(&f.svc, key, &saved.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        f.events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, AppEvent::Synced { contacts: true, .. }))
+    );
+}

@@ -130,6 +130,7 @@ fn refresh_from_servers(svc: &AccountService, view: UnifiedView, inboxes: &[(Str
                     mailboxes: false,
                     emails: true,
                     threads: true,
+                    contacts: false,
                 });
             }
         });

@@ -1068,3 +1068,277 @@ fn unread_and_flagged_views() {
         ]
     );
 }
+
+// --- contacts -----------------------------------------------------------------
+
+fn card(id: &str, given: &str, emails: &[&str]) -> serde_json::Value {
+    let mut map = serde_json::Map::new();
+    for (i, e) in emails.iter().enumerate() {
+        map.insert(format!("e{}", i + 1), serde_json::json!({"address": e}));
+    }
+    serde_json::json!({
+        "id": id, "addressBookIds": {"book": true},
+        "name": {"full": given, "components": [{"kind": "given", "value": given}]},
+        "emails": map,
+    })
+}
+
+fn contact_names(list: &[(String, tern_core::Contact)]) -> Vec<String> {
+    list.iter().map(|(_, c)| c.display_name.clone()).collect()
+}
+
+#[test]
+fn cards_are_cached_listed_and_searched() {
+    let mut s = store();
+    s.replace_cards(
+        A,
+        &[
+            card("c1", "Zoe", &["zoe@x.org"]),
+            card("c2", "Adam", &["adam@y.org"]),
+        ],
+        "s1",
+    )
+    .unwrap();
+    s.replace_cards(B, &[card("c1", "Bea", &["bea@z.org"])], "s1")
+        .unwrap();
+    assert_eq!(
+        s.state(A, StateKind::ContactCard).unwrap().as_deref(),
+        Some("s1")
+    );
+    assert_eq!(
+        contact_names(&s.contacts(Some(A), None, "", 50).unwrap()),
+        ["Adam", "Zoe"]
+    );
+    assert_eq!(
+        contact_names(&s.contacts(None, None, "", 50).unwrap()),
+        ["Adam", "Bea", "Zoe"]
+    );
+    assert_eq!(
+        contact_names(&s.contacts(None, None, "Z.ORG", 50).unwrap()),
+        ["Bea"]
+    );
+    assert_eq!(
+        contact_names(&s.contacts(None, None, "%", 50).unwrap()),
+        Vec::<String>::new(),
+        "LIKE escaped"
+    );
+    assert_eq!(
+        contact_names(&s.contacts(Some(A), Some("other"), "", 50).unwrap()),
+        Vec::<String>::new()
+    );
+
+    let found = s
+        .contacts_by_address(&["ADAM@y.org".into(), "nobody@x".into()])
+        .unwrap();
+    assert_eq!(contact_names(&found), ["Adam"]);
+    assert_eq!(found[0].0, A);
+
+    // Changes: update one, destroy one.
+    s.apply_card_changes(
+        A,
+        &[card("c1", "Zoey", &["zoe@x.org"])],
+        &["c2".into()],
+        "s2",
+    )
+    .unwrap();
+    assert_eq!(
+        contact_names(&s.contacts(Some(A), None, "", 50).unwrap()),
+        ["Zoey"]
+    );
+    assert_eq!(s.contact(A, "c2").unwrap(), None);
+}
+
+#[test]
+fn local_edits_win_until_pushed_and_survive_refreshes() {
+    let mut s = store();
+    s.replace_cards(A, &[card("c1", "Zoe", &["zoe@x.org"])], "s1")
+        .unwrap();
+    let mut c = s.contact(A, "c1").unwrap().unwrap();
+    c.given = "Zoë".into();
+    let saved = s.save_contact(A, &c).unwrap();
+    assert_eq!(saved.display_name, "Zoë");
+
+    // A refresh from the server keeps the edit (and its index).
+    s.apply_card_changes(A, &[card("c1", "Zoe", &["zoe@x.org"])], &[], "s2")
+        .unwrap();
+    assert_eq!(s.contact(A, "c1").unwrap().unwrap().given, "Zoë");
+    assert_eq!(
+        contact_names(&s.contacts(Some(A), None, "zoë", 50).unwrap()),
+        ["Zoë"]
+    );
+
+    let pending = s.pending_contacts(A).unwrap();
+    assert_eq!(pending.len(), 1);
+    assert!(pending[0].card.is_some() && !pending[0].deleted);
+
+    // Edited again while the push was in flight: stays pending.
+    let mut again = saved.clone();
+    again.surname = "Smith".into();
+    s.save_contact(A, &again).unwrap();
+    s.contact_pushed(A, &pending[0], None).unwrap();
+    assert_eq!(s.pending_contacts(A).unwrap().len(), 1);
+    let latest = s.pending_contacts(A).unwrap().remove(0);
+    s.contact_pushed(A, &latest, None).unwrap();
+    assert!(s.pending_contacts(A).unwrap().is_empty());
+}
+
+#[test]
+fn new_contacts_get_their_server_id() {
+    let mut s = store();
+    let new = tern_core::Contact {
+        given: "Dave".into(),
+        emails: vec![tern_core::ContactEntry {
+            key: None,
+            value: "dave@d.org".into(),
+            label: Default::default(),
+        }],
+        ..Default::default()
+    };
+    let saved = s.save_contact(A, &new).unwrap();
+    assert!(saved.id.starts_with("local-"));
+    let pending = s.pending_contacts(A).unwrap().remove(0);
+    assert!(pending.card.is_none());
+
+    let mut created = card("srv9", "Dave", &["dave@d.org"]);
+    created["uid"] = serde_json::json!("urn:uuid:9");
+    s.contact_pushed(A, &pending, Some(&created)).unwrap();
+    assert_eq!(s.contact(A, &saved.id).unwrap(), None);
+    assert_eq!(s.contact(A, "srv9").unwrap().unwrap().display_name, "Dave");
+    assert!(s.pending_contacts(A).unwrap().is_empty());
+}
+
+#[test]
+fn deleting_and_rejections() {
+    let mut s = store();
+    s.replace_cards(A, &[card("c1", "Zoe", &["zoe@x.org"])], "s1")
+        .unwrap();
+    s.delete_contact(A, "c1").unwrap();
+    assert_eq!(s.contact(A, "c1").unwrap(), None, "hidden at once");
+    let pending = s.pending_contacts(A).unwrap().remove(0);
+    assert!(pending.deleted);
+
+    // The server refused: the contact comes back.
+    s.contact_rejected(A, "c1").unwrap();
+    assert_eq!(s.contact(A, "c1").unwrap().unwrap().display_name, "Zoe");
+
+    // Deleted for real.
+    s.delete_contact(A, "c1").unwrap();
+    let pending = s.pending_contacts(A).unwrap().remove(0);
+    s.contact_pushed(A, &pending, None).unwrap();
+    assert!(s.pending_contacts(A).unwrap().is_empty());
+
+    // A local-only contact just disappears.
+    let local = s
+        .save_contact(
+            A,
+            &tern_core::Contact {
+                given: "Tmp".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    s.delete_contact(A, &local.id).unwrap();
+    assert!(s.pending_contacts(A).unwrap().is_empty());
+}
+
+#[test]
+fn full_resync_keeps_unsynced_new_contacts() {
+    let mut s = store();
+    s.replace_cards(A, &[card("c1", "Zoe", &[]), card("c2", "Old", &[])], "s1")
+        .unwrap();
+    let local = s
+        .save_contact(
+            A,
+            &tern_core::Contact {
+                given: "New".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    s.replace_cards(A, &[card("c1", "Zoe", &[])], "s5").unwrap();
+    let names = contact_names(&s.contacts(Some(A), None, "", 50).unwrap());
+    assert_eq!(names, ["New", "Zoe"]);
+    assert!(s.contact(A, &local.id).unwrap().is_some());
+}
+
+#[test]
+fn address_suggestions_mix_contacts_and_history() {
+    let mut s = store();
+    s.replace_cards(
+        A,
+        &[card("c1", "Carol Jones", &["carol@work.example"])],
+        "s1",
+    )
+    .unwrap();
+    s.record_recipients(
+        B,
+        &[
+            Address {
+                name: Some("Carl".into()),
+                email: "Carl@Mail.example".into(),
+            },
+            Address {
+                name: None,
+                email: "random@x.org".into(),
+            },
+        ],
+        100,
+    )
+    .unwrap();
+    s.record_recipients(
+        B,
+        &[Address {
+            name: None,
+            email: "carl@mail.example".into(),
+        }],
+        200,
+    )
+    .unwrap();
+    // Sent mail in the cache counts too.
+    s.replace_mailboxes(A, &[mailbox("sent", "Sent", Some("sent"))], "m1")
+        .unwrap();
+    let mut sent = email("s1", "ts", 5, &["sent"]);
+    sent.to = vec![Address {
+        name: Some("Cara Delta".into()),
+        email: "cara@d.example".into(),
+    }];
+    s.apply_email_changes(A, &[sent], &[], Some("e1")).unwrap();
+
+    let got = s.suggest_addresses("car", 10).unwrap();
+    let emails: Vec<&str> = got.iter().map(|x| x.email.as_str()).collect();
+    assert_eq!(
+        emails,
+        ["carol@work.example", "carl@mail.example", "cara@d.example"]
+    );
+    assert!(got[0].contact && !got[1].contact);
+    assert_eq!(got[0].name.as_deref(), Some("Carol Jones"));
+    assert_eq!(got[1].name.as_deref(), Some("Carl"));
+    // Word starts only: "ar" matches nothing.
+    assert!(s.suggest_addresses("ar", 10).unwrap().is_empty());
+    assert_eq!(
+        s.suggest_addresses("jones", 10).unwrap()[0].email,
+        "carol@work.example"
+    );
+    assert!(s.suggest_addresses("  ", 10).unwrap().is_empty());
+}
+
+#[test]
+fn address_books_sort_default_first() {
+    let mut s = store();
+    let book = |id: &str, name: &str, default: bool| tern_core::AddressBook {
+        id: id.into(),
+        name: name.into(),
+        is_default: default,
+        sort_order: 0,
+        may_write: true,
+    };
+    s.replace_address_books(A, &[book("x", "Work", false), book("y", "Personal", true)])
+        .unwrap();
+    let names: Vec<String> = s
+        .address_books(A)
+        .unwrap()
+        .into_iter()
+        .map(|b| b.name)
+        .collect();
+    assert_eq!(names, ["Personal", "Work"]);
+}

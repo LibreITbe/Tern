@@ -142,7 +142,7 @@ pub async fn load_thread(
 }
 
 /// A blob from the cache, or downloaded (when online) and cached.
-async fn cached_blob(
+pub(crate) async fn cached_blob(
     svc: &AccountService,
     account: &str,
     key: &str,
