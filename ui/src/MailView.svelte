@@ -429,7 +429,7 @@
     ["/", "Search"],
     ["Ctrl+Enter", "Send (while writing)"],
     ["Esc", "Close / clear search"],
-    ["Ctrl+1 / 2 / 3", "Mail / Contacts / Files"],
+    ["Ctrl+1 / 2 / 3 / 4", "Mail / Calendar / Contacts / Files"],
     [",", "Settings"],
     ["?", "This list"],
   ];

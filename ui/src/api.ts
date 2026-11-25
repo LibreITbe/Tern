@@ -105,6 +105,7 @@ export type AppEvent =
       threads: boolean;
       contacts: boolean;
       files: boolean;
+      calendars: boolean;
     }
   | { type: "authFailed"; account: string; error: CommandError }
   | { type: "actionFailed"; account: string; message: string }
@@ -592,3 +593,126 @@ export const saveAttachmentToFiles = (
 ): Promise<string> => invoke<string>("save_attachment_to_files", { account, blobId, name, mediaType, parent });
 export const attachFromFiles = (account: string, draftId: string, filesAccount: string, ids: string[]): Promise<DraftAttachment[]> =>
   invoke<DraftAttachment[]>("attach_from_files", { account, draftId, filesAccount, ids });
+
+// --- Calendar ------------------------------------------------------------------------
+
+export const CALENDARS_CAPABILITY = "urn:ietf:params:jmap:calendars";
+
+export type ParticipationStatus = "needs-action" | "accepted" | "declined" | "tentative" | "delegated";
+
+export interface CalendarInfo {
+  account: string;
+  id: string;
+  name: string;
+  color: string | null;
+  isDefault: boolean;
+  sortOrder: number;
+  mayWrite: boolean;
+  isVisible: boolean;
+}
+
+export interface OccurrenceRow {
+  account: string;
+  calendarId: string;
+  eventId: string;
+  recurrenceId: string | null;
+  startUtc: number;
+  endUtc: number;
+  allDay: boolean;
+  startDate: string | null;
+  endDate: string | null;
+  title: string;
+  location: string;
+  status: string;
+  recurring: boolean;
+  myStatus: ParticipationStatus | null;
+}
+
+export interface EventParticipant {
+  key: string | null;
+  name: string;
+  email: string;
+  role: "owner" | "required" | "optional";
+  status: ParticipationStatus;
+}
+
+export interface Recurrence {
+  frequency: "daily" | "weekly" | "monthly" | "yearly";
+  interval: number;
+  count: number | null;
+  until: string | null;
+  byDay: string[];
+}
+
+export interface CalendarEvent {
+  id: string;
+  uid: string;
+  calendarIds: string[];
+  title: string;
+  description: string;
+  location: string;
+  start: string;
+  timeZone: string | null;
+  allDay: boolean;
+  durationSecs: number;
+  recurrence: Recurrence | null;
+  recurrenceCustom: boolean;
+  hasOverrides: boolean;
+  alerts: { key: string | null; minutesBefore: number }[];
+  useDefaultAlerts: boolean;
+  participants: EventParticipant[];
+  organizer: string | null;
+  status: string;
+  busy: boolean;
+}
+
+export interface Invitation {
+  method: string;
+  title: string;
+  startUtc: number;
+  endUtc: number;
+  allDay: boolean;
+  location: string;
+  organizer: string | null;
+  invited: boolean;
+  myStatus: ParticipationStatus | null;
+  eventId: string | null;
+}
+
+export const listCalendars = (): Promise<CalendarInfo[]> => invoke<CalendarInfo[]>("list_calendars");
+export const listOccurrences = (from: number, to: number): Promise<OccurrenceRow[]> =>
+  invoke<OccurrenceRow[]>("list_occurrences", { from, to });
+export const getEvent = (account: string, id: string): Promise<CalendarEvent | null> =>
+  invoke<CalendarEvent | null>("get_event", { account, id });
+export const saveEvent = (account: string, event: CalendarEvent, recurrenceId: string | null, notify: boolean): Promise<string> =>
+  invoke<string>("save_event", { account, event, recurrenceId, notify });
+export const deleteEvent = (account: string, id: string, recurrenceId: string | null, notify: boolean): Promise<void> =>
+  invoke<void>("delete_event", { account, id, recurrenceId, notify });
+export const respondEvent = (account: string, id: string, status: ParticipationStatus): Promise<void> =>
+  invoke<void>("respond_event", { account, id, status });
+export const readInvitation = (account: string, blobId: string): Promise<Invitation> =>
+  invoke<Invitation>("read_invitation", { account, blobId });
+export const answerInvitation = (account: string, blobId: string, status: ParticipationStatus): Promise<void> =>
+  invoke<void>("answer_invitation", { account, blobId, status });
+
+export const emptyEvent = (): CalendarEvent => ({
+  id: "",
+  uid: "",
+  calendarIds: [],
+  title: "",
+  description: "",
+  location: "",
+  start: "",
+  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null,
+  allDay: false,
+  durationSecs: 3600,
+  recurrence: null,
+  recurrenceCustom: false,
+  hasOverrides: false,
+  alerts: [{ key: null, minutesBefore: 10 }],
+  useDefaultAlerts: false,
+  participants: [],
+  organizer: null,
+  status: "confirmed",
+  busy: true,
+});

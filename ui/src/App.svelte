@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
-  import { CONTACTS_CAPABILITY, FILES_CAPABILITY, onAppEvent, startAccounts, toCommandError, type Address } from "./api";
+  import { CALENDARS_CAPABILITY, CONTACTS_CAPABILITY, FILES_CAPABILITY, onAppEvent, startAccounts, toCommandError, type Address } from "./api";
   import { accounts, refreshAccounts } from "./accounts.svelte";
+  import CalendarView from "./CalendarView.svelte";
   import ContactsView from "./ContactsView.svelte";
   import FilesView from "./FilesView.svelte";
   import Icon from "./Icon.svelte";
@@ -10,16 +11,17 @@
   import { forgetPeople } from "./people.svelte";
 
   type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
-  type Module = "mail" | "contacts" | "files";
+  type Module = "mail" | "calendar" | "contacts" | "files";
 
   let view = $state<View>({ name: "loading" });
   let module = $state<Module>("mail");
   let mail = $state<MailView | null>(null);
 
+  const hasCalendar = $derived(accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY)));
   const hasContacts = $derived(accounts.list.some((a) => a.capabilities.includes(CONTACTS_CAPABILITY)));
   const hasFiles = $derived(accounts.list.some((a) => a.capabilities.includes(FILES_CAPABILITY)));
   /** The rail shows once a server offers more than mail. */
-  const showRail = $derived(hasContacts || hasFiles);
+  const showRail = $derived(hasCalendar || hasContacts || hasFiles);
 
   async function start() {
     try {
@@ -52,8 +54,9 @@
   function onKeydown(e: KeyboardEvent) {
     if (view.name !== "main" || !e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === "1") module = "mail";
-    else if (e.key === "2" && hasContacts) module = "contacts";
-    else if (e.key === "3" && hasFiles) module = "files";
+    else if (e.key === "2" && hasCalendar) module = "calendar";
+    else if (e.key === "3" && hasContacts) module = "contacts";
+    else if (e.key === "4" && hasFiles) module = "files";
     else return;
     e.preventDefault();
   }
@@ -75,11 +78,21 @@
           <button class:active={module === "mail"} aria-current={module === "mail" ? "page" : undefined} title="Mail (Ctrl+1)" onclick={() => (module = "mail")}>
             <Icon name="mail" size={20} /><span>Mail</span>
           </button>
+          {#if hasCalendar}
+            <button
+              class:active={module === "calendar"}
+              aria-current={module === "calendar" ? "page" : undefined}
+              title="Calendar (Ctrl+2)"
+              onclick={() => (module = "calendar")}
+            >
+              <Icon name="calendar" size={20} /><span>Calendar</span>
+            </button>
+          {/if}
           {#if hasContacts}
             <button
               class:active={module === "contacts"}
               aria-current={module === "contacts" ? "page" : undefined}
-              title="Contacts (Ctrl+2)"
+              title="Contacts (Ctrl+3)"
               onclick={() => (module = "contacts")}
             >
               <Icon name="contacts" size={20} /><span>Contacts</span>
@@ -89,7 +102,7 @@
             <button
               class:active={module === "files"}
               aria-current={module === "files" ? "page" : undefined}
-              title="Files (Ctrl+3)"
+              title="Files (Ctrl+4)"
               onclick={() => (module = "files")}
             >
               <Icon name="cloud" size={20} /><span>Files</span>
@@ -101,6 +114,11 @@
       <div class="module" class:hidden={module !== "mail"}>
         <MailView bind:this={mail} active={module === "mail"} onNoAccounts={() => (view = { name: "login", notice: null })} />
       </div>
+      {#if hasCalendar}
+        <div class="module" class:hidden={module !== "calendar"}>
+          <CalendarView active={module === "calendar"} />
+        </div>
+      {/if}
       {#if hasContacts}
         <div class="module" class:hidden={module !== "contacts"}>
           <ContactsView active={module === "contacts"} onWrite={write} />

@@ -13,6 +13,10 @@
 <script lang="ts">
   import {
     addToContacts,
+    answerInvitation,
+    readInvitation,
+    type Invitation,
+    type ParticipationStatus,
     FILES_CAPABILITY,
     saveAttachmentToFiles,
     allowRemoteContent,
@@ -111,6 +115,49 @@
       notice = toCommandError(e).message;
     }
   }
+
+  // An invitation (calendar attachment) in the open message.
+  let invite = $state<Invitation | null>(null);
+  let inviteBlob = $state<string | null>(null);
+  let answering = $state(false);
+  $effect(() => {
+    const ics = open?.attachments.find(
+      (a) => a.mimeType === "text/calendar" || a.mimeType === "application/ics" || a.name?.toLowerCase().endsWith(".ics"),
+    );
+    invite = null;
+    inviteBlob = ics?.blobId ?? null;
+    if (!ics) return;
+    const blob = ics.blobId;
+    // Needs the server to read it; offline it's just an attachment.
+    readInvitation(account, blob)
+      .then((i) => {
+        if (inviteBlob === blob) invite = i;
+      })
+      .catch(() => {});
+  });
+
+  async function answer(status: ParticipationStatus) {
+    if (!inviteBlob || !invite) return;
+    answering = true;
+    notice = null;
+    try {
+      await answerInvitation(account, inviteBlob, status);
+      invite = { ...invite, myStatus: status };
+      notice = status === "accepted" ? "You're going. The organizer was told." : status === "declined" ? "You declined. The organizer was told." : "Answered maybe. The organizer was told.";
+    } catch (e) {
+      notice = toCommandError(e).message;
+    } finally {
+      answering = false;
+    }
+  }
+
+  const inviteWhen = (i: Invitation) => {
+    const s = new Date(i.startUtc * 1000);
+    const e = new Date(i.endUtc * 1000);
+    const day = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+    return i.allDay ? `${day.format(s)} · all day` : `${day.format(s)} · ${time.format(s)} – ${time.format(e)}`;
+  };
 
   async function addSender() {
     if (!sender || !contactAccount) return;
@@ -259,6 +306,31 @@
               <button class="secondary small" onclick={() => allowRemote(open!, sender)}>
                 Always from {sender}
               </button>
+            {/if}
+          </div>
+        {/if}
+        {#if invite}
+          <div class="invite" role="region" aria-label="Invitation">
+            <Icon name="calendar" size={22} />
+            <div class="inv-text">
+              <strong>{invite.method === "cancel" ? "Cancelled: " : ""}{invite.title || "(no title)"}</strong>
+              <span>{inviteWhen(invite)}{invite.location ? ` · ${invite.location}` : ""}</span>
+              {#if invite.method === "reply"}<span class="muted-small">An answer to your invitation (your calendar is updated).</span>
+              {:else if invite.method === "cancel"}<span class="muted-small">The organizer cancelled this event.</span>
+              {:else if invite.organizer}<span class="muted-small">From {invite.organizer}</span>{/if}
+            </div>
+            {#if invite.invited && invite.method === "request"}
+              <div class="inv-actions" role="group" aria-label="Going?">
+                {#each [["accepted", "Yes"], ["tentative", "Maybe"], ["declined", "No"]] as [s, l] (s)}
+                  <button
+                    class="small"
+                    class:secondary={invite.myStatus !== s}
+                    aria-pressed={invite.myStatus === s}
+                    disabled={answering}
+                    onclick={() => answer(s as ParticipationStatus)}>{l}</button
+                  >
+                {/each}
+              </div>
             {/if}
           </div>
         {/if}
@@ -481,6 +553,34 @@
   header time {
     max-width: 40%;
     text-align: right;
+  }
+  .invite {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.8rem;
+    margin: 0 1.1rem 0.8rem;
+    padding: 0.7rem 0.9rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+    background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+    color: var(--accent);
+  }
+  .inv-text {
+    display: grid;
+    flex: 1;
+    min-width: 12rem;
+    color: var(--fg);
+  }
+  .inv-text span {
+    font-size: 0.88em;
+  }
+  .muted-small {
+    color: var(--muted);
+  }
+  .inv-actions {
+    display: flex;
+    gap: 0.35rem;
   }
   .banner {
     display: flex;
