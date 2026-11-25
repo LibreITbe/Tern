@@ -17,7 +17,9 @@ use tern_core::{Account, AccountKey, Secret, ServerUrl};
 
 pub use compose::{OutgoingMessage, OutgoingPart, PartContent};
 pub use error::JmapError;
-pub use server::{Changes, MailServer, OpOutcome, PageStart, QueryPage, Snapshot, StateChange};
+pub use server::{
+    Changes, MailServer, OpOutcome, PageStart, QueryPage, Snapshot, StateChange, search_filter,
+};
 pub use tern_core::{BodyPart, FullEmail, InlinePart};
 
 /// Capability a server must offer for Tern to be useful.

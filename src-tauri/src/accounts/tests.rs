@@ -353,3 +353,56 @@ async fn actions_apply_locally_and_queue_even_when_offline() {
         "the UI is told to refresh"
     );
 }
+
+#[tokio::test]
+async fn search_falls_back_to_the_local_index_when_offline() {
+    let f = fixture().await;
+    let acc = login(&f).await;
+    // The fake server can't sync, so the session goes offline (no engine).
+    wait_for(&f.events, |e| {
+        is_status(e, |s| matches!(s, ConnStatus::Offline { .. }))
+    })
+    .await;
+    let key = acc.key.as_str().to_owned();
+    let mut email = tern_core::EmailSummary {
+        id: "e1".into(),
+        thread_id: "t1".into(),
+        mailbox_ids: vec!["inbox".into()],
+        from: vec![],
+        to: vec![],
+        subject: "Quarterly numbers".into(),
+        preview: String::new(),
+        received_at: 1,
+        seen: false,
+        flagged: false,
+        answered: false,
+        has_attachment: false,
+        thread_size: 1,
+    };
+    f.db.lock()
+        .unwrap()
+        .apply_email_changes(&key, &[email.clone()], &[], None)
+        .unwrap();
+    email.id = "e2".into();
+    email.thread_id = "t2".into();
+    email.subject = "Unrelated".into();
+    f.db.lock()
+        .unwrap()
+        .apply_email_changes(&key, &[email], &[], None)
+        .unwrap();
+
+    let r = crate::search::search(&f.svc, "quarter", None, 0, 20)
+        .await
+        .unwrap();
+    assert!(r.offline);
+    assert_eq!(
+        r.items.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+        ["e1"]
+    );
+    assert_eq!(r.total, Some(1));
+
+    let empty = crate::search::search(&f.svc, "   ", None, 0, 20)
+        .await
+        .unwrap();
+    assert!(empty.items.is_empty());
+}

@@ -5,6 +5,7 @@ mod account;
 mod compose;
 mod mail;
 mod ops;
+mod search;
 mod secret;
 mod server_url;
 
@@ -18,6 +19,7 @@ pub use mail::{
     ThreadPage,
 };
 pub use ops::{EmailOp, MailboxTarget, QueuedOp};
+pub use search::{SearchQuery, parse_date, parse_search};
 pub use secret::Secret;
 pub use server_url::{ServerUrl, ServerUrlError};
 

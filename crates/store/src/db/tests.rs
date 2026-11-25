@@ -678,3 +678,145 @@ fn draft_attachments_are_deleted_with_their_draft() {
     assert_eq!(s.draft(A, "d1").unwrap(), None);
     assert_eq!(s.draft_attachment_data(A, "d1", "a2").unwrap(), None);
 }
+
+// --- offline search ---------------------------------------------------------------
+
+use tern_core::parse_search;
+
+fn found(s: &Store, query: &str) -> Vec<String> {
+    s.search(A, &parse_search(query), None, 0, 50)
+        .unwrap()
+        .0
+        .into_iter()
+        .map(|e| e.id)
+        .collect()
+}
+
+fn searchable() -> Store {
+    let mut s = store();
+    let mut a = email("a1", "ta", 100, &["inbox"]);
+    a.subject = "Quarterly report".into();
+    a.preview = "numbers for the café".into();
+    let mut b = email("b1", "tb", 200, &["archive"]);
+    b.subject = "Lunch".into();
+    b.from = vec![Address {
+        name: Some("Dave Smith".into()),
+        email: "dave@example.org".into(),
+    }];
+    b.seen = true;
+    b.flagged = true;
+    b.has_attachment = true;
+    let mut b2 = email("b2", "tb", 300, &["inbox"]);
+    b2.subject = "Re: Lunch".into();
+    s.apply_email_changes(A, &[a, b, b2], &[], None).unwrap();
+    s.apply_email_changes(B, &[email("x1", "tx", 1, &["inbox"])], &[], None)
+        .unwrap();
+    s
+}
+
+#[test]
+fn search_follows_inserts_updates_and_deletes() {
+    let mut s = searchable();
+    assert_eq!(found(&s, "quart"), ["a1"], "prefix match");
+    let mut a = email("a1", "ta", 100, &["inbox"]);
+    a.subject = "Annual summary".into();
+    s.apply_email_changes(A, &[a], &[], None).unwrap();
+    assert!(found(&s, "quarterly").is_empty());
+    assert_eq!(found(&s, "annual"), ["a1"]);
+    s.apply_email_changes(A, &[], &["a1".into()], None).unwrap();
+    assert!(found(&s, "annual").is_empty());
+}
+
+#[test]
+fn search_covers_senders_bodies_and_ignores_diacritics() {
+    let s = searchable();
+    assert_eq!(found(&s, "from:dave"), ["b1"]);
+    assert_eq!(found(&s, "from:smith"), ["b1"]);
+    assert_eq!(found(&s, "from:dave@example.org"), ["b1"]);
+    assert_eq!(found(&s, "cafe"), ["a1"], "café");
+    assert!(found(&s, "budget").is_empty());
+    s.set_body_text(A, "a1", "The budget is approved.").unwrap();
+    assert_eq!(found(&s, "budget approved"), ["a1"]);
+    assert_eq!(found(&s, "\"budget is approved\""), ["a1"], "phrase");
+    assert!(found(&s, "\"approved budget\"").is_empty());
+}
+
+#[test]
+fn search_collapses_threads_and_scopes_by_account_and_mailbox() {
+    let s = searchable();
+    // Both b1 and b2 match "lunch": one row, the newest.
+    let (rows, total) = s.search(A, &parse_search("lunch"), None, 0, 50).unwrap();
+    assert_eq!(
+        rows.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+        ["b2"]
+    );
+    assert_eq!(total, 1);
+    let in_archive = s
+        .search(A, &parse_search("lunch"), Some("archive"), 0, 50)
+        .unwrap()
+        .0;
+    assert_eq!(in_archive[0].id, "b1", "newest match within the mailbox");
+    // "subject x1" only exists in account B.
+    assert!(found(&s, "x1").is_empty(), "other account excluded");
+}
+
+#[test]
+fn structured_filters_work_with_and_without_text() {
+    let s = searchable();
+    assert_eq!(found(&s, "is:flagged"), ["b1"]);
+    assert_eq!(found(&s, "has:attachment lunch"), ["b1"]);
+    assert_eq!(found(&s, "is:read"), ["b1"]);
+    assert_eq!(found(&s, "is:unread"), ["b2", "a1"]);
+    // 100 and 200 seconds after the epoch: before/after use whole days, so all match today.
+    assert_eq!(found(&s, "after:1970-01-01").len(), 2);
+    assert!(found(&s, "after:1970-01-02").is_empty());
+    assert_eq!(found(&s, "subject:lunch is:unread"), ["b2"]);
+}
+
+#[test]
+fn search_paginates() {
+    let s = searchable();
+    let q = parse_search("is:unread");
+    let (first, total) = s.search(A, &q, None, 0, 1).unwrap();
+    let (second, _) = s.search(A, &q, None, 1, 1).unwrap();
+    assert_eq!(total, 2);
+    assert_eq!((first[0].id.as_str(), second[0].id.as_str()), ("b2", "a1"));
+}
+
+#[test]
+fn hostile_query_syntax_is_treated_as_text() {
+    let s = searchable();
+    for q in [
+        "\"a\" OR b*",
+        "NEAR(a b)",
+        "subject:(",
+        "-lunch",
+        "a\"b",
+        "*",
+        "^x",
+        "col:umn",
+    ] {
+        assert!(s.search(A, &parse_search(q), None, 0, 10).is_ok(), "{q}");
+    }
+}
+
+#[test]
+fn migration_backfills_the_index_for_existing_mail() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    // A cache from before search existed (schema v4) with one email.
+    for (i, sql) in MIGRATIONS.iter().enumerate().take(4) {
+        let tx = conn.transaction().unwrap();
+        tx.execute_batch(sql).unwrap();
+        tx.pragma_update(None, "user_version", (i + 1) as i64)
+            .unwrap();
+        tx.commit().unwrap();
+    }
+    conn.execute(
+        "INSERT INTO email VALUES (?1, 'old', 't', 5, 'Legacy invoice', '', '[{\"name\":\"Erin\",\"email\":\"erin@x.org\"}]', '[]', 0, 0, 0, 0)",
+        [A],
+    )
+    .unwrap();
+    let s = Store::init(conn).unwrap();
+    assert_eq!(found(&s, "invoice"), ["old"]);
+    assert_eq!(found(&s, "from:erin"), ["old"]);
+}

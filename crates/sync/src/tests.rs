@@ -26,6 +26,7 @@ struct Fake {
     /// Every message handed to save_draft/send, for assertions.
     outgoing: StdMutex<Vec<OutgoingMessage>>,
     uploads: StdMutex<u32>,
+    searches: StdMutex<VecDeque<Result<QueryPage, JmapError>>>,
 }
 
 fn next<T>(q: &StdMutex<VecDeque<Result<T, JmapError>>>, what: &str) -> Result<T, JmapError> {
@@ -91,6 +92,19 @@ impl MailServer for Fake {
     async fn apply_op(&self, op: &EmailOp) -> Result<OpOutcome, JmapError> {
         self.log(format!("Email/set {}", op.describe()));
         next(&self.ops, "Email/set")
+    }
+    async fn search(
+        &self,
+        query: &tern_core::SearchQuery,
+        mailbox: Option<&str>,
+        position: u32,
+        limit: u32,
+    ) -> Result<QueryPage, JmapError> {
+        self.log(format!(
+            "search {:?} in {mailbox:?} {position} {limit}",
+            query.text
+        ));
+        next(&self.searches, "search")
     }
     async fn identities(&self) -> Result<Vec<Identity>, JmapError> {
         // Not logged: fetched once per first sync, would clutter call-order assertions.
@@ -942,4 +956,32 @@ async fn sending_needs_recipients_and_keeps_the_draft_on_failure() {
         stored(&db, "d2").is_some(),
         "nothing lost when sending fails"
     );
+}
+
+// --- search ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn server_search_results_are_cached_for_offline_use() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+    let mut old = email("old", "t9", 1, "archive");
+    old.subject = "Ancient invoice".into();
+    let mut p = page(vec![old.clone()], vec![thread("t9", &["old"])]);
+    p.total = Some(1);
+    p.thread_emails = vec![old];
+    fake.searches.lock().unwrap().push_back(Ok(p));
+
+    let q = tern_core::parse_search("invoice");
+    let (rows, total) = engine.search_server(&q, None, 0, 20).await.unwrap();
+    assert_eq!((rows[0].id.as_str(), total), ("old", Some(1)));
+    assert!(
+        fake.calls()
+            .last()
+            .unwrap()
+            .starts_with("search [\"invoice\"]")
+    );
+
+    // Offline later: the local index finds it.
+    let (local, _) = db.lock().unwrap().search(ACC, &q, None, 0, 20).unwrap();
+    assert_eq!(local[0].id, "old");
 }

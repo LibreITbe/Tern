@@ -269,3 +269,16 @@ export const cleanPaste = (html: string): Promise<string> => invoke<string>("cle
 
 /** Sanitize HTML before it enters the editor. */
 export const cleanHtml = (html: string): Promise<string> => invoke<string>("clean_html", { html });
+
+// --- Search -------------------------------------------------------------------
+
+export interface SearchResult {
+  items: EmailSummary[];
+  total: number | null;
+  /** Answered from the local cache (offline, or the server search failed). */
+  offline: boolean;
+}
+
+/** Search mail; `mailboxId` null = all folders. */
+export const searchMail = (query: string, mailboxId: string | null, position: number, limit: number): Promise<SearchResult> =>
+  invoke<SearchResult>("search_mail", { query, mailboxId, position, limit });

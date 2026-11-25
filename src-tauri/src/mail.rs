@@ -105,6 +105,22 @@ pub async fn load_thread(
     };
     emails.sort_by_key(|e| e.received_at);
 
+    // Make opened messages searchable offline by their contents.
+    let (k, texts): (String, Vec<(String, String)>) = (
+        key.clone(),
+        emails
+            .iter()
+            .map(|e| (e.id.clone(), crate::search::body_text(e)))
+            .collect(),
+    );
+    let _ = with_db(svc.db(), move |s| {
+        for (id, text) in &texts {
+            s.set_body_text(&k, id, text)?;
+        }
+        Ok(())
+    })
+    .await;
+
     // Cached bodies keep the flags from when they were fetched; the list data
     // has the current ones (including optimistic local changes).
     let (k, t) = (key.clone(), vec![thread_id.to_owned()]);

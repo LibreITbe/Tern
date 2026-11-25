@@ -5,7 +5,7 @@ mod accounts;
 mod db;
 
 pub use accounts::AccountsFile;
-pub use db::{RemoteAllow, StateKind, Store};
+pub use db::{RemoteAllow, StateKind, Store, fts_match};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {

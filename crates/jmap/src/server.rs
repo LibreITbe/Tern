@@ -10,7 +10,42 @@ use jmap_client::core::response::TaggedMethodResponse;
 use jmap_client::email;
 use jmap_client::event_source::PushNotification;
 use jmap_client::thread;
-use tern_core::{EmailOp, EmailSummary, FullEmail, Identity, Mailbox, MailboxTarget, Thread};
+use tern_core::{
+    EmailOp, EmailSummary, FullEmail, Identity, Mailbox, MailboxTarget, SearchQuery, Thread,
+};
+
+type EmailFilter = jmap_client::core::query::Filter<email::query::Filter>;
+
+/// The JMAP Email filter for a search: every part must match.
+pub fn search_filter(q: &SearchQuery, mailbox: Option<&str>) -> EmailFilter {
+    use email::query::Filter as F;
+    let mut all: Vec<F> = Vec::new();
+    all.extend(q.text.iter().map(|t| F::text(t.clone())));
+    all.extend(q.from.iter().map(|t| F::from(t.clone())));
+    all.extend(q.to.iter().map(|t| F::to(t.clone())));
+    all.extend(q.subject.iter().map(|t| F::subject(t.clone())));
+    if q.has_attachment {
+        all.push(F::has_attachment(true));
+    }
+    match q.seen {
+        Some(true) => all.push(F::has_keyword("$seen")),
+        Some(false) => all.push(F::not_keyword("$seen")),
+        None => {}
+    }
+    if q.flagged {
+        all.push(F::has_keyword("$flagged"));
+    }
+    if let Some(t) = q.before {
+        all.push(F::before(t));
+    }
+    if let Some(t) = q.after {
+        all.push(F::after(t));
+    }
+    if let Some(mb) = mailbox {
+        all.push(F::in_mailbox(mb));
+    }
+    jmap_client::core::query::Filter::and(all)
+}
 
 use crate::OutgoingMessage;
 
@@ -106,6 +141,15 @@ pub trait MailServer: Send + Sync {
         &self,
         ids: &[String],
     ) -> impl Future<Output = Result<Snapshot<Thread>, JmapError>> + Send;
+
+    /// Server-side search, newest first, one row per thread (`Email/query`).
+    fn search(
+        &self,
+        query: &SearchQuery,
+        mailbox: Option<&str>,
+        position: u32,
+        limit: u32,
+    ) -> impl Future<Output = Result<QueryPage, JmapError>> + Send;
 
     fn thread_emails(
         &self,
@@ -302,112 +346,27 @@ impl MailServer for JmapClient {
         start: &PageStart,
         limit: u32,
     ) -> Result<QueryPage, JmapError> {
-        let account = self.mail_account_id.as_str();
-        let mut req = self.inner.build();
+        self.query_filtered(
+            email::query::Filter::in_mailbox(mailbox_id).into(),
+            start,
+            limit,
+        )
+        .await
+    }
 
-        let query = req.query_email();
-        query
-            .account_id(account)
-            .filter(email::query::Filter::in_mailbox(mailbox_id))
-            .sort([email::query::Comparator::received_at().descending()])
-            .limit(limit as usize)
-            .calculate_total(true);
-        match start {
-            PageStart::Position(p) => {
-                query.position(*p as i32);
-            }
-            PageStart::After(id) => {
-                query.anchor(id.clone()).anchor_offset(1);
-            }
-        }
-        query.arguments().collapse_threads(true);
-        let ids_ref = query.result_reference();
-
-        let get = req.get_email();
-        get.account_id(account)
-            .ids_ref(ids_ref)
-            .properties(LIST_PROPERTIES);
-        let thread_ref = get.result_reference(email::Property::ThreadId);
-        let get_thread = req.get_thread();
-        get_thread
-            .account_id(account)
-            .ids_ref(thread_ref)
-            .properties([thread::Property::Id, thread::Property::EmailIds]);
-        // Every email of those threads (not just the newest per thread), so
-        // thread-level actions in the app see the whole conversation.
-        let members_ref = get_thread.result_reference(thread::Property::EmailIds);
-        req.get_email()
-            .account_id(account)
-            .ids_ref(members_ref)
-            .properties(LIST_PROPERTIES);
-
-        let mut r = expect_responses(send(req).await?, 4)?;
-        let mut members = r
-            .pop()
-            .unwrap()
-            .unwrap_get_email()
-            .map_err(JmapError::from_client)?;
-        let mut threads = r
-            .pop()
-            .unwrap()
-            .unwrap_get_thread()
-            .map_err(JmapError::from_client)?;
-        let mut emails = r
-            .pop()
-            .unwrap()
-            .unwrap_get_email()
-            .map_err(JmapError::from_client)?;
-        let mut query = r
-            .pop()
-            .unwrap()
-            .unwrap_query_email()
-            .map_err(JmapError::from_client)?;
-
-        let thread_state = threads.take_state();
-        let threads: Vec<Thread> = threads.take_list().iter().map(convert_thread).collect();
-        let sizes: std::collections::HashMap<&str, u32> = threads
-            .iter()
-            .map(|t| (t.id.as_str(), t.email_ids.len() as u32))
-            .collect();
-        let email_state = emails.take_state();
-        let mut by_id: std::collections::HashMap<String, jmap_client::email::Email> = emails
-            .take_list()
-            .into_iter()
-            .filter_map(|e| Some((e.id()?.to_owned(), e)))
-            .collect();
-        // Email/get doesn't preserve order; follow the query's.
-        let list = query
-            .take_ids()
-            .into_iter()
-            .filter_map(|id| by_id.remove(&id))
-            .map(|e| {
-                let size = sizes
-                    .get(e.thread_id().unwrap_or_default())
-                    .copied()
-                    .unwrap_or(1);
-                convert_summary(&e, size)
-            })
-            .collect();
-        let thread_emails = members
-            .take_list()
-            .iter()
-            .map(|e| {
-                let size = sizes
-                    .get(e.thread_id().unwrap_or_default())
-                    .copied()
-                    .unwrap_or(1);
-                convert_summary(e, size)
-            })
-            .collect();
-        Ok(QueryPage {
-            email_state,
-            thread_state,
-            position: query.position().max(0) as u32,
-            total: query.total().map(|t| t as u32),
-            emails: list,
-            thread_emails,
-            threads,
-        })
+    async fn search(
+        &self,
+        query: &SearchQuery,
+        mailbox: Option<&str>,
+        position: u32,
+        limit: u32,
+    ) -> Result<QueryPage, JmapError> {
+        self.query_filtered(
+            search_filter(query, mailbox),
+            &PageStart::Position(position),
+            limit,
+        )
+        .await
     }
 
     async fn threads(&self, ids: &[String]) -> Result<Snapshot<Thread>, JmapError> {
@@ -535,6 +494,122 @@ fn role_from_str(role: &str) -> jmap_client::mailbox::Role {
 }
 
 impl JmapClient {
+    /// One thread-collapsed page for any Email filter: rows, every email of
+    /// their threads, and the threads, in a single request.
+    async fn query_filtered(
+        &self,
+        filter: EmailFilter,
+        start: &PageStart,
+        limit: u32,
+    ) -> Result<QueryPage, JmapError> {
+        let account = self.mail_account_id.as_str();
+        let mut req = self.inner.build();
+
+        let query = req.query_email();
+        query
+            .account_id(account)
+            .filter(filter)
+            .sort([email::query::Comparator::received_at().descending()])
+            .limit(limit as usize)
+            .calculate_total(true);
+        match start {
+            PageStart::Position(p) => {
+                query.position(*p as i32);
+            }
+            PageStart::After(id) => {
+                query.anchor(id.clone()).anchor_offset(1);
+            }
+        }
+        query.arguments().collapse_threads(true);
+        let ids_ref = query.result_reference();
+
+        let get = req.get_email();
+        get.account_id(account)
+            .ids_ref(ids_ref)
+            .properties(LIST_PROPERTIES);
+        let thread_ref = get.result_reference(email::Property::ThreadId);
+        let get_thread = req.get_thread();
+        get_thread
+            .account_id(account)
+            .ids_ref(thread_ref)
+            .properties([thread::Property::Id, thread::Property::EmailIds]);
+        // Every email of those threads (not just the newest per thread), so
+        // thread-level actions in the app see the whole conversation.
+        let members_ref = get_thread.result_reference(thread::Property::EmailIds);
+        req.get_email()
+            .account_id(account)
+            .ids_ref(members_ref)
+            .properties(LIST_PROPERTIES);
+
+        let mut r = expect_responses(send(req).await?, 4)?;
+        let mut members = r
+            .pop()
+            .unwrap()
+            .unwrap_get_email()
+            .map_err(JmapError::from_client)?;
+        let mut threads = r
+            .pop()
+            .unwrap()
+            .unwrap_get_thread()
+            .map_err(JmapError::from_client)?;
+        let mut emails = r
+            .pop()
+            .unwrap()
+            .unwrap_get_email()
+            .map_err(JmapError::from_client)?;
+        let mut query = r
+            .pop()
+            .unwrap()
+            .unwrap_query_email()
+            .map_err(JmapError::from_client)?;
+
+        let thread_state = threads.take_state();
+        let threads: Vec<Thread> = threads.take_list().iter().map(convert_thread).collect();
+        let sizes: std::collections::HashMap<&str, u32> = threads
+            .iter()
+            .map(|t| (t.id.as_str(), t.email_ids.len() as u32))
+            .collect();
+        let email_state = emails.take_state();
+        let mut by_id: std::collections::HashMap<String, jmap_client::email::Email> = emails
+            .take_list()
+            .into_iter()
+            .filter_map(|e| Some((e.id()?.to_owned(), e)))
+            .collect();
+        // Email/get doesn't preserve order; follow the query's.
+        let list = query
+            .take_ids()
+            .into_iter()
+            .filter_map(|id| by_id.remove(&id))
+            .map(|e| {
+                let size = sizes
+                    .get(e.thread_id().unwrap_or_default())
+                    .copied()
+                    .unwrap_or(1);
+                convert_summary(&e, size)
+            })
+            .collect();
+        let thread_emails = members
+            .take_list()
+            .iter()
+            .map(|e| {
+                let size = sizes
+                    .get(e.thread_id().unwrap_or_default())
+                    .copied()
+                    .unwrap_or(1);
+                convert_summary(e, size)
+            })
+            .collect();
+        Ok(QueryPage {
+            email_state,
+            thread_state,
+            position: query.position().max(0) as u32,
+            total: query.total().map(|t| t as u32),
+            emails: list,
+            thread_emails,
+            threads,
+        })
+    }
+
     /// The mailbox id for a move target; a missing role mailbox is created.
     pub(crate) async fn resolve_target(&self, target: &MailboxTarget) -> Result<String, JmapError> {
         let (role, name) = match target {

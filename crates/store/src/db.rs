@@ -139,6 +139,46 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (account, draft_id, id)
     );
     "#,
+    // v5: offline full-text search (milestone 7). rowid = email.rowid; kept in
+    // sync by triggers; `body` is filled when a message body is cached.
+    r#"
+    CREATE VIRTUAL TABLE email_fts USING fts5(
+        subject, sender, recipients, preview, body,
+        tokenize = 'unicode61 remove_diacritics 2'
+    );
+    CREATE TRIGGER email_fts_insert AFTER INSERT ON email BEGIN
+        INSERT INTO email_fts (rowid, subject, sender, recipients, preview, body)
+        VALUES (
+            new.rowid, new.subject,
+            (SELECT group_concat(coalesce(json_extract(value, '$.name'), '') || ' ' || json_extract(value, '$.email'), ' ')
+               FROM json_each(new.sender)),
+            (SELECT group_concat(coalesce(json_extract(value, '$.name'), '') || ' ' || json_extract(value, '$.email'), ' ')
+               FROM json_each(new.recipients)),
+            new.preview, ''
+        );
+    END;
+    CREATE TRIGGER email_fts_update AFTER UPDATE OF subject, sender, recipients, preview ON email BEGIN
+        UPDATE email_fts SET
+            subject = new.subject,
+            sender = (SELECT group_concat(coalesce(json_extract(value, '$.name'), '') || ' ' || json_extract(value, '$.email'), ' ')
+                        FROM json_each(new.sender)),
+            recipients = (SELECT group_concat(coalesce(json_extract(value, '$.name'), '') || ' ' || json_extract(value, '$.email'), ' ')
+                            FROM json_each(new.recipients)),
+            preview = new.preview
+        WHERE rowid = new.rowid;
+    END;
+    CREATE TRIGGER email_fts_delete AFTER DELETE ON email BEGIN
+        DELETE FROM email_fts WHERE rowid = old.rowid;
+    END;
+    INSERT INTO email_fts (rowid, subject, sender, recipients, preview, body)
+    SELECT rowid, subject,
+        (SELECT group_concat(coalesce(json_extract(value, '$.name'), '') || ' ' || json_extract(value, '$.email'), ' ')
+           FROM json_each(sender)),
+        (SELECT group_concat(coalesce(json_extract(value, '$.name'), '') || ' ' || json_extract(value, '$.email'), ' ')
+           FROM json_each(recipients)),
+        preview, ''
+    FROM email;
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -794,6 +834,8 @@ fn upsert_mailboxes(
 }
 
 mod drafts;
+mod search;
+pub use search::fts_match;
 mod queue;
 
 #[cfg(test)]

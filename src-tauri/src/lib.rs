@@ -7,6 +7,7 @@ mod compose;
 mod error;
 mod mail;
 mod remote;
+mod search;
 
 use std::sync::{Arc, Mutex};
 
@@ -103,6 +104,18 @@ async fn get_thread(
     thread_id: String,
 ) -> CmdResult<Vec<EmailView>> {
     mail::load_thread(&svc, &thread_id).await
+}
+
+/// Search mail: server when online (cached for later), local index offline.
+#[tauri::command]
+async fn search_mail(
+    svc: State<'_, AccountService>,
+    query: String,
+    mailbox_id: Option<String>,
+    position: u32,
+    limit: u32,
+) -> CmdResult<search::SearchResult> {
+    search::search(&svc, &query, mailbox_id, position, limit.clamp(1, 200)).await
 }
 
 /// Allow remote images for one message, or (with `sender`) for everything from that sender.
@@ -349,6 +362,7 @@ pub fn run() {
             allow_remote_content,
             email_action,
             pending_actions,
+            search_mail,
             save_attachment,
             list_identities,
             new_draft,

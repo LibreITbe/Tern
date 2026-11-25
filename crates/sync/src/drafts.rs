@@ -214,3 +214,25 @@ fn cid_domain(draft_id: &str) -> String {
 fn wrap_html(body: &str) -> String {
     format!("<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body>{body}</body></html>")
 }
+
+impl<S: MailServer + 'static> SyncEngine<S> {
+    /// Search on the server; the results (and their threads) are cached, so
+    /// they're findable offline afterwards. Returns (rows, total).
+    pub async fn search_server(
+        &self,
+        query: &tern_core::SearchQuery,
+        mailbox: Option<&str>,
+        position: u32,
+        limit: u32,
+    ) -> Result<(Vec<tern_core::EmailSummary>, Option<u32>), SyncError> {
+        let page = self.server.search(query, mailbox, position, limit).await?;
+        let (account, rows, total) = (self.account.clone(), page.emails.clone(), page.total);
+        with_db(&self.db, move |s| {
+            s.apply_email_changes(&account, &page.thread_emails, &[], None)?;
+            s.apply_email_changes(&account, &page.emails, &[], None)?;
+            s.apply_thread_changes(&account, &page.threads, &[], None)
+        })
+        .await?;
+        Ok((rows, total))
+    }
+}

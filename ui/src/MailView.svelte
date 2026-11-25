@@ -22,6 +22,7 @@
   import {
     editServerDraft,
     listDrafts,
+    searchMail,
     newDraft,
     type ComposeContext,
     type ComposeKind,
@@ -44,6 +45,9 @@
   let error = $state<string | null>(null);
   let status = $state<ConnStatus>({ state: "connecting" });
   let pending = $state(0);
+  // Active search (null = browsing the folder).
+  let search = $state<{ query: string; scope: "folder" | "all"; offline: boolean } | null>(null);
+  let searchText = $state("");
   let compose = $state<{ draft: Draft; context: ComposeContext | null; kind: ComposeKind | null } | null>(null);
   let localDrafts = $state<Draft[]>([]);
   const unsynced = $derived(localDrafts.filter((d) => !d.serverEmailId));
@@ -96,6 +100,8 @@
 
   async function selectMailbox(m: Mailbox) {
     mailboxId = m.id;
+    search = null;
+    searchText = "";
     items = [];
     total = null;
     threadId = null;
@@ -109,7 +115,14 @@
     listLoading = true;
     error = null;
     try {
-      const page = await listThreads(mailboxId, position, limit);
+      let page: { items: EmailSummary[]; total: number | null };
+      if (search) {
+        const r = await searchMail(search.query, search.scope === "folder" ? mailboxId : null, position, limit);
+        if (token === listToken && search) search.offline = r.offline;
+        page = r;
+      } else {
+        page = await listThreads(mailboxId, position, limit);
+      }
       if (token !== listToken) return;
       // Guard against duplicates if the list shifted between pages.
       const seen = new Set(items.map((i) => i.id));
@@ -124,13 +137,39 @@
     }
   }
 
+  /** The mailbox actions on a row apply to: the folder, or (searching all mail) the row's own. */
+  function actionMailbox(row: EmailSummary | undefined): string | null {
+    if (search?.scope === "all" && row) return row.mailboxIds.includes(mailboxId ?? "") ? mailboxId : (row.mailboxIds[0] ?? null);
+    return mailboxId;
+  }
+
+  function runSearch(scope: "folder" | "all" = search?.scope ?? "folder") {
+    const query = searchText.trim();
+    if (!query) return clearSearch();
+    search = { query, scope, offline: false };
+    items = [];
+    total = null;
+    threadId = null;
+    thread = null;
+    void loadPage(0);
+  }
+
+  function clearSearch() {
+    search = null;
+    searchText = "";
+    items = [];
+    total = null;
+    void loadPage(0);
+  }
+
   async function selectThread(e: EmailSummary) {
     threadId = e.threadId;
     thread = null;
     threadError = null;
-    if (!e.seen && mailboxId) {
+    const mb = actionMailbox(e);
+    if (!e.seen && mb) {
       // Opening marks the conversation read (queued; works offline).
-      run({ type: "markRead", threadIds: [e.threadId], mailboxId, seen: true });
+      run({ type: "markRead", threadIds: [e.threadId], mailboxId: mb, seen: true });
     }
     await loadThread(e.threadId, true);
   }
@@ -154,8 +193,9 @@
       }
       return;
     }
-    if (!threadId || !mailboxId) return;
-    const base = { threadIds: [threadId], mailboxId };
+    const actionBox = actionMailbox(items.find((x) => x.threadId === threadId));
+    if (!threadId || !actionBox) return;
+    const base = { threadIds: [threadId], mailboxId: actionBox };
     const leaves = a.kind === "archive" || a.kind === "delete" || a.kind === "move";
     let next: EmailSummary | null = null;
     if (leaves) {
@@ -243,8 +283,46 @@
   </aside>
 
   <section class="list-pane" aria-label={current ? `${current.name} messages` : "Messages"}>
+    <form
+      class="search"
+      role="search"
+      onsubmit={(e) => {
+        e.preventDefault();
+        runSearch();
+      }}
+    >
+      <input
+        type="search"
+        bind:value={searchText}
+        placeholder="Search mail"
+        title={'Words or "phrases", plus from: to: subject: has:attachment is:unread is:read is:flagged before:YYYY-MM-DD after:YYYY-MM-DD'}
+        aria-label="Search mail"
+        onkeydown={(e) => e.key === "Escape" && clearSearch()}
+      />
+      {#if search}
+        <button type="button" class="secondary small" onclick={clearSearch} aria-label="Clear search">✕</button>
+      {/if}
+    </form>
     <header class="pane-title">
-      <h1>{current?.name ?? ""}</h1>
+      {#if search}
+        <h1>Results</h1>
+        <div class="scope" role="group" aria-label="Search in">
+          <button
+            class="small"
+            class:secondary={search.scope !== "folder"}
+            aria-pressed={search.scope === "folder"}
+            onclick={() => runSearch("folder")}>{current?.name ?? "Folder"}</button
+          >
+          <button
+            class="small"
+            class:secondary={search.scope !== "all"}
+            aria-pressed={search.scope === "all"}
+            onclick={() => runSearch("all")}>All mail</button
+          >
+        </div>
+      {:else}
+        <h1>{current?.name ?? ""}</h1>
+      {/if}
       <button
         class="secondary small"
         onclick={() => {
@@ -263,6 +341,9 @@
       </p>
     {:else if status.state === "connecting"}
       <p class="status pad" role="status">Connecting…</p>
+    {/if}
+    {#if search?.offline}
+      <p class="status pad" role="status">Searching mail saved on this device only.</p>
     {/if}
     {#if error}<p class="error pad" role="alert">{error}</p>{/if}
     {#if toast}
@@ -415,6 +496,27 @@
   }
   .pad {
     padding: 0.5rem 0.9rem;
+  }
+  .search {
+    display: flex;
+    gap: 0.4rem;
+    padding: 0.6rem 0.9rem 0;
+  }
+  .search input {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    font-size: 0.9em;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--fg);
+  }
+  .scope {
+    display: flex;
+    gap: 0.3rem;
+    margin-right: 0.4rem;
   }
   .status {
     margin: 0;

@@ -1,0 +1,182 @@
+//! Offline search over the cache: FTS5 for text, SQL for the structured
+//! filters, one row per conversation (the newest matching email).
+
+use rusqlite::{ToSql, params};
+use tern_core::{EmailSummary, SearchQuery};
+
+use super::{Result, Store, from_json};
+
+/// FTS5 string literal: double quotes doubled.
+fn quote(term: &str) -> String {
+    format!("\"{}\"", term.replace('"', "\"\""))
+}
+
+/// The MATCH expression for the text parts of a query, or None if it has none.
+/// Every term must match; the last word of each term matches as a prefix.
+pub fn fts_match(q: &SearchQuery) -> Option<String> {
+    let mut parts = Vec::new();
+    let mut add = |column: Option<&str>, term: &str| {
+        let term = term.trim();
+        if term.is_empty() {
+            return;
+        }
+        let phrase = format!("{}*", quote(term));
+        parts.push(match column {
+            Some(c) => format!("{c} : {phrase}"),
+            None => phrase,
+        });
+    };
+    q.text.iter().for_each(|t| add(None, t));
+    q.from.iter().for_each(|t| add(Some("sender"), t));
+    q.to.iter().for_each(|t| add(Some("recipients"), t));
+    q.subject.iter().for_each(|t| add(Some("subject"), t));
+    (!parts.is_empty()).then(|| parts.join(" AND "))
+}
+
+impl Store {
+    /// Full text of a cached body, for searching message contents offline.
+    pub fn set_body_text(&self, account: &str, email_id: &str, text: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE email_fts SET body = ?3
+             WHERE rowid = (SELECT rowid FROM email WHERE account = ?1 AND id = ?2)",
+            params![account, email_id, text],
+        )?;
+        Ok(())
+    }
+
+    /// Search the cache. Returns (page, total matching conversations).
+    pub fn search(
+        &self,
+        account: &str,
+        q: &SearchQuery,
+        mailbox: Option<&str>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<EmailSummary>, u32)> {
+        let mut conditions = vec!["e.account = ?1".to_owned()];
+        let mut args: Vec<Box<dyn ToSql>> = vec![Box::new(account.to_owned())];
+        let arg = |v: Box<dyn ToSql>, args: &mut Vec<Box<dyn ToSql>>| {
+            args.push(v);
+            format!("?{}", args.len())
+        };
+        let from = match fts_match(q) {
+            Some(m) => {
+                let p = arg(Box::new(m), &mut args);
+                conditions.push(format!("email_fts MATCH {p}"));
+                "email_fts JOIN email e ON e.rowid = email_fts.rowid"
+            }
+            None => "email e",
+        };
+        if let Some(seen) = q.seen {
+            conditions.push(format!("e.seen = {}", seen as i32));
+        }
+        if q.flagged {
+            conditions.push("e.flagged = 1".into());
+        }
+        if q.has_attachment {
+            conditions.push("e.has_attachment = 1".into());
+        }
+        if let Some(before) = q.before {
+            let p = arg(Box::new(before), &mut args);
+            conditions.push(format!("e.received_at < {p}"));
+        }
+        if let Some(after) = q.after {
+            let p = arg(Box::new(after), &mut args);
+            conditions.push(format!("e.received_at >= {p}"));
+        }
+        if let Some(mb) = mailbox {
+            let p = arg(Box::new(mb.to_owned()), &mut args);
+            conditions.push(format!(
+                "EXISTS (SELECT 1 FROM email_mailbox m
+                         WHERE m.account = e.account AND m.email_id = e.id AND m.mailbox_id = {p})"
+            ));
+        }
+        let hits = format!(
+            "WITH hits AS (
+                SELECT e.id, e.thread_id, e.received_at,
+                       ROW_NUMBER() OVER (PARTITION BY e.thread_id
+                                          ORDER BY e.received_at DESC, e.id DESC) AS rn
+                FROM {from} WHERE {}
+             )",
+            conditions.join(" AND ")
+        );
+
+        let total: u32 = self.conn.query_row(
+            &format!("{hits} SELECT COUNT(*) FROM hits WHERE rn = 1"),
+            rusqlite::params_from_iter(args.iter().map(|a| a.as_ref())),
+            |r| r.get(0),
+        )?;
+
+        let lim = arg(Box::new(limit), &mut args);
+        let off = arg(Box::new(offset), &mut args);
+        let sql = format!(
+            "{hits}
+             SELECT e.id, e.thread_id, e.received_at, e.subject, e.preview, e.sender,
+                    e.recipients, e.seen, e.flagged, e.answered, e.has_attachment,
+                    COALESCE(t.size, 1),
+                    (SELECT json_group_array(mailbox_id) FROM email_mailbox m
+                      WHERE m.account = e.account AND m.email_id = e.id)
+             FROM hits h
+             JOIN email e ON e.account = ?1 AND e.id = h.id
+             LEFT JOIN thread t ON t.account = ?1 AND t.id = h.thread_id
+             WHERE h.rn = 1
+             ORDER BY h.received_at DESC, h.id DESC
+             LIMIT {lim} OFFSET {off}"
+        );
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(
+            rusqlite::params_from_iter(args.iter().map(|a| a.as_ref())),
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, bool>(7)?,
+                    r.get::<_, bool>(8)?,
+                    r.get::<_, bool>(9)?,
+                    r.get::<_, bool>(10)?,
+                    r.get::<_, u32>(11)?,
+                    r.get::<_, String>(12)?,
+                ))
+            },
+        )?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (
+                id,
+                thread_id,
+                received_at,
+                subject,
+                preview,
+                from,
+                to,
+                seen,
+                flagged,
+                answered,
+                has_attachment,
+                size,
+                boxes,
+            ) = row?;
+            out.push(EmailSummary {
+                id,
+                thread_id,
+                mailbox_ids: from_json(&boxes)?,
+                from: from_json(&from)?,
+                to: from_json(&to)?,
+                subject,
+                preview,
+                received_at,
+                seen,
+                flagged,
+                answered,
+                has_attachment,
+                thread_size: size,
+            });
+        }
+        Ok((out, total))
+    }
+}
