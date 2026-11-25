@@ -37,11 +37,14 @@ fn is_auth(e: &SyncError) -> bool {
 }
 
 /// Runs until the credentials are rejected (or the task is aborted).
-/// `connect` is called for every (re)connection.
+/// `connect` is called for every (re)connection. Notifying `wake` asks for a
+/// sync now (e.g. after a local action was queued); while offline it cuts the
+/// backoff short so a reconnect is attempted right away.
 pub async fn run_session<C, Fut>(
     connect: C,
     db: Db,
     account: String,
+    wake: Arc<tokio::sync::Notify>,
     mut on_event: impl FnMut(SessionEvent) + Send,
 ) where
     C: Fn() -> Fut + Send,
@@ -54,7 +57,7 @@ pub async fn run_session<C, Fut>(
                 let client = Arc::new(client);
                 let engine = Arc::new(SyncEngine::new(client.clone(), db.clone(), account.clone()));
                 on_event(SessionEvent::Connected(engine.clone()));
-                connected(&client, &engine, &mut on_event, &mut backoff).await
+                connected(&client, &engine, &wake, &mut on_event, &mut backoff).await
             }
             Err(e) => SyncError::Jmap(e),
         };
@@ -68,7 +71,10 @@ pub async fn run_session<C, Fut>(
             message: error.to_string(),
             retry_in: backoff,
         });
-        tokio::time::sleep(backoff).await;
+        tokio::select! {
+            _ = tokio::time::sleep(backoff) => {}
+            _ = wake.notified() => {}
+        }
         backoff = (backoff * 2).min(BACKOFF_MAX);
     }
 }
@@ -77,6 +83,7 @@ pub async fn run_session<C, Fut>(
 async fn connected(
     client: &JmapClient,
     engine: &SyncEngine<JmapClient>,
+    wake: &tokio::sync::Notify,
     on_event: &mut (impl FnMut(SessionEvent) + Send),
     backoff: &mut Duration,
 ) -> SyncError {
@@ -110,6 +117,11 @@ async fn connected(
                 None => return SyncError::Jmap(JmapError::Network("push connection closed".into())),
             },
             _ = periodic.tick() => {
+                if let Err(e) = sync().await {
+                    return e;
+                }
+            }
+            _ = wake.notified() => {
                 if let Err(e) = sync().await {
                     return e;
                 }

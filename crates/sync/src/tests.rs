@@ -3,8 +3,8 @@
 use std::collections::VecDeque;
 use std::sync::Mutex as StdMutex;
 
-use tern_core::{Address, EmailSummary, FullEmail, Mailbox, Thread};
-use tern_jmap::{Changes, QueryPage, Snapshot};
+use tern_core::{Address, EmailOp, EmailSummary, FullEmail, Mailbox, Thread};
+use tern_jmap::{Changes, OpOutcome, PageStart, QueryPage, Snapshot};
 
 use super::*;
 
@@ -20,6 +20,7 @@ struct Fake {
     thread_changes: StdMutex<VecDeque<Result<Changes<Thread>, JmapError>>>,
     queries: StdMutex<VecDeque<Result<QueryPage, JmapError>>>,
     threads: StdMutex<VecDeque<Result<Snapshot<Thread>, JmapError>>>,
+    ops: StdMutex<VecDeque<Result<OpOutcome, JmapError>>>,
 }
 
 fn next<T>(q: &StdMutex<VecDeque<Result<T, JmapError>>>, what: &str) -> Result<T, JmapError> {
@@ -62,10 +63,14 @@ impl MailServer for Fake {
     async fn query_mailbox(
         &self,
         mailbox_id: &str,
-        position: u32,
+        start: &PageStart,
         limit: u32,
     ) -> Result<QueryPage, JmapError> {
-        self.log(format!("Email/query {mailbox_id} {position} {limit}"));
+        let start = match start {
+            PageStart::Position(p) => p.to_string(),
+            PageStart::After(id) => format!("after:{id}"),
+        };
+        self.log(format!("Email/query {mailbox_id} {start} {limit}"));
         next(&self.queries, "Email/query")
     }
     async fn threads(&self, ids: &[String]) -> Result<Snapshot<Thread>, JmapError> {
@@ -77,6 +82,10 @@ impl MailServer for Fake {
     }
     async fn download(&self, _blob_id: &str) -> Result<Vec<u8>, JmapError> {
         unimplemented!()
+    }
+    async fn apply_op(&self, op: &EmailOp) -> Result<OpOutcome, JmapError> {
+        self.log(format!("Email/set {}", op.describe()));
+        next(&self.ops, "Email/set")
     }
 }
 
@@ -129,6 +138,7 @@ fn page(emails: Vec<EmailSummary>, threads: Vec<Thread>) -> QueryPage {
         position: 0,
         total: None,
         emails,
+        thread_emails: vec![],
         threads,
     }
 }
@@ -186,7 +196,8 @@ async fn initial(fake: &Fake, engine: &SyncEngine<Fake>) {
         SyncReport {
             mailboxes: true,
             emails: true,
-            threads: false
+            threads: false,
+            rejected: vec![],
         }
     );
 }
@@ -248,7 +259,8 @@ async fn incremental_sync_applies_changes_and_follows_has_more() {
         SyncReport {
             mailboxes: false,
             emails: true,
-            threads: true
+            threads: true,
+            rejected: vec![],
         }
     );
     let calls = fake.calls();
@@ -427,9 +439,251 @@ async fn ensure_page_fetches_only_past_the_cache() {
         vec![],
     )));
     assert!(engine.ensure_page("inbox", 0, 50).await.unwrap());
-    assert_eq!(fake.calls().last().unwrap(), "Email/query inbox 1 50");
+    assert_eq!(
+        fake.calls().last().unwrap(),
+        "Email/query inbox after:e1 50",
+        "continues right after the last fetched row"
+    );
     assert_eq!(list(&db, "inbox"), ["e1", "e2", "e3"]);
 
     // Everything the server has is cached now.
     assert!(!engine.ensure_page("inbox", 0, 100).await.unwrap());
+}
+
+#[tokio::test]
+async fn paging_ignores_extra_cached_threads_and_survives_a_lost_anchor() {
+    let (fake, db, engine) = setup();
+    fake.mailboxes.lock().unwrap().push_back(Ok(Snapshot {
+        state: "m0".into(),
+        list: vec![mailbox("inbox", 5)],
+    }));
+    fake.queries
+        .lock()
+        .unwrap()
+        .push_back(Ok(page(vec![email("e1", "t1", 50, "inbox")], vec![])));
+    fake.thread_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("t0", false, vec![], &[])));
+    engine.sync_all().await.unwrap();
+
+    // An old email of this mailbox arrives via another route (e.g. a thread member):
+    // the cache now has 2 threads, but only 1 list row was fetched from the server.
+    db.lock()
+        .unwrap()
+        .apply_email_changes(ACC, &[email("old", "t9", 1, "inbox")], &[], None)
+        .unwrap();
+
+    // The anchor email was deleted meanwhile: fall back to the position.
+    fake.queries.lock().unwrap().extend([
+        Err(JmapError::AnchorNotFound),
+        Ok(page(vec![email("e2", "t2", 40, "inbox")], vec![])),
+    ]);
+    assert!(engine.ensure_page("inbox", 0, 2).await.unwrap());
+    let calls = fake.calls();
+    assert_eq!(
+        &calls[calls.len() - 2..],
+        ["Email/query inbox after:e1 2", "Email/query inbox 1 2"],
+        "position = rows fetched (1), not threads cached (2)"
+    );
+    assert_eq!(
+        db.lock().unwrap().page_cursor(ACC, "inbox").unwrap(),
+        Some(("e2".into(), 2))
+    );
+}
+
+#[tokio::test]
+async fn list_pages_cache_every_email_of_their_threads() {
+    let (fake, db, engine) = setup();
+    fake.mailboxes.lock().unwrap().push_back(Ok(Snapshot {
+        state: "m0".into(),
+        list: vec![mailbox("inbox", 1)],
+    }));
+    let mut p = page(
+        vec![email("e2", "t1", 20, "inbox")],
+        vec![thread("t1", &["e1", "e2"])],
+    );
+    p.thread_emails = vec![
+        email("e1", "t1", 10, "inbox"),
+        email("e2", "t1", 20, "inbox"),
+    ];
+    fake.queries.lock().unwrap().push_back(Ok(p));
+    fake.thread_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("t0", false, vec![], &[])));
+    engine.sync_all().await.unwrap();
+
+    let all = db
+        .lock()
+        .unwrap()
+        .emails_for_threads(ACC, &["t1".into()], Some("inbox"))
+        .unwrap();
+    assert_eq!(
+        all.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+        ["e2", "e1"],
+        "thread actions will see the older email too"
+    );
+    assert_eq!(
+        list(&db, "inbox"),
+        ["e2"],
+        "the list still shows one row per thread"
+    );
+}
+
+// --- operation queue ------------------------------------------------------------
+
+fn seen_op(ids: &[&str]) -> EmailOp {
+    EmailOp::SetKeyword {
+        email_ids: ids.iter().map(|i| i.to_string()).collect(),
+        keyword: "$seen".into(),
+        value: true,
+    }
+}
+
+/// Script the pull half of a sync where nothing changed on the server.
+fn quiet_pull(fake: &Fake) {
+    fake.mailbox_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("m0", false, vec![], &[])));
+    fake.email_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("e0", false, vec![], &[])));
+    fake.thread_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("t0", false, vec![], &[])));
+}
+
+fn enqueue(db: &Db, op: EmailOp) {
+    db.lock().unwrap().enqueue(ACC, &op).unwrap();
+}
+
+fn pending(db: &Db) -> u32 {
+    db.lock().unwrap().pending_count(ACC).unwrap()
+}
+
+fn is_seen(db: &Db, mailbox: &str) -> bool {
+    db.lock().unwrap().thread_page(ACC, mailbox, 0, 1).unwrap()[0].seen
+}
+
+#[tokio::test]
+async fn queued_actions_are_sent_before_pulling() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+    enqueue(&db, seen_op(&["e1"]));
+    assert!(is_seen(&db, "inbox"), "applied locally at once");
+
+    fake.ops.lock().unwrap().push_back(Ok(OpOutcome::default()));
+    quiet_pull(&fake);
+    let report = engine.sync_all().await.unwrap();
+    assert!(report.rejected.is_empty());
+    assert_eq!(pending(&db), 0);
+    assert!(is_seen(&db, "inbox"));
+
+    let calls = fake.calls();
+    let set = calls
+        .iter()
+        .position(|c| c.starts_with("Email/set"))
+        .unwrap();
+    let pull = calls
+        .iter()
+        .position(|c| c == "Mailbox/changes m0")
+        .unwrap();
+    assert!(set < pull, "push local changes first: {calls:?}");
+}
+
+#[tokio::test]
+async fn offline_keeps_actions_queued_and_in_order() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+    enqueue(&db, seen_op(&["e1"]));
+    enqueue(
+        &db,
+        EmailOp::Destroy {
+            email_ids: vec!["e2".into()],
+        },
+    );
+
+    fake.ops
+        .lock()
+        .unwrap()
+        .push_back(Err(JmapError::Network("down".into())));
+    assert!(matches!(
+        engine.sync_all().await,
+        Err(SyncError::Jmap(JmapError::Network(_)))
+    ));
+    let ops = db.lock().unwrap().pending_ops(ACC).unwrap();
+    assert_eq!(ops.len(), 2, "nothing dropped");
+    assert_eq!(ops[0].attempts, 1);
+    assert!(is_seen(&db, "inbox"), "optimistic state kept while offline");
+
+    // Back online: both go out, in order.
+    fake.ops
+        .lock()
+        .unwrap()
+        .extend([Ok(OpOutcome::default()), Ok(OpOutcome::default())]);
+    quiet_pull(&fake);
+    engine.sync_all().await.unwrap();
+    assert_eq!(pending(&db), 0);
+    let sets: Vec<String> = fake
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("Email/set"))
+        .collect();
+    assert_eq!(
+        sets,
+        [
+            "Email/set mark message as read",
+            "Email/set mark message as read",
+            "Email/set delete message permanently"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn refused_actions_are_rolled_back_and_reported() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+    enqueue(&db, seen_op(&["e1"]));
+    enqueue(
+        &db,
+        EmailOp::Destroy {
+            email_ids: vec!["e2".into()],
+        },
+    );
+
+    fake.ops.lock().unwrap().extend([
+        Ok(OpOutcome {
+            rejected: vec![("e1".into(), "forbidden".into())],
+        }),
+        Err(JmapError::Rejected("account is read-only".into())),
+    ]);
+    // After a rollback the mailboxes (and their counters) are refetched in full.
+    fake.mailboxes.lock().unwrap().push_back(Ok(Snapshot {
+        state: "m1".into(),
+        list: vec![mailbox("inbox", 1), mailbox("archive", 1)],
+    }));
+    fake.email_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("e0", false, vec![], &[])));
+    fake.thread_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("t0", false, vec![], &[])));
+    let report = engine.sync_all().await.unwrap();
+    assert_eq!(
+        report.rejected,
+        [
+            "Couldn't mark message as read: forbidden",
+            "Couldn't delete message permanently: account is read-only"
+        ]
+    );
+    assert!(report.emails, "the UI must refresh after a rollback");
+    assert_eq!(pending(&db), 0);
+    assert!(!is_seen(&db, "inbox"), "e1 rolled back to unread");
+    assert_eq!(list(&db, "archive"), ["e2"], "e2 restored");
 }

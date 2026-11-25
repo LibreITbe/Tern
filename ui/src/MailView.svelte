@@ -2,10 +2,12 @@
   import { onDestroy } from "svelte";
   import {
     connectionStatus,
+    emailAction,
     getThread,
     listMailboxes,
     listThreads,
     onAppEvent,
+    pendingActions,
     toCommandError,
     type ConnStatus,
     type Account,
@@ -15,7 +17,7 @@
   } from "./api";
   import MailboxList from "./MailboxList.svelte";
   import MessageList from "./MessageList.svelte";
-  import Reader from "./Reader.svelte";
+  import Reader, { type ReaderAction } from "./Reader.svelte";
 
   let { account, onLogout }: { account: Account; onLogout: () => void } = $props();
 
@@ -29,8 +31,18 @@
   let threadId = $state<string | null>(null);
   let thread = $state<EmailView[] | null>(null);
   let threadLoading = $state(false);
+  let threadError = $state<string | null>(null);
   let error = $state<string | null>(null);
   let status = $state<ConnStatus>({ state: "connecting" });
+  let pending = $state(0);
+  let toast = $state<string | null>(null);
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function showToast(message: string) {
+    toast = message;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast = null), 8000);
+  }
 
   // Responses for a folder/thread the user already left are dropped.
   let listToken = 0;
@@ -83,7 +95,40 @@
   async function selectThread(e: EmailSummary) {
     threadId = e.threadId;
     thread = null;
+    threadError = null;
+    if (!e.seen && mailboxId) {
+      // Opening marks the conversation read (queued; works offline).
+      run({ type: "markRead", threadIds: [e.threadId], mailboxId, seen: true });
+    }
     await loadThread(e.threadId, true);
+  }
+
+  async function run(action: Parameters<typeof emailAction>[0]) {
+    try {
+      await emailAction(action);
+    } catch (err) {
+      showToast(toCommandError(err).message);
+    }
+  }
+
+  async function onReaderAction(a: ReaderAction) {
+    if (!threadId || !mailboxId) return;
+    const base = { threadIds: [threadId], mailboxId };
+    const leaves = a.kind === "archive" || a.kind === "delete" || a.kind === "move";
+    let next: EmailSummary | null = null;
+    if (leaves) {
+      // The conversation leaves this folder: open the next one in the list.
+      const i = items.findIndex((x) => x.threadId === threadId);
+      next = items[i + 1] ?? items[i - 1] ?? null;
+      threadId = null;
+      thread = null;
+    }
+    if (a.kind === "archive") await run({ type: "archive", ...base });
+    else if (a.kind === "delete") await run({ type: "delete", ...base });
+    else if (a.kind === "move") await run({ type: "move", ...base, toMailboxId: a.to });
+    else if (a.kind === "unread") await run({ type: "markRead", ...base, seen: false });
+    else if (a.kind === "flag") await run({ type: "flag", ...base, flagged: a.flagged });
+    if (next) await selectThread(next);
   }
 
   async function loadThread(id: string, showSpinner: boolean) {
@@ -91,9 +136,13 @@
     if (showSpinner) threadLoading = true;
     try {
       const emails = await getThread(id);
-      if (token === threadToken) thread = emails;
+      if (token === threadToken) {
+        thread = emails;
+        threadError = null;
+      }
     } catch (err) {
-      if (token === threadToken) error = toCommandError(err).message;
+      // Keep showing a loaded thread if only a background refresh failed.
+      if (token === threadToken && (showSpinner || !thread)) threadError = toCommandError(err).message;
     } finally {
       if (token === threadToken) threadLoading = false;
     }
@@ -106,13 +155,19 @@
     if (threadId && emailsChanged) await loadThread(threadId, false);
   }
 
+  const updatePending = () => pendingActions().then((n) => (pending = n)).catch(() => {});
+
   const unlisten = onAppEvent((e) => {
     if (e.type === "status") status = e.status;
     else if (e.type === "synced") refresh(e.emails || e.threads);
+    else if (e.type === "actionFailed") showToast(e.message);
+    if (e.type === "status" || e.type === "synced") updatePending();
   });
   onDestroy(() => {
     unlisten.then((f) => f());
+    clearTimeout(toastTimer);
   });
+  updatePending();
 
   connectionStatus().then((s) => (status = s));
   loadMailboxes();
@@ -143,11 +198,15 @@
     {#if status.state === "offline"}
       <p class="status pad" role="status" title={status.message}>
         Offline: showing saved mail. Reconnecting automatically…
+        {#if pending > 0}
+          {pending} {pending === 1 ? "change" : "changes"} waiting to sync.
+        {/if}
       </p>
     {:else if status.state === "connecting"}
       <p class="status pad" role="status">Connecting…</p>
     {/if}
     {#if error}<p class="error pad" role="alert">{error}</p>{/if}
+    {#if toast}<p class="error pad toast" role="alert">{toast}</p>{/if}
     <div class="scroll">
       <MessageList
         {items}
@@ -163,10 +222,18 @@
   <section class="reader-pane">
     {#if thread}
       {#key threadId}
-        <Reader emails={thread} onRemoteAllowed={() => threadId && loadThread(threadId, false)} />
+        <Reader
+          emails={thread}
+          {mailboxes}
+          mailbox={current}
+          onRemoteAllowed={() => threadId && loadThread(threadId, false)}
+          onAction={onReaderAction}
+        />
       {/key}
     {:else if threadLoading}
       <p class="placeholder">Loading…</p>
+    {:else if threadId && threadError}
+      <p class="placeholder">{threadError}</p>
     {:else}
       <p class="placeholder">Select a message to read it.</p>
     {/if}

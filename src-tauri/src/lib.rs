@@ -2,6 +2,7 @@
 //! commands and events. The UI never talks to the mail server directly.
 
 mod accounts;
+mod actions;
 mod error;
 mod mail;
 mod remote;
@@ -111,6 +112,19 @@ async fn allow_remote_content(
     mail::allow_remote(&svc, &email_id, sender.as_deref()).await
 }
 
+/// Mark read/unread, flag, move, archive or delete threads. Applied to the
+/// cache at once and queued for the server (works offline).
+#[tauri::command]
+async fn email_action(svc: State<'_, AccountService>, action: actions::Action) -> CmdResult<()> {
+    actions::perform(&svc, action).await
+}
+
+/// Number of actions not yet confirmed by the server.
+#[tauri::command]
+async fn pending_actions(svc: State<'_, AccountService>) -> CmdResult<u32> {
+    svc.pending_count().await
+}
+
 /// Ask where to save, then download the blob there. Returns the saved path,
 /// or `None` if the user cancelled. The UI gets no file-system access itself.
 #[tauri::command]
@@ -215,6 +229,8 @@ pub fn run() {
             list_threads,
             get_thread,
             allow_remote_content,
+            email_action,
+            pending_actions,
             save_attachment
         ])
         .run(tauri::generate_context!())

@@ -1,3 +1,12 @@
+<script lang="ts" module>
+  export type ReaderAction =
+    | { kind: "archive" }
+    | { kind: "delete" }
+    | { kind: "unread" }
+    | { kind: "flag"; flagged: boolean }
+    | { kind: "move"; to: string };
+</script>
+
 <script lang="ts">
   import {
     allowRemoteContent,
@@ -5,10 +14,38 @@
     toCommandError,
     type Attachment,
     type EmailView,
+    type Mailbox,
   } from "./api";
+  import { flattenMailboxes } from "./mailboxTree";
+
+
   import { addressList, displayName, fileSize, longDate, shortDate } from "./format";
 
-  let { emails, onRemoteAllowed }: { emails: EmailView[]; onRemoteAllowed: () => void } = $props();
+  let {
+    emails,
+    mailboxes,
+    mailbox,
+    onRemoteAllowed,
+    onAction,
+  }: {
+    emails: EmailView[];
+    mailboxes: Mailbox[];
+    mailbox: Mailbox | null;
+    onRemoteAllowed: () => void;
+    onAction: (a: ReaderAction) => void;
+  } = $props();
+
+  let flagged = $derived(emails.some((e) => e.flagged));
+  let inTrash = $derived(mailbox?.role === "trash");
+  let inArchive = $derived(mailbox?.role === "archive");
+  let confirmDelete = $state(false);
+  let moveTargets = $derived(flattenMailboxes(mailboxes).filter((n) => n.mailbox.id !== mailbox?.id));
+
+  function onMove(event: Event) {
+    const select = event.currentTarget as HTMLSelectElement;
+    if (select.value) onAction({ kind: "move", to: select.value });
+    select.value = "";
+  }
 
   // Open the oldest unread message, or else the newest one.
   function initialOpen(list: EmailView[]): string | null {
@@ -53,6 +90,33 @@
 {/snippet}
 
 <article class="reader">
+  <div class="toolbar" role="toolbar" aria-label="Conversation actions">
+    {#if !inArchive}
+      <button class="secondary small" onclick={() => onAction({ kind: "archive" })}>Archive</button>
+    {/if}
+    {#if inTrash}
+      {#if confirmDelete}
+        <button class="danger small" onclick={() => onAction({ kind: "delete" })}>Delete forever?</button>
+        <button class="secondary small" onclick={() => (confirmDelete = false)}>Cancel</button>
+      {:else}
+        <button class="secondary small" onclick={() => (confirmDelete = true)}>Delete forever</button>
+      {/if}
+    {:else}
+      <button class="secondary small" onclick={() => onAction({ kind: "delete" })}>Delete</button>
+    {/if}
+    <button class="secondary small" onclick={() => onAction({ kind: "unread" })}>Mark unread</button>
+    <button
+      class="secondary small"
+      aria-pressed={flagged}
+      onclick={() => onAction({ kind: "flag", flagged: !flagged })}>{flagged ? "★ Unflag" : "☆ Flag"}</button
+    >
+    <select class="small" aria-label="Move to folder" onchange={onMove}>
+      <option value="">Move to…</option>
+      {#each moveTargets as { mailbox: m, depth } (m.id)}
+        <option value={m.id}>{"  ".repeat(depth)}{m.name}</option>
+      {/each}
+    </select>
+  </div>
   <h2>{emails[0]?.subject || "(no subject)"}</h2>
 
   {#if before.length}
@@ -131,8 +195,28 @@
   }
   h2 {
     margin: 0;
-    padding: 0.9rem 1.1rem 0.6rem;
+    padding: 0.5rem 1.1rem 0.6rem;
     font-size: 1.2rem;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    padding: 0.6rem 1.1rem 0;
+  }
+  select.small {
+    font: inherit;
+    font-size: 0.85em;
+    padding: 0.2rem 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--fg);
+  }
+  .danger {
+    background: var(--danger);
+    border-color: var(--danger);
+    color: var(--surface);
   }
   .others {
     max-height: 30%;

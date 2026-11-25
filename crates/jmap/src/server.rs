@@ -10,7 +10,7 @@ use jmap_client::core::response::TaggedMethodResponse;
 use jmap_client::email;
 use jmap_client::event_source::PushNotification;
 use jmap_client::thread;
-use tern_core::{EmailSummary, FullEmail, Mailbox, Thread};
+use tern_core::{EmailOp, EmailSummary, FullEmail, Mailbox, MailboxTarget, Thread};
 
 use crate::mail::{LIST_PROPERTIES, convert_mailbox, convert_summary};
 use crate::{JmapClient, JmapError};
@@ -32,6 +32,16 @@ pub struct Changes<T> {
     pub destroyed: Vec<String>,
 }
 
+/// Where a list page starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PageStart {
+    /// At this position of the server's list.
+    Position(u32),
+    /// Right after this email (anchor-based: robust against mail arriving at
+    /// the top or being deleted above while the user pages).
+    After(String),
+}
+
 /// One page of a mailbox's thread-collapsed list, with the states the data is valid for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueryPage {
@@ -39,9 +49,20 @@ pub struct QueryPage {
     pub thread_state: String,
     pub position: u32,
     pub total: Option<u32>,
-    /// Newest first. `thread_size` is filled from `threads`.
+    /// The page itself: newest email per thread, newest first.
+    /// `thread_size` is filled from `threads`.
     pub emails: Vec<EmailSummary>,
+    /// Every email of the page's threads (in any mailbox), unordered.
+    pub thread_emails: Vec<EmailSummary>,
     pub threads: Vec<Thread>,
+}
+
+/// Result of replaying one queued operation.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpOutcome {
+    /// Emails the server refused to change, with the reason.
+    /// (Emails that no longer exist count as done, not as rejected.)
+    pub rejected: Vec<(String, String)>,
 }
 
 /// Server-side state changes for the account (from push).
@@ -75,7 +96,7 @@ pub trait MailServer: Send + Sync {
     fn query_mailbox(
         &self,
         mailbox_id: &str,
-        position: u32,
+        start: &PageStart,
         limit: u32,
     ) -> impl Future<Output = Result<QueryPage, JmapError>> + Send;
 
@@ -90,6 +111,9 @@ pub trait MailServer: Send + Sync {
     ) -> impl Future<Output = Result<Vec<FullEmail>, JmapError>> + Send;
 
     fn download(&self, blob_id: &str) -> impl Future<Output = Result<Vec<u8>, JmapError>> + Send;
+
+    /// Replay a queued action with `Email/set`.
+    fn apply_op(&self, op: &EmailOp) -> impl Future<Output = Result<OpOutcome, JmapError>> + Send;
 }
 
 fn expect_responses(
@@ -249,7 +273,7 @@ impl MailServer for JmapClient {
     async fn query_mailbox(
         &self,
         mailbox_id: &str,
-        position: u32,
+        start: &PageStart,
         limit: u32,
     ) -> Result<QueryPage, JmapError> {
         let account = self.mail_account_id.as_str();
@@ -260,9 +284,16 @@ impl MailServer for JmapClient {
             .account_id(account)
             .filter(email::query::Filter::in_mailbox(mailbox_id))
             .sort([email::query::Comparator::received_at().descending()])
-            .position(position as i32)
             .limit(limit as usize)
             .calculate_total(true);
+        match start {
+            PageStart::Position(p) => {
+                query.position(*p as i32);
+            }
+            PageStart::After(id) => {
+                query.anchor(id.clone()).anchor_offset(1);
+            }
+        }
         query.arguments().collapse_threads(true);
         let ids_ref = query.result_reference();
 
@@ -271,12 +302,25 @@ impl MailServer for JmapClient {
             .ids_ref(ids_ref)
             .properties(LIST_PROPERTIES);
         let thread_ref = get.result_reference(email::Property::ThreadId);
-        req.get_thread()
+        let get_thread = req.get_thread();
+        get_thread
             .account_id(account)
             .ids_ref(thread_ref)
             .properties([thread::Property::Id, thread::Property::EmailIds]);
+        // Every email of those threads (not just the newest per thread), so
+        // thread-level actions in the app see the whole conversation.
+        let members_ref = get_thread.result_reference(thread::Property::EmailIds);
+        req.get_email()
+            .account_id(account)
+            .ids_ref(members_ref)
+            .properties(LIST_PROPERTIES);
 
-        let mut r = expect_responses(send(req).await?, 3)?;
+        let mut r = expect_responses(send(req).await?, 4)?;
+        let mut members = r
+            .pop()
+            .unwrap()
+            .unwrap_get_email()
+            .map_err(JmapError::from_client)?;
         let mut threads = r
             .pop()
             .unwrap()
@@ -318,12 +362,24 @@ impl MailServer for JmapClient {
                 convert_summary(&e, size)
             })
             .collect();
+        let thread_emails = members
+            .take_list()
+            .iter()
+            .map(|e| {
+                let size = sizes
+                    .get(e.thread_id().unwrap_or_default())
+                    .copied()
+                    .unwrap_or(1);
+                convert_summary(e, size)
+            })
+            .collect();
         Ok(QueryPage {
             email_state,
             thread_state,
             position: query.position().max(0) as u32,
             total: query.total().map(|t| t as u32),
             emails: list,
+            thread_emails,
             threads,
         })
     }
@@ -349,6 +405,120 @@ impl MailServer for JmapClient {
 
     async fn download(&self, blob_id: &str) -> Result<Vec<u8>, JmapError> {
         JmapClient::download(self, blob_id).await
+    }
+
+    async fn apply_op(&self, op: &EmailOp) -> Result<OpOutcome, JmapError> {
+        let target = match op {
+            EmailOp::Move { to, .. } => Some(self.resolve_target(to).await?),
+            _ => None,
+        };
+        let mut req = self.inner.build();
+        let set = req.set_email();
+        set.account_id(&self.mail_account_id);
+        match op {
+            EmailOp::SetKeyword {
+                email_ids,
+                keyword,
+                value,
+            } => {
+                for id in email_ids {
+                    set.update(id).keyword(keyword, *value);
+                }
+            }
+            EmailOp::Move {
+                email_ids, from, ..
+            } => {
+                let to = target.as_deref().unwrap_or_default();
+                for id in email_ids {
+                    let update = set.update(id);
+                    if from != to {
+                        update.mailbox_id(from, false);
+                    }
+                    update.mailbox_id(to, true);
+                }
+            }
+            EmailOp::Destroy { email_ids } => {
+                set.destroy(email_ids.iter().map(String::as_str));
+            }
+        }
+        let mut res = req
+            .send_single::<jmap_client::core::response::EmailSetResponse>()
+            .await
+            .map_err(JmapError::from_client)?;
+
+        let mut outcome = OpOutcome::default();
+        for id in op.email_ids() {
+            let result = match op {
+                EmailOp::Destroy { .. } => res.destroyed(id),
+                _ => res.updated(id).map(|_| ()),
+            };
+            match result {
+                Ok(()) => {}
+                Err(jmap_client::Error::Set(e))
+                    if matches!(e.error(), jmap_client::core::set::SetErrorType::NotFound) => {}
+                Err(jmap_client::Error::Set(e)) => outcome.rejected.push((
+                    id.clone(),
+                    e.description()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| format!("{:?}", e.error())),
+                )),
+                Err(other) => outcome.rejected.push((id.clone(), other.to_string())),
+            }
+        }
+        Ok(outcome)
+    }
+}
+
+fn role_from_str(role: &str) -> jmap_client::mailbox::Role {
+    use jmap_client::mailbox::Role;
+    match role {
+        "archive" => Role::Archive,
+        "drafts" => Role::Drafts,
+        "important" => Role::Important,
+        "inbox" => Role::Inbox,
+        "junk" => Role::Junk,
+        "sent" => Role::Sent,
+        "trash" => Role::Trash,
+        other => Role::Other(other.to_owned()),
+    }
+}
+
+impl JmapClient {
+    /// The mailbox id for a move target; a missing role mailbox is created.
+    async fn resolve_target(&self, target: &MailboxTarget) -> Result<String, JmapError> {
+        let (role, name) = match target {
+            MailboxTarget::Id { id } => return Ok(id.clone()),
+            MailboxTarget::Role { role, name } => (role, name),
+        };
+        let boxes = MailServer::mailboxes(self).await?;
+        if let Some(m) = boxes
+            .list
+            .iter()
+            .find(|m| m.role.as_deref() == Some(role.as_str()))
+        {
+            return Ok(m.id.clone());
+        }
+        let mut req = self.inner.build();
+        let set = req.set_mailbox();
+        set.account_id(&self.mail_account_id);
+        set.create_with_id("new")
+            .name(name.clone())
+            .role(role_from_str(role));
+        let mut res = req
+            .send_single::<jmap_client::core::response::MailboxSetResponse>()
+            .await
+            .map_err(JmapError::from_client)?;
+        let created = res.created("new").map_err(|e| match e {
+            jmap_client::Error::Set(e) => JmapError::Rejected(format!(
+                "could not create the {name} folder: {}",
+                e.description().unwrap_or("refused")
+            )),
+            other => JmapError::from_client(other),
+        })?;
+        created
+            .id()
+            .map(str::to_owned)
+            .ok_or_else(|| JmapError::Server("created mailbox has no id".into()))
     }
 }
 

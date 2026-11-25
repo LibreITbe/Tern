@@ -69,7 +69,8 @@ export type ConnStatus =
 export type AppEvent =
   | { type: "status"; status: ConnStatus }
   | { type: "synced"; mailboxes: boolean; emails: boolean; threads: boolean }
-  | { type: "authFailed"; error: CommandError };
+  | { type: "authFailed"; error: CommandError }
+  | { type: "actionFailed"; message: string };
 
 export const connectionStatus = (): Promise<ConnStatus> => invoke<ConnStatus>("connection_status");
 
@@ -159,6 +160,19 @@ export const getThread = (threadId: string): Promise<EmailView[]> =>
 /** Allow remote images for one message, or with `sender` for everything from them. */
 export const allowRemoteContent = (emailId: string, sender: string | null): Promise<void> =>
   invoke<void>("allow_remote_content", { emailId, sender });
+
+/** Thread actions; applied locally at once and synced in the background (works offline). */
+export type Action =
+  | { type: "markRead"; threadIds: string[]; mailboxId: string; seen: boolean }
+  | { type: "flag"; threadIds: string[]; mailboxId: string; flagged: boolean }
+  | { type: "move"; threadIds: string[]; mailboxId: string; toMailboxId: string }
+  | { type: "archive"; threadIds: string[]; mailboxId: string }
+  | { type: "delete"; threadIds: string[]; mailboxId: string };
+
+export const emailAction = (action: Action): Promise<void> => invoke<void>("email_action", { action });
+
+/** Actions not yet confirmed by the server. */
+export const pendingActions = (): Promise<number> => invoke<number>("pending_actions");
 
 /** Resolves to the saved path, or null if the user cancelled the dialog. */
 export const saveAttachment = (blobId: string, name: string | null): Promise<string | null> =>

@@ -23,6 +23,8 @@ pub enum ErrorKind {
     NeedsLogin,
     AlreadySignedIn,
     NotConnected,
+    /// The server refused a change.
+    Rejected,
     Internal,
 }
 
@@ -63,7 +65,10 @@ impl From<JmapError> for CommandError {
             JmapError::Network(_) => ErrorKind::Network,
             JmapError::NotJmap(_) => ErrorKind::NotJmap,
             JmapError::NoMailAccount => ErrorKind::NoMailAccount,
-            JmapError::Server(_) | JmapError::CannotCalculateChanges => ErrorKind::Server,
+            JmapError::Server(_)
+            | JmapError::CannotCalculateChanges
+            | JmapError::AnchorNotFound => ErrorKind::Server,
+            JmapError::Rejected(_) => ErrorKind::Rejected,
         };
         Self::new(kind, e.to_string())
     }

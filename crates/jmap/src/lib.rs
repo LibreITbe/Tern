@@ -15,7 +15,7 @@ use jmap_client::client::Client;
 use tern_core::{Account, AccountKey, Secret, ServerUrl};
 
 pub use error::JmapError;
-pub use server::{Changes, MailServer, QueryPage, Snapshot, StateChange};
+pub use server::{Changes, MailServer, OpOutcome, PageStart, QueryPage, Snapshot, StateChange};
 pub use tern_core::{BodyPart, FullEmail, InlinePart};
 
 /// Capability a server must offer for Tern to be useful.

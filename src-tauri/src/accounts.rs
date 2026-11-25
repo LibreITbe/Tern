@@ -47,6 +47,24 @@ pub enum AppEvent {
     AuthFailed {
         error: CommandError,
     },
+    /// A queued action was refused by the server and has been undone locally.
+    ActionFailed {
+        message: String,
+    },
+}
+
+/// Tell the UI what a sync changed and which actions failed.
+fn emit_report(events: &EventSink, report: tern_sync::SyncReport) {
+    for message in report.rejected.iter().cloned() {
+        events(AppEvent::ActionFailed { message });
+    }
+    if report.any() {
+        events(AppEvent::Synced {
+            mailboxes: report.mailboxes,
+            emails: report.emails,
+            threads: report.threads,
+        });
+    }
 }
 
 pub type EventSink = Arc<dyn Fn(AppEvent) + Send + Sync>;
@@ -55,6 +73,7 @@ type Engine = Arc<SyncEngine<JmapClient>>;
 
 struct Session {
     task: tokio::task::JoinHandle<()>,
+    wake: Arc<tokio::sync::Notify>,
 }
 
 impl Drop for Session {
@@ -221,41 +240,64 @@ impl AccountService {
         );
         let key = account.key.as_str().to_owned();
         let username = account.username.clone();
-        let task = tokio::spawn(run_session(connect, db.clone(), key, move |event| {
-            let set_status = |s: ConnStatus| {
-                *status.lock().unwrap() = s.clone();
-                events(AppEvent::Status { status: s });
-            };
-            match event {
-                SessionEvent::Connected(engine) => {
-                    // Session URLs and capabilities may change between connections.
-                    let fresh = engine.server().account(&username);
-                    if let Ok(store) = db.lock() {
-                        let _ = store.upsert_account(&fresh);
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let task = tokio::spawn(run_session(
+            connect,
+            db.clone(),
+            key,
+            wake.clone(),
+            move |event| {
+                let set_status = |s: ConnStatus| {
+                    *status.lock().unwrap() = s.clone();
+                    events(AppEvent::Status { status: s });
+                };
+                match event {
+                    SessionEvent::Connected(engine) => {
+                        // Session URLs and capabilities may change between connections.
+                        let fresh = engine.server().account(&username);
+                        if let Ok(store) = db.lock() {
+                            let _ = store.upsert_account(&fresh);
+                        }
+                        *engine_slot.write().unwrap() = Some(engine);
+                        set_status(ConnStatus::Online);
                     }
-                    *engine_slot.write().unwrap() = Some(engine);
-                    set_status(ConnStatus::Online);
+                    SessionEvent::Synced(report) => emit_report(&events, report),
+                    SessionEvent::Offline { message, retry_in } => {
+                        *engine_slot.write().unwrap() = None;
+                        set_status(ConnStatus::Offline {
+                            message,
+                            retry_in_secs: retry_in.as_secs(),
+                        });
+                    }
+                    SessionEvent::AuthFailed(e) => {
+                        *engine_slot.write().unwrap() = None;
+                        set_status(ConnStatus::Stopped);
+                        events(AppEvent::AuthFailed { error: e.into() });
+                    }
                 }
-                SessionEvent::Synced(r) => events(AppEvent::Synced {
-                    mailboxes: r.mailboxes,
-                    emails: r.emails,
-                    threads: r.threads,
-                }),
-                SessionEvent::Offline { message, retry_in } => {
-                    *engine_slot.write().unwrap() = None;
-                    set_status(ConnStatus::Offline {
-                        message,
-                        retry_in_secs: retry_in.as_secs(),
-                    });
-                }
-                SessionEvent::AuthFailed(e) => {
-                    *engine_slot.write().unwrap() = None;
-                    set_status(ConnStatus::Stopped);
-                    events(AppEvent::AuthFailed { error: e.into() });
-                }
-            }
-        }));
-        *slot = Some(Session { task });
+            },
+        ));
+        *slot = Some(Session { task, wake });
+    }
+
+    pub fn emit(&self, event: AppEvent) {
+        (self.events)(event);
+    }
+
+    /// Ask the session to deliver queued actions now (or, while offline, to
+    /// try reconnecting now) instead of waiting for the next sync.
+    pub async fn kick(&self) {
+        if let Some(session) = self.session.lock().await.as_ref() {
+            session.wake.notify_one();
+        }
+    }
+
+    pub async fn pending_count(&self) -> Result<u32, CommandError> {
+        let Some(account) = self.current().await? else {
+            return Ok(0);
+        };
+        let key = account.key.as_str().to_owned();
+        Ok(with_db(&self.db, move |s| s.pending_count(&key)).await?)
     }
 
     fn set_status(&self, s: ConnStatus) {

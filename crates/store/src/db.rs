@@ -94,6 +94,28 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (account, kind, value)
     );
     "#,
+    // v2: offline operation queue (milestone 5)
+    r#"
+    CREATE TABLE op_queue (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account TEXT NOT NULL,
+        op TEXT NOT NULL,          -- JSON EmailOp
+        snapshot TEXT NOT NULL,    -- JSON [EmailSummary] before the op was applied locally
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT
+    );
+    CREATE INDEX op_queue_by_account ON op_queue (account, id);
+    "#,
+    // v3: where paging through a mailbox's server list continues
+    r#"
+    CREATE TABLE mailbox_page (
+        account TEXT NOT NULL,
+        mailbox_id TEXT NOT NULL,
+        anchor TEXT NOT NULL,      -- last email id of the last fetched page
+        fetched INTEGER NOT NULL,  -- list rows fetched so far
+        PRIMARY KEY (account, mailbox_id)
+    );
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -226,6 +248,8 @@ impl Store {
             "body",
             "blob",
             "remote_allow",
+            "op_queue",
+            "mailbox_page",
         ] {
             tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [key])?;
         }
@@ -273,6 +297,11 @@ impl Store {
              AND mailbox_id NOT IN (SELECT id FROM mailbox WHERE account = ?1)",
             [account],
         )?;
+        tx.execute(
+            "DELETE FROM mailbox_page WHERE account = ?1
+             AND mailbox_id NOT IN (SELECT id FROM mailbox WHERE account = ?1)",
+            [account],
+        )?;
         set_state_tx(&tx, account, StateKind::Mailbox, state)?;
         tx.commit()?;
         Ok(())
@@ -295,6 +324,10 @@ impl Store {
             )?;
             tx.execute(
                 "DELETE FROM email_mailbox WHERE account = ?1 AND mailbox_id = ?2",
+                params![account, id],
+            )?;
+            tx.execute(
+                "DELETE FROM mailbox_page WHERE account = ?1 AND mailbox_id = ?2",
                 params![account, id],
             )?;
         }
@@ -411,6 +444,7 @@ impl Store {
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM email WHERE account = ?1", [account])?;
         tx.execute("DELETE FROM email_mailbox WHERE account = ?1", [account])?;
+        tx.execute("DELETE FROM mailbox_page WHERE account = ?1", [account])?;
         tx.execute(
             "DELETE FROM sync_state WHERE account = ?1 AND kind = 'Email'",
             [account],
@@ -498,6 +532,35 @@ impl Store {
             });
         }
         Ok(out)
+    }
+
+    /// Where paging through the mailbox's server list continues:
+    /// (last fetched email id, rows fetched so far).
+    pub fn page_cursor(&self, account: &str, mailbox_id: &str) -> Result<Option<(String, u32)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT anchor, fetched FROM mailbox_page WHERE account = ?1 AND mailbox_id = ?2",
+                params![account, mailbox_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn set_page_cursor(
+        &self,
+        account: &str,
+        mailbox_id: &str,
+        anchor: &str,
+        fetched: u32,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO mailbox_page (account, mailbox_id, anchor, fetched) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (account, mailbox_id) DO UPDATE SET
+                anchor = excluded.anchor, fetched = excluded.fetched",
+            params![account, mailbox_id, anchor, fetched],
+        )?;
+        Ok(())
     }
 
     /// Number of distinct threads cached for the mailbox.
@@ -703,6 +766,8 @@ fn upsert_mailboxes(
     }
     Ok(())
 }
+
+mod queue;
 
 #[cfg(test)]
 mod tests;

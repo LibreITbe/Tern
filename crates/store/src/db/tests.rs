@@ -319,3 +319,252 @@ fn remote_permissions_normalise_senders() {
             .unwrap()
     );
 }
+
+// --- offline operation queue ---------------------------------------------------
+
+use tern_core::{EmailOp, MailboxTarget};
+
+/// inbox (2 unread) + trash; e1 unread in inbox, e2 unread in inbox, both thread t1.
+fn queue_store() -> Store {
+    let mut s = store();
+    let mut inbox = mailbox("inbox", "Inbox", Some("inbox"));
+    inbox.total_emails = 2;
+    inbox.unread_emails = 2;
+    inbox.total_threads = 1;
+    s.replace_mailboxes(A, &[inbox, mailbox("trash", "Trash", Some("trash"))], "m1")
+        .unwrap();
+    s.apply_email_changes(
+        A,
+        &[
+            email("e1", "t1", 10, &["inbox"]),
+            email("e2", "t1", 20, &["inbox"]),
+        ],
+        &[],
+        Some("e1"),
+    )
+    .unwrap();
+    s
+}
+
+fn counters(s: &Store, id: &str) -> (u32, u32) {
+    let m = s.mailbox(A, id).unwrap().unwrap();
+    (m.total_emails, m.unread_emails)
+}
+
+fn seen(ids: &[&str], value: bool) -> EmailOp {
+    EmailOp::SetKeyword {
+        email_ids: ids.iter().map(|i| i.to_string()).collect(),
+        keyword: "$seen".into(),
+        value,
+    }
+}
+
+#[test]
+fn emails_for_threads_filters_by_mailbox() {
+    let s = queue_store();
+    let all = s.emails_for_threads(A, &["t1".into()], None).unwrap();
+    assert_eq!(ids(&all), ["e2", "e1"], "newest first");
+    assert!(
+        s.emails_for_threads(A, &["t1".into()], Some("trash"))
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn enqueue_applies_keyword_locally_and_adjusts_unread() {
+    let mut s = queue_store();
+    s.enqueue(A, &seen(&["e1", "e2"], true)).unwrap();
+    assert!(s.thread_page(A, "inbox", 0, 10).unwrap()[0].seen);
+    assert_eq!(counters(&s, "inbox"), (2, 0));
+    // Setting it again changes nothing in the counters.
+    s.enqueue(A, &seen(&["e1"], true)).unwrap();
+    assert_eq!(counters(&s, "inbox"), (2, 0));
+    assert_eq!(s.pending_count(A).unwrap(), 2);
+}
+
+#[test]
+fn enqueue_move_updates_memberships_and_counters() {
+    let mut s = queue_store();
+    s.enqueue(
+        A,
+        &EmailOp::Move {
+            email_ids: vec!["e1".into(), "e2".into()],
+            from: "inbox".into(),
+            to: MailboxTarget::Role {
+                role: "trash".into(),
+                name: "Trash".into(),
+            },
+        },
+    )
+    .unwrap();
+    assert!(s.thread_page(A, "inbox", 0, 10).unwrap().is_empty());
+    assert_eq!(ids(&s.thread_page(A, "trash", 0, 10).unwrap()), ["e2"]);
+    assert_eq!(counters(&s, "inbox"), (0, 0));
+    assert_eq!(counters(&s, "trash"), (2, 2));
+    // The thread left the inbox entirely and entered the trash once.
+    assert_eq!(s.mailbox(A, "inbox").unwrap().unwrap().total_threads, 0);
+    assert_eq!(s.mailbox(A, "trash").unwrap().unwrap().total_threads, 1);
+}
+
+#[test]
+fn moving_part_of_a_thread_keeps_its_thread_count() {
+    let mut s = queue_store();
+    s.enqueue(
+        A,
+        &EmailOp::Move {
+            email_ids: vec!["e1".into()],
+            from: "inbox".into(),
+            to: MailboxTarget::Id { id: "trash".into() },
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        s.mailbox(A, "inbox").unwrap().unwrap().total_threads,
+        1,
+        "e2 keeps t1 in the inbox"
+    );
+}
+
+#[test]
+fn move_to_missing_role_mailbox_just_leaves_the_folder() {
+    let mut s = queue_store();
+    s.enqueue(
+        A,
+        &EmailOp::Move {
+            email_ids: vec!["e1".into()],
+            from: "inbox".into(),
+            to: MailboxTarget::Role {
+                role: "archive".into(),
+                name: "Archive".into(),
+            },
+        },
+    )
+    .unwrap();
+    assert_eq!(ids(&s.thread_page(A, "inbox", 0, 10).unwrap()), ["e2"]);
+    let pending = s.pending_ops(A).unwrap();
+    assert!(
+        matches!(&pending[0].op, EmailOp::Move { to: MailboxTarget::Role { role, .. }, .. } if role == "archive")
+    );
+}
+
+#[test]
+fn enqueue_destroy_removes_email_and_body() {
+    let mut s = queue_store();
+    s.put_body(A, &full("e1")).unwrap();
+    s.enqueue(
+        A,
+        &EmailOp::Destroy {
+            email_ids: vec!["e1".into()],
+        },
+    )
+    .unwrap();
+    assert_eq!(ids(&s.thread_page(A, "inbox", 0, 10).unwrap()), ["e2"]);
+    assert_eq!(s.body(A, "e1").unwrap(), None);
+    assert_eq!(counters(&s, "inbox"), (1, 1));
+}
+
+#[test]
+fn pending_ops_keep_order_and_snapshots() {
+    let mut s = queue_store();
+    let first = s.enqueue(A, &seen(&["e1"], true)).unwrap();
+    let second = s
+        .enqueue(
+            A,
+            &EmailOp::Destroy {
+                email_ids: vec!["e2".into()],
+            },
+        )
+        .unwrap();
+    let ops = s.pending_ops(A).unwrap();
+    assert_eq!(
+        ops.iter().map(|o| o.id).collect::<Vec<_>>(),
+        [first, second]
+    );
+    assert!(
+        !ops[0].snapshot[0].seen,
+        "snapshot is the state before the op"
+    );
+    assert_eq!(ops[1].snapshot[0].id, "e2");
+
+    s.note_attempt(A, first, "offline").unwrap();
+    assert_eq!(s.pending_ops(A).unwrap()[0].attempts, 1);
+    s.complete_op(A, first).unwrap();
+    assert_eq!(s.pending_count(A).unwrap(), 1);
+    assert!(
+        s.pending_ops(B).unwrap().is_empty(),
+        "queues are per account"
+    );
+}
+
+#[test]
+fn rejecting_restores_snapshot_and_counters() {
+    let mut s = queue_store();
+    let id = s
+        .enqueue(
+            A,
+            &EmailOp::Move {
+                email_ids: vec!["e1".into(), "e2".into()],
+                from: "inbox".into(),
+                to: MailboxTarget::Id { id: "trash".into() },
+            },
+        )
+        .unwrap();
+    // Only e1 was rejected by the server.
+    s.reject_op(A, id, &["e1".into()]).unwrap();
+    assert_eq!(ids(&s.thread_page(A, "inbox", 0, 10).unwrap()), ["e1"]);
+    assert_eq!(ids(&s.thread_page(A, "trash", 0, 10).unwrap()), ["e2"]);
+    assert_eq!(counters(&s, "inbox"), (1, 1));
+    assert_eq!(counters(&s, "trash"), (1, 1));
+    assert_eq!(s.pending_count(A).unwrap(), 0);
+}
+
+#[test]
+fn rejecting_a_destroy_brings_the_email_back() {
+    let mut s = queue_store();
+    let id = s
+        .enqueue(
+            A,
+            &EmailOp::Destroy {
+                email_ids: vec!["e1".into()],
+            },
+        )
+        .unwrap();
+    s.reject_op(A, id, &["e1".into()]).unwrap();
+    assert_eq!(
+        ids(&s
+            .emails_for_threads(A, &["t1".into()], Some("inbox"))
+            .unwrap()),
+        ["e2", "e1"]
+    );
+    assert_eq!(counters(&s, "inbox"), (2, 2));
+}
+
+#[test]
+fn schema_is_at_v3() {
+    assert_eq!(store().schema_version().unwrap(), 3);
+}
+
+#[test]
+fn page_cursors_are_per_mailbox_and_reset_with_the_cache() {
+    let mut s = queue_store();
+    assert_eq!(s.page_cursor(A, "inbox").unwrap(), None);
+    s.set_page_cursor(A, "inbox", "e1", 2).unwrap();
+    s.set_page_cursor(A, "trash", "x", 1).unwrap();
+    s.set_page_cursor(A, "inbox", "e9", 4).unwrap();
+    assert_eq!(s.page_cursor(A, "inbox").unwrap(), Some(("e9".into(), 4)));
+
+    s.apply_mailbox_changes(A, &[], &["trash".into()], "m2")
+        .unwrap();
+    assert_eq!(
+        s.page_cursor(A, "trash").unwrap(),
+        None,
+        "dropped with its mailbox"
+    );
+    s.clear_emails(A).unwrap();
+    assert_eq!(
+        s.page_cursor(A, "inbox").unwrap(),
+        None,
+        "dropped on a full resync"
+    );
+}

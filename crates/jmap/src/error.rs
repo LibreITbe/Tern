@@ -18,6 +18,12 @@ pub enum JmapError {
     NoMailAccount,
     #[error("server error: {0}")]
     Server(String),
+    /// The server refused a change (method-level error); retrying won't help.
+    #[error("the server refused the change: {0}")]
+    Rejected(String),
+    /// The email a page was anchored on is gone; page by position instead.
+    #[error("the list position was lost")]
+    AnchorNotFound,
     /// `Foo/changes` can't go back that far: resync that type from scratch.
     #[error("the server can no longer calculate changes since the stored state")]
     CannotCalculateChanges,
@@ -53,6 +59,16 @@ impl JmapError {
                     == jmap_client::core::error::MethodErrorType::CannotCalculateChanges =>
             {
                 Self::CannotCalculateChanges
+            }
+            E::Method(m) => {
+                use jmap_client::core::error::MethodErrorType as M;
+                match m.error() {
+                    M::ServerUnavailable | M::ServerFail | M::ServerPartialFail => {
+                        Self::Server(m.to_string())
+                    }
+                    M::AnchorNotFound => Self::AnchorNotFound,
+                    _ => Self::Rejected(m.to_string()),
+                }
             }
             E::Parse(e) => Self::NotJmap(format!("invalid session response ({e})")),
             other => Self::Server(other.to_string()),

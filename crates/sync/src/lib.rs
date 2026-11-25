@@ -6,13 +6,15 @@
 //! pulls the newest [`SyncEngine::INITIAL_PAGE`] threads of every mailbox;
 //! older mail is fetched on demand by [`SyncEngine::ensure_page`].
 //!
-//! The offline operation queue arrives in milestone 5.
+//! Local actions wait in the store's operation queue; every sync first
+//! replays them (in order) and only then pulls server changes, so a pull never
+//! overwrites an optimistic change that hasn't reached the server yet.
 
 mod session;
 
 use std::sync::{Arc, Mutex};
 
-use tern_jmap::{JmapError, MailServer};
+use tern_jmap::{JmapError, MailServer, PageStart};
 use tern_store::{StateKind, Store, StoreError};
 
 pub use session::{SessionEvent, run_session};
@@ -31,16 +33,18 @@ pub enum SyncError {
 }
 
 /// What changed in the cache during a sync, so the UI knows what to reload.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SyncReport {
     pub mailboxes: bool,
     pub emails: bool,
     pub threads: bool,
+    /// Queued actions the server refused (already rolled back locally).
+    pub rejected: Vec<String>,
 }
 
 impl SyncReport {
     pub fn any(&self) -> bool {
-        self.mailboxes || self.emails || self.threads
+        self.mailboxes || self.emails || self.threads || !self.rejected.is_empty()
     }
 }
 
@@ -67,6 +71,7 @@ pub struct SyncEngine<S: MailServer> {
     account: String,
     /// Serialises syncs: concurrent ones would only redo the same work.
     lock: tokio::sync::Mutex<()>,
+    initial_page: u32,
 }
 
 impl<S: MailServer + 'static> SyncEngine<S> {
@@ -83,21 +88,74 @@ impl<S: MailServer + 'static> SyncEngine<S> {
             db,
             account: account.into(),
             lock: tokio::sync::Mutex::new(()),
+            initial_page: Self::INITIAL_PAGE,
         }
+    }
+
+    /// Override the first-sync page size (tests use tiny pages).
+    pub fn with_initial_page(mut self, threads: u32) -> Self {
+        self.initial_page = threads.max(1);
+        self
     }
 
     pub fn server(&self) -> &Arc<S> {
         &self.server
     }
 
-    /// Bring mailboxes, emails and threads up to date.
+    /// Replay queued actions, then bring mailboxes, emails and threads up to date.
     pub async fn sync_all(&self) -> Result<SyncReport, SyncError> {
         let _guard = self.lock.lock().await;
+        let rejected = self.flush_queue().await?;
+        let rolled_back = !rejected.is_empty();
+        // A rollback leaves the optimistic counters off: refetch them all.
+        let mailboxes = if rolled_back {
+            self.full_mailboxes().await?
+        } else {
+            self.sync_mailboxes().await?
+        };
         Ok(SyncReport {
-            mailboxes: self.sync_mailboxes().await?,
-            emails: self.sync_emails().await?,
+            mailboxes,
+            emails: self.sync_emails().await? || rolled_back,
             threads: self.sync_threads().await?,
+            rejected,
         })
+    }
+
+    /// Send queued actions in order. Stops (keeping the rest queued) on
+    /// network trouble; rolls back and reports actions the server refuses.
+    async fn flush_queue(&self) -> Result<Vec<String>, SyncError> {
+        let account = self.account.clone();
+        let ops = with_db(&self.db, move |s| s.pending_ops(&account)).await?;
+        let mut rejected = Vec::new();
+        for queued in ops {
+            let refused: Vec<(String, String)> = match self.server.apply_op(&queued.op).await {
+                Ok(outcome) => outcome.rejected,
+                Err(JmapError::Rejected(reason)) => queued
+                    .op
+                    .email_ids()
+                    .iter()
+                    .map(|id| (id.clone(), reason.clone()))
+                    .collect(),
+                Err(e) => {
+                    let (account, id, msg) = (self.account.clone(), queued.id, e.to_string());
+                    with_db(&self.db, move |s| s.note_attempt(&account, id, &msg)).await?;
+                    return Err(e.into());
+                }
+            };
+            let (account, id) = (self.account.clone(), queued.id);
+            if refused.is_empty() {
+                with_db(&self.db, move |s| s.complete_op(&account, id)).await?;
+            } else {
+                rejected.push(format!(
+                    "Couldn't {}: {}",
+                    queued.op.describe(),
+                    refused[0].1
+                ));
+                let ids: Vec<String> = refused.into_iter().map(|(id, _)| id).collect();
+                with_db(&self.db, move |s| s.reject_op(&account, id, &ids)).await?;
+            }
+        }
+        Ok(rejected)
     }
 
     async fn state(&self, kind: StateKind) -> Result<Option<String>, SyncError> {
@@ -180,11 +238,11 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         for mailbox in mailboxes {
             let page = self
                 .server
-                .query_mailbox(&mailbox.id, 0, Self::INITIAL_PAGE)
+                .query_mailbox(&mailbox.id, &PageStart::Position(0), self.initial_page)
                 .await?;
             email_state.get_or_insert(page.email_state.clone());
             thread_state.get_or_insert(page.thread_state.clone());
-            self.store_page(page).await?;
+            self.store_page(&mailbox.id, 0, page).await?;
         }
         let account = self.account.clone();
         with_db(&self.db, move |s| {
@@ -202,11 +260,24 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         Ok(true)
     }
 
-    async fn store_page(&self, page: tern_jmap::QueryPage) -> Result<(), SyncError> {
-        let account = self.account.clone();
+    /// Store a list page (rows + every email of their threads) and advance the
+    /// mailbox's paging cursor past it. Returns the number of list rows.
+    async fn store_page(
+        &self,
+        mailbox_id: &str,
+        fetched_before: u32,
+        page: tern_jmap::QueryPage,
+    ) -> Result<u32, SyncError> {
+        let (account, mailbox) = (self.account.clone(), mailbox_id.to_owned());
         with_db(&self.db, move |s| {
+            s.apply_email_changes(&account, &page.thread_emails, &[], None)?;
             s.apply_email_changes(&account, &page.emails, &[], None)?;
-            s.apply_thread_changes(&account, &page.threads, &[], None)
+            s.apply_thread_changes(&account, &page.threads, &[], None)?;
+            let rows = page.emails.len() as u32;
+            if let Some(last) = page.emails.last() {
+                s.set_page_cursor(&account, &mailbox, &last.id, fetched_before + rows)?;
+            }
+            Ok(rows)
         })
         .await
     }
@@ -275,26 +346,36 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         limit: u32,
     ) -> Result<bool, SyncError> {
         let (account, id) = (self.account.clone(), mailbox_id.to_owned());
-        let (cached, total) = with_db(&self.db, move |s| {
-            let cached = s.cached_thread_count(&account, &id)?;
+        let (cursor, total) = with_db(&self.db, move |s| {
+            let cursor = s.page_cursor(&account, &id)?;
             let total = s
                 .mailbox(&account, &id)?
                 .map(|m| m.total_threads)
                 .unwrap_or(0);
-            Ok((cached, total))
+            Ok((cursor, total))
         })
         .await?;
+        // Count rows fetched from the server, not rows cached: the cache also
+        // holds thread members and changes that aren't part of this list's prefix.
+        let fetched = cursor.as_ref().map_or(0, |c| c.1);
         let wanted = offset.saturating_add(limit);
-        if wanted <= cached || cached >= total {
+        if wanted <= fetched || fetched >= total {
             return Ok(false);
         }
-        let page = self
-            .server
-            .query_mailbox(mailbox_id, cached, (wanted - cached).max(limit))
-            .await?;
-        let fetched = !page.emails.is_empty();
-        self.store_page(page).await?;
-        Ok(fetched)
+        let count = (wanted - fetched).max(limit);
+        let start = match &cursor {
+            Some((anchor, _)) => PageStart::After(anchor.clone()),
+            None => PageStart::Position(0),
+        };
+        let page = match self.server.query_mailbox(mailbox_id, &start, count).await {
+            Err(JmapError::AnchorNotFound) => {
+                self.server
+                    .query_mailbox(mailbox_id, &PageStart::Position(fetched), count)
+                    .await?
+            }
+            other => other?,
+        };
+        Ok(self.store_page(mailbox_id, fetched, page).await? > 0)
     }
 }
 

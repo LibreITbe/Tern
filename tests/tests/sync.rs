@@ -158,6 +158,7 @@ async fn push_triggers_sync_for_new_mail() {
         || async { JmapClient::connect(&ServerUrl::parse(&url()).unwrap(), &creds()).await },
         db.clone(),
         ACC.to_owned(),
+        Arc::new(tokio::sync::Notify::new()),
         move |event| {
             let label = match event {
                 SessionEvent::Connected(_) => "connected".to_owned(),

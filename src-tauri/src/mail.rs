@@ -19,8 +19,10 @@ const MAX_INLINE_IMAGE: u64 = 5 * 1024 * 1024;
 /// Budget for all inline images of one email.
 const MAX_INLINE_TOTAL: u64 = 20 * 1024 * 1024;
 
-/// One page of the mailbox list from the cache, fetching more from the
-/// server first if the page lies past what's cached and we're online.
+/// One page of the mailbox list from the cache. Further pages ("load more")
+/// are fetched from the server first if they lie past what's cached and we're
+/// online. The first page never waits for the network: it is kept fresh by
+/// sync, and must render instantly even when the connection hangs.
 pub async fn list_threads(
     svc: &AccountService,
     mailbox_id: &str,
@@ -29,6 +31,7 @@ pub async fn list_threads(
 ) -> Result<ThreadPage, CommandError> {
     let key = svc.require_account().await?.key.as_str().to_owned();
     let online = match svc.engine() {
+        Some(_) if position == 0 => true,
         // A failed fetch just means we serve what's cached.
         Some(engine) => engine
             .ensure_page(mailbox_id, position, limit)
@@ -101,6 +104,17 @@ pub async fn load_thread(
         }
     };
     emails.sort_by_key(|e| e.received_at);
+
+    // Cached bodies keep the flags from when they were fetched; the list data
+    // has the current ones (including optimistic local changes).
+    let (k, t) = (key.clone(), vec![thread_id.to_owned()]);
+    let current = with_db(svc.db(), move |s| s.emails_for_threads(&k, &t, None)).await?;
+    for email in &mut emails {
+        if let Some(now) = current.iter().find(|c| c.id == email.id) {
+            email.seen = now.seen;
+            email.flagged = now.flagged;
+        }
+    }
 
     let mut views = Vec::with_capacity(emails.len());
     for email in emails {

@@ -281,3 +281,75 @@ fn legacy_accounts_json_is_migrated_once() {
     migrate_legacy_accounts(&db, &file).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn actions_apply_locally_and_queue_even_when_offline() {
+    let f = fixture().await;
+    let acc = login(&f).await;
+    let key = acc.key.as_str().to_owned();
+    {
+        let mut s = f.db.lock().unwrap();
+        let inbox = tern_core::Mailbox {
+            id: "inbox".into(),
+            name: "Inbox".into(),
+            parent_id: None,
+            role: Some("inbox".into()),
+            sort_order: 0,
+            total_emails: 1,
+            unread_emails: 1,
+            total_threads: 1,
+            unread_threads: 1,
+        };
+        s.replace_mailboxes(&key, &[inbox], "m0").unwrap();
+        let email = tern_core::EmailSummary {
+            id: "e1".into(),
+            thread_id: "t1".into(),
+            mailbox_ids: vec!["inbox".into()],
+            from: vec![],
+            to: vec![],
+            subject: "hi".into(),
+            preview: String::new(),
+            received_at: 1,
+            seen: false,
+            flagged: false,
+            answered: false,
+            has_attachment: false,
+            thread_size: 1,
+        };
+        s.apply_email_changes(&key, &[email], &[], Some("e0"))
+            .unwrap();
+    }
+    f.events.lock().unwrap().clear();
+
+    crate::actions::perform(
+        &f.svc,
+        crate::actions::Action::MarkRead {
+            thread_ids: vec!["t1".into()],
+            mailbox_id: "inbox".into(),
+            seen: true,
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        f.svc.pending_count().await.unwrap(),
+        1,
+        "queued for the server"
+    );
+    let s = f.db.lock().unwrap();
+    assert!(
+        s.thread_page(&key, "inbox", 0, 1).unwrap()[0].seen,
+        "applied locally"
+    );
+    assert_eq!(s.mailbox(&key, "inbox").unwrap().unwrap().unread_emails, 0);
+    drop(s);
+    assert!(
+        f.events
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|e| matches!(e, AppEvent::Synced { emails: true, .. })),
+        "the UI is told to refresh"
+    );
+}

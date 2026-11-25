@@ -2,7 +2,7 @@
 //! Run with `scripts/integration.sh`.
 
 use tern_core::{Secret, ServerUrl};
-use tern_jmap::{BodyPart, Credentials, JmapClient, MailServer};
+use tern_jmap::{BodyPart, Credentials, JmapClient, MailServer, PageStart};
 
 async fn alice() -> JmapClient {
     let url = std::env::var("TERN_STALWART_URL").unwrap_or("http://127.0.0.1:18080".into());
@@ -54,7 +54,7 @@ async fn mailboxes_include_roles_and_subfolder() {
 async fn thread_page_is_newest_first_and_collapsed() {
     let client = alice().await;
     let page = client
-        .query_mailbox(&inbox_id(&client).await, 0, 50)
+        .query_mailbox(&inbox_id(&client).await, &PageStart::Position(0), 50)
         .await
         .unwrap();
     let subjects: Vec<&str> = page.emails.iter().map(|e| e.subject.as_str()).collect();
@@ -77,12 +77,44 @@ async fn thread_page_is_newest_first_and_collapsed() {
 async fn thread_page_paginates() {
     let client = alice().await;
     let inbox = inbox_id(&client).await;
-    let first = client.query_mailbox(&inbox, 0, 2).await.unwrap();
-    let second = client.query_mailbox(&inbox, 2, 2).await.unwrap();
+    let first = client
+        .query_mailbox(&inbox, &PageStart::Position(0), 2)
+        .await
+        .unwrap();
+    let second = client
+        .query_mailbox(&inbox, &PageStart::Position(2), 2)
+        .await
+        .unwrap();
     assert_eq!(first.emails.len(), 2);
     assert_eq!(second.emails.len(), 1);
     assert_eq!(second.position, 2);
     assert_eq!(second.emails[0].subject, "Plain hello");
+
+    // Anchored: right after the last row of the first page.
+    let anchored = client
+        .query_mailbox(&inbox, &PageStart::After(first.emails[1].id.clone()), 2)
+        .await
+        .unwrap();
+    assert_eq!(anchored.emails.len(), 1);
+    assert_eq!(anchored.emails[0].subject, "Plain hello");
+}
+
+#[tokio::test]
+#[ignore = "needs Stalwart: scripts/integration.sh"]
+async fn list_page_includes_every_email_of_its_threads() {
+    let client = alice().await;
+    let page = client
+        .query_mailbox(&inbox_id(&client).await, &PageStart::Position(0), 1)
+        .await
+        .unwrap();
+    assert_eq!(page.emails.len(), 1, "one row: Re: Lunch?");
+    let mut subjects: Vec<&str> = page
+        .thread_emails
+        .iter()
+        .map(|e| e.subject.as_str())
+        .collect();
+    subjects.sort();
+    assert_eq!(subjects, ["Lunch?", "Re: Lunch?"]);
 }
 
 #[tokio::test]
@@ -90,7 +122,7 @@ async fn thread_page_paginates() {
 async fn thread_emails_are_oldest_first_with_bodies() {
     let client = alice().await;
     let page = client
-        .query_mailbox(&inbox_id(&client).await, 0, 50)
+        .query_mailbox(&inbox_id(&client).await, &PageStart::Position(0), 50)
         .await
         .unwrap();
     let emails = client
@@ -109,7 +141,7 @@ async fn thread_emails_are_oldest_first_with_bodies() {
 async fn html_email_exposes_inline_image_and_attachment() {
     let client = alice().await;
     let page = client
-        .query_mailbox(&inbox_id(&client).await, 0, 50)
+        .query_mailbox(&inbox_id(&client).await, &PageStart::Position(0), 50)
         .await
         .unwrap();
     let news = page
