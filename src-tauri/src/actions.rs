@@ -204,6 +204,7 @@ pub async fn perform(
             threads: false,
             contacts: false,
             files: false,
+            calendars: false,
         });
         svc.kick(account).await;
     }

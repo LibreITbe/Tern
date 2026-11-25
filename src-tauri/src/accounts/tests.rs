@@ -1124,3 +1124,129 @@ async fn files_list_offline_and_guard_changes() {
         "nothing to show for other types (no download needed)"
     );
 }
+
+#[tokio::test]
+async fn calendar_views_and_reminders_work_from_the_cache() {
+    let f = fixture().await;
+    let acc = login(&f).await;
+    let key = acc.key.as_str();
+    wait_for(&f.events, |e| {
+        is_status(e, |s| matches!(s, ConnStatus::Offline { .. }))
+    })
+    .await;
+    let start = 2_000_000_000i64; // 2033-05-18T03:33:20Z
+    let local = |t: i64| chrono_like(t);
+    let event = json!({
+        "id": "e1", "uid": "u1", "calendarIds": {"cal": true}, "title": "Standup",
+        "start": local(start), "timeZone": "UTC", "duration": "PT15M",
+        "recurrenceRules": [{"frequency": "daily", "count": 3}],
+        "alerts": {"a1": {"trigger": {"@type": "OffsetTrigger", "offset": "-PT10M"}}},
+        "organizerCalendarAddress": "mailto:boss@example.com",
+        "participants": {
+            "o": {"calendarAddress": "mailto:boss@example.com", "roles": {"owner": true}, "participationStatus": "accepted"},
+            "me": {"calendarAddress": "mailto:alice@example.com", "roles": {"attendee": true}, "participationStatus": "needs-action"}
+        }
+    });
+    {
+        let mut s = f.db.lock().unwrap();
+        s.replace_calendars(
+            key,
+            &[json!({"id": "cal", "name": "Work", "isDefault": true})],
+        )
+        .unwrap();
+        s.replace_identities(
+            key,
+            &[tern_core::Identity {
+                id: "i1".into(),
+                name: "Alice".into(),
+                email: "alice@example.com".into(),
+                text_signature: String::new(),
+                html_signature: String::new(),
+            }],
+        )
+        .unwrap();
+        s.replace_events(key, std::slice::from_ref(&event), "s1")
+            .unwrap();
+    }
+    // The login "alice" is one of my addresses here.
+    let occ = crate::calendar::occurrences(&f.svc, start - 3600, start + 3 * 86_400)
+        .await
+        .unwrap();
+    assert_eq!(occ.len(), 3);
+    assert_eq!(occ[0].calendar_id, "cal");
+    assert_eq!(
+        occ[0].my_status,
+        Some(tern_calendar::ParticipationStatus::NeedsAction)
+    );
+    let cals = crate::calendar::calendars(&f.svc).await.unwrap();
+    assert_eq!(cals[0].calendar.name, "Work");
+
+    // The reminder 10 minutes before the second instance fires once.
+    let at = start + 86_400 - 600;
+    let due = crate::calendar::due_reminders(&f.svc, at + 5)
+        .await
+        .unwrap();
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].title, "Standup");
+    assert_eq!(due[0].body, "in 10 min");
+    assert!(
+        crate::calendar::due_reminders(&f.svc, at + 35)
+            .await
+            .unwrap()
+            .is_empty(),
+        "only once"
+    );
+
+    // Declined: no reminders.
+    let mut declined = event.clone();
+    declined["participants"]["me"]["participationStatus"] = json!("declined");
+    f.db.lock()
+        .unwrap()
+        .replace_events(key, &[declined], "s2")
+        .unwrap();
+    assert!(
+        crate::calendar::due_reminders(&f.svc, start + 2 * 86_400 - 595)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+
+    // Changes need the server.
+    let err = crate::calendar::delete(&f.svc, key, "e1", None, false)
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::NotConnected);
+    let untitled = tern_calendar::Event {
+        start: "2033-01-01T10:00:00".into(),
+        ..Default::default()
+    };
+    assert_eq!(
+        crate::calendar::save(&f.svc, key, untitled, None, false)
+            .await
+            .unwrap_err()
+            .kind,
+        ErrorKind::InvalidInput
+    );
+}
+
+/// Unix seconds → "YYYY-MM-DDTHH:MM:SS" (UTC), without a date library.
+fn chrono_like(t: i64) -> String {
+    let days = t.div_euclid(86_400);
+    let secs = t.rem_euclid(86_400);
+    // Civil date from days since 1970 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}",
+        secs / 3600,
+        secs % 3600 / 60,
+        secs % 60
+    )
+}

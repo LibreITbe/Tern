@@ -375,6 +375,7 @@ pub async fn discard_draft(
             threads: false,
             contacts: false,
             files: false,
+            calendars: false,
         });
         svc.kick(account).await;
     }
@@ -407,6 +408,7 @@ pub async fn send_draft(svc: &AccountService, account: &str, id: &str) -> Result
         threads: false,
         contacts: false,
         files: false,
+        calendars: false,
     });
     svc.kick(account).await;
     Ok(())

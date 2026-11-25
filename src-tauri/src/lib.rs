@@ -3,6 +3,7 @@
 
 mod accounts;
 mod actions;
+mod calendar;
 mod compose;
 mod contacts;
 mod error;
@@ -265,6 +266,113 @@ async fn save_filters(
     filters: tern_core::Filters,
 ) -> CmdResult<tern_jmap::FilterState> {
     filters::save(&svc, &account, filters).await
+}
+
+// --- calendar ------------------------------------------------------------------
+
+/// All accounts' calendars.
+#[tauri::command]
+async fn list_calendars(svc: State<'_, AccountService>) -> CmdResult<Vec<calendar::CalendarRow>> {
+    calendar::calendars(&svc).await
+}
+
+/// Event instances in [from, to) (unix seconds), all accounts, from the cache.
+#[tauri::command]
+async fn list_occurrences(
+    svc: State<'_, AccountService>,
+    from: i64,
+    to: i64,
+) -> CmdResult<Vec<calendar::OccurrenceRow>> {
+    calendar::occurrences(&svc, from, to).await
+}
+
+#[tauri::command]
+async fn get_event(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<Option<tern_calendar::Event>> {
+    calendar::get(&svc, &account, &id).await
+}
+
+/// Create or change an event (`recurrenceId`: only that instance).
+#[tauri::command]
+async fn save_event(
+    svc: State<'_, AccountService>,
+    account: String,
+    event: tern_calendar::Event,
+    recurrence_id: Option<String>,
+    notify: bool,
+) -> CmdResult<String> {
+    calendar::save(&svc, &account, event, recurrence_id, notify).await
+}
+
+#[tauri::command]
+async fn delete_event(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+    recurrence_id: Option<String>,
+    notify: bool,
+) -> CmdResult<()> {
+    calendar::delete(&svc, &account, &id, recurrence_id, notify).await
+}
+
+/// Accept / maybe / decline an invitation in my calendar.
+#[tauri::command]
+async fn respond_event(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+    status: tern_calendar::ParticipationStatus,
+) -> CmdResult<()> {
+    calendar::respond(&svc, &account, &id, status).await
+}
+
+/// What an invitation attached to a mail is about.
+#[tauri::command]
+async fn read_invitation(
+    svc: State<'_, AccountService>,
+    account: String,
+    blob_id: String,
+) -> CmdResult<calendar::Invitation> {
+    calendar::invitation(&svc, &account, &blob_id).await
+}
+
+#[tauri::command]
+async fn answer_invitation(
+    svc: State<'_, AccountService>,
+    account: String,
+    blob_id: String,
+    status: tern_calendar::ParticipationStatus,
+) -> CmdResult<()> {
+    calendar::answer_invitation(&svc, &account, &blob_id, status).await
+}
+
+/// Show due event reminders as desktop notifications (checked every 30 s).
+fn run_reminders(app: AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let svc = app.state::<AccountService>();
+            let Ok(due) = calendar::due_reminders(&svc, now).await else {
+                continue;
+            };
+            for r in due {
+                let _ = app
+                    .notification()
+                    .builder()
+                    .title(r.title)
+                    .body(r.body)
+                    .show();
+            }
+        }
+    });
 }
 
 // --- files ---------------------------------------------------------------------
@@ -744,6 +852,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let store = Store::open(&app.path().app_data_dir()?.join("tern.db"))?;
             let db = Arc::new(Mutex::new(store));
@@ -755,6 +864,7 @@ pub fn run() {
                 let _ = handle.emit("tern-event", event);
             });
             app.manage(AccountService::new(db, Arc::new(KeyringStore), events));
+            run_reminders(app.handle().clone());
 
             // Built here rather than in tauri.conf.json so we can police navigation.
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -796,6 +906,14 @@ pub fn run() {
             remove_allowed_sender,
             reset_cache,
             get_quota,
+            list_calendars,
+            list_occurrences,
+            get_event,
+            save_event,
+            delete_event,
+            respond_event,
+            read_invitation,
+            answer_invitation,
             list_files,
             list_file_folders,
             create_file_folder,

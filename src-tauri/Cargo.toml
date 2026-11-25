@@ -17,6 +17,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+tern-calendar.workspace = true
 tern-core.workspace = true
 tern-jmap.workspace = true
 tern-auth.workspace = true
@@ -24,9 +25,11 @@ tern-store.workspace = true
 tern-render.workspace = true
 tern-sync.workspace = true
 tauri = { version = "2", features = [] }
+serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["sync", "rt", "time"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2"] }
 futures-util = "0.3"

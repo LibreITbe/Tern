@@ -9,10 +9,12 @@
 //!   instances, extra dates), and local times → UTC with the IANA database
 //!   (`chrono-tz`), daylight-saving changes included.
 
+mod alerts;
 mod duration;
 mod expand;
 mod model;
 
+pub use alerts::{DueAlert, due_alerts};
 pub use duration::{format_duration, parse_duration};
 pub use expand::{Occurrence, occurrences, utc_of};
 pub use model::{

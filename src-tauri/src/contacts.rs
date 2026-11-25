@@ -44,6 +44,7 @@ fn changed(svc: &AccountService, account: &str) {
         threads: false,
         contacts: true,
         files: false,
+        calendars: false,
     });
 }
 
