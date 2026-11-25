@@ -631,10 +631,15 @@ impl AccountService {
 
         let first = Arc::new(StdMutex::new(first));
         let server = account.server.clone();
-        let shared_id = account
-            .shared_from
-            .as_ref()
-            .map(|_| account.jmap_account_id.clone());
+        // A shared account: its id and what it holds (mail, calendars).
+        let shared_id = account.shared_from.as_ref().map(|_| {
+            let has = |c: &str| account.capabilities.iter().any(|x| x == c);
+            (
+                account.jmap_account_id.clone(),
+                has(tern_jmap::CAP_MAIL),
+                has("urn:ietf:params:jmap:calendars"),
+            )
+        });
         let connect = move || {
             let (first, server, auth, shared_id) = (
                 first.clone(),
@@ -658,7 +663,7 @@ impl AccountService {
                 let client = JmapClient::connect(&server, &creds).await?;
                 Ok(Connection {
                     client: match &shared_id {
-                        Some(id) => client.use_shared(id)?,
+                        Some((id, mail, calendars)) => client.use_shared(id, *mail, *calendars)?,
                         None => client,
                     },
                     renew_after,
@@ -785,6 +790,26 @@ impl AccountService {
         self.set_status(key, ConnStatus::Stopped);
     }
 
+    /// Look again at what's shared with each connected own account (sharing
+    /// changes don't reach a running session otherwise).
+    pub async fn rediscover_shared(&self) -> Result<(), CommandError> {
+        let own: Vec<Account> = with_db(&self.db, |s| s.accounts())
+            .await?
+            .into_iter()
+            .filter(|a| a.shared_from.is_none())
+            .collect();
+        for account in own {
+            let key = account.key.as_str().to_owned();
+            let Some(engine) = self.engine(&key) else {
+                continue;
+            };
+            if let Ok(found) = engine.server().current_shared_accounts().await {
+                self.update_shared(&key, found).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// The receiver of shared-account discoveries (taken once, by the app).
     pub fn take_discoveries(&self) -> Option<tokio::sync::mpsc::UnboundedReceiver<Discovery>> {
         self.discoveries.lock().unwrap().take()
@@ -806,12 +831,29 @@ impl AccountService {
             .into_iter()
             .filter(|a| a.shared_from.as_ref() == Some(&parent.key))
             .collect();
+        // What is really shared through each (Stalwart lists every capability).
+        let mut found = found;
+        if let Some(engine) = self.engine(parent.key.as_str()) {
+            for shared in &mut found {
+                if let Ok((mail, calendars)) = engine.server().probe_shared(&shared.id).await {
+                    shared.mail = mail;
+                    shared.calendars = calendars;
+                }
+            }
+        }
+        found.retain(|s| s.mail || s.calendars);
         let mut changed = false;
         for shared in &found {
             let account = JmapClient::shared_account(&parent, shared);
-            if !existing.iter().any(|a| a.key == account.key) {
+            let before = existing.iter().find(|a| a.key == account.key);
+            if before != Some(&account) {
+                // New, or what's shared through it changed (e.g. a calendar too).
+                let restart = before.is_some();
                 let stored = account.clone();
                 with_db(&self.db, move |s| s.upsert_account(&stored)).await?;
+                if restart {
+                    self.stop_session(account.key.as_str()).await;
+                }
                 changed = true;
             }
             self.start(&account).await?;

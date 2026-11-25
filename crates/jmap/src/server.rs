@@ -246,6 +246,11 @@ pub trait MailServer: Send + Sync {
         hold: Hold,
     ) -> impl Future<Output = Result<Submitted, JmapError>> + Send;
 
+    /// Does this account sync mail? (A shared account may hold only calendars.)
+    fn supports_mail(&self) -> bool {
+        true
+    }
+
     /// Move scheduled mail that went out to Sent and wake snoozed mail that is
     /// due. Returns how many messages moved.
     fn move_due_mail(&self, _now: i64) -> impl Future<Output = Result<u32, JmapError>> + Send {
@@ -547,6 +552,10 @@ impl MailServer for JmapClient {
 
     async fn move_due_mail(&self, now: i64) -> Result<u32, JmapError> {
         JmapClient::move_due_mail(self, now).await
+    }
+
+    fn supports_mail(&self) -> bool {
+        JmapClient::supports_mail(self)
     }
 
     async fn apply_op(&self, op: &EmailOp) -> Result<OpOutcome, JmapError> {

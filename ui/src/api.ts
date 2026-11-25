@@ -46,15 +46,18 @@ export interface Share {
   access: ShareAccess;
 }
 
-export const listShares = (account: string, mailboxId: string): Promise<Share[]> =>
-  invoke<Share[]>("list_shares", { account, mailboxId });
+/** What is shared: a mail folder or a calendar. */
+export type ShareKind = "mailbox" | "calendar";
 
-export const shareFolder = (account: string, mailboxId: string, email: string, access: ShareAccess): Promise<Share[]> =>
-  invoke<Share[]>("share_folder", { account, mailboxId, email, access });
+export const listShares = (account: string, kind: ShareKind, id: string): Promise<Share[]> =>
+  invoke<Share[]>("list_shares", { account, kind, mailboxId: id });
+
+export const shareFolder = (account: string, kind: ShareKind, id: string, email: string, access: ShareAccess): Promise<Share[]> =>
+  invoke<Share[]>("share_folder", { account, kind, mailboxId: id, email, access });
 
 /** Change someone's access, or stop sharing (null). */
-export const setShare = (account: string, mailboxId: string, principalId: string, access: ShareAccess | null): Promise<Share[]> =>
-  invoke<Share[]>("set_share", { account, mailboxId, principalId, access });
+export const setShare = (account: string, kind: ShareKind, id: string, principalId: string, access: ShareAccess | null): Promise<Share[]> =>
+  invoke<Share[]>("set_share", { account, kind, mailboxId: id, principalId, access });
 
 export type ErrorKind =
   | "invalidInput"

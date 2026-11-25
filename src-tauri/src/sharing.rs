@@ -1,7 +1,7 @@
 //! Sharing a mail folder with other people on the same server.
 
 use tern_core::is_valid_email;
-use tern_jmap::{Access, Share};
+use tern_jmap::{Access, Share, ShareKind};
 
 use crate::accounts::AccountService;
 use crate::error::{CommandError, ErrorKind};
@@ -21,18 +21,17 @@ fn engine(
 pub async fn list(
     svc: &AccountService,
     account: &str,
-    mailbox_id: &str,
+    kind: ShareKind,
+    id: &str,
 ) -> Result<Vec<Share>, CommandError> {
-    Ok(engine(svc, account)?
-        .server()
-        .mailbox_shares(mailbox_id)
-        .await?)
+    Ok(engine(svc, account)?.server().shares(kind, id).await?)
 }
 
 /// Share with someone by address.
 pub async fn add(
     svc: &AccountService,
     account: &str,
+    kind: ShareKind,
     mailbox_id: &str,
     email: &str,
     access: Access,
@@ -60,15 +59,16 @@ pub async fn add(
         return Err(CommandError::new(ErrorKind::InvalidInput, "that's you"));
     }
     server
-        .set_mailbox_share(mailbox_id, &principal, Some(access))
+        .set_share(kind, mailbox_id, &principal, Some(access))
         .await?;
-    Ok(server.mailbox_shares(mailbox_id).await?)
+    Ok(server.shares(kind, mailbox_id).await?)
 }
 
 /// Change what someone may do, or stop sharing (`None`).
 pub async fn set(
     svc: &AccountService,
     account: &str,
+    kind: ShareKind,
     mailbox_id: &str,
     principal_id: &str,
     access: Option<Access>,
@@ -76,7 +76,7 @@ pub async fn set(
     let engine = engine(svc, account)?;
     let server = engine.server();
     server
-        .set_mailbox_share(mailbox_id, principal_id, access)
+        .set_share(kind, mailbox_id, principal_id, access)
         .await?;
-    Ok(server.mailbox_shares(mailbox_id).await?)
+    Ok(server.shares(kind, mailbox_id).await?)
 }

@@ -21,10 +21,17 @@ fn set_error(e: &Value) -> JmapError {
 
 impl JmapClient {
     pub fn supports_calendars(&self) -> bool {
-        !self.mail_only && self.inner.session().has_capability(CALENDARS)
+        if self.mail_only {
+            // A shared account: only if calendars are shared through it.
+            return self.shared_calendars;
+        }
+        self.inner.session().has_capability(CALENDARS)
     }
 
     fn calendars_account(&self) -> String {
+        if self.mail_only {
+            return self.mail_account_id.clone();
+        }
         self.inner
             .session()
             .primary_accounts()
@@ -33,9 +40,19 @@ impl JmapClient {
             .unwrap_or_else(|| self.mail_account_id.clone())
     }
 
+    /// A shared account without shared calendars answers
+    /// `accountNotSupportedByMethod` (Stalwart lists the capability anyway).
+    fn nothing_shared(&self, e: &JmapError) -> bool {
+        self.mail_only
+            && matches!(e, JmapError::Rejected(m) if m.starts_with("accountNotSupportedByMethod"))
+    }
+
     pub async fn calendars(&self) -> Result<Vec<Value>, JmapError> {
         let args = json!({ "accountId": self.calendars_account() });
-        let r = self.raw_call(&USING, vec![("Calendar/get", args)]).await?;
+        let r = match self.raw_call(&USING, vec![("Calendar/get", args)]).await {
+            Err(e) if self.nothing_shared(&e) => return Ok(Vec::new()),
+            other => other?,
+        };
         Ok(r[0]["list"].as_array().cloned().unwrap_or_default())
     }
 
@@ -49,12 +66,16 @@ impl JmapClient {
                 "accountId": account,
                 "#ids": { "resultOf": "c0", "name": "CalendarEvent/query", "path": "/ids" },
             });
-            let r = self
+            let r = match self
                 .raw_call(
                     &USING,
                     vec![("CalendarEvent/query", query), ("CalendarEvent/get", get)],
                 )
-                .await?;
+                .await
+            {
+                Err(e) if self.nothing_shared(&e) => break,
+                other => other?,
+            };
             if state.is_empty() {
                 state = r[1]["state"].as_str().unwrap_or_default().to_owned();
             }
@@ -80,6 +101,8 @@ impl JmapClient {
                     JmapError::Rejected(m) if m.starts_with("cannotCalculateChanges") => {
                         JmapError::CannotCalculateChanges
                     }
+                    // Nothing shared (any more): start over with an empty list.
+                    e if self.nothing_shared(&e) => JmapError::CannotCalculateChanges,
                     other => other,
                 })?;
             let ids = |k: &str| -> Vec<String> {

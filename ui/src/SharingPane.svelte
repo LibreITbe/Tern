@@ -1,6 +1,18 @@
 <script lang="ts">
   // Share a folder of one of your own accounts with other people on the same server.
-  import { listShares, setShare, shareFolder, SHARE_CAPABILITY, toCommandError, type Share, type ShareAccess } from "./api";
+  import {
+    CALENDARS_CAPABILITY,
+    listCalendars,
+    listShares,
+    setShare,
+    shareFolder,
+    SHARE_CAPABILITY,
+    toCommandError,
+    type CalendarInfo,
+    type Share,
+    type ShareAccess,
+    type ShareKind,
+  } from "./api";
   import { accountLabel, accounts } from "./accounts.svelte";
   import { flattenMailboxes } from "./mailboxTree";
 
@@ -9,6 +21,13 @@
   // svelte-ignore state_referenced_locally
   let account = $state(own[0]?.key ?? "");
   let mailbox = $state("");
+  let kind = $state<ShareKind>("mailbox");
+  let calendars = $state<CalendarInfo[]>([]);
+  void listCalendars()
+    .then((c) => (calendars = c))
+    .catch(() => {});
+  const ownCalendars = $derived(calendars.filter((c) => c.account === account));
+  const canShareCalendars = $derived(!!accounts.list.find((a) => a.key === account)?.capabilities.includes(CALENDARS_CAPABILITY));
   let shares = $state<Share[] | null>(null);
   let email = $state("");
   let access = $state<ShareAccess>("read");
@@ -21,18 +40,19 @@
   );
 
   $effect(() => {
-    // Pick the first shareable folder of the chosen account.
-    if (!folders.some((f) => f.mailbox.id === mailbox)) mailbox = folders[0]?.mailbox.id ?? "";
+    // Pick the first shareable folder (or calendar) of the chosen account.
+    if (kind === "mailbox" && !folders.some((f) => f.mailbox.id === mailbox)) mailbox = folders[0]?.mailbox.id ?? "";
+    if (kind === "calendar" && !ownCalendars.some((c) => c.id === mailbox)) mailbox = ownCalendars[0]?.id ?? "";
   });
 
   let token = 0;
   $effect(() => {
-    const [a, m] = [account, mailbox];
+    const [a, m, k] = [account, mailbox, kind];
     shares = null;
     error = null;
     if (!a || !m) return;
     const t = ++token;
-    listShares(a, m)
+    listShares(a, k, m)
       .then((s) => t === token && (shares = s))
       .catch((e) => t === token && (error = toCommandError(e).message));
   });
@@ -42,7 +62,7 @@
     busy = true;
     error = null;
     try {
-      shares = await shareFolder(account, mailbox, email, access);
+      shares = await shareFolder(account, kind, mailbox, email, access);
       email = "";
     } catch (err) {
       error = toCommandError(err).message;
@@ -55,7 +75,7 @@
     busy = true;
     error = null;
     try {
-      shares = await setShare(account, mailbox, s.principalId, to);
+      shares = await setShare(account, kind, mailbox, s.principalId, to);
     } catch (err) {
       error = toCommandError(err).message;
     } finally {
@@ -63,16 +83,23 @@
     }
   }
 
-  const ACCESS: [ShareAccess, string][] = [
-    ["read", "Can read"],
-    ["organize", "Can read and organise"],
-  ];
+  const ACCESS = $derived<[ShareAccess, string][]>(
+    kind === "calendar"
+      ? [
+          ["read", "Can see events"],
+          ["organize", "Can add and change events"],
+        ]
+      : [
+          ["read", "Can read"],
+          ["organize", "Can read and organise"],
+        ],
+  );
 </script>
 
 {#if own.length === 0}
   <p class="empty">Your mail server doesn't support sharing folders.</p>
 {:else}
-  <p class="hint">Share a folder with people who have an account on the same mail server. It appears in their mail app as a separate section.</p>
+  <p class="hint">Share a mail folder or a calendar with people who have an account on the same mail server. It appears in their app as a separate section.</p>
   {#if own.length > 1}
     <div class="row">
       <label class="label" for="share-account">Account</label>
@@ -81,12 +108,27 @@
       </select>
     </div>
   {/if}
+  {#if canShareCalendars}
+    <div class="row">
+      <div class="label" id="share-kind">Share</div>
+      <div class="segmented" role="radiogroup" aria-labelledby="share-kind">
+        <button role="radio" aria-checked={kind === "mailbox"} onclick={() => (kind = "mailbox")}>A mail folder</button>
+        <button role="radio" aria-checked={kind === "calendar"} onclick={() => (kind = "calendar")}>A calendar</button>
+      </div>
+    </div>
+  {/if}
   <div class="row">
-    <label class="label" for="share-folder">Folder</label>
+    <label class="label" for="share-folder">{kind === "calendar" ? "Calendar" : "Folder"}</label>
     <select id="share-folder" bind:value={mailbox}>
-      {#each folders as { mailbox: m, depth } (m.id)}
-        <option value={m.id}>{"  ".repeat(depth)}{m.name}</option>
-      {/each}
+      {#if kind === "calendar"}
+        {#each ownCalendars as c (c.id)}
+          <option value={c.id}>{c.isDefault && c.name.startsWith("Stalwart") ? "Calendar" : c.name}</option>
+        {/each}
+      {:else}
+        {#each folders as { mailbox: m, depth } (m.id)}
+          <option value={m.id}>{"  ".repeat(depth)}{m.name}</option>
+        {/each}
+      {/if}
     </select>
   </div>
 

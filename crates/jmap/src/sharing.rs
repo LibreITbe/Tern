@@ -9,12 +9,30 @@ use serde_json::{Value, json};
 
 use crate::{JmapClient, JmapError};
 
-const USING: [&str; 4] = [
+const USING: [&str; 5] = [
     "urn:ietf:params:jmap:core",
     "urn:ietf:params:jmap:mail",
     "urn:ietf:params:jmap:principals",
     "urn:ietf:params:jmap:mail:share",
+    "urn:ietf:params:jmap:calendars",
 ];
+
+/// What is shared: a mail folder or a calendar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ShareKind {
+    Mailbox,
+    Calendar,
+}
+
+impl ShareKind {
+    fn object(self) -> &'static str {
+        match self {
+            ShareKind::Mailbox => "Mailbox",
+            ShareKind::Calendar => "Calendar",
+        }
+    }
+}
 
 /// What someone may do with a shared folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,8 +45,21 @@ pub enum Access {
 }
 
 impl Access {
-    pub fn rights(self) -> Value {
+    pub fn rights(self, kind: ShareKind) -> Value {
         let organize = self == Access::Organize;
+        if kind == ShareKind::Calendar {
+            // "Organise" = may add and change events.
+            return json!({
+                "mayReadFreeBusy": true,
+                "mayReadItems": true,
+                "mayWriteAll": organize,
+                "mayWriteOwn": organize,
+                "mayUpdatePrivate": false,
+                "mayRSVP": organize,
+                "mayShare": false,
+                "mayDelete": false,
+            });
+        }
         json!({
             "mayReadItems": true,
             "maySetSeen": true,
@@ -44,7 +75,7 @@ impl Access {
     }
 
     fn from_rights(r: &Value) -> Access {
-        if r["mayAddItems"] == true || r["mayRemoveItems"] == true {
+        if r["mayAddItems"] == true || r["mayRemoveItems"] == true || r["mayWriteAll"] == true {
             Access::Organize
         } else {
             Access::Read
@@ -88,12 +119,17 @@ impl JmapClient {
 
     /// Who a folder is shared with.
     pub async fn mailbox_shares(&self, mailbox_id: &str) -> Result<Vec<Share>, JmapError> {
+        self.shares(ShareKind::Mailbox, mailbox_id).await
+    }
+
+    /// Who a folder or calendar is shared with.
+    pub async fn shares(&self, kind: ShareKind, id: &str) -> Result<Vec<Share>, JmapError> {
         let r = self
             .raw_call(
                 &USING,
                 vec![(
-                    "Mailbox/get",
-                    json!({"accountId": self.mail_account_id, "ids": [mailbox_id],
+                    &format!("{}/get", kind.object()),
+                    json!({"accountId": self.mail_account_id, "ids": [id],
                         "properties": ["shareWith"]}),
                 )],
             )
@@ -140,14 +176,26 @@ impl JmapClient {
         principal_id: &str,
         access: Option<Access>,
     ) -> Result<(), JmapError> {
-        let rights = access.map_or(Value::Null, Access::rights);
+        self.set_share(ShareKind::Mailbox, mailbox_id, principal_id, access)
+            .await
+    }
+
+    /// Share a folder or calendar with someone (`access`), or stop (`None`).
+    pub async fn set_share(
+        &self,
+        kind: ShareKind,
+        id: &str,
+        principal_id: &str,
+        access: Option<Access>,
+    ) -> Result<(), JmapError> {
+        let rights = access.map_or(Value::Null, |a| a.rights(kind));
         let r = self
             .raw_call(
                 &USING,
                 vec![(
-                    "Mailbox/set",
+                    &format!("{}/set", kind.object()),
                     json!({"accountId": self.mail_account_id,
-                        "update": {mailbox_id: {format!("shareWith/{principal_id}"): rights}}}),
+                        "update": {id: {format!("shareWith/{principal_id}"): rights}}}),
                 )],
             )
             .await?;

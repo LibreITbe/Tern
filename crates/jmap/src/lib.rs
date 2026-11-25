@@ -32,7 +32,7 @@ pub use raw::Quota;
 pub use server::{
     Changes, MailServer, OpOutcome, PageStart, QueryPage, Snapshot, StateChange, search_filter,
 };
-pub use sharing::{Access, Share};
+pub use sharing::{Access, Share, ShareKind};
 pub use tern_core::{BodyPart, FullEmail, InlinePart};
 
 /// Capability a server must offer for Tern to be useful.
@@ -73,8 +73,12 @@ pub struct JmapClient {
     /// Shared by every client of the same user on the same server (the limit
     /// is per user, and shared mail runs as its own session).
     limit: std::sync::Arc<tokio::sync::Semaphore>,
-    /// A shared (not the user's own) mail account: mail only, no sending.
+    /// A shared (not the user's own) account: mail and/or calendars only,
+    /// no sending (named for its first use: shared mail).
     mail_only: bool,
+    /// What a shared account actually holds (see [`JmapClient::probe_shared`]).
+    shared_mail: bool,
+    shared_calendars: bool,
 }
 
 /// Mail accounts others shared with this user (from the session).
@@ -83,6 +87,10 @@ pub struct SharedAccount {
     pub id: String,
     pub name: String,
     pub read_only: bool,
+    /// Mail folders / calendars are shared through it (filled in by
+    /// [`JmapClient::probe_shared`]; Stalwart lists every capability anyway).
+    pub mail: bool,
+    pub calendars: bool,
 }
 
 /// One request limiter per user and server.
@@ -144,6 +152,8 @@ impl JmapClient {
             server: server.clone(),
             mail_account_id,
             mail_only: false,
+            shared_mail: false,
+            shared_calendars: false,
         })
     }
 
@@ -172,6 +182,8 @@ impl JmapClient {
                         id: id.clone(),
                         name: a.name().to_owned(),
                         read_only: a.is_read_only(),
+                        mail: false,
+                        calendars: false,
                     }
                 })
             })
@@ -180,15 +192,77 @@ impl JmapClient {
         list
     }
 
-    /// Work on a shared account instead of the user's own (mail only).
-    pub fn use_shared(mut self, account_id: &str) -> Result<Self, JmapError> {
+    /// Shared accounts as the server lists them *now* (the session read at
+    /// connecting goes stale when someone shares or stops sharing).
+    pub async fn current_shared_accounts(&self) -> Result<Vec<SharedAccount>, JmapError> {
+        let session = self.raw_get(self.inner.session_url()).await?;
+        let mut list: Vec<SharedAccount> = session["accounts"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(_, a)| {
+                a["isPersonal"] == false && a["accountCapabilities"].get(CAP_MAIL).is_some()
+            })
+            .map(|(id, a)| SharedAccount {
+                id: id.clone(),
+                name: a["name"].as_str().unwrap_or(id).to_owned(),
+                read_only: a["isReadOnly"] == true,
+                mail: false,
+                calendars: false,
+            })
+            .collect();
+        list.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(list)
+    }
+
+    /// Work on a shared account instead of the user's own, holding mail
+    /// and/or calendars (as [`Self::probe_shared`] found).
+    pub fn use_shared(
+        mut self,
+        account_id: &str,
+        mail: bool,
+        calendars: bool,
+    ) -> Result<Self, JmapError> {
         if !self.shared_accounts().iter().any(|a| a.id == account_id) {
             return Err(JmapError::NoMailAccount);
         }
         self.inner.set_default_account_id(account_id);
         self.mail_account_id = account_id.to_owned();
         self.mail_only = true;
+        self.shared_mail = mail;
+        self.shared_calendars = calendars;
         Ok(self)
+    }
+
+    /// Does this client sync mail (own accounts always; shared ones if folders are shared)?
+    pub fn supports_mail(&self) -> bool {
+        !self.mail_only || self.shared_mail
+    }
+
+    /// What is really shared through a shared account: (mail folders, calendars).
+    /// Stalwart lists every capability on it but refuses the methods
+    /// (`accountNotSupportedByMethod`) for kinds with nothing shared.
+    pub async fn probe_shared(&self, account_id: &str) -> Result<(bool, bool), JmapError> {
+        let has = |object: &'static str, cap: &'static str| async move {
+            match self
+                .raw_call(
+                    &["urn:ietf:params:jmap:core", cap],
+                    vec![(
+                        &format!("{object}/get"),
+                        serde_json::json!({"accountId": account_id, "properties": ["id"]}),
+                    )],
+                )
+                .await
+            {
+                Ok(r) => Ok(r[0]["list"].as_array().is_some_and(|l| !l.is_empty())),
+                Err(JmapError::Rejected(_)) => Ok(false),
+                Err(e) => Err(e),
+            }
+        };
+        Ok((
+            has("Mailbox", CAP_MAIL).await?,
+            has("Calendar", "urn:ietf:params:jmap:calendars").await?,
+        ))
     }
 
     pub fn is_shared(&self) -> bool {
@@ -239,7 +313,12 @@ impl JmapClient {
             key: AccountKey::shared(&parent.key, &shared.id),
             display_name: shared.name.clone(),
             jmap_account_id: shared.id.clone(),
-            capabilities: vec![CAP_CORE.to_owned(), CAP_MAIL.to_owned()],
+            // Mail, and calendars when the account offers them (shared calendars).
+            capabilities: std::iter::once(CAP_CORE)
+                .chain(shared.mail.then_some(CAP_MAIL))
+                .chain(shared.calendars.then_some("urn:ietf:params:jmap:calendars"))
+                .map(str::to_owned)
+                .collect(),
             shared_from: Some(parent.key.clone()),
             ..parent.clone()
         }

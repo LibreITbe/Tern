@@ -357,10 +357,21 @@ fn run_shared_discovery(app: AppHandle) {
     let Some(mut found) = app.state::<AccountService>().take_discoveries() else {
         return;
     };
+    let again = app.clone();
     tauri::async_runtime::spawn(async move {
         while let Some((parent, shared)) = found.recv().await {
             let svc = app.state::<AccountService>();
             if let Err(e) = svc.update_shared(&parent, shared).await {
+                eprintln!("shared mail: {}", e.message);
+            }
+        }
+    });
+    // Sharing changes while connected: look again now and then.
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+            let svc = again.state::<AccountService>();
+            if let Err(e) = svc.rediscover_shared().await {
                 eprintln!("shared mail: {}", e.message);
             }
         }
@@ -792,31 +803,34 @@ async fn delete_task(svc: State<'_, AccountService>, account: String, id: String
 async fn list_shares(
     svc: State<'_, AccountService>,
     account: String,
+    kind: tern_jmap::ShareKind,
     mailbox_id: String,
 ) -> CmdResult<Vec<tern_jmap::Share>> {
-    sharing::list(&svc, &account, &mailbox_id).await
+    sharing::list(&svc, &account, kind, &mailbox_id).await
 }
 
 #[tauri::command]
 async fn share_folder(
     svc: State<'_, AccountService>,
     account: String,
+    kind: tern_jmap::ShareKind,
     mailbox_id: String,
     email: String,
     access: tern_jmap::Access,
 ) -> CmdResult<Vec<tern_jmap::Share>> {
-    sharing::add(&svc, &account, &mailbox_id, &email, access).await
+    sharing::add(&svc, &account, kind, &mailbox_id, &email, access).await
 }
 
 #[tauri::command]
 async fn set_share(
     svc: State<'_, AccountService>,
     account: String,
+    kind: tern_jmap::ShareKind,
     mailbox_id: String,
     principal_id: String,
     access: Option<tern_jmap::Access>,
 ) -> CmdResult<Vec<tern_jmap::Share>> {
-    sharing::set(&svc, &account, &mailbox_id, &principal_id, access).await
+    sharing::set(&svc, &account, kind, &mailbox_id, &principal_id, access).await
 }
 
 #[tauri::command]

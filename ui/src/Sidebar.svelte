@@ -109,7 +109,7 @@
       </ul>
     {/if}
 
-    {#each accounts.list as account (account.key)}
+    {#each accounts.list.filter((a) => !a.sharedFrom || (accounts.mailboxes[a.key]?.length ?? 0) > 0) as account (account.key)}
       {@const failed = accounts.authFailed[account.key]}
       {@const state = accounts.statuses[account.key]?.state}
       <section class="account-section" style:--acc={account.color}>

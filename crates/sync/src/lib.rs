@@ -119,6 +119,13 @@ impl<S: MailServer + 'static> SyncEngine<S> {
     /// emails and threads up to date.
     pub async fn sync_all(&self) -> Result<SyncReport, SyncError> {
         let _guard = self.lock.lock().await;
+        if !self.server.supports_mail() {
+            // A shared account holding only calendars.
+            return Ok(SyncReport {
+                calendars: self.sync_calendars().await?,
+                ..Default::default()
+            });
+        }
         let mut rejected = self.flush_queue().await?;
         let rolled_back = !rejected.is_empty();
         self.ensure_identities().await?;

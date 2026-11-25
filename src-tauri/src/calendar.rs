@@ -457,6 +457,9 @@ pub async fn due_reminders(svc: &AccountService, now: i64) -> Result<Vec<Reminde
     const LOOKBACK: i64 = 10 * 60;
     let mut out = Vec::new();
     for info in svc.account_infos().await? {
+        if info.account.shared_from.is_some() {
+            continue; // someone else's calendar: their reminders, not ours
+        }
         let k = info.account.key.as_str().to_owned();
         let own = own_addresses(svc, &k).await?;
         let k2 = k.clone();
