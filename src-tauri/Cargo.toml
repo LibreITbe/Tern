@@ -1,0 +1,22 @@
+[package]
+name = "tern"
+description = "Tern — a JMAP-first desktop mail client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "tern_app"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tern-core.workspace = true
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }

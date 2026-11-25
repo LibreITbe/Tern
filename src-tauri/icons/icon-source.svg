@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="224" fill="#1f4e79"/>
+  <!-- stylised tern: swept wings and a forked tail -->
+  <path fill="#ffffff" d="M160 420 C 330 380 440 430 512 520 C 584 430 694 380 864 420 C 720 450 610 520 560 610 L 640 820 L 512 700 L 384 820 L 464 610 C 414 520 304 450 160 420 Z"/>
+  <path fill="#f2b134" d="M512 520 L 548 470 L 512 486 Z"/>
+</svg>
