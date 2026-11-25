@@ -120,6 +120,9 @@ struct OAuthTokens {
     key: tern_core::AccountKey,
 }
 
+/// How often the storage quota is asked from the server.
+const QUOTA_EVERY: std::time::Duration = std::time::Duration::from_secs(300);
+
 /// Renew this long before the access token expires.
 const RENEW_MARGIN_SECS: i64 = 120;
 
@@ -219,6 +222,8 @@ pub struct AccountService {
     pending_login: StdMutex<Option<tokio::sync::oneshot::Sender<()>>>,
     /// When background jobs keyed by name last ran (see [`Self::throttle`]).
     last_run: StdMutex<HashMap<String, std::time::Instant>>,
+    /// Last known storage quota per account (None inside: no limit).
+    quotas: StdMutex<HashMap<String, Option<tern_jmap::Quota>>>,
 }
 
 impl AccountService {
@@ -232,7 +237,20 @@ impl AccountService {
             statuses: Arc::new(StdMutex::new(HashMap::new())),
             pending_login: StdMutex::new(None),
             last_run: StdMutex::new(HashMap::new()),
+            quotas: StdMutex::new(HashMap::new()),
         }
+    }
+
+    /// The account's storage quota: asked from the server at most every
+    /// five minutes (when connected), otherwise the last known value.
+    pub async fn quota(&self, key: &str) -> Option<tern_jmap::Quota> {
+        if let Some(engine) = self.engine(key)
+            && self.throttle(&format!("quota/{key}"), QUOTA_EVERY)
+            && let Ok(q) = engine.server().quota().await
+        {
+            self.quotas.lock().unwrap().insert(key.to_owned(), q);
+        }
+        self.quotas.lock().unwrap().get(key).copied().flatten()
     }
 
     /// True (and remember now) if `job` didn't run within `every`.

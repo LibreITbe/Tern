@@ -14,6 +14,7 @@
     type Identity,
   } from "./api";
   import { accountLabel, accountOf, accounts } from "./accounts.svelte";
+  import { usage } from "./format";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
   import RichEditor from "./RichEditor.svelte";
@@ -372,6 +373,10 @@
                   {a.username !== accountLabel(a) ? `${a.username} · ` : ""}{new URL(a.server).host} ·
                   {a.auth.type === "oAuth" ? `browser sign-in (${new URL(a.auth.issuer).host})` : "password in your system keyring"}
                 </div>
+                {#if accounts.quotas[a.key]}
+                  {@const q = accounts.quotas[a.key]!}
+                  <div class="muted small-text">Storage: {usage(q.used, q.limit)} ({Math.round((q.used / q.limit) * 100)}%)</div>
+                {/if}
               </div>
               <span class="pill {statusClass}">{statusText}</span>
               {#if several}

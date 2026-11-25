@@ -234,6 +234,15 @@ async fn remove_allowed_sender(
     settings::remove_allowed_sender(&svc, &account, &sender).await
 }
 
+/// The account's storage use and limit (None: no limit, or not known yet).
+#[tauri::command]
+async fn get_quota(
+    svc: State<'_, AccountService>,
+    account: String,
+) -> CmdResult<Option<tern_jmap::Quota>> {
+    Ok(svc.quota(&account).await)
+}
+
 /// Throw away the local copy of the mail and sync it again.
 #[tauri::command]
 async fn reset_cache(svc: State<'_, AccountService>, account: String) -> CmdResult<()> {
@@ -534,6 +543,7 @@ pub fn run() {
             allowed_senders,
             remove_allowed_sender,
             reset_cache,
+            get_quota,
             save_attachment,
             list_identities,
             new_draft,

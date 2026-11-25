@@ -4934,6 +4934,8 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "jmap-client",
+ "reqwest",
+ "serde",
  "serde_json",
  "tern-core",
  "thiserror 2.0.21",

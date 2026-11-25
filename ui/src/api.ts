@@ -373,6 +373,14 @@ export const listUnified = (view: UnifiedView, position: number, limit: number):
 export const searchAll = (query: string, position: number, limit: number): Promise<UnifiedPage> =>
   invoke<UnifiedPage>("search_all", { query, position, limit });
 
+export interface Quota {
+  used: number;
+  limit: number;
+}
+
+/** Storage use and limit of the account (null: no limit, or not known yet). */
+export const getQuota = (account: string): Promise<Quota | null> => invoke<Quota | null>("get_quota", { account });
+
 /** The sending address now belongs to another account: move the draft there. */
 export const moveDraft = (from: string, to: string, draft: Draft): Promise<Draft> =>
   invoke<Draft>("move_draft", { from, to, draft });

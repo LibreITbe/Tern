@@ -16,6 +16,7 @@
   import Icon from "./Icon.svelte";
   import MailboxList from "./MailboxList.svelte";
   import { prefs } from "./settings.svelte";
+  import { usage } from "./format";
 
   let {
     place,
@@ -138,6 +139,14 @@
             selectedId={place?.kind === "mailbox" && place.account === account.key ? place.mailboxId : null}
             onSelect={(m) => onPlace({ kind: "mailbox", account: account.key, mailboxId: m.id })}
           />
+          {@const quota = accounts.quotas[account.key]}
+          {#if quota}
+            {@const share = Math.min(quota.used / quota.limit, 1)}
+            <div class="quota" title="Storage used on the server: {usage(quota.used, quota.limit)}">
+              <div class="bar"><span class:full={share > 0.9} style:width="{Math.max(share * 100, 1.5)}%"></span></div>
+              <span class="quota-text">{usage(quota.used, quota.limit)}</span>
+            </div>
+          {/if}
         {/if}
       </section>
     {/each}
@@ -363,6 +372,30 @@
   button.small {
     padding: 0.25rem 0.65rem;
     font-size: 0.88em;
+  }
+  .quota {
+    display: grid;
+    gap: 0.25rem;
+    margin: 0.2rem 1.3rem 0.5rem;
+  }
+  .bar {
+    height: 4px;
+    border-radius: 999px;
+    background: var(--hover);
+    overflow: hidden;
+  }
+  .bar span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--acc, var(--accent));
+  }
+  .bar span.full {
+    background: var(--danger);
+  }
+  .quota-text {
+    font-size: 0.72em;
+    color: var(--faint);
   }
   .local-drafts {
     padding: 0.5rem 0.6rem;

@@ -5,8 +5,10 @@ import {
   connectionStatuses,
   listAccounts,
   listMailboxes,
+  getQuota,
   pendingActions,
   type AccountInfo,
+  type Quota,
   type CommandError,
   type ConnStatus,
   type Mailbox,
@@ -17,9 +19,10 @@ export const accounts = $state<{
   statuses: Record<string, ConnStatus>;
   mailboxes: Record<string, Mailbox[]>;
   pending: Record<string, number>;
+  quotas: Record<string, Quota | null>;
   /** Accounts whose sign-in stopped working (cleared by signing in again). */
   authFailed: Record<string, CommandError>;
-}>({ list: [], statuses: {}, mailboxes: {}, pending: {}, authFailed: {} });
+}>({ list: [], statuses: {}, mailboxes: {}, pending: {}, quotas: {}, authFailed: {} });
 
 export function accountOf(key: string | null | undefined): AccountInfo | undefined {
   return accounts.list.find((a) => a.key === key);
@@ -44,6 +47,11 @@ export async function refreshMailboxes(key: string) {
   } catch {
     // Keep what we had; the next sync event tries again.
   }
+}
+
+/** Rust caches the quota and asks the server at most every few minutes. */
+export async function refreshQuota(key: string) {
+  accounts.quotas[key] = await getQuota(key).catch(() => accounts.quotas[key] ?? null);
 }
 
 export async function refreshStatuses() {

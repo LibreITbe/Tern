@@ -8,6 +8,7 @@
 mod compose;
 mod error;
 mod mail;
+mod raw;
 mod server;
 
 use std::time::Duration;
@@ -17,6 +18,7 @@ use tern_core::{Account, AccountKey, Secret, ServerUrl};
 
 pub use compose::{OutgoingMessage, OutgoingPart, PartContent};
 pub use error::JmapError;
+pub use raw::Quota;
 pub use server::{
     Changes, MailServer, OpOutcome, PageStart, QueryPage, Snapshot, StateChange, search_filter,
 };

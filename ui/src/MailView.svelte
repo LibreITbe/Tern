@@ -29,6 +29,7 @@
     refreshAccounts,
     refreshMailboxes,
     refreshPending,
+    refreshQuota,
     refreshStatuses,
   } from "./accounts.svelte";
   import Composer from "./Composer.svelte";
@@ -316,6 +317,7 @@
   /** A background sync of `account` changed something: refresh what shows it. */
   async function synced(account: string, mailboxes: boolean, emailsChanged: boolean) {
     if (mailboxes || !accounts.mailboxes[account]) await refreshMailboxes(account);
+    void refreshQuota(account);
     if (!place) {
       place = home();
       if (place) void loadPage(0);
@@ -373,6 +375,7 @@
 
   async function startup() {
     await Promise.all(accounts.list.map((a) => refreshMailboxes(a.key)));
+    for (const a of accounts.list) void refreshQuota(a.key);
     await refreshStatuses();
     void refreshPending();
     void refreshDrafts();

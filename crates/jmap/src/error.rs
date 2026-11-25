@@ -75,7 +75,7 @@ impl JmapError {
         }
     }
 
-    fn from_status(code: u16, msg: &str) -> Self {
+    pub(crate) fn from_status(code: u16, msg: &str) -> Self {
         match code {
             401 | 403 => Self::Unauthorized,
             402 => Self::TwoFactorRequired,
@@ -87,7 +87,7 @@ impl JmapError {
 
 /// `reqwest` puts the useful detail ("connection refused", "certificate expired")
 /// in the source chain, not the top-level message.
-fn chain(err: &dyn std::error::Error) -> String {
+pub(crate) fn chain(err: &dyn std::error::Error) -> String {
     let mut msg = err.to_string();
     let mut src = err.source();
     while let Some(e) = src {
