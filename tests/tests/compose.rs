@@ -7,7 +7,7 @@ use std::time::Duration;
 use jmap_client::client::Client;
 use jmap_client::email::Property;
 use tern_core::{Address, Draft, DraftAttachment, Secret, ServerUrl};
-use tern_jmap::{Credentials, JmapClient, OutgoingMessage};
+use tern_jmap::{Credentials, Hold, JmapClient, OutgoingMessage};
 use tern_store::Store;
 use tern_sync::{Db, SyncEngine};
 
@@ -194,7 +194,7 @@ async fn send_rich_mail_with_inline_image_and_attachment() {
         s.put_draft_attachment(ACC, "dtest1", "a1", b"notes")
             .unwrap();
     }
-    engine.send_draft("dtest1").await.unwrap();
+    engine.send_draft("dtest1", Hold::Now).await.unwrap();
     assert_eq!(db.lock().unwrap().draft(ACC, "dtest1").unwrap(), None);
 
     // Sent copy + delivered copy.
@@ -273,7 +273,7 @@ async fn replies_thread_with_the_original() {
         references: vec![],
     };
     let identity = c.identities().await.unwrap()[0].id.clone();
-    c.send(&base, &identity, None).await.unwrap();
+    c.send(&base, &identity, None, Hold::Now).await.unwrap();
     let originals = by_subject(&raw, &subject, 2).await;
     let message_id = originals[0].message_id().unwrap()[0].clone();
 
@@ -286,7 +286,7 @@ async fn replies_thread_with_the_original() {
         references: vec![message_id.clone()],
         ..base
     };
-    c.send(&reply, &identity, None).await.unwrap();
+    c.send(&reply, &identity, None, Hold::Now).await.unwrap();
     let replies = by_subject(&raw, &reply_subject, 2).await;
     assert_eq!(replies[0].in_reply_to().unwrap(), [message_id]);
     assert_eq!(

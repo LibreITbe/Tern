@@ -41,6 +41,7 @@
     paperclip: "M21 11.5 12.5 20a5 5 0 0 1-7-7L14 4.5a3.3 3.3 0 0 1 4.7 4.7L10.2 17.7a1.7 1.7 0 0 1-2.4-2.4L15.5 7.6",
     chevron: "M6 9l6 6 6-6",
     check: "M5 12l5 5 9-10",
+    snooze: "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM5 3 2 6M19 3l3 3M10 10h4l-4 5h4",
     shield: "M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z",
     shieldCheck: "M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5",
     shieldAlert: "M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM12 8v5M12 16v.5",
@@ -52,6 +53,8 @@
     drafts: "drafts",
     sent: "sent",
     archive: "archive",
+    scheduled: "clock",
+    snoozed: "snooze",
     junk: "junk",
     trash: "trash",
   };

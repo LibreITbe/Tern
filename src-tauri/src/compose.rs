@@ -13,6 +13,7 @@ use tern_core::{
     Address, BodyPart, ComposeContext, ComposeKind, Draft, DraftAttachment, EmailOp, FullEmail,
     Identity, prefixed_subject,
 };
+use tern_jmap::{Hold, JmapError};
 use tern_render::BodyChunk;
 use tern_sync::with_db;
 
@@ -382,7 +383,24 @@ pub async fn discard_draft(
     Ok(())
 }
 
-pub async fn send_draft(svc: &AccountService, account: &str, id: &str) -> Result<(), CommandError> {
+/// What the UI needs to offer "Undo" (or to show when a message will go).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SendResult {
+    pub email_id: String,
+    pub thread_id: String,
+    pub submission_id: String,
+    /// Unix seconds when it leaves the server (None: right away).
+    pub send_at: Option<i64>,
+}
+
+/// Send a draft now (held `undoSendSecs` for undo) or at `send_at` (unix seconds).
+pub async fn send_draft(
+    svc: &AccountService,
+    account: &str,
+    id: &str,
+    send_at: Option<i64>,
+) -> Result<SendResult, CommandError> {
     let engine = svc.engine(account).ok_or_else(|| {
         CommandError::new(
             ErrorKind::NotConnected,
@@ -394,7 +412,25 @@ pub async fn send_draft(svc: &AccountService, account: &str, id: &str) -> Result
         .await?
         .map(|d| [d.to, d.cc, d.bcc].concat())
         .unwrap_or_default();
-    engine.send_draft(id).await?;
+    let now = now_ms() / 1000;
+    let undo = crate::settings::get(svc)
+        .await
+        .map(|s| s.undo_send_secs)
+        .unwrap_or(0);
+    let hold = match send_at {
+        Some(at) if at > now + 60 => {
+            if !engine.server().can_hold_until(at).await? {
+                return Err(CommandError::new(
+                    ErrorKind::Rejected,
+                    "your mail server can't send that far ahead",
+                ));
+            }
+            Hold::Until(at)
+        }
+        _ if undo > 0 => Hold::For(undo),
+        _ => Hold::Now,
+    };
+    let sent = engine.send_draft(id, hold).await?;
     // Remembered for address suggestions.
     let k = account.to_owned();
     let _ = with_db(svc.db(), move |s| {
@@ -411,7 +447,70 @@ pub async fn send_draft(svc: &AccountService, account: &str, id: &str) -> Result
         calendars: false,
     });
     svc.kick(account).await;
-    Ok(())
+    Ok(SendResult {
+        email_id: sent.email_id,
+        thread_id: sent.thread_id,
+        submission_id: sent.submission_id,
+        send_at: match hold {
+            Hold::Now => None,
+            Hold::For(secs) => Some(now + i64::from(secs)),
+            Hold::Until(at) => Some(at),
+        },
+    })
+}
+
+/// Stop a held message (undo send, or a scheduled one) and reopen it as a
+/// draft. Fails when it has already gone.
+pub async fn cancel_send(
+    svc: &AccountService,
+    account: &str,
+    email_id: &str,
+    thread_id: &str,
+    submission_id: Option<&str>,
+) -> Result<Draft, CommandError> {
+    let engine = svc
+        .engine(account)
+        .ok_or_else(|| CommandError::new(ErrorKind::NotConnected, "you're offline"))?;
+    engine
+        .server()
+        .cancel_send(email_id, submission_id)
+        .await
+        .map_err(|e| match e {
+            JmapError::Rejected(m) => {
+                CommandError::new(ErrorKind::Rejected, format!("Too late: {m}."))
+            }
+            other => other.into(),
+        })?;
+    let draft = edit_server_draft(svc, account, email_id, thread_id).await?;
+    svc.emit(AppEvent::Synced {
+        account: account.to_owned(),
+        mailboxes: true,
+        emails: true,
+        threads: false,
+        contacts: false,
+        files: false,
+        calendars: false,
+    });
+    svc.kick(account).await;
+    Ok(draft)
+}
+
+/// When a scheduled message will be sent (None: not pending, or offline).
+pub async fn scheduled_send(
+    svc: &AccountService,
+    account: &str,
+    email_id: &str,
+) -> Result<Option<i64>, CommandError> {
+    let Some(engine) = svc.engine(account) else {
+        return Ok(None);
+    };
+    Ok(engine
+        .server()
+        .pending_submissions(email_id)
+        .await?
+        .into_iter()
+        .map(|(_, at)| at)
+        .min())
 }
 
 /// Turn an existing server draft (e.g. from another device) into a local one.

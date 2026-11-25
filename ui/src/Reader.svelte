@@ -7,7 +7,9 @@
     | { kind: "unread" }
     | { kind: "read" }
     | { kind: "flag"; flagged: boolean }
-    | { kind: "move"; to: string };
+    | { kind: "move"; to: string }
+    | { kind: "snooze"; until: number }
+    | { kind: "cancelScheduled"; emailId: string };
 </script>
 
 <script lang="ts">
@@ -15,6 +17,7 @@
     addToContacts,
     answerInvitation,
     readInvitation,
+    scheduledSend,
     type CheckResult,
     type Invitation,
     type ParticipationStatus,
@@ -31,6 +34,7 @@
   import Avatar from "./Avatar.svelte";
   import { addressList, displayName, fileSize, longDate, shortDate } from "./format";
   import Icon from "./Icon.svelte";
+  import WhenMenu from "./WhenMenu.svelte";
   import { flattenMailboxes } from "./mailboxTree";
   import { accounts } from "./accounts.svelte";
   import { lookUp, people } from "./people.svelte";
@@ -58,6 +62,27 @@
   let inTrash = $derived(mailbox?.role === "trash");
   let inArchive = $derived(mailbox?.role === "archive");
   let inDrafts = $derived(mailbox?.role === "drafts");
+  let inScheduled = $derived(mailbox?.role === "scheduled");
+  let inSnoozed = $derived(mailbox?.role === "snoozed");
+  let snoozing = $state(false);
+  /** Open the snooze menu (shortcut b). */
+  export function snooze() {
+    if (!inScheduled && !inDrafts) snoozing = true;
+  }
+  const inboxId = $derived(mailboxes.find((m) => m.role === "inbox")?.id);
+
+  // When a scheduled message goes out.
+  let sendAt = $state<number | null>(null);
+  $effect(() => {
+    sendAt = null;
+    const id = open?.id;
+    if (!inScheduled || !id) return;
+    scheduledSend(account, id)
+      .then((t) => {
+        if (open?.id === id) sendAt = t;
+      })
+      .catch(() => {});
+  });
   let confirmDelete = $state(false);
   let moveTargets = $derived(flattenMailboxes(mailboxes).filter((n) => n.mailbox.id !== mailbox?.id));
 
@@ -229,6 +254,18 @@
   </button>
 {/snippet}
 
+{#if snoozing}
+  <WhenMenu
+    title="Snooze until"
+    pickLabel="Snooze"
+    onPick={(until) => {
+      snoozing = false;
+      onAction({ kind: "snooze", until });
+    }}
+    onCancel={() => (snoozing = false)}
+  />
+{/if}
+
 <article class="reader">
   <div class="toolbar" role="toolbar" aria-label="Conversation actions">
     {#if inDrafts && open}
@@ -236,6 +273,19 @@
         <Icon name="drafts" size={16} />Edit draft
       </button>
     {/if}
+    {#if !inScheduled && !inDrafts}
+      <button class="ghost" title="Snooze (b)" aria-label="Snooze" onclick={() => (snoozing = true)}>
+        <Icon name="snooze" />
+      </button>
+    {/if}
+    {#if inSnoozed && inboxId}
+      <button class="small secondary" onclick={() => onAction({ kind: "move", to: inboxId! })}>
+        <Icon name="inbox" size={16} />Back to Inbox
+      </button>
+    {/if}
+    {#if inScheduled}
+      <!-- Moving it wouldn't stop it from going out: "Cancel sending" does. -->
+    {:else}
     {#if !inArchive}
       <button class="ghost" title="Archive (e)" aria-label="Archive" onclick={() => onAction({ kind: "archive" })}>
         <Icon name="archive" />
@@ -264,6 +314,7 @@
         {/each}
       </select>
     </label>
+    {/if}
     <span class="sep"></span>
     {#if anyUnread}
       <button class="ghost" title="Mark read" aria-label="Mark read" onclick={() => onAction({ kind: "read" })}>
@@ -329,6 +380,16 @@
           <time title={longDate(open.sentAt ?? open.receivedAt)}>{longDate(open.sentAt ?? open.receivedAt)}</time>
         </header>
 
+        {#if inScheduled}
+          <div class="banner" role="status">
+            <Icon name="clock" size={18} />
+            <span>
+              {#if sendAt}Will be sent {new Intl.DateTimeFormat(undefined, { dateStyle: "full", timeStyle: "short" }).format(new Date(sendAt * 1000))}.
+              {:else}Scheduled to be sent.{/if}
+            </span>
+            <button class="small secondary" onclick={() => onAction({ kind: "cancelScheduled", emailId: open!.id })}>Cancel sending</button>
+          </div>
+        {/if}
         {#if open.senderCheck?.verdict === "failed" && !showCheck}
           <div class="banner danger" role="alert">
             <Icon name="shieldAlert" size={18} />

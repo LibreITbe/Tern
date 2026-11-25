@@ -47,7 +47,7 @@ pub fn search_filter(q: &SearchQuery, mailbox: Option<&str>) -> EmailFilter {
     jmap_client::core::query::Filter::and(all)
 }
 
-use crate::OutgoingMessage;
+use crate::{Hold, OutgoingMessage, Submitted};
 
 use crate::mail::{LIST_PROPERTIES, convert_mailbox, convert_summary};
 use crate::{JmapClient, JmapError};
@@ -236,13 +236,21 @@ pub trait MailServer: Send + Sync {
         replace: Option<&str>,
     ) -> impl Future<Output = Result<String, JmapError>> + Send;
 
-    /// Send (moving to Sent on success), destroying the draft copy `replace`.
+    /// Send (moving to Sent, or Scheduled when held until later), destroying
+    /// the draft copy `replace`.
     fn send(
         &self,
         msg: &OutgoingMessage,
         identity_id: &str,
         replace: Option<&str>,
-    ) -> impl Future<Output = Result<String, JmapError>> + Send;
+        hold: Hold,
+    ) -> impl Future<Output = Result<Submitted, JmapError>> + Send;
+
+    /// Move scheduled mail that went out to Sent and wake snoozed mail that is
+    /// due. Returns how many messages moved.
+    fn move_due_mail(&self, _now: i64) -> impl Future<Output = Result<u32, JmapError>> + Send {
+        async { Ok(0) }
+    }
 }
 
 fn expect_responses(
@@ -532,8 +540,13 @@ impl MailServer for JmapClient {
         msg: &OutgoingMessage,
         identity_id: &str,
         replace: Option<&str>,
-    ) -> Result<String, JmapError> {
-        JmapClient::send(self, msg, identity_id, replace).await
+        hold: Hold,
+    ) -> Result<Submitted, JmapError> {
+        JmapClient::send(self, msg, identity_id, replace, hold).await
+    }
+
+    async fn move_due_mail(&self, now: i64) -> Result<u32, JmapError> {
+        JmapClient::move_due_mail(self, now).await
     }
 
     async fn apply_op(&self, op: &EmailOp) -> Result<OpOutcome, JmapError> {

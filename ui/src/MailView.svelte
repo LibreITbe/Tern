@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
   import {
+    cancelSend,
     editServerDraft,
+    type SendResult,
     emailAction,
     getThread,
     listDrafts,
@@ -80,6 +82,8 @@
   let toast = $state<string | null>(null);
   let toastIsError = $state(true);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  /** A button in the toast (e.g. Undo). */
+  let toastAction = $state<{ label: string; run: () => void } | null>(null);
 
   const several = $derived(accounts.list.length > 1);
   /** The account the current place belongs to (null for combined views). */
@@ -95,11 +99,30 @@
   );
   const pendingTotal = $derived(Object.values(accounts.pending).reduce((a, b) => a + b, 0));
 
-  function showToast(message: string, isError = true) {
+  function showToast(message: string, isError = true, action: { label: string; run: () => void } | null = null, ms = 8000) {
     toast = message;
     toastIsError = isError;
+    toastAction = action;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => (toast = null), 8000);
+    toastTimer = setTimeout(() => {
+      toast = null;
+      toastAction = null;
+    }, ms);
+  }
+
+  const whenFmt = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+  /** Reopen a held or scheduled message as a draft. */
+  async function unsend(account: string, emailId: string, threadId: string, submissionId: string | null) {
+    toast = null;
+    toastAction = null;
+    try {
+      const draft = await cancelSend(account, emailId, threadId, submissionId);
+      compose = { account, draft, context: null, kind: null };
+      showToast("Not sent. It's back in the editor.", false);
+    } catch (e) {
+      showToast(toCommandError(e).message);
+    }
   }
 
   const refreshDrafts = async () => {
@@ -264,9 +287,16 @@
     }
   }
 
-  function closeCompose(sent: boolean) {
+  function closeCompose(sent: SendResult | null) {
+    const account = compose?.account;
     compose = null;
-    if (sent) showToast("Message sent.", false);
+    if (sent && account) {
+      const undo = { label: "Undo", run: () => void unsend(account, sent.emailId, sent.threadId, sent.submissionId) };
+      const left = sent.sendAt === null ? 0 : sent.sendAt * 1000 - Date.now();
+      if (sent.sendAt === null) showToast("Message sent.", false);
+      else if (left > 60_000) showToast(`Scheduled for ${whenFmt.format(new Date(sent.sendAt * 1000))}.`, false, undo, 10_000);
+      else showToast("Sending…", false, undo, Math.max(left, 1000));
+    }
     void refreshDrafts();
     if (open) void loadThread(open.account, open.threadId, false);
   }
@@ -275,6 +305,7 @@
     if (!open) return;
     const account = open.account;
     if (a.kind === "compose") return startCompose(a.compose, account, a.emailId);
+    if (a.kind === "cancelScheduled") return unsend(account, a.emailId, open.threadId, null);
     if (a.kind === "editDraft") {
       try {
         compose = { account, draft: await editServerDraft(account, a.emailId, open.threadId), context: null, kind: null };
@@ -285,11 +316,16 @@
     }
     const box = actionMailbox(openRow);
     if (!box) return;
+    if (box.role === "scheduled" && ["archive", "delete", "move", "snooze"].includes(a.kind)) {
+      showToast('Moving a scheduled message won\'t stop it. Use "Cancel sending" first.');
+      return;
+    }
     const base = { threadIds: [open.threadId], mailboxId: box.id };
     const leaves =
       a.kind === "archive" ||
       a.kind === "delete" ||
       a.kind === "move" ||
+      a.kind === "snooze" ||
       (a.kind === "flag" && !a.flagged && place?.kind === "unified" && place.view === "flagged");
     let next: Row | null = null;
     if (leaves) {
@@ -302,6 +338,10 @@
     if (a.kind === "archive") await run(account, { type: "archive", ...base });
     else if (a.kind === "delete") await run(account, { type: "delete", ...base });
     else if (a.kind === "move") await run(account, { type: "move", ...base, toMailboxId: a.to });
+    else if (a.kind === "snooze") {
+      await run(account, { type: "snooze", ...base, until: a.until });
+      showToast(`Snoozed until ${whenFmt.format(new Date(a.until * 1000))}.`, false);
+    }
     else if (a.kind === "unread") {
       clearTimeout(markReadTimer);
       await run(account, { type: "markRead", ...base, seen: false });
@@ -423,6 +463,7 @@
     ["f", "Forward"],
     ["j / k", "Next / previous conversation"],
     ["e", "Archive"],
+    ["b", "Snooze"],
     ["#  or  Delete", "Delete"],
     ["s", "Flag / unflag"],
     ["u", "Mark unread"],
@@ -472,6 +513,7 @@
       Delete: () => thread && actionMailbox(openRow)?.role !== "trash" && onReaderAction({ kind: "delete" }),
       s: () => thread && onReaderAction({ kind: "flag", flagged: !flagged }),
       u: () => thread && onReaderAction({ kind: "unread" }),
+      b: () => thread && reader?.snooze(),
       "/": () => searchInput?.focus(),
     };
     const handler = always[e.key] ?? (compose ? undefined : reading[e.key]);
@@ -578,6 +620,9 @@
     {#if toast}
       <p class="pad toast" class:error={toastIsError} class:status={!toastIsError} role={toastIsError ? "alert" : "status"}>
         {toast}
+        {#if toastAction}
+          <button class="small toast-action" onclick={() => toastAction?.run()}>{toastAction.label}</button>
+        {/if}
       </p>
     {/if}
     <div class="scroll">
@@ -587,6 +632,7 @@
         loading={listLoading}
         selected={open}
         showAccount={spansAccounts}
+        outgoing={!search && ["sent", "drafts", "scheduled"].includes(currentMailbox?.role ?? "")}
         onSelect={selectThread}
         onLoadMore={() => loadPage(items.length)}
       />
@@ -788,7 +834,13 @@
     border: 1px solid var(--border);
   }
   .toast {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
     animation: fade-in 0.2s var(--ease);
+  }
+  .toast-action {
+    margin-left: auto;
   }
   .toast.error {
     background: color-mix(in srgb, var(--danger) 10%, transparent);

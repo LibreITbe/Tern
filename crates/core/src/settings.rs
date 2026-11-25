@@ -61,6 +61,8 @@ pub struct Settings {
     /// "All inboxes", "Unread" and "Flagged" on top of the sidebar (with
     /// several accounts).
     pub unified_views: bool,
+    /// Seconds a sent message is held so it can be undone (0 = off).
+    pub undo_send_secs: u32,
 }
 
 impl Default for Settings {
@@ -76,6 +78,7 @@ impl Default for Settings {
             reply_position: ReplyPosition::Above,
             include_quote: true,
             unified_views: true,
+            undo_send_secs: 10,
         }
     }
 }
@@ -85,6 +88,7 @@ impl Settings {
     pub fn normalized(mut self) -> Self {
         self.preview_lines = self.preview_lines.min(2);
         self.mark_read_delay = self.mark_read_delay.clamp(1, 30);
+        self.undo_send_secs = self.undo_send_secs.min(30);
         let hex = self.accent.trim_start_matches('#');
         if !(hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit())) {
             self.accent = ACCENTS[0].to_owned();

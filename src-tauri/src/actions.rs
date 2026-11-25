@@ -5,6 +5,8 @@
 //! - flag: the newest in this mailbox; unflag: every flagged email of the thread
 //! - move / archive / delete: the thread's emails in this mailbox
 //! - delete moves to Trash; in Trash it deletes permanently
+//! - snooze: the thread's emails in this mailbox get a `$snoozed-<time>` keyword
+//!   and move to Snoozed; any online Tern moves them back to the Inbox when due
 
 use std::collections::HashSet;
 
@@ -46,6 +48,13 @@ pub enum Action {
         thread_ids: Vec<String>,
         mailbox_id: String,
     },
+    /// Until `until` (unix seconds).
+    #[serde(rename_all = "camelCase")]
+    Snooze {
+        thread_ids: Vec<String>,
+        mailbox_id: String,
+        until: i64,
+    },
 }
 
 impl Action {
@@ -73,6 +82,11 @@ impl Action {
             | Action::Delete {
                 thread_ids,
                 mailbox_id,
+            }
+            | Action::Snooze {
+                thread_ids,
+                mailbox_id,
+                ..
             } => (thread_ids, mailbox_id),
         }
     }
@@ -90,6 +104,44 @@ fn newest_per_thread(emails: &[EmailSummary]) -> Vec<EmailSummary> {
         .filter(|e| seen.insert(e.thread_id.clone()))
         .cloned()
         .collect()
+}
+
+/// Snoozing is two queued operations: mark (keyword), then move.
+pub fn plan_all(
+    action: &Action,
+    in_thread: &[EmailSummary],
+    in_mailbox: &[EmailSummary],
+    role: Option<&str>,
+) -> Vec<EmailOp> {
+    match action {
+        Action::Snooze {
+            mailbox_id, until, ..
+        } => {
+            let email_ids = ids(in_mailbox.to_vec());
+            if email_ids.is_empty() {
+                return vec![];
+            }
+            let mut ops = vec![EmailOp::SetKeyword {
+                email_ids: email_ids.clone(),
+                keyword: tern_core::snooze_keyword(*until),
+                value: true,
+            }];
+            if role != Some("snoozed") {
+                ops.push(EmailOp::Move {
+                    email_ids,
+                    from: mailbox_id.clone(),
+                    to: MailboxTarget::Role {
+                        role: "snoozed".into(),
+                        name: "Snoozed".into(),
+                    },
+                });
+            }
+            ops
+        }
+        _ => plan(action, in_thread, in_mailbox, role)
+            .into_iter()
+            .collect(),
+    }
 }
 
 /// Plan the operations for an action.
@@ -168,6 +220,7 @@ pub fn plan(
             let email_ids = ids(in_mailbox.to_vec());
             (!email_ids.is_empty()).then_some(EmailOp::Destroy { email_ids })
         }
+        Action::Snooze { .. } => plan_all(action, in_thread, in_mailbox, role).pop(),
         Action::Delete { mailbox_id, .. } => move_to(
             mailbox_id,
             MailboxTarget::Role {
@@ -190,10 +243,11 @@ pub async fn perform(
         let in_thread = s.emails_for_threads(&key, threads, None)?;
         let in_mailbox = s.emails_for_threads(&key, threads, Some(mailbox))?;
         let role = s.mailbox(&key, mailbox)?.and_then(|m| m.role);
-        match plan(&action, &in_thread, &in_mailbox, role.as_deref()) {
-            Some(op) => s.enqueue(&key, &op).map(|_| true),
-            None => Ok(false),
+        let ops = plan_all(&action, &in_thread, &in_mailbox, role.as_deref());
+        for op in &ops {
+            s.enqueue(&key, op)?;
         }
+        Ok(!ops.is_empty())
     })
     .await?;
     if queued {
@@ -253,6 +307,31 @@ mod tests {
 
     fn email_ids(op: &EmailOp) -> Vec<&str> {
         op.email_ids().iter().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn snooze_marks_then_moves_the_emails_in_this_mailbox() {
+        let (t, m) = data();
+        let snooze = Action::Snooze {
+            thread_ids: threads(),
+            mailbox_id: "inbox".into(),
+            until: 1_800_000_000,
+        };
+        let ops = plan_all(&snooze, &t, &m, Some("inbox"));
+        assert_eq!(ops.len(), 2);
+        assert!(
+            matches!(&ops[0], EmailOp::SetKeyword { keyword, value: true, .. }
+            if keyword == "$snoozed-1800000000")
+        );
+        assert_eq!(email_ids(&ops[0]), ["a2", "b1"], "not a1 (in Sent)");
+        assert!(
+            matches!(&ops[1], EmailOp::Move { to: MailboxTarget::Role { role, .. }, .. }
+            if role == "snoozed")
+        );
+        assert_eq!(ops[0].describe(), "snooze 2 messages");
+        // Snoozing again from Snoozed only changes the time.
+        assert_eq!(plan_all(&snooze, &t, &m, Some("snoozed")).len(), 1);
+        assert!(plan_all(&snooze, &t, &[], Some("inbox")).is_empty());
     }
 
     #[test]

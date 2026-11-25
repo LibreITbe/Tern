@@ -12,6 +12,7 @@
     loading,
     selected,
     showAccount = false,
+    outgoing = false,
     onSelect,
     onLoadMore,
   }: {
@@ -22,6 +23,8 @@
     selected: { account: string; threadId: string } | null;
     /** Mark rows with their account's colour (lists spanning accounts). */
     showAccount?: boolean;
+    /** Sent, Drafts, Scheduled: show who it's to, not who it's from. */
+    outgoing?: boolean;
     onSelect: (e: Row) => void;
     onLoadMore: () => void;
   } = $props();
@@ -51,6 +54,7 @@
   });
 
   function senders(e: Row): string {
+    if (outgoing) return e.to.length ? `To ${e.to.map(displayName).join(", ")}` : "(no recipients)";
     return e.from.length ? e.from.map(displayName).join(", ") : "(no sender)";
   }
 </script>
@@ -67,7 +71,7 @@
         aria-current={isSelected(e) ? "true" : undefined}
         onclick={() => onSelect(e)}
       >
-        {#if !compact}<Avatar address={e.from[0]} size={36} />{/if}
+        {#if !compact}<Avatar address={outgoing ? (e.to[0] ?? e.from[0]) : e.from[0]} size={36} />{/if}
         <span class="body">
           <span class="top">
             {#if !e.seen}<span class="dot" aria-label="unread"></span>{/if}

@@ -136,6 +136,7 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         rejected.extend(refused);
         let files = self.sync_files().await?;
         let calendars = self.sync_calendars().await?;
+        self.move_due_mail().await?;
         Ok(SyncReport {
             mailboxes,
             emails,
@@ -145,6 +146,29 @@ impl<S: MailServer + 'static> SyncEngine<S> {
             calendars,
             rejected,
         })
+    }
+
+    /// Scheduled mail that went out → Sent, snoozed mail that is due → Inbox.
+    /// Asks the server only when the cache shows something waiting; the moves
+    /// come back through push like any other change.
+    async fn move_due_mail(&self) -> Result<(), SyncError> {
+        let account = self.account.clone();
+        let waiting = with_db(&self.db, move |s| s.mailboxes(&account))
+            .await?
+            .iter()
+            .any(|m| {
+                matches!(m.role.as_deref(), Some("scheduled" | "snoozed")) && m.total_emails > 0
+            });
+        if !waiting {
+            return Ok(());
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        match self.server.move_due_mail(now).await {
+            Ok(_) | Err(JmapError::Rejected(_)) => Ok(()),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// Send queued actions in order. Stops (keeping the rest queued) on

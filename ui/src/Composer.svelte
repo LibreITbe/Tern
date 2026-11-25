@@ -17,6 +17,7 @@
     type ComposeContext,
     type ComposeKind,
     type Draft,
+    type SendResult,
     type Identity,
   } from "./api";
   import { addressList, escapeHtml, fileSize, longDate } from "./format";
@@ -24,6 +25,7 @@
   import RichEditor from "./RichEditor.svelte";
   import RecipientInput from "./RecipientInput.svelte";
   import FilePicker from "./FilePicker.svelte";
+  import WhenMenu from "./WhenMenu.svelte";
   import { prefs } from "./settings.svelte";
   import { accountLabel, accounts } from "./accounts.svelte";
 
@@ -41,7 +43,8 @@
     context?: ComposeContext | null;
     kind?: ComposeKind | null;
     online?: boolean;
-    onClose: (sent: boolean) => void;
+    /** The send result, or null when closed without sending. */
+    onClose: (sent: SendResult | null) => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -210,7 +213,10 @@
     return saving;
   }
 
-  async function send() {
+  let later = $state(false);
+
+  async function send(at: number | null = null) {
+    later = false;
     sending = true;
     message = null;
     await save();
@@ -219,8 +225,7 @@
       return;
     }
     try {
-      await sendDraft(account, draft.id);
-      onClose(true);
+      onClose(await sendDraft(account, draft.id, at));
     } catch (e) {
       message = toCommandError(e).message;
       sending = false;
@@ -232,7 +237,7 @@
     await saving;
     status = "idle";
     await discardDraft(account, draft.id).catch(() => {});
-    onClose(false);
+    onClose(null);
   }
 
   async function attachFiles(files: File[]) {
@@ -294,7 +299,7 @@
       aria-label="Close"
       onclick={async () => {
         await save();
-        onClose(false);
+        onClose(null);
       }}><Icon name="close" size={18} /></button
     >
   </header>
@@ -359,9 +364,18 @@
   {/if}
 
   <footer>
-    <button onclick={send} disabled={sending} title="Send (Ctrl+Enter)">
-      <Icon name="sent" size={16} />{sending ? "Sending…" : "Send"}
-    </button>
+    <div class="send-group">
+      <button class="send" onclick={() => send()} disabled={sending} title="Send (Ctrl+Enter)">
+        <Icon name="sent" size={16} />{sending ? "Sending…" : "Send"}
+      </button>
+      <button
+        class="send-more"
+        disabled={sending || !online}
+        aria-label="Send later"
+        title={online ? "Send later" : "Send later needs a connection"}
+        onclick={() => (later = true)}><Icon name="clock" size={16} /></button
+      >
+    </div>
     {#if hasFiles}
       <button class="ghost" title="Attach from Files" onclick={() => (pickingFiles = true)}><Icon name="cloud" size={17} />From Files</button>
     {/if}
@@ -376,6 +390,9 @@
       >
     {/if}
   </footer>
+  {#if later}
+    <WhenMenu title="Send later" pickLabel="Schedule" onPick={(at) => send(at)} onCancel={() => (later = false)} />
+  {/if}
 </section>
 
 {#if pickingFiles}
@@ -461,6 +478,19 @@
   .status {
     color: var(--muted);
     font-size: 0.85em;
+  }
+  .send-group {
+    display: flex;
+  }
+  .send-group .send {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .send-group .send-more {
+    padding-inline: 0.55rem;
+    border-left: 1px solid color-mix(in srgb, var(--accent-fg) 25%, transparent);
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
   }
   footer {
     display: flex;

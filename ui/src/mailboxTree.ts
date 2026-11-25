@@ -5,7 +5,7 @@ export interface MailboxNode {
   depth: number;
 }
 
-const ROLE_ORDER = ["inbox", "drafts", "sent", "archive", "junk", "trash"];
+const ROLE_ORDER = ["inbox", "snoozed", "drafts", "scheduled", "sent", "archive", "junk", "trash"];
 
 function rank(m: Mailbox): number {
   const i = m.role ? ROLE_ORDER.indexOf(m.role) : -1;

@@ -4,7 +4,9 @@ use std::collections::VecDeque;
 use std::sync::Mutex as StdMutex;
 
 use tern_core::{Address, EmailOp, EmailSummary, FullEmail, Identity, Mailbox, Thread};
-use tern_jmap::{Changes, OpOutcome, OutgoingMessage, PageStart, QueryPage, Snapshot};
+use tern_jmap::{
+    Changes, Hold, OpOutcome, OutgoingMessage, PageStart, QueryPage, Snapshot, Submitted,
+};
 
 use super::*;
 
@@ -390,13 +392,18 @@ impl MailServer for Fake {
         msg: &OutgoingMessage,
         identity_id: &str,
         replace: Option<&str>,
-    ) -> Result<String, JmapError> {
+        hold: Hold,
+    ) -> Result<Submitted, JmapError> {
         self.log(format!(
-            "send {:?} as {identity_id} replace={replace:?}",
+            "send {:?} as {identity_id} replace={replace:?} hold={hold:?}",
             msg.subject
         ));
         self.outgoing.lock().unwrap().push(msg.clone());
-        next(&self.sends, "send")
+        next(&self.sends, "send").map(|email_id| Submitted {
+            email_id,
+            thread_id: "t-sent".into(),
+            submission_id: "s1".into(),
+        })
     }
 }
 
@@ -1186,10 +1193,17 @@ async fn sending_removes_the_local_draft_and_its_server_copy() {
     save_local(&db, &d);
 
     fake.sends.lock().unwrap().push_back(Ok("sent1".into()));
-    assert_eq!(engine.send_draft("d1").await.unwrap(), "sent1");
+    assert_eq!(
+        engine
+            .send_draft("d1", Hold::For(10))
+            .await
+            .unwrap()
+            .email_id,
+        "sent1"
+    );
     assert!(
         fake.calls()
-            .contains(&"send \"Plan\" as i1 replace=Some(\"srv1\")".to_string())
+            .contains(&"send \"Plan\" as i1 replace=Some(\"srv1\") hold=For(10)".to_string())
     );
     assert_eq!(stored(&db, "d1"), None);
 }
@@ -1202,7 +1216,7 @@ async fn sending_needs_recipients_and_keeps_the_draft_on_failure() {
     d.to.clear();
     save_local(&db, &d);
     assert!(matches!(
-        engine.send_draft("d1").await,
+        engine.send_draft("d1", Hold::Now).await,
         Err(SyncError::Jmap(JmapError::Rejected(m))) if m.contains("recipient")
     ));
 
@@ -1211,7 +1225,7 @@ async fn sending_needs_recipients_and_keeps_the_draft_on_failure() {
         .lock()
         .unwrap()
         .push_back(Err(JmapError::Rejected("forbidden from".into())));
-    assert!(engine.send_draft("d2").await.is_err());
+    assert!(engine.send_draft("d2", Hold::Now).await.is_err());
     assert!(
         stored(&db, "d2").is_some(),
         "nothing lost when sending fails"

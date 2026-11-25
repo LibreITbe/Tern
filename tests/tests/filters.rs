@@ -69,7 +69,9 @@ async fn send(from: &JmapClient, from_addr: &str, to: &str, subject: &str) {
         references: vec![],
     };
     let identity = from.identities().await.unwrap()[0].id.clone();
-    from.send(&msg, &identity, None).await.unwrap();
+    from.send(&msg, &identity, None, tern_jmap::Hold::Now)
+        .await
+        .unwrap();
 }
 
 /// Emails whose subject contains `subject` (mailboxIds, keywords, subject), polled.

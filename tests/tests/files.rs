@@ -175,7 +175,9 @@ async fn blobs_move_between_mail_and_files() {
         references: vec![],
     };
     let identity = c.identities().await.unwrap()[0].id.clone();
-    c.send(&msg, &identity, None).await.unwrap();
+    c.send(&msg, &identity, None, tern_jmap::Hold::Now)
+        .await
+        .unwrap();
     let mut found = None;
     for _ in 0..50 {
         let r = c

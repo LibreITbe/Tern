@@ -1,0 +1,304 @@
+//! Undo send, send later and snooze on the server.
+//!
+//! A held submission (`HOLDFOR` / `HOLDUNTIL`) can be cancelled until it leaves;
+//! the message then goes back to Drafts. Messages sent later wait in the
+//! "scheduled" mailbox, snoozed ones in "snoozed" with a `$snoozed-<time>`
+//! keyword; [`JmapClient::move_due_mail`] (run by any Tern that is online)
+//! moves them on when their time has come.
+
+use serde_json::{Map, Value, json};
+use tern_core::{MailboxTarget, snooze_until};
+
+use crate::{JmapClient, JmapError};
+
+const USING: [&str; 3] = [
+    "urn:ietf:params:jmap:core",
+    "urn:ietf:params:jmap:mail",
+    "urn:ietf:params:jmap:submission",
+];
+
+pub(crate) fn rfc3339(t: i64) -> String {
+    tern_core::format_utc(t)
+}
+
+fn ids(v: &Value) -> Vec<String> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+impl JmapClient {
+    /// How far ahead the server accepts a held message (seconds; 0 = not at all).
+    /// Read from the session document: jmap-client can't parse Stalwart's
+    /// `submissionExtensions` (an object, not a list) and drops the capability.
+    pub async fn max_delayed_send(&self) -> Result<i64, JmapError> {
+        let session = self.raw_get(self.inner.session_url()).await?;
+        Ok(session["accounts"][&self.mail_account_id]["accountCapabilities"]
+            ["urn:ietf:params:jmap:submission"]["maxDelayedSend"]
+            .as_i64()
+            .unwrap_or(0))
+    }
+
+    /// Can a message be held until `at` (unix seconds)?
+    pub async fn can_hold_until(&self, at: i64) -> Result<bool, JmapError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        Ok(at - now <= self.max_delayed_send().await?)
+    }
+
+    fn role_target(role: &str, name: &str) -> MailboxTarget {
+        MailboxTarget::Role {
+            role: role.into(),
+            name: name.into(),
+        }
+    }
+
+    /// Pending (not yet sent) submissions of an email: `(id, sendAt)`.
+    pub async fn pending_submissions(
+        &self,
+        email_id: &str,
+    ) -> Result<Vec<(String, i64)>, JmapError> {
+        let account = &self.mail_account_id;
+        let r = self
+            .raw_call(
+                &USING,
+                vec![
+                    (
+                        "EmailSubmission/query",
+                        json!({"accountId": account,
+                            "filter": {"emailIds": [email_id], "undoStatus": "pending"}}),
+                    ),
+                    (
+                        "EmailSubmission/get",
+                        json!({"accountId": account, "properties": ["id", "sendAt", "undoStatus"],
+                            "#ids": {"resultOf": "c0", "name": "EmailSubmission/query", "path": "/ids"}}),
+                    ),
+                ],
+            )
+            .await?;
+        Ok(r[1]["list"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| s["undoStatus"] == "pending")
+            .filter_map(|s| {
+                Some((
+                    s["id"].as_str()?.to_owned(),
+                    s["sendAt"].as_str().map(tern_core::parse_utc).unwrap_or(0),
+                ))
+            })
+            .collect())
+    }
+
+    /// Stop a held message from going out and put it back in Drafts.
+    /// `submission` is known right after sending; otherwise it is looked up.
+    /// Fails with `Rejected` when it has already left.
+    pub async fn cancel_send(
+        &self,
+        email_id: &str,
+        submission: Option<&str>,
+    ) -> Result<(), JmapError> {
+        let submissions: Vec<String> = match submission {
+            Some(s) => vec![s.to_owned()],
+            None => self
+                .pending_submissions(email_id)
+                .await?
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect(),
+        };
+        if submissions.is_empty() {
+            return Err(JmapError::Rejected("it has already been sent".into()));
+        }
+        let account = &self.mail_account_id;
+        let update: Map<String, Value> = submissions
+            .iter()
+            .map(|id| (id.clone(), json!({"undoStatus": "canceled"})))
+            .collect();
+        let r = self
+            .raw_call(
+                &USING,
+                vec![(
+                    "EmailSubmission/set",
+                    json!({"accountId": account, "update": update}),
+                )],
+            )
+            .await?;
+        if r[0]["notUpdated"]
+            .as_object()
+            .is_some_and(|m| !m.is_empty())
+        {
+            return Err(JmapError::Rejected("it has already been sent".into()));
+        }
+        let drafts = self
+            .resolve_target(&Self::role_target("drafts", "Drafts"))
+            .await?;
+        let r = self
+            .raw_call(
+                &USING,
+                vec![(
+                    "Email/set",
+                    json!({"accountId": account, "update": {email_id: {
+                        "mailboxIds": {drafts: true},
+                        "keywords/$draft": true,
+                    }}}),
+                )],
+            )
+            .await?;
+        if let Some((_, e)) = r[0]["notUpdated"].as_object().and_then(|m| m.iter().next()) {
+            return Err(JmapError::Rejected(format!(
+                "it wasn't sent, but couldn't go back to Drafts: {}",
+                e["description"].as_str().unwrap_or("refused")
+            )));
+        }
+        Ok(())
+    }
+
+    /// Move on what is due: sent "later" messages from Scheduled to Sent, and
+    /// snoozed ones whose time has come back to the Inbox (unread). Returns how
+    /// many messages moved.
+    pub async fn move_due_mail(&self, now: i64) -> Result<u32, JmapError> {
+        let boxes = crate::MailServer::mailboxes(self).await?.list;
+        let find = |role: &str| {
+            boxes
+                .iter()
+                .find(|m| m.role.as_deref() == Some(role))
+                .filter(|m| m.total_emails > 0)
+                .map(|m| m.id.clone())
+        };
+        let (scheduled, snoozed) = (find("scheduled"), find("snoozed"));
+        let account = &self.mail_account_id;
+        let mut update = Map::new();
+
+        if let Some(scheduled) = &scheduled {
+            let r = self
+                .raw_call(
+                    &USING,
+                    vec![(
+                        "Email/query",
+                        json!({"accountId": account, "filter": {"inMailbox": scheduled}, "limit": 500}),
+                    )],
+                )
+                .await?;
+            let emails = ids(&r[0]["ids"]);
+            if !emails.is_empty() {
+                let r = self
+                    .raw_call(
+                        &USING,
+                        vec![
+                            (
+                                "EmailSubmission/query",
+                                json!({"accountId": account, "filter": {"emailIds": emails}}),
+                            ),
+                            (
+                                "EmailSubmission/get",
+                                json!({"accountId": account, "properties": ["emailId", "undoStatus"],
+                                    "#ids": {"resultOf": "c0", "name": "EmailSubmission/query", "path": "/ids"}}),
+                            ),
+                        ],
+                    )
+                    .await?;
+                let subs = r[1]["list"].as_array().cloned().unwrap_or_default();
+                let status = |email: &str, s: &str| {
+                    subs.iter()
+                        .any(|x| x["emailId"] == email && x["undoStatus"] == s)
+                };
+                let mut sent = None;
+                let mut drafts = None;
+                for e in &emails {
+                    if status(e, "pending") {
+                        continue;
+                    }
+                    let target = if status(e, "final") {
+                        if sent.is_none() {
+                            sent = Some(
+                                self.resolve_target(&Self::role_target("sent", "Sent"))
+                                    .await?,
+                            );
+                        }
+                        sent.clone().unwrap()
+                    } else if status(e, "canceled") {
+                        // Cancelled elsewhere without being put back.
+                        if drafts.is_none() {
+                            drafts = Some(
+                                self.resolve_target(&Self::role_target("drafts", "Drafts"))
+                                    .await?,
+                            );
+                        }
+                        update.insert(e.clone(), json!({"mailboxIds": {drafts.clone().unwrap(): true}, "keywords/$draft": true}));
+                        continue;
+                    } else {
+                        continue; // no submission: someone filed it here by hand
+                    };
+                    update.insert(e.clone(), json!({ "mailboxIds": { target: true } }));
+                }
+            }
+        }
+
+        if let Some(snoozed) = &snoozed {
+            let r = self
+                .raw_call(
+                    &USING,
+                    vec![
+                        (
+                            "Email/query",
+                            json!({"accountId": account, "filter": {"inMailbox": snoozed}, "limit": 500}),
+                        ),
+                        (
+                            "Email/get",
+                            json!({"accountId": account, "properties": ["keywords"],
+                                "#ids": {"resultOf": "c0", "name": "Email/query", "path": "/ids"}}),
+                        ),
+                    ],
+                )
+                .await?;
+            let mut inbox = None;
+            for e in r[1]["list"].as_array().into_iter().flatten() {
+                let Some(id) = e["id"].as_str() else { continue };
+                // Normally one; a message snoozed again after being moved out by
+                // hand keeps the old one too: wake at the latest, clear them all.
+                let marks: Vec<(String, i64)> = e["keywords"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|(k, _)| snooze_until(k).map(|t| (k.clone(), t)))
+                    .collect();
+                match marks.iter().map(|(_, t)| *t).max() {
+                    Some(until) if until <= now => {}
+                    _ => continue,
+                }
+                if inbox.is_none() {
+                    inbox = Some(
+                        self.resolve_target(&Self::role_target("inbox", "Inbox"))
+                            .await?,
+                    );
+                }
+                let mut patch = Map::new();
+                patch.insert("mailboxIds".into(), json!({ inbox.clone().unwrap(): true }));
+                for (keyword, _) in &marks {
+                    patch.insert(format!("keywords/{keyword}"), Value::Null);
+                }
+                patch.insert("keywords/$seen".into(), Value::Null);
+                update.insert(id.to_owned(), Value::Object(patch));
+            }
+        }
+
+        if update.is_empty() {
+            return Ok(0);
+        }
+        let n = update.len() as u32;
+        let r = self
+            .raw_call(
+                &USING,
+                vec![("Email/set", json!({"accountId": account, "update": update}))],
+            )
+            .await?;
+        let failed = r[0]["notUpdated"].as_object().map_or(0, |m| m.len()) as u32;
+        Ok(n - failed)
+    }
+}

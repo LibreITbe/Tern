@@ -2,7 +2,9 @@
 //! never saved and sent at the same time).
 
 use tern_core::{Address, Draft, DraftAttachment, Identity};
-use tern_jmap::{JmapError, MailServer, OutgoingMessage, OutgoingPart, PartContent};
+use tern_jmap::{
+    Hold, JmapError, MailServer, OutgoingMessage, OutgoingPart, PartContent, Submitted,
+};
 
 use crate::{SyncEngine, SyncError, with_db};
 
@@ -98,7 +100,7 @@ impl<S: MailServer + 'static> SyncEngine<S> {
     }
 
     /// Send a draft now (needs a connection). On success the local draft is gone.
-    pub async fn send_draft(&self, draft_id: &str) -> Result<String, SyncError> {
+    pub async fn send_draft(&self, draft_id: &str, hold: Hold) -> Result<Submitted, SyncError> {
         let _guard = self.lock.lock().await;
         let (account, id) = (self.account.clone(), draft_id.to_owned());
         let draft = with_db(&self.db, move |s| s.draft(&account, &id))
@@ -113,7 +115,7 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         let msg = self.prepare(&draft).await?;
         let sent = self
             .server
-            .send(&msg, &identity.id, draft.server_email_id.as_deref())
+            .send(&msg, &identity.id, draft.server_email_id.as_deref(), hold)
             .await?;
         let (account, id) = (self.account.clone(), draft.id.clone());
         with_db(&self.db, move |s| s.delete_draft(&account, &id)).await?;

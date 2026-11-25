@@ -11,6 +11,7 @@ mod contacts;
 mod error;
 mod files;
 mod filters;
+mod later;
 mod mail;
 mod raw;
 mod server;
@@ -20,7 +21,7 @@ use std::time::Duration;
 use jmap_client::client::Client;
 use tern_core::{Account, AccountKey, Secret, ServerUrl};
 
-pub use compose::{OutgoingMessage, OutgoingPart, PartContent};
+pub use compose::{Hold, OutgoingMessage, OutgoingPart, PartContent, Submitted};
 pub use contacts::{CardSet, CardSetResult};
 pub use error::JmapError;
 pub use filters::FilterState;

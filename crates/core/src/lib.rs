@@ -6,6 +6,7 @@ mod compose;
 mod contact;
 mod files;
 mod filters;
+mod later;
 mod mail;
 mod ops;
 mod search;
@@ -28,6 +29,7 @@ pub use filters::{
     Action as FilterAction, Condition, Field, Filters, Op, Rule, SCRIPT_NAME, Vacation,
     filters_from_script, sieve_script, validate as validate_filters,
 };
+pub use later::{SNOOZE_PREFIX, format_utc, snooze_keyword, snooze_until};
 pub use mail::{
     Address, Attachment, BodyPart, EmailSummary, EmailView, FullEmail, InlinePart, Mailbox, Thread,
     ThreadPage,

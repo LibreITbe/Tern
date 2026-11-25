@@ -224,7 +224,9 @@ export type Action =
   | { type: "flag"; threadIds: string[]; mailboxId: string; flagged: boolean }
   | { type: "move"; threadIds: string[]; mailboxId: string; toMailboxId: string }
   | { type: "archive"; threadIds: string[]; mailboxId: string }
-  | { type: "delete"; threadIds: string[]; mailboxId: string };
+  | { type: "delete"; threadIds: string[]; mailboxId: string }
+  /** Until `until` (unix seconds): moves to Snoozed, back to the Inbox when due. */
+  | { type: "snooze"; threadIds: string[]; mailboxId: string; until: number };
 
 export const emailAction = (account: string, action: Action): Promise<void> =>
   invoke<void>("email_action", { account, action });
@@ -306,8 +308,25 @@ export const getDraft = (account: string, id: string): Promise<Draft | null> =>
   invoke<Draft | null>("get_draft", { account, id });
 export const discardDraft = (account: string, id: string): Promise<void> =>
   invoke<void>("discard_draft", { account, id });
-export const sendDraft = (account: string, id: string): Promise<void> =>
-  invoke<void>("send_draft", { account, id });
+export interface SendResult {
+  emailId: string;
+  threadId: string;
+  submissionId: string;
+  /** Unix seconds when it leaves the server; null: sent right away (no undo). */
+  sendAt: number | null;
+}
+
+/** Send now (held for undo, per settings) or at `sendAt` (unix seconds). */
+export const sendDraft = (account: string, id: string, sendAt: number | null = null): Promise<SendResult> =>
+  invoke<SendResult>("send_draft", { account, id, sendAt });
+
+/** Stop a held message (undo, or a scheduled one) and reopen it as a draft. */
+export const cancelSend = (account: string, emailId: string, threadId: string, submissionId: string | null = null): Promise<Draft> =>
+  invoke<Draft>("cancel_send", { account, emailId, threadId, submissionId });
+
+/** When a scheduled message goes out (unix seconds), or null. */
+export const scheduledSend = (account: string, emailId: string): Promise<number | null> =>
+  invoke<number | null>("scheduled_send", { account, emailId });
 
 export const editServerDraft = (account: string, emailId: string, threadId: string): Promise<Draft> =>
   invoke<Draft>("edit_server_draft", { account, emailId, threadId });
@@ -361,6 +380,8 @@ export interface Settings {
   replyPosition: "above" | "below";
   includeQuote: boolean;
   unifiedViews: boolean;
+  /** Seconds a sent message can still be undone (0 = off). */
+  undoSendSecs: number;
 }
 
 export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706"];

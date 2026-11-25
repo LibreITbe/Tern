@@ -705,8 +705,40 @@ async fn discard_draft(
 
 /// Send now (online only); the draft is removed on success.
 #[tauri::command]
-async fn send_draft(svc: State<'_, AccountService>, account: String, id: String) -> CmdResult<()> {
-    compose::send_draft(&svc, &account, &id).await
+async fn send_draft(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+    send_at: Option<i64>,
+) -> CmdResult<compose::SendResult> {
+    compose::send_draft(&svc, &account, &id, send_at).await
+}
+
+#[tauri::command]
+async fn cancel_send(
+    svc: State<'_, AccountService>,
+    account: String,
+    email_id: String,
+    thread_id: String,
+    submission_id: Option<String>,
+) -> CmdResult<Draft> {
+    compose::cancel_send(
+        &svc,
+        &account,
+        &email_id,
+        &thread_id,
+        submission_id.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn scheduled_send(
+    svc: State<'_, AccountService>,
+    account: String,
+    email_id: String,
+) -> CmdResult<Option<i64>> {
+    compose::scheduled_send(&svc, &account, &email_id).await
 }
 
 #[tauri::command]
@@ -947,6 +979,8 @@ pub fn run() {
             discard_draft,
             send_draft,
             edit_server_draft,
+            cancel_send,
+            scheduled_send,
             add_attachments,
             remove_attachment,
             pick_inline_image,

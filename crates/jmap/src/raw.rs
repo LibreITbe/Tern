@@ -65,6 +65,50 @@ impl JmapClient {
         parse_responses(&bytes, calls.len())
     }
 
+    /// GET a JSON document from the server (same auth, limiter and timeout).
+    pub(crate) async fn raw_get(&self, url: &str) -> Result<Value, JmapError> {
+        let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(self.inner.timeout())
+            .default_headers(self.inner.headers().clone())
+            .build()
+            .map_err(|e| JmapError::Network(chain(&e)))?;
+        let _permit = self.permit().await;
+        let mut response = http
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| JmapError::Network(chain(&e)))?;
+        // `/.well-known/jmap` redirects to the session: follow once, same host only.
+        if response.status().is_redirection() {
+            let base = reqwest::Url::parse(url).map_err(|e| JmapError::Server(e.to_string()))?;
+            let next = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|l| l.to_str().ok())
+                .and_then(|l| base.join(l).ok())
+                .filter(|n| n.host_str() == base.host_str() && n.port() == base.port())
+                .ok_or_else(|| JmapError::Server("unexpected redirect".into()))?;
+            response = http
+                .get(next)
+                .send()
+                .await
+                .map_err(|e| JmapError::Network(chain(&e)))?;
+        }
+        let status = response.status();
+        let bytes = response
+            .bytes()
+            .await
+            .map_err(|e| JmapError::Network(chain(&e)))?;
+        if !status.is_success() {
+            return Err(JmapError::from_status(
+                status.as_u16(),
+                &String::from_utf8_lossy(&bytes),
+            ));
+        }
+        serde_json::from_slice(&bytes).map_err(|e| JmapError::Server(e.to_string()))
+    }
+
     /// The account's storage quota, if the server sets one (None: unlimited,
     /// or the server doesn't support quotas).
     pub async fn quota(&self) -> Result<Option<Quota>, JmapError> {

@@ -2,7 +2,7 @@
 //! sending with `EmailSubmission/set`. The server builds the MIME message.
 
 use jmap_client::email::{EmailAddress, EmailBodyPart};
-use jmap_client::email_submission::SetArguments;
+use jmap_client::email_submission::{Address as EnvelopeAddress, SetArguments};
 use tern_core::{Address, Identity, MailboxTarget};
 
 use crate::{JmapClient, JmapError};
@@ -39,6 +39,25 @@ pub struct OutgoingMessage {
     /// Message-IDs without `<>`.
     pub in_reply_to: Vec<String>,
     pub references: Vec<String>,
+}
+
+/// When a submission leaves the server (SMTP FUTURERELEASE, RFC 4865).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Hold {
+    #[default]
+    Now,
+    /// Held this many seconds (undo send); the message goes to Sent right away.
+    For(u32),
+    /// Held until this UTC time (send later); the message waits in Scheduled.
+    Until(i64),
+}
+
+/// A message handed to the server for sending.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Submitted {
+    pub email_id: String,
+    pub thread_id: String,
+    pub submission_id: String,
 }
 
 fn addr(a: &Address) -> EmailAddress {
@@ -236,16 +255,20 @@ impl JmapClient {
     }
 
     /// Create the message and submit it in one request. On success the server
-    /// moves it from Drafts to Sent and clears `$draft`; the previous draft copy
-    /// is destroyed. Returns the sent email's id.
+    /// moves it from Drafts to Sent (Scheduled when held until later) and clears
+    /// `$draft`; the previous draft copy is destroyed.
     pub async fn send(
         &self,
         msg: &OutgoingMessage,
         identity_id: &str,
         replace: Option<&str>,
-    ) -> Result<String, JmapError> {
+        hold: Hold,
+    ) -> Result<Submitted, JmapError> {
         let drafts = self.role_mailbox("drafts", "Drafts").await?;
-        let sent = self.role_mailbox("sent", "Sent").await?;
+        let sent = match hold {
+            Hold::Until(_) => self.role_mailbox("scheduled", "Scheduled").await?,
+            _ => self.role_mailbox("sent", "Sent").await?,
+        };
         let body = self.body_structure(msg).await?;
 
         let mut req = self.inner.build();
@@ -258,10 +281,25 @@ impl JmapClient {
 
         let submit = req.set_email_submission();
         submit.account_id(&self.mail_account_id);
-        submit
-            .create_with_id("send")
-            .identity_id(identity_id)
-            .email_id("#msg");
+        let create = submit.create_with_id("send");
+        create.identity_id(identity_id).email_id("#msg");
+        if hold != Hold::Now {
+            // A held submission needs an explicit envelope to carry the parameter.
+            let (name, value) = match hold {
+                Hold::For(secs) => ("HOLDFOR", secs.to_string()),
+                Hold::Until(at) => ("HOLDUNTIL", crate::later::rfc3339(at)),
+                Hold::Now => unreachable!(),
+            };
+            let from = EnvelopeAddress::new(msg.from.email.clone()).parameter(name, Some(value));
+            let mut rcpt: Vec<String> = Vec::new();
+            for a in msg.to.iter().chain(&msg.cc).chain(&msg.bcc) {
+                let e = a.email.trim().to_lowercase();
+                if !rcpt.contains(&e) {
+                    rcpt.push(e);
+                }
+            }
+            create.envelope(from, rcpt);
+        }
         let args: &mut SetArguments = submit.arguments();
         args.on_success_update_email("send")
             .mailbox_id(&drafts, false)
@@ -287,19 +325,28 @@ impl JmapClient {
             .unwrap()
             .unwrap_set_email()
             .map_err(JmapError::from_client)?;
-        let email_id = email_set
+        let created = email_set
             .created("msg")
-            .map_err(|e| rejected(e, "the message couldn't be created"))?
+            .map_err(|e| rejected(e, "the message couldn't be created"))?;
+        let email_id = created
             .id()
             .map(str::to_owned)
             .ok_or_else(|| JmapError::Server("created message has no id".into()))?;
+        let thread_id = created.thread_id().unwrap_or_default().to_owned();
         let mut submission = rest
             .remove(0)
             .unwrap_set_email_submission()
             .map_err(JmapError::from_client)?;
-        submission
+        let submission_id = submission
             .created("send")
-            .map_err(|e| rejected(e, "the message couldn't be sent"))?;
-        Ok(email_id)
+            .map_err(|e| rejected(e, "the message couldn't be sent"))?
+            .id()
+            .unwrap_or_default()
+            .to_owned();
+        Ok(Submitted {
+            email_id,
+            thread_id,
+            submission_id,
+        })
     }
 }

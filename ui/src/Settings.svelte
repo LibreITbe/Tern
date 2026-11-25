@@ -321,6 +321,14 @@
             Quote the original message in replies
           </label>
         </div>
+        <div class="row">
+          <div class="label" id="undo-label">Undo send</div>
+          <div class="segmented" role="radiogroup" aria-labelledby="undo-label">
+            {#each [[0, "Off"], [5, "5 s"], [10, "10 s"], [20, "20 s"], [30, "30 s"]] as [v, l] (v)}
+              <button role="radio" aria-checked={p.undoSendSecs === v} onclick={() => set({ undoSendSecs: v as number })}>{l}</button>
+            {/each}
+          </div>
+        </div>
 
         <h4>Signature</h4>
         {#if identities.length === 0}

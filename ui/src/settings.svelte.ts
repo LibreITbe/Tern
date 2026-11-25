@@ -12,6 +12,7 @@ const defaults: Settings = {
   replyPosition: "above",
   includeQuote: true,
   unifiedViews: true,
+  undoSendSecs: 10,
 };
 
 export const prefs = $state<{ value: Settings }>({ value: { ...defaults } });

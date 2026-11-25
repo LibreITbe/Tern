@@ -59,6 +59,7 @@ impl EmailOp {
                 ("$seen", false) => format!("mark {what} as unread"),
                 ("$flagged", true) => format!("flag {what}"),
                 ("$flagged", false) => format!("unflag {what}"),
+                (k, true) if k.starts_with(crate::SNOOZE_PREFIX) => format!("snooze {what}"),
                 (k, true) => format!("set {k} on {what}"),
                 (k, false) => format!("clear {k} on {what}"),
             },
