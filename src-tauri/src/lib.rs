@@ -10,6 +10,7 @@ mod error;
 mod files;
 mod filters;
 mod mail;
+mod receipts;
 mod remote;
 mod search;
 mod settings;
@@ -733,6 +734,25 @@ async fn cancel_send(
 }
 
 #[tauri::command]
+async fn answer_receipt(
+    svc: State<'_, AccountService>,
+    account: String,
+    email_id: String,
+    send: bool,
+) -> CmdResult<()> {
+    receipts::answer(&svc, &account, &email_id, send).await
+}
+
+#[tauri::command]
+async fn read_receipt(
+    svc: State<'_, AccountService>,
+    account: String,
+    email_id: String,
+) -> CmdResult<Option<tern_jmap::Receipt>> {
+    receipts::read(&svc, &account, &email_id).await
+}
+
+#[tauri::command]
 async fn scheduled_send(
     svc: State<'_, AccountService>,
     account: String,
@@ -981,6 +1001,8 @@ pub fn run() {
             edit_server_draft,
             cancel_send,
             scheduled_send,
+            answer_receipt,
+            read_receipt,
             add_attachments,
             remove_attachment,
             pick_inline_image,

@@ -130,8 +130,16 @@ fn parse_responses(bytes: &[u8], expected: usize) -> Result<Vec<Value>, JmapErro
         .as_array()
         .ok_or_else(|| JmapError::Server("response without methodResponses".into()))?;
     let mut out = Vec::with_capacity(expected);
+    let mut seen: Vec<&str> = Vec::with_capacity(expected);
     for r in responses {
         let (name, args) = (r[0].as_str().unwrap_or_default(), r[1].clone());
+        // Implicit responses (e.g. the Email/set of `onSuccessUpdateEmail`)
+        // repeat their call's id after the call's own response: keep one per call.
+        let call_id = r[2].as_str().unwrap_or_default();
+        if seen.contains(&call_id) && name != "error" {
+            continue;
+        }
+        seen.push(call_id);
         if name == "error" {
             let kind = args["type"].as_str().unwrap_or("error");
             return Err(JmapError::Rejected(match args["description"].as_str() {
@@ -189,6 +197,18 @@ mod tests {
             })
         );
         assert_eq!(pick_quota(&json!({"list": []})), None, "no limit set");
+    }
+
+    #[test]
+    fn implicit_responses_are_skipped() {
+        let r = br#"{"methodResponses": [
+            ["MDN/send", {"sent": {}}, "c0"],
+            ["Email/set", {"updated": {"e1": null}}, "c0"],
+            ["Email/get", {"list": []}, "c1"]]}"#;
+        assert_eq!(
+            parse_responses(r, 2).unwrap(),
+            [json!({"sent": {}}), json!({"list": []})]
+        );
     }
 
     #[test]

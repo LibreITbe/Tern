@@ -293,7 +293,24 @@ pub async fn render_email(
         .map(|(a, _)| a)
         .collect();
 
+    // A receipt request is offered for others' mail only, and only once.
+    let receipt_requested = match email.receipt_to.first() {
+        Some(to) if !email.mdn_sent => {
+            let k = key.to_owned();
+            let mine = with_db(svc.db(), move |s| s.identities(&k))
+                .await
+                .unwrap_or_default();
+            let from_me = email
+                .from
+                .iter()
+                .any(|f| mine.iter().any(|i| i.email.eq_ignore_ascii_case(&f.email)));
+            (!from_me).then(|| to.clone())
+        }
+        _ => None,
+    };
     Ok(EmailView {
+        is_receipt: email.receipt_report.is_some(),
+        receipt_requested,
         id: email.id,
         thread_id: email.thread_id,
         from: email.from,

@@ -181,6 +181,7 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         let text = tern_render::html_to_text(&clean);
         let (html, inline) = tern_render::extract_inline_images(&clean, &cid_domain(&draft.id));
         Ok(OutgoingMessage {
+            request_receipt: draft.request_receipt,
             from: Address {
                 name: (!identity.name.is_empty()).then(|| identity.name.clone()),
                 email: identity.email.clone(),

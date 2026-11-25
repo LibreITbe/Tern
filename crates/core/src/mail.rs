@@ -88,6 +88,10 @@ pub struct EmailView {
     pub attachments: Vec<Attachment>,
     /// SPF / DKIM / DMARC as the server recorded them (none for local or old cached mail).
     pub sender_check: Option<crate::SenderCheck>,
+    /// The sender asks for a read receipt, not yet answered: send it to this address.
+    pub receipt_requested: Option<Address>,
+    /// This message is a read receipt (parse it with `read_receipt`).
+    pub is_receipt: bool,
 }
 
 // --- Raw (unsanitized) email for the reader pipeline and the body cache ---
@@ -149,6 +153,16 @@ pub struct FullEmail {
     /// From the topmost `Authentication-Results` header (see [`crate::sender_check`]).
     #[serde(default)]
     pub sender_check: Option<crate::SenderCheck>,
+    /// Where the sender wants a read receipt (Disposition-Notification-To).
+    #[serde(default)]
+    pub receipt_to: Vec<Address>,
+    /// A receipt was sent or declined (`$mdnsent`).
+    #[serde(default)]
+    pub mdn_sent: bool,
+    /// The whole message's blob when it *is* a read receipt (multipart/report
+    /// with a disposition notification), for `MDN/parse`.
+    #[serde(default)]
+    pub receipt_report: Option<String>,
 }
 
 /// A JMAP thread: the ids of its emails, oldest first.

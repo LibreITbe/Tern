@@ -190,7 +190,26 @@ export interface EmailView {
   attachments: Attachment[];
   /** SPF / DKIM / DMARC as the server recorded them; null for local or older cached mail. */
   senderCheck: SenderCheck | null;
+  /** The sender asks for a read receipt (not answered yet): it would go here. */
+  receiptRequested: Address | null;
+  /** This message is a read receipt: see `readReceipt`. */
+  isReceipt: boolean;
 }
+
+/** A read receipt someone sent back. */
+export interface Receipt {
+  reader: string;
+  kind: string;
+  originalMessageId: string | null;
+  subject: string | null;
+}
+
+/** Send a read receipt (or decline); either way it isn't asked again. */
+export const answerReceipt = (account: string, emailId: string, send: boolean): Promise<void> =>
+  invoke<void>("answer_receipt", { account, emailId, send });
+
+export const readReceipt = (account: string, emailId: string): Promise<Receipt | null> =>
+  invoke<Receipt | null>("read_receipt", { account, emailId });
 
 export interface CheckResult {
   result: string;
@@ -271,6 +290,8 @@ export interface Draft {
   attachments: DraftAttachment[];
   serverEmailId: string | null;
   updatedAt: number;
+  /** Ask the recipients for a read receipt. */
+  requestReceipt?: boolean;
 }
 
 export type ComposeKind = "reply" | "replyAll" | "forward";
@@ -382,6 +403,7 @@ export interface Settings {
   unifiedViews: boolean;
   /** Seconds a sent message can still be undone (0 = off). */
   undoSendSecs: number;
+  readReceipts: "ask" | "always" | "never";
 }
 
 export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706"];

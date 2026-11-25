@@ -376,6 +376,10 @@
         onclick={() => (later = true)}><Icon name="clock" size={16} /></button
       >
     </div>
+    <label class="receipt" title="Ask the recipients to confirm when they've opened it (they may decline)">
+      <input type="checkbox" checked={!!draft.requestReceipt} onchange={(e) => ((draft.requestReceipt = e.currentTarget.checked), changed())} />
+      Read receipt
+    </label>
     {#if hasFiles}
       <button class="ghost" title="Attach from Files" onclick={() => (pickingFiles = true)}><Icon name="cloud" size={17} />From Files</button>
     {/if}
@@ -478,6 +482,14 @@
   .status {
     color: var(--muted);
     font-size: 0.85em;
+  }
+  .receipt {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.88em;
+    color: var(--muted);
+    white-space: nowrap;
   }
   .send-group {
     display: flex;

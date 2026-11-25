@@ -13,6 +13,7 @@ mod files;
 mod filters;
 mod later;
 mod mail;
+mod mdn;
 mod raw;
 mod server;
 
@@ -25,6 +26,7 @@ pub use compose::{Hold, OutgoingMessage, OutgoingPart, PartContent, Submitted};
 pub use contacts::{CardSet, CardSetResult};
 pub use error::JmapError;
 pub use filters::FilterState;
+pub use mdn::Receipt;
 pub use raw::Quota;
 pub use server::{
     Changes, MailServer, OpOutcome, PageStart, QueryPage, Snapshot, StateChange, search_filter,

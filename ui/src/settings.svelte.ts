@@ -13,6 +13,7 @@ const defaults: Settings = {
   includeQuote: true,
   unifiedViews: true,
   undoSendSecs: 10,
+  readReceipts: "ask",
 };
 
 export const prefs = $state<{ value: Settings }>({ value: { ...defaults } });

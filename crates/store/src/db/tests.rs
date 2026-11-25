@@ -269,6 +269,9 @@ fn threads_and_referenced_ids() {
 
 fn full(id: &str) -> FullEmail {
     FullEmail {
+        receipt_to: vec![],
+        mdn_sent: false,
+        receipt_report: None,
         id: id.into(),
         thread_id: "t1".into(),
         message_id: vec![],
@@ -580,6 +583,7 @@ use tern_core::{Draft, DraftAttachment, Identity};
 
 fn draft(id: &str, updated_at: i64) -> Draft {
     Draft {
+        request_receipt: false,
         id: id.into(),
         identity_id: Some("i1".into()),
         to: vec![Address {

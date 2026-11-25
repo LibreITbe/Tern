@@ -17,6 +17,9 @@
     addToContacts,
     answerInvitation,
     readInvitation,
+    answerReceipt,
+    readReceipt,
+    type Receipt,
     scheduledSend,
     type CheckResult,
     type Invitation,
@@ -33,6 +36,7 @@
   } from "./api";
   import Avatar from "./Avatar.svelte";
   import { addressList, displayName, fileSize, longDate, shortDate } from "./format";
+  import { prefs } from "./settings.svelte";
   import Icon from "./Icon.svelte";
   import WhenMenu from "./WhenMenu.svelte";
   import { flattenMailboxes } from "./mailboxTree";
@@ -184,6 +188,46 @@
     const time = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
     return i.allDay ? `${day.format(s)} · all day` : `${day.format(s)} · ${time.format(s)} – ${time.format(e)}`;
   };
+
+  // Read receipts: asked for (answer per settings), or one that came back.
+  let receiptAsked = $state<string | null>(null); // the open email it's for
+  let receiptBusy = $state(false);
+  let receipt = $state<Receipt | null>(null);
+  $effect(() => {
+    const e = open;
+    receiptAsked = null;
+    receipt = null;
+    if (!e) return;
+    if (e.isReceipt) {
+      readReceipt(account, e.id)
+        .then((r) => {
+          if (open?.id === e.id) receipt = r;
+        })
+        .catch(() => {});
+    }
+    if (!e.receiptRequested) return;
+    const policy = prefs.value.readReceipts;
+    // Never answer automatically for junk: that would confirm the address to a spammer.
+    if (policy === "never" || (policy === "always" && mailbox?.role !== "junk")) {
+      void answerReceipt(account, e.id, policy === "always").catch(() => {});
+    } else {
+      receiptAsked = e.id;
+    }
+  });
+
+  async function answerAsked(send: boolean) {
+    if (!open || !receiptAsked) return;
+    receiptBusy = true;
+    try {
+      await answerReceipt(account, open.id, send);
+      receiptAsked = null;
+      if (send) notice = "Read receipt sent.";
+    } catch (e) {
+      notice = toCommandError(e).message;
+    } finally {
+      receiptBusy = false;
+    }
+  }
 
   let showCheck = $state(false);
   $effect(() => {
@@ -380,6 +424,23 @@
           <time title={longDate(open.sentAt ?? open.receivedAt)}>{longDate(open.sentAt ?? open.receivedAt)}</time>
         </header>
 
+        {#if receiptAsked === open.id && open.receiptRequested}
+          <div class="banner" role="status">
+            <Icon name="check" size={18} />
+            <span>{displayName(open.from[0] ?? open.receiptRequested)} asked to be told when you've read this.</span>
+            <button class="small" disabled={receiptBusy} onclick={() => answerAsked(true)}>Send receipt</button>
+            <button class="small secondary" disabled={receiptBusy} onclick={() => answerAsked(false)}>Don't send</button>
+          </div>
+        {/if}
+        {#if receipt}
+          <div class="invite" role="status">
+            <Icon name="check" size={22} />
+            <div class="inv-text">
+              <strong>{receipt.kind === "displayed" ? `${receipt.reader} opened your message` : `${receipt.reader}: ${receipt.kind}`}</strong>
+              {#if receipt.subject}<span class="muted-small">{receipt.subject.replace(/^Read:\s*/i, "")}</span>{/if}
+            </div>
+          </div>
+        {/if}
         {#if inScheduled}
           <div class="banner" role="status">
             <Icon name="clock" size={18} />

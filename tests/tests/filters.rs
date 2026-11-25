@@ -50,6 +50,7 @@ fn unique(s: &str) -> String {
 
 async fn send(from: &JmapClient, from_addr: &str, to: &str, subject: &str) {
     let msg = OutgoingMessage {
+        request_receipt: false,
         from: Address {
             name: None,
             email: from_addr.into(),

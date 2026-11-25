@@ -271,6 +271,14 @@
             </div>
           </div>
         {/if}
+        <div class="row">
+          <div class="label" id="receipts-label">Read receipts</div>
+          <div class="segmented" role="radiogroup" aria-labelledby="receipts-label">
+            {#each [["ask", "Ask me"], ["always", "Always send"], ["never", "Never send"]] as [v, l] (v)}
+              <button role="radio" aria-checked={p.readReceipts === v} onclick={() => set({ readReceipts: v as typeof p.readReceipts })}>{l}</button>
+            {/each}
+          </div>
+        </div>
         <h4>Remote images</h4>
         <p class="hint">
           Images from the internet are blocked until you allow them, so senders can't see when you read their mail.

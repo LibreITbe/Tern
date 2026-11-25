@@ -56,6 +56,8 @@ impl JmapClient {
             email::Property::Attachments,
             email::Property::BodyValues,
             email::Property::Header(auth_results_header()),
+            email::Property::Header(receipt_to_header()),
+            email::Property::BlobId,
         ]);
         get.arguments()
             .fetch_html_body_values(true)
@@ -155,6 +157,10 @@ fn auth_results_header() -> email::Header {
     email::Header::as_text("Authentication-Results", true)
 }
 
+fn receipt_to_header() -> email::Header {
+    email::Header::as_addresses("Disposition-Notification-To", false)
+}
+
 fn convert_full(e: &Email) -> FullEmail {
     let html = e.html_body().unwrap_or_default();
     let text = e.text_body().unwrap_or_default();
@@ -240,6 +246,18 @@ fn convert_full(e: &Email) -> FullEmail {
         inline_parts,
         attachments,
         truncated,
+        receipt_to: match e.header(&receipt_to_header()) {
+            Some(email::HeaderValue::AsAddresses(list)) => addresses(Some(list.as_slice())),
+            _ => Vec::new(),
+        },
+        mdn_sent: has_keyword(e, "$mdnsent"),
+        receipt_report: e
+            .attachments()
+            .unwrap_or_default()
+            .iter()
+            .any(|p| mime(p) == "message/disposition-notification")
+            .then(|| e.blob_id().map(str::to_owned))
+            .flatten(),
         sender_check: tern_core::sender_check(
             &match e.header(&auth_results_header()) {
                 Some(email::HeaderValue::AsTextAll(all)) => all.clone(),

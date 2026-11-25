@@ -1020,6 +1020,7 @@ const PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
 
 fn new_draft(id: &str, version: i64) -> Draft {
     Draft {
+        request_receipt: false,
         id: id.into(),
         identity_id: None,
         to: vec![Address {

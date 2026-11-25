@@ -39,6 +39,8 @@ pub struct OutgoingMessage {
     /// Message-IDs without `<>`.
     pub in_reply_to: Vec<String>,
     pub references: Vec<String>,
+    /// Ask for a read receipt (Disposition-Notification-To: the sender).
+    pub request_receipt: bool,
 }
 
 /// When a submission leaves the server (SMTP FUTURERELEASE, RFC 4865).
@@ -222,6 +224,12 @@ impl JmapClient {
         }
         if !msg.references.is_empty() {
             email.references(msg.references.iter().cloned());
+        }
+        if msg.request_receipt {
+            email.header(
+                jmap_client::email::Header::as_addresses("Disposition-Notification-To", false),
+                jmap_client::email::HeaderValue::AsAddresses(vec![addr(&msg.from)]),
+            );
         }
     }
 

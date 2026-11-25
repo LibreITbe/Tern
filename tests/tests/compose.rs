@@ -131,6 +131,7 @@ async fn drafts_are_saved_and_replaced() {
     let raw = raw().await;
     let subject = unique("draft");
     let msg = OutgoingMessage {
+        request_receipt: false,
         from: alice(),
         to: vec![alice()],
         cc: vec![],
@@ -167,6 +168,7 @@ async fn send_rich_mail_with_inline_image_and_attachment() {
     let engine = SyncEngine::new(Arc::new(client().await), db.clone(), ACC);
     let subject = unique("rich");
     let draft = Draft {
+        request_receipt: false,
         id: "dtest1".into(),
         identity_id: None,
         to: vec![alice()],
@@ -260,6 +262,7 @@ async fn replies_thread_with_the_original() {
     let c = client().await;
     let subject = unique("thread");
     let base = OutgoingMessage {
+        request_receipt: false,
         from: alice(),
         to: vec![alice()],
         cc: vec![],

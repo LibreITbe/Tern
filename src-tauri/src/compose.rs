@@ -199,6 +199,7 @@ pub async fn new_draft(
     let k = key(svc, account).await?;
     let ids = identities(svc, account).await.unwrap_or_default();
     let mut draft = Draft {
+        request_receipt: false,
         id: new_id("d"),
         identity_id: ids.first().map(|i| i.id.clone()),
         to: vec![],
@@ -557,6 +558,7 @@ pub async fn edit_server_draft(
         }
     }
     let draft = Draft {
+        request_receipt: !email.receipt_to.is_empty(),
         id: new_id("d"),
         identity_id,
         to: email.to.clone(),
@@ -788,6 +790,9 @@ mod tests {
 
     fn email() -> FullEmail {
         FullEmail {
+            receipt_to: vec![],
+            mdn_sent: false,
+            receipt_report: None,
             id: "e1".into(),
             thread_id: "t1".into(),
             message_id: vec!["m2@x".into()],

@@ -47,6 +47,9 @@ pub struct Draft {
     /// The draft's copy on the server, replaced on every sync.
     pub server_email_id: Option<String>,
     pub updated_at: i64,
+    /// Ask the recipients for a read receipt (Disposition-Notification-To).
+    #[serde(default)]
+    pub request_receipt: bool,
 }
 
 /// What a reply or forward starts from.

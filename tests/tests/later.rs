@@ -45,6 +45,7 @@ fn message(subject: &str, to: &str) -> OutgoingMessage {
         email: e.into(),
     };
     OutgoingMessage {
+        request_receipt: false,
         from: addr("alice@tern.test"),
         to: vec![addr(to)],
         cc: vec![],

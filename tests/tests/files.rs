@@ -151,6 +151,7 @@ async fn blobs_move_between_mail_and_files() {
     // Attach from Files: the file's blob works as a mail attachment.
     let subject = unique("from files");
     let msg = tern_jmap::OutgoingMessage {
+        request_receipt: false,
         from: tern_core::Address {
             name: None,
             email: "alice@tern.test".into(),

@@ -733,6 +733,7 @@ async fn drafts_move_between_accounts_with_their_attachments() {
         .unwrap();
     let (a, b) = (alice.key.as_str(), bob.key.as_str());
     let mut draft = tern_core::Draft {
+        request_receipt: false,
         id: "d1".into(),
         identity_id: None,
         to: vec![],

@@ -63,6 +63,17 @@ pub struct Settings {
     pub unified_views: bool,
     /// Seconds a sent message is held so it can be undone (0 = off).
     pub undo_send_secs: u32,
+    /// What to do when a sender asks for a read receipt.
+    pub read_receipts: ReceiptPolicy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ReceiptPolicy {
+    #[default]
+    Ask,
+    Always,
+    Never,
 }
 
 impl Default for Settings {
@@ -79,6 +90,7 @@ impl Default for Settings {
             include_quote: true,
             unified_views: true,
             undo_send_secs: 10,
+            read_receipts: ReceiptPolicy::Ask,
         }
     }
 }

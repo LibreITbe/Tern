@@ -39,7 +39,7 @@ pub use search::{SearchQuery, parse_date, parse_search};
 pub use secret::Secret;
 pub use sender_check::{CheckResult, SenderCheck, SenderVerdict, sender_check};
 pub use server_url::{ServerUrl, ServerUrlError};
-pub use settings::{ACCENTS, Density, MarkRead, ReplyPosition, Settings, Theme};
+pub use settings::{ACCENTS, Density, MarkRead, ReceiptPolicy, ReplyPosition, Settings, Theme};
 
 /// Name of the application, used for keyring service names, data directories, etc.
 pub const APP_NAME: &str = "Tern";
