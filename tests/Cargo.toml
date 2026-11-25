@@ -1,0 +1,17 @@
+[package]
+name = "tern-integration-tests"
+description = "Integration tests for Tern against a local Stalwart (see docker-compose.yml)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+
+[dev-dependencies]
+tern-core.workspace = true
+tern-jmap.workspace = true
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

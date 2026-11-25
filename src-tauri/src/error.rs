@@ -12,6 +12,7 @@ use tern_store::StoreError;
 pub enum ErrorKind {
     InvalidInput,
     Unauthorized,
+    TwoFactorRequired,
     Network,
     NotJmap,
     NoMailAccount,
@@ -49,6 +50,7 @@ impl From<JmapError> for CommandError {
     fn from(e: JmapError) -> Self {
         let kind = match e {
             JmapError::Unauthorized => ErrorKind::Unauthorized,
+            JmapError::TwoFactorRequired => ErrorKind::TwoFactorRequired,
             JmapError::Network(_) => ErrorKind::Network,
             JmapError::NotJmap(_) => ErrorKind::NotJmap,
             JmapError::NoMailAccount => ErrorKind::NoMailAccount,

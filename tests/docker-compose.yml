@@ -1,0 +1,19 @@
+# Local Stalwart for integration tests. NEVER point tests at a production server.
+# Works with podman-compose and docker compose. Use scripts/integration.sh.
+services:
+  stalwart:
+    image: docker.io/stalwartlabs/stalwart:v1.2
+    container_name: tern-test-stalwart
+    ports:
+      # JMAP over plain HTTP, loopback only.
+      - "127.0.0.1:18080:8080"
+    environment:
+      # Fixed admin used by seed.sh (test-only credential).
+      STALWART_RECOVERY_ADMIN: "admin:tern-admin-pw"
+      # Otherwise the JMAP session advertises https://<container-id>/jmap/.
+      STALWART_PUBLIC_URL: "http://127.0.0.1:18080"
+    volumes:
+      - ./stalwart:/etc/stalwart:ro,Z
+    tmpfs:
+      # Fresh, throwaway data store on every start.
+      - /var/lib/stalwart:mode=1777

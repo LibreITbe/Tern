@@ -59,6 +59,7 @@
     Username
     <input
       bind:value={username}
+      placeholder="you@example.com"
       autocomplete="username"
       autocapitalize="off"
       spellcheck="false"

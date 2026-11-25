@@ -38,8 +38,12 @@
       view = { name: "connected", account: await connectAccount() };
     } catch (e) {
       const error = toCommandError(e);
-      if (error.kind === "needsLogin" || error.kind === "unauthorized") {
-        // Password changed or keyring entry gone: sign in again from scratch.
+      if (
+        error.kind === "needsLogin" ||
+        error.kind === "unauthorized" ||
+        error.kind === "twoFactorRequired"
+      ) {
+        // Password changed, 2FA switched on, or keyring entry gone: sign in again.
         await logout().catch(() => {});
         view = { name: "login", notice: error.message, prefill: account };
       } else {

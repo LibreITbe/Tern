@@ -145,6 +145,27 @@ async fn problem_json_401_is_unauthorized() {
 }
 
 #[tokio::test]
+async fn stalwart_mfa_required_is_two_factor() {
+    // Verbatim response of Stalwart v1.2 for a TOTP account with the right password.
+    let (mock, url) = server().await;
+    Mock::given(path("/.well-known/jmap"))
+        .respond_with(
+            ResponseTemplate::new(402)
+                .insert_header("content-type", "application/problem+json")
+                .set_body_string(
+                    r#"{"type":"about:blank","status":402,"title":"MFA code required","detail":"This account requires multi-factor authentication. Alternatively, you can use an app password if your account has one."}"#,
+                ),
+        )
+        .mount(&mock)
+        .await;
+
+    let err = JmapClient::connect(&url, &basic("bob", "pw"))
+        .await
+        .unwrap_err();
+    assert!(matches!(err, JmapError::TwoFactorRequired), "{err:?}");
+}
+
+#[tokio::test]
 async fn missing_endpoint_is_not_jmap() {
     let (_mock, url) = server().await;
     let err = JmapClient::connect(&url, &basic("alice", "pw"))

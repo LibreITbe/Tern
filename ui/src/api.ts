@@ -24,6 +24,7 @@ export interface Account {
 export type ErrorKind =
   | "invalidInput"
   | "unauthorized"
+  | "twoFactorRequired"
   | "network"
   | "notJmap"
   | "noMailAccount"

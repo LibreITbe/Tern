@@ -4654,6 +4654,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tern-integration-tests"
+version = "0.1.0"
+dependencies = [
+ "tern-core",
+ "tern-jmap",
+ "tokio",
+]
+
+[[package]]
 name = "tern-jmap"
 version = "0.1.0"
 dependencies = [

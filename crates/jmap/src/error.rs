@@ -2,10 +2,14 @@
 /// they never contain credentials.
 #[derive(Debug, thiserror::Error)]
 pub enum JmapError {
-    #[error(
-        "wrong username or password. If two-factor authentication is enabled for this account, sign in with an app password instead"
-    )]
+    #[error("wrong username or password")]
     Unauthorized,
+    /// Stalwart answers basic auth for a TOTP-protected account with HTTP 402
+    /// ("MFA code required"). Basic auth can't carry the code; an app password works.
+    #[error(
+        "this account uses two-factor authentication. Sign in with an app password instead (create one in your mail server's account settings)"
+    )]
+    TwoFactorRequired,
     #[error("could not reach the server: {0}")]
     Network(String),
     #[error("this doesn't look like a JMAP server: {0}")]
@@ -49,6 +53,7 @@ impl JmapError {
     fn from_status(code: u16, msg: &str) -> Self {
         match code {
             401 | 403 => Self::Unauthorized,
+            402 => Self::TwoFactorRequired,
             404 | 405 => Self::NotJmap(format!("no JMAP endpoint at /.well-known/jmap ({msg})")),
             _ => Self::Server(msg.to_owned()),
         }
