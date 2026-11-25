@@ -1,10 +1,19 @@
 //! Domain types shared across Tern: accounts, mailboxes, threads, emails,
-//! identities, and the common error type.
-//!
-//! Populated from milestone 2 onwards.
+//! identities, and small security-relevant value types.
+
+mod account;
+mod secret;
+mod server_url;
+
+pub use account::{Account, AccountKey};
+pub use secret::Secret;
+pub use server_url::{ServerUrl, ServerUrlError};
 
 /// Name of the application, used for keyring service names, data directories, etc.
 pub const APP_NAME: &str = "Tern";
+
+/// Reverse-DNS identifier; also the keyring service name.
+pub const APP_ID: &str = "dev.tern.app";
 
 /// Version of the Tern core crates.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

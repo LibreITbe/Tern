@@ -1,7 +1,123 @@
 //! JMAP client wrapper for Tern.
 //!
-//! Wraps the `jmap-client` crate behind our own trait so it can be swapped or
-//! extended with raw requests. Handles session discovery (`/.well-known/jmap`),
-//! method batching with back-references, and push (EventSource / WebSocket).
-//!
-//! Populated from milestone 2 onwards.
+//! Wraps the `jmap-client` crate so the rest of the app depends on our types,
+//! not the crate's. Raw requests for methods the crate lacks go here too.
+//! Handles session discovery (`/.well-known/jmap`); method batching and push
+//! come with later milestones.
+
+mod error;
+
+use std::time::Duration;
+
+use jmap_client::client::Client;
+use tern_core::{Account, AccountKey, Secret, ServerUrl};
+
+pub use error::JmapError;
+
+/// Capability a server must offer for Tern to be useful.
+pub const CAP_MAIL: &str = "urn:ietf:params:jmap:mail";
+
+const TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How to authenticate against the JMAP server.
+#[derive(Debug, Clone)]
+pub enum Credentials {
+    Basic {
+        username: String,
+        password: Secret,
+    },
+    /// OIDC access token (milestone 8).
+    Bearer(Secret),
+}
+
+impl Credentials {
+    fn to_jmap(&self) -> jmap_client::client::Credentials {
+        match self {
+            Credentials::Basic { username, password } => {
+                jmap_client::client::Credentials::basic(username, password.expose())
+            }
+            Credentials::Bearer(token) => jmap_client::client::Credentials::bearer(token.expose()),
+        }
+    }
+}
+
+/// An authenticated connection to a JMAP server.
+pub struct JmapClient {
+    inner: Client,
+    server: ServerUrl,
+    mail_account_id: String,
+}
+
+impl std::fmt::Debug for JmapClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JmapClient")
+            .field("server", &self.server)
+            .field("mail_account_id", &self.mail_account_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl JmapClient {
+    /// Discover the session via `/.well-known/jmap` and authenticate.
+    ///
+    /// Redirects are only followed to the server's own host. Fails with
+    /// [`JmapError::NoMailAccount`] if the server has no JMAP Mail account for the user.
+    pub async fn connect(server: &ServerUrl, credentials: &Credentials) -> Result<Self, JmapError> {
+        let inner = Client::new()
+            .credentials(credentials.to_jmap())
+            .follow_redirects([server.host()])
+            .timeout(TIMEOUT)
+            .connect(server.as_str())
+            .await
+            .map_err(JmapError::from_client)?;
+
+        let session = inner.session();
+        if !session.capabilities().any(|c| c == CAP_MAIL) {
+            return Err(JmapError::NoMailAccount);
+        }
+        let mail_account_id = session
+            .primary_accounts()
+            .find(|(cap, _)| cap.as_str() == CAP_MAIL)
+            .map(|(_, id)| id.clone())
+            .ok_or(JmapError::NoMailAccount)?;
+
+        Ok(Self {
+            inner,
+            server: server.clone(),
+            mail_account_id,
+        })
+    }
+
+    /// The JMAP `accountId` of the user's primary mail account.
+    pub fn mail_account_id(&self) -> &str {
+        &self.mail_account_id
+    }
+
+    /// Build the persistent [`Account`] record from the discovered session.
+    pub fn account(&self, username: &str) -> Account {
+        let session = self.inner.session();
+        let display_name = session
+            .account(&self.mail_account_id)
+            .map(|a| a.name().to_owned())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| session.username().to_owned());
+        let mut capabilities: Vec<String> = session.capabilities().cloned().collect();
+        capabilities.sort();
+        Account {
+            key: AccountKey::new(&self.server, username),
+            server: self.server.clone(),
+            username: username.to_owned(),
+            display_name,
+            jmap_account_id: self.mail_account_id.clone(),
+            session_url: self.inner.session_url().to_owned(),
+            api_url: session.api_url().to_owned(),
+            event_source_url: session.event_source_url().to_owned(),
+            upload_url: session.upload_url().to_owned(),
+            download_url: session.download_url().to_owned(),
+            capabilities,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

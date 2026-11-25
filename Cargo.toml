@@ -10,6 +10,9 @@ publish = false
 
 [workspace.dependencies]
 tern-core = { path = "crates/core" }
+tern-jmap = { path = "crates/jmap" }
+tern-auth = { path = "crates/auth" }
+tern-store = { path = "crates/store" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -1,0 +1,70 @@
+/// Errors from talking to a JMAP server. Messages are safe to show in the UI:
+/// they never contain credentials.
+#[derive(Debug, thiserror::Error)]
+pub enum JmapError {
+    #[error("the server rejected the username or password")]
+    Unauthorized,
+    #[error("could not reach the server: {0}")]
+    Network(String),
+    #[error("this doesn't look like a JMAP server: {0}")]
+    NotJmap(String),
+    #[error("the server has no mail account for this user")]
+    NoMailAccount,
+    #[error("server error: {0}")]
+    Server(String),
+}
+
+impl JmapError {
+    pub(crate) fn from_client(err: jmap_client::Error) -> Self {
+        use jmap_client::Error as E;
+        match err {
+            E::Transport(e) => {
+                if let Some(status) = e.status() {
+                    return Self::from_status(status.as_u16(), &status.to_string());
+                }
+                Self::Network(chain(&e))
+            }
+            E::Problem(p) => match p.status {
+                Some(code) => Self::from_status(code as u16, &p.to_string()),
+                None => Self::Server(p.to_string()),
+            },
+            // `handle_error` reports non-problem HTTP failures as e.g. "401 Unauthorized".
+            E::Server(msg) => {
+                let code = msg
+                    .split_whitespace()
+                    .next()
+                    .and_then(|c| c.parse::<u16>().ok());
+                match code {
+                    Some(code) => Self::from_status(code, &msg),
+                    None => Self::Server(msg),
+                }
+            }
+            E::Parse(e) => Self::NotJmap(format!("invalid session response ({e})")),
+            other => Self::Server(other.to_string()),
+        }
+    }
+
+    fn from_status(code: u16, msg: &str) -> Self {
+        match code {
+            401 | 403 => Self::Unauthorized,
+            404 | 405 => Self::NotJmap(format!("no JMAP endpoint at /.well-known/jmap ({msg})")),
+            _ => Self::Server(msg.to_owned()),
+        }
+    }
+}
+
+/// `reqwest` puts the useful detail ("connection refused", "certificate expired")
+/// in the source chain, not the top-level message.
+fn chain(err: &dyn std::error::Error) -> String {
+    let mut msg = err.to_string();
+    let mut src = err.source();
+    while let Some(e) = src {
+        let s = e.to_string();
+        if !msg.contains(&s) {
+            msg.push_str(": ");
+            msg.push_str(&s);
+        }
+        src = e.source();
+    }
+    msg
+}
