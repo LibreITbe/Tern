@@ -5,6 +5,7 @@
 //! Handles session discovery (`/.well-known/jmap`); method batching and push
 //! come with later milestones.
 
+mod calendars;
 mod compose;
 mod contacts;
 mod error;

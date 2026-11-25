@@ -110,6 +110,7 @@ pub struct StateChange {
     pub thread: bool,
     pub contacts: bool,
     pub files: bool,
+    pub calendars: bool,
 }
 
 pub trait MailServer: Send + Sync {
@@ -202,6 +203,21 @@ pub trait MailServer: Send + Sync {
     ) -> impl Future<Output = Result<Snapshot<serde_json::Value>, JmapError>> + Send;
 
     fn file_node_changes(
+        &self,
+        since: &str,
+    ) -> impl Future<Output = Result<Changes<serde_json::Value>, JmapError>> + Send;
+
+    // --- calendars (only called when `supports_calendars`) ---------------------------
+
+    fn supports_calendars(&self) -> bool;
+
+    fn calendars(&self) -> impl Future<Output = Result<Vec<serde_json::Value>, JmapError>> + Send;
+
+    fn all_events(
+        &self,
+    ) -> impl Future<Output = Result<Snapshot<serde_json::Value>, JmapError>> + Send;
+
+    fn event_changes(
         &self,
         since: &str,
     ) -> impl Future<Output = Result<Changes<serde_json::Value>, JmapError>> + Send;
@@ -481,6 +497,22 @@ impl MailServer for JmapClient {
         since: &str,
     ) -> Result<Changes<serde_json::Value>, JmapError> {
         JmapClient::file_node_changes(self, since).await
+    }
+
+    fn supports_calendars(&self) -> bool {
+        JmapClient::supports_calendars(self)
+    }
+
+    async fn calendars(&self) -> Result<Vec<serde_json::Value>, JmapError> {
+        JmapClient::calendars(self).await
+    }
+
+    async fn all_events(&self) -> Result<Snapshot<serde_json::Value>, JmapError> {
+        JmapClient::all_events(self).await
+    }
+
+    async fn event_changes(&self, since: &str) -> Result<Changes<serde_json::Value>, JmapError> {
+        JmapClient::event_changes(self, since).await
     }
 
     async fn upload(&self, data: Vec<u8>, mime_type: &str) -> Result<String, JmapError> {
@@ -768,6 +800,8 @@ impl JmapClient {
                     DataType::AddressBook,
                     DataType::ContactCard,
                     DataType::FileNode,
+                    DataType::Calendar,
+                    DataType::CalendarEvent,
                 ]),
                 false,
                 Some(ping_seconds),
@@ -787,12 +821,15 @@ impl JmapClient {
                             contacts: types.contains(&DataType::AddressBook)
                                 || types.contains(&DataType::ContactCard),
                             files: types.contains(&DataType::FileNode),
+                            calendars: types.contains(&DataType::Calendar)
+                                || types.contains(&DataType::CalendarEvent),
                         };
                         (change.mailbox
                             || change.email
                             || change.thread
                             || change.contacts
-                            || change.files)
+                            || change.files
+                            || change.calendars)
                             .then_some(Ok(change))
                     })
                 }

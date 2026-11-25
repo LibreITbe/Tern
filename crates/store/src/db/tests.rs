@@ -1442,3 +1442,34 @@ fn the_file_tree_is_cached_and_updated() {
         .unwrap();
     assert_eq!(names_of(&s.file_children(A, None).unwrap()), ["Only"]);
 }
+
+// --- calendar ----------------------------------------------------------------------
+
+#[test]
+fn calendars_and_events_are_cached() {
+    let mut s = store();
+    s.replace_calendars(A, &[serde_json::json!({"id": "c1", "name": "Work"})])
+        .unwrap();
+    assert_eq!(s.calendars(A).unwrap()[0]["name"], "Work");
+    let ev = |id: &str, uid: &str, title: &str| serde_json::json!({"id": id, "uid": uid, "title": title});
+    s.replace_events(A, &[ev("e1", "u1", "One"), ev("e2", "u2", "Two")], "s1")
+        .unwrap();
+    assert_eq!(
+        s.state(A, StateKind::CalendarEvent).unwrap().as_deref(),
+        Some("s1")
+    );
+    assert_eq!(s.events(A).unwrap().len(), 2);
+    assert!(s.events(B).unwrap().is_empty(), "per account");
+    s.apply_event_changes(A, &[ev("e1", "u1", "One (edited)")], &["e2".into()], "s2")
+        .unwrap();
+    assert_eq!(s.event(A, "e1").unwrap().unwrap()["title"], "One (edited)");
+    assert_eq!(s.event(A, "e2").unwrap(), None);
+    assert_eq!(s.event_by_uid(A, "u1").unwrap().unwrap()["id"], "e1");
+    assert_eq!(s.event_by_uid(A, "nope").unwrap(), None);
+
+    // Reminders fire once.
+    assert!(s.mark_alert_fired(A, "e1/a1/2026", 100).unwrap());
+    assert!(!s.mark_alert_fired(A, "e1/a1/2026", 200).unwrap());
+    s.prune_fired_alerts(150).unwrap();
+    assert!(s.mark_alert_fired(A, "e1/a1/2026", 300).unwrap(), "pruned");
+}

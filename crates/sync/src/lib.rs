@@ -10,6 +10,7 @@
 //! replays them (in order) and only then pulls server changes, so a pull never
 //! overwrites an optimistic change that hasn't reached the server yet.
 
+mod calendars;
 mod contacts;
 mod drafts;
 mod files;
@@ -43,6 +44,7 @@ pub struct SyncReport {
     pub threads: bool,
     pub contacts: bool,
     pub files: bool,
+    pub calendars: bool,
     /// Queued actions the server refused (already rolled back locally).
     pub rejected: Vec<String>,
 }
@@ -54,6 +56,7 @@ impl SyncReport {
             || self.threads
             || self.contacts
             || self.files
+            || self.calendars
             || !self.rejected.is_empty()
     }
 }
@@ -132,12 +135,14 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         let (contacts, refused) = self.sync_contacts().await?;
         rejected.extend(refused);
         let files = self.sync_files().await?;
+        let calendars = self.sync_calendars().await?;
         Ok(SyncReport {
             mailboxes,
             emails,
             threads,
             contacts,
             files,
+            calendars,
             rejected,
         })
     }

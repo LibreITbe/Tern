@@ -235,6 +235,30 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX file_node_by_parent ON file_node (account, parent_id);
     "#,
+    // v10: calendars. Events are the server's JSCalendar JSON; instances are
+    // computed on demand (tern-calendar). `alert_fired`: reminders already shown.
+    r#"
+    CREATE TABLE calendar (
+        account TEXT NOT NULL,
+        id TEXT NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY (account, id)
+    );
+    CREATE TABLE event (
+        account TEXT NOT NULL,
+        id TEXT NOT NULL,
+        uid TEXT NOT NULL,
+        data TEXT NOT NULL,
+        PRIMARY KEY (account, id)
+    );
+    CREATE INDEX event_by_uid ON event (account, uid);
+    CREATE TABLE alert_fired (
+        account TEXT NOT NULL,
+        key TEXT NOT NULL,
+        fired_at INTEGER NOT NULL,
+        PRIMARY KEY (account, key)
+    );
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -245,6 +269,7 @@ pub enum StateKind {
     Thread,
     ContactCard,
     FileNode,
+    CalendarEvent,
 }
 
 impl StateKind {
@@ -255,6 +280,7 @@ impl StateKind {
             StateKind::Thread => "Thread",
             StateKind::ContactCard => "ContactCard",
             StateKind::FileNode => "FileNode",
+            StateKind::CalendarEvent => "CalendarEvent",
         }
     }
 }
@@ -435,6 +461,9 @@ impl Store {
             "contact",
             "recipient",
             "file_node",
+            "calendar",
+            "event",
+            "alert_fired",
             "mailbox_page",
             "identity",
             "draft",
@@ -997,6 +1026,7 @@ fn upsert_mailboxes(
     Ok(())
 }
 
+mod calendar;
 mod contacts;
 mod drafts;
 mod files;

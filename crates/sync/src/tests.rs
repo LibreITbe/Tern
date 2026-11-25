@@ -31,6 +31,8 @@ struct Fake {
     contacts: StdMutex<Option<FakeContacts>>,
     /// A tiny file store (None: no file storage), reusing the contacts model.
     files: StdMutex<Option<FakeContacts>>,
+    /// Calendar events (None: no calendars).
+    events: StdMutex<Option<FakeContacts>>,
 }
 
 #[derive(Default)]
@@ -182,6 +184,55 @@ impl MailServer for Fake {
     ) -> Result<Changes<serde_json::Value>, JmapError> {
         self.log(format!("FileNode/changes {since}"));
         let c = self.files.lock().unwrap();
+        let c = c.as_ref().unwrap();
+        if c.forgot {
+            return Err(JmapError::CannotCalculateChanges);
+        }
+        let since: u32 = since.parse().unwrap();
+        let (mut changed, mut destroyed) = (Vec::new(), Vec::new());
+        for (state, id, gone) in &c.log {
+            if *state <= since {
+                continue;
+            }
+            changed.retain(|x| x != id);
+            destroyed.retain(|x| x != id);
+            if *gone {
+                destroyed.push(id.clone())
+            } else {
+                changed.push(id.clone())
+            }
+        }
+        Ok(Changes {
+            new_state: c.state.to_string(),
+            has_more: false,
+            changed: changed
+                .iter()
+                .filter_map(|id| c.cards.get(id).cloned())
+                .collect(),
+            destroyed,
+        })
+    }
+    fn supports_calendars(&self) -> bool {
+        self.events.lock().unwrap().is_some()
+    }
+    async fn calendars(&self) -> Result<Vec<serde_json::Value>, JmapError> {
+        self.log("Calendar/get".into());
+        Ok(vec![
+            serde_json::json!({"id": "cal", "name": "Personal", "isDefault": true}),
+        ])
+    }
+    async fn all_events(&self) -> Result<Snapshot<serde_json::Value>, JmapError> {
+        self.log("CalendarEvent/get all".into());
+        let c = self.events.lock().unwrap();
+        let c = c.as_ref().unwrap();
+        Ok(Snapshot {
+            state: c.state.to_string(),
+            list: c.cards.values().cloned().collect(),
+        })
+    }
+    async fn event_changes(&self, since: &str) -> Result<Changes<serde_json::Value>, JmapError> {
+        self.log(format!("CalendarEvent/changes {since}"));
+        let c = self.events.lock().unwrap();
         let c = c.as_ref().unwrap();
         if c.forgot {
             return Err(JmapError::CannotCalculateChanges);
@@ -459,6 +510,7 @@ async fn initial(fake: &Fake, engine: &SyncEngine<Fake>) {
             threads: false,
             contacts: fake.contacts.lock().unwrap().is_some(),
             files: fake.files.lock().unwrap().is_some(),
+            calendars: fake.events.lock().unwrap().is_some(),
             rejected: vec![],
         }
     );
@@ -524,6 +576,7 @@ async fn incremental_sync_applies_changes_and_follows_has_more() {
             threads: true,
             contacts: false,
             files: false,
+            calendars: false,
             rejected: vec![],
         }
     );
@@ -1442,4 +1495,40 @@ async fn the_file_tree_is_synced() {
     quiet_pull(&fake);
     assert!(engine.sync_all().await.unwrap().files);
     assert_eq!(top_level(&db), ["Photos"]);
+}
+
+// --- calendars ---------------------------------------------------------------------
+
+#[tokio::test]
+async fn calendars_and_events_are_synced() {
+    let (fake, db, engine) = setup();
+    let mut events = FakeContacts::default();
+    events.put(serde_json::json!({"id": "e1", "uid": "u1", "title": "Standup"}));
+    *fake.events.lock().unwrap() = Some(events);
+    initial(&fake, &engine).await;
+    assert_eq!(
+        db.lock().unwrap().calendars(ACC).unwrap()[0]["name"],
+        "Personal"
+    );
+    assert_eq!(db.lock().unwrap().events(ACC).unwrap().len(), 1);
+
+    quiet_pull(&fake);
+    assert!(!engine.sync_all().await.unwrap().calendars, "nothing new");
+
+    {
+        let mut e = fake.events.lock().unwrap();
+        let e = e.as_mut().unwrap();
+        e.put(serde_json::json!({"id": "e1", "uid": "u1", "title": "Standup (moved)"}));
+        e.cards.remove("e1");
+        e.touch("e1", true);
+        e.put(serde_json::json!({"id": "e2", "uid": "u2", "title": "Lunch"}));
+    }
+    quiet_pull(&fake);
+    assert!(engine.sync_all().await.unwrap().calendars);
+    let s = db.lock().unwrap();
+    assert_eq!(s.event(ACC, "e1").unwrap(), None);
+    assert_eq!(
+        s.event_by_uid(ACC, "u2").unwrap().unwrap()["title"],
+        "Lunch"
+    );
 }
