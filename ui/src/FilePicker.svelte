@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "./dialog";
   // Choose files from Files (for "Attach from Files" in the composer).
   import { FILES_CAPABILITY, listFiles, toCommandError, type FileNode, type FolderView } from "./api";
   import { accountLabel, accounts } from "./accounts.svelte";
@@ -58,7 +59,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && onCancel()}>
-  <div class="picker" role="dialog" aria-modal="true" aria-label={t("Attach from Files")}>
+  <div class="picker" role="dialog" aria-modal="true" use:modal={{ onClose: onCancel }} aria-label={t("Attach from Files")}>
     <h2>{t("Attach from Files")}</h2>
     {#if fileAccounts.length > 1}
       <select aria-label={t("Account")} value={account} onchange={(e) => switchAccount(e.currentTarget.value)}>

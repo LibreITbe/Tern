@@ -18,6 +18,7 @@ const defaults: Settings = {
   threaded: true,
   agendaPanel: false,
   language: "system",
+  textScale: 100,
 };
 
 export const prefs = $state<{ value: Settings }>({ value: { ...defaults } });
@@ -31,6 +32,7 @@ function apply(s: Settings) {
   root.dataset.resolvedTheme = s.theme === "system" ? (darkQuery.matches ? "dark" : "light") : s.theme;
   root.dataset.density = s.density;
   root.style.setProperty("--accent", s.accent);
+  root.style.setProperty("--text-scale", String((s.textScale || 100) / 100));
   setLanguage(s.language);
 }
 

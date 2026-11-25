@@ -55,20 +55,44 @@
     document.querySelector(".list .row.selected")?.scrollIntoView({ block: "nearest" });
   });
 
+  // The row that takes Tab focus: the open one, else the first.
+  const focusIndex = $derived(Math.max(0, items.findIndex((e) => isSelected(e))));
+
+  function onListKey(ev: KeyboardEvent) {
+    const keys: Record<string, (i: number) => number> = {
+      ArrowDown: (i) => i + 1,
+      ArrowUp: (i) => i - 1,
+      Home: () => 0,
+      End: () => items.length - 1,
+    };
+    const step = keys[ev.key];
+    if (!step || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    const rows = [...(ev.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>("button.row")];
+    const at = rows.indexOf(document.activeElement as HTMLButtonElement);
+    const next = Math.min(Math.max(step(at < 0 ? focusIndex : at), 0), items.length - 1);
+    if (next === at || !items[next]) return;
+    ev.preventDefault();
+    rows[next]?.focus();
+    onSelect(items[next]);
+  }
+
   function senders(e: Row): string {
     if (outgoing) return e.to.length ? t("To {names}", { names: e.to.map(displayName).join(", ") }) : t("(no recipients)");
     return e.from.length ? e.from.map(displayName).join(", ") : t("(no sender)");
   }
 </script>
 
-<ul class="list" class:compact aria-label={t("Messages")}>
-  {#each items as e (e.account + "/" + e.id)}
+<!-- One Tab stop for the whole list; arrow keys move between messages. -->
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<ul class="list" class:compact aria-label={t("Messages")} onkeydown={onListKey}>
+  {#each items as e, i (e.account + "/" + e.id)}
     <li>
       <button
         class="row"
         class:unread={!e.seen}
         class:selected={isSelected(e)}
         class:tagged={showAccount}
+        tabindex={i === focusIndex ? 0 : -1}
         style:--acc={colors[e.account]}
         aria-current={isSelected(e) ? "true" : undefined}
         onclick={() => onSelect(e)}

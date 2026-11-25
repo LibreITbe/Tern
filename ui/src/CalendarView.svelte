@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "./dialog";
   import { onDestroy } from "svelte";
   import {
     deleteEvent,
@@ -518,7 +519,7 @@
   {@const r = selected}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (selected = null)}>
-    <div class="detail" role="dialog" aria-modal="true" aria-label={r.title} style:--c={colorOf(r.account, r.calendarId)}>
+    <div class="detail" role="dialog" aria-modal="true" use:modal aria-label={r.title} style:--c={colorOf(r.account, r.calendarId)}>
       <header>
         <span class="sw big"></span>
         <h2>{r.title || t("(no title)")}</h2>

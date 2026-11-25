@@ -209,4 +209,6 @@ export default {
   "Delete {title}": "{title} verwijderen",
   "No open tasks.": "Geen openstaande taken.",
   "Completed ({n})": "Voltooid ({n})",
+  "Text size": "Tekstgrootte",
+  "Also with Ctrl + and Ctrl −; Ctrl 0 goes back to 100%.": "Ook met Ctrl + en Ctrl −; Ctrl 0 zet het terug op 100%.",
 } satisfies Record<string, string>;

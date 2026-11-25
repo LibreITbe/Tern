@@ -11,8 +11,8 @@
   --surface: #ffffff;
   --surface-2: #f8f9fb;
   --fg: #111827;
-  --muted: #6b7280;
-  --faint: #9ca3af;
+  --muted: #525a67;
+  --faint: #5f6672;
   --border: #e4e6eb;
   --hover: rgba(17, 24, 39, 0.05);
   --selected: color-mix(in srgb, var(--accent) 11%, var(--surface));
@@ -28,7 +28,7 @@
 
   color-scheme: light;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  font-size: 14px;
+  font-size: calc(14px * var(--text-scale, 1));
   line-height: 1.45;
   background: var(--bg);
   color: var(--fg);
@@ -44,7 +44,7 @@
   --surface-2: #1c2028;
   --fg: #e7e9ee;
   --muted: #9aa1ae;
-  --faint: #6b7280;
+  --faint: #858d9b;
   --border: #272b34;
   --hover: rgba(255, 255, 255, 0.05);
   --selected: color-mix(in srgb, var(--accent) 20%, var(--surface));
@@ -57,7 +57,7 @@
 
 :root[data-density="compact"] {
   --row-pad: 0.4rem;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale, 1));
 }
 
 html,

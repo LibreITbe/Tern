@@ -243,6 +243,14 @@
     }
   }
 
+  /** The message document at the chosen text size (it is its own page). */
+  function scaled(doc: string): string {
+    const z = (prefs.value.textScale || 100) / 100;
+    if (z === 1) return doc;
+    const style = `<style>html{zoom:${z}}</style>`;
+    return doc.includes("</head>") ? doc.replace("</head>", `${style}</head>`) : style + doc;
+  }
+
   let showCheck = $state(false);
   $effect(() => {
     void open?.id;
@@ -419,7 +427,7 @@
           <div class="meta">
             <div class="from">
               <strong>{open.from[0] ? displayName(open.from[0]) : t("(no sender)")}</strong>
-              {#if open.from[0]?.name}<span class="addr">{open.from[0].email}</span>{/if}
+              {#if open.from[0]?.name}<span class="addr" title={open.from[0].email}>{open.from[0].email}</span>{/if}
               {#if open.senderCheck}
                 {@const c = open.senderCheck}
                 <button
@@ -564,7 +572,7 @@
           title={t("Message body")}
           sandbox="allow-popups"
           referrerpolicy="no-referrer"
-          srcdoc={open.bodyDocument}
+          srcdoc={scaled(open.bodyDocument)}
         ></iframe>
 
         {#if open.attachments.length}
@@ -761,7 +769,11 @@
     vertical-align: middle;
   }
   .addr {
+    min-width: 0;
     margin-left: 0.35rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     color: var(--muted);
     font-size: 0.88em;
   }

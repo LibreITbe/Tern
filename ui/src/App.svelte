@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { prefs, updatePrefs } from "./settings.svelte";
   import { onDestroy } from "svelte";
   import { CALENDARS_CAPABILITY, CONTACTS_CAPABILITY, FILES_CAPABILITY, onAppEvent, startAccounts, toCommandError, type Address } from "./api";
   import { accounts, refreshAccounts } from "./accounts.svelte";
@@ -53,6 +54,14 @@
   });
 
   function onKeydown(e: KeyboardEvent) {
+    // Text size: Ctrl + / Ctrl - / Ctrl 0 (anywhere, like a browser).
+    if (e.ctrlKey && !e.altKey && !e.metaKey && ["+", "=", "-", "0"].includes(e.key)) {
+      e.preventDefault();
+      const now = prefs.value.textScale || 100;
+      const next = e.key === "0" ? 100 : Math.min(150, Math.max(80, now + (e.key === "-" ? -10 : 10)));
+      if (next !== now) void updatePrefs({ textScale: next });
+      return;
+    }
     if (view.name !== "main" || !e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === "1") module = "mail";
     else if (e.key === "2" && hasCalendar) module = "calendar";

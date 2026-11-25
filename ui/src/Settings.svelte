@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "./dialog";
   import { onMount } from "svelte";
   import {
     ACCENTS,
@@ -182,7 +183,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && onClose()}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div class="dialog" role="dialog" aria-modal="true" aria-label={t("Settings")} tabindex="-1" onkeydown={onKeydown}>
+  <div class="dialog" role="dialog" aria-modal="true" use:modal aria-label={t("Settings")} tabindex="-1" onkeydown={onKeydown}>
     <nav aria-label={t("Settings sections")}>
       <h2>{t("Settings")}</h2>
       {#each TABS as [id, name] (id)}
@@ -197,6 +198,15 @@
 
       {#if tab === "appearance"}
         <h3>{t("Appearance")}</h3>
+        <div class="row">
+          <div class="label" id="textsize-label">{t("Text size")}</div>
+          <div class="segmented" role="radiogroup" aria-labelledby="textsize-label">
+            {#each [90, 100, 110, 125, 150] as v (v)}
+              <button role="radio" aria-checked={(p.textScale || 100) === v} onclick={() => set({ textScale: v })}>{v}%</button>
+            {/each}
+          </div>
+        </div>
+        <p class="hint">{t("Also with Ctrl + and Ctrl −; Ctrl 0 goes back to 100%.")}</p>
         <div class="row">
           <div class="label" id="language-label">{t("Language")}</div>
           <div class="segmented" role="radiogroup" aria-labelledby="language-label">

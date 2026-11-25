@@ -71,6 +71,8 @@ pub struct Settings {
     pub agenda_panel: bool,
     /// "system", "en" or "nl".
     pub language: String,
+    /// Text size in percent (80–150).
+    pub text_scale: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -100,6 +102,7 @@ impl Default for Settings {
             threaded: true,
             agenda_panel: false,
             language: "system".into(),
+            text_scale: 100,
         }
     }
 }
@@ -110,6 +113,7 @@ impl Settings {
         self.preview_lines = self.preview_lines.min(2);
         self.mark_read_delay = self.mark_read_delay.clamp(1, 30);
         self.undo_send_secs = self.undo_send_secs.min(30);
+        self.text_scale = self.text_scale.clamp(80, 150);
         if !matches!(self.language.as_str(), "system" | "en" | "nl") {
             self.language = "system".into();
         }
@@ -132,6 +136,24 @@ mod tests {
         assert_eq!(s.preview_lines, 1);
         assert!(s.include_quote);
         assert!(s.unified_views);
+    }
+
+    #[test]
+    fn text_size_and_language_are_kept_in_range() {
+        let s = Settings {
+            text_scale: 400,
+            language: "fr".into(),
+            ..Settings::default()
+        }
+        .normalized();
+        assert_eq!((s.text_scale, s.language.as_str()), (150, "system"));
+        let s = Settings {
+            text_scale: 10,
+            language: "nl".into(),
+            ..Settings::default()
+        }
+        .normalized();
+        assert_eq!((s.text_scale, s.language.as_str()), (80, "nl"));
     }
 
     #[test]

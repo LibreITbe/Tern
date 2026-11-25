@@ -449,6 +449,8 @@ export interface Settings {
   /** The calendar & tasks panel on the right of Mail. */
   agendaPanel: boolean;
   language: "system" | "en" | "nl";
+  /** Text size in percent (80–150). */
+  textScale: number;
 }
 
 export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706"];

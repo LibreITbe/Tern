@@ -206,6 +206,21 @@
     }
   }
 
+  // One Tab stop for the list (the selected row, else the first); arrows move.
+  const focusIndex = $derived(Math.max(0, view.items.findIndex((n) => n.id === selectedId)));
+
+  function onGridKey(e: KeyboardEvent) {
+    if (renaming || !["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const rows = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(".row.item")];
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    const from = at < 0 ? focusIndex : at;
+    const next =
+      e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1 : Math.min(Math.max(from + (e.key === "ArrowDown" ? 1 : -1), 0), rows.length - 1);
+    if (next === at) return;
+    e.preventDefault();
+    rows[next]?.focus(); // selects it (onfocus)
+  }
+
   function kind(n: FileNode): string {
     if (n.isFolder) return t("Folder");
     const ext = n.name.includes(".") ? n.name.split(".").pop()!.toUpperCase() : "";
@@ -275,7 +290,8 @@
     {#if error}<p class="error pad" role="alert">{error}</p>{/if}
     {#if notice}<p class="ok pad" role="status">{notice}</p>{/if}
 
-    <div class="table" role="grid" aria-label={t("Folder contents")}>
+    <!-- svelte-ignore a11y_interactive_supports_focus -->
+    <div class="table" role="grid" aria-label={t("Folder contents")} onkeydown={onGridKey}>
       <div class="row head" role="row">
         <span role="columnheader">{t("Name")}</span><span role="columnheader">{t("Size")}</span><span role="columnheader">{t("Modified")}</span>
       </div>
@@ -298,18 +314,19 @@
           <span></span><span></span>
         </div>
       {/if}
-      {#each view.items as n (n.id)}
+      {#each view.items as n, i (n.id)}
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <div
           class="row item"
           class:selected={n.id === selectedId}
           role="row"
-          tabindex="-1"
+          tabindex={i === focusIndex ? 0 : -1}
+          onfocus={() => selectedId !== n.id && select(n)}
           aria-selected={n.id === selectedId}
           onclick={() => select(n)}
           ondblclick={() => n.isFolder && open(n.id)}
         >
-          <span class="name" class:folder={n.isFolder}>
+          <span class="name" role="gridcell" class:folder={n.isFolder}>
             <Icon name={n.isFolder ? "folder" : "file"} size={18} />
             {#if renaming?.id === n.id}
               <input
@@ -327,8 +344,8 @@
               <span class="label">{n.name}</span>
             {/if}
           </span>
-          <span class="muted">{n.isFolder ? "" : fileSize(n.size)}</span>
-          <span class="muted">{n.modified ? shortDate(n.modified) : ""}</span>
+          <span class="muted" role="gridcell">{n.isFolder ? "" : fileSize(n.size)}</span>
+          <span class="muted" role="gridcell">{n.modified ? shortDate(n.modified) : ""}</span>
         </div>
       {:else}
         {#if newFolder === null}

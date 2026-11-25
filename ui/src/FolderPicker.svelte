@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "./dialog";
   // Pick a folder in an account's Files (for "Move to" and "Save to Files").
   import { onMount } from "svelte";
   import { listFileFolders, toCommandError, type FolderChoice } from "./api";
@@ -49,7 +50,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && onCancel()}>
-  <div class="picker" role="dialog" aria-modal="true" aria-label={title}>
+  <div class="picker" role="dialog" aria-modal="true" use:modal={{ onClose: onCancel }} aria-label={title}>
     <h2>{title}</h2>
     <ul role="listbox" aria-label={t("Folders")}>
       <li>

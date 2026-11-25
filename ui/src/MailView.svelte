@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { modal } from "./dialog";
   import { mailboxName } from "./mailboxTree";
   import { onDestroy, untrack } from "svelte";
   import {
@@ -505,6 +506,7 @@
     ["Ctrl+Enter", "Send (while writing)"],
     ["Esc", "Close / clear search"],
     ["Ctrl+1 / 2 / 3 / 4", "Mail / Calendar / Contacts / Files"],
+    ["Ctrl + / − / 0", "Text size"],
     [",", "Settings"],
     ["?", "This list"],
   ];
@@ -734,7 +736,13 @@
 
 {#if signIn}
   {@const prefill = signIn.account ? accountOf(signIn.account) : undefined}
-  <div class="backdrop login-backdrop">
+  <div
+    class="backdrop login-backdrop"
+    role="dialog"
+    aria-modal="true"
+    aria-label={signIn.account ? t("Sign in again") : t("Add an account")}
+    use:modal={{ onClose: () => (signIn = null) }}
+  >
     <Login
       title={prefill ? t("Sign in again") : t("Add an account")}
       lead={prefill ? t("{account} needs you to sign in again.", { account: accountLabel(prefill) }) : t("Sign in to another mail account.")}
@@ -751,7 +759,7 @@
 {#if shortcutsOpen}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="backdrop" onclick={() => (shortcutsOpen = false)}>
-    <div class="shortcuts" role="dialog" aria-modal="true" aria-label={t("Keyboard shortcuts")}>
+    <div class="shortcuts" role="dialog" aria-modal="true" use:modal={{ onClose: () => (shortcutsOpen = false) }} aria-label={t("Keyboard shortcuts")}>
       <h2>{t("Keyboard shortcuts")}</h2>
       <dl>
         {#each SHORTCUTS as [keys, what] (keys)}
