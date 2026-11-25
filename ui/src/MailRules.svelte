@@ -9,13 +9,18 @@
     type FilterState,
     type Filters,
   } from "./api";
-  import { accountLabel, accounts } from "./accounts.svelte";
+  import { accountLabel, accounts, isAway } from "./accounts.svelte";
   import Icon from "./Icon.svelte";
   import { flattenMailboxes } from "./mailboxTree";
 
-  let { section }: { section: "vacation" | "rules" } = $props();
-
-  let account = $state(accounts.list[0]?.key ?? "");
+  let {
+    section,
+    account = $bindable(accounts.list[0]?.key ?? ""),
+  }: {
+    section: "vacation" | "rules";
+    /** Shared by the Out of office and Filters tabs. */
+    account?: string;
+  } = $props();
   let stored = $state<FilterState | null>(null);
   /** The edited copy. */
   let draft = $state<Filters | null>(null);
@@ -37,6 +42,7 @@
     try {
       const got = await getFilters(account);
       stored = got;
+      accounts.away[account] = isAway(got.filters.vacation);
       draft = structuredClone(got.filters);
       showExtra = !!got.filters.extra.trim();
     } catch (e) {
@@ -61,6 +67,7 @@
     try {
       const got = await saveFilters(account, $state.snapshot(draft) as Filters);
       stored = got;
+      accounts.away[account] = isAway(got.filters.vacation);
       draft = structuredClone(got.filters);
       saved = true;
     } catch (e) {
@@ -412,10 +419,15 @@
     gap: 0.6rem;
     margin-top: 0.6rem;
   }
+  /* Always reachable, also when the rules are longer than the dialog. */
   .save {
-    margin-top: 1.2rem;
-    padding-top: 1rem;
+    position: sticky;
+    bottom: -1.8rem;
+    z-index: 2;
+    margin: 1.2rem -1.8rem -1.8rem;
+    padding: 0.9rem 1.8rem;
     border-top: 1px solid var(--border);
+    background: var(--surface);
   }
   .save .ok {
     margin: 0;

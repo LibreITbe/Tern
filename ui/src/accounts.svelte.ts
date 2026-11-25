@@ -5,10 +5,12 @@ import {
   connectionStatuses,
   listAccounts,
   listMailboxes,
+  getFilters,
   getQuota,
   pendingActions,
   type AccountInfo,
   type Quota,
+  type Vacation,
   type CommandError,
   type ConnStatus,
   type Mailbox,
@@ -20,9 +22,11 @@ export const accounts = $state<{
   mailboxes: Record<string, Mailbox[]>;
   pending: Record<string, number>;
   quotas: Record<string, Quota | null>;
+  /** Out-of-office reply active today (checked once per account when online). */
+  away: Record<string, boolean>;
   /** Accounts whose sign-in stopped working (cleared by signing in again). */
   authFailed: Record<string, CommandError>;
-}>({ list: [], statuses: {}, mailboxes: {}, pending: {}, quotas: {}, authFailed: {} });
+}>({ list: [], statuses: {}, mailboxes: {}, pending: {}, quotas: {}, away: {}, authFailed: {} });
 
 export function accountOf(key: string | null | undefined): AccountInfo | undefined {
   return accounts.list.find((a) => a.key === key);
@@ -52,6 +56,21 @@ export async function refreshMailboxes(key: string) {
 /** Rust caches the quota and asks the server at most every few minutes. */
 export async function refreshQuota(key: string) {
   accounts.quotas[key] = await getQuota(key).catch(() => accounts.quotas[key] ?? null);
+}
+
+/** Is this out-of-office reply sending today (dates are UTC days)? */
+export function isAway(v: Vacation): boolean {
+  const today = new Date().toISOString().slice(0, 10);
+  return v.enabled && (!v.fromDate || v.fromDate <= today) && (!v.toDate || v.toDate >= today);
+}
+
+/** Ask the server (needs a connection; failures leave it unknown). */
+export async function refreshAway(key: string) {
+  try {
+    accounts.away[key] = isAway((await getFilters(key)).filters.vacation);
+  } catch {
+    // Offline or unsupported: unknown.
+  }
 }
 
 export async function refreshStatuses() {

@@ -28,6 +28,7 @@
     onShortcuts,
     onAddAccount,
     onSignInAgain,
+    onOutOfOffice,
   }: {
     place: Place | null;
     unsynced: LocalDraft[];
@@ -38,6 +39,8 @@
     onShortcuts: () => void;
     onAddAccount: () => void;
     onSignInAgain: (account: string) => void;
+    /** Open the out-of-office settings of this account. */
+    onOutOfOffice: (account: string) => void;
   } = $props();
 
   let menuOpen = $state(false);
@@ -132,6 +135,11 @@
             <span>{several ? "Sign-in expired." : failed.message}</span>
             <button class="small" onclick={() => onSignInAgain(account.key)}>Sign in again</button>
           </div>
+        {/if}
+        {#if accounts.away[account.key]}
+          <button class="away" onclick={() => onOutOfOffice(account.key)} title="Change the out-of-office reply">
+            <span class="away-dot"></span>Out-of-office reply is on
+          </button>
         {/if}
         {#if !several || !collapsed[account.key]}
           <MailboxList
@@ -356,6 +364,29 @@
   .state-icon {
     display: inline-flex;
     color: var(--faint);
+  }
+  .away {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.5rem;
+    width: calc(100% - 1.8rem);
+    margin: 0.3rem 0.9rem;
+    padding: 0.4rem 0.7rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, #f59e0b 16%, transparent);
+    color: var(--fg);
+    font-size: 0.85em;
+    font-weight: 500;
+  }
+  .away:hover {
+    background: color-mix(in srgb, #f59e0b 26%, transparent);
+  }
+  .away-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: #f59e0b;
   }
   .signin {
     display: grid;

@@ -30,6 +30,7 @@
     refreshAccounts,
     refreshMailboxes,
     refreshPending,
+    refreshAway,
     refreshQuota,
     refreshStatuses,
   } from "./accounts.svelte";
@@ -70,6 +71,8 @@
   let reader = $state<Reader | null>(null);
   let searchInput = $state<HTMLInputElement | null>(null);
   let settingsOpen = $state(false);
+  /** Where Settings opens (e.g. the out-of-office tab of one account). */
+  let settingsAt = $state<{ tab: "vacation"; account: string } | null>(null);
   let shortcutsOpen = $state(false);
   /** Add an account, or sign in again to one (prefilled). */
   let signIn = $state<{ account: string | null } | null>(null);
@@ -368,7 +371,11 @@
     if (e.type === "accountsChanged") return void accountsChanged();
     if (e.type === "status") {
       accounts.statuses[e.account] = e.status;
-      if (e.status.state === "online") delete accounts.authFailed[e.account];
+      if (e.status.state === "online") {
+        delete accounts.authFailed[e.account];
+        // Once per account: is an out-of-office reply on?
+        if (!(e.account in accounts.away)) void refreshAway(e.account);
+      }
     } else if (e.type === "synced") void synced(e.account, e.mailboxes, e.emails || e.threads);
     else if (e.type === "actionFailed") {
       const who = several ? `${accountLabel(accountOf(e.account))}: ` : "";
@@ -388,6 +395,8 @@
   async function startup() {
     await Promise.all(accounts.list.map((a) => refreshMailboxes(a.key)));
     for (const a of accounts.list) void refreshQuota(a.key);
+    await refreshStatuses();
+    for (const a of accounts.list) if (accounts.statuses[a.key]?.state === "online") void refreshAway(a.key);
     await refreshStatuses();
     void refreshPending();
     void refreshDrafts();
@@ -496,6 +505,7 @@
     onShortcuts={() => (shortcutsOpen = true)}
     onAddAccount={() => (signIn = { account: null })}
     onSignInAgain={(account) => (signIn = { account })}
+    onOutOfOffice={(account) => ((settingsAt = { tab: "vacation", account }), (settingsOpen = true))}
   />
 
   <section class="list-pane" aria-label={title ? `${title} messages` : "Messages"}>
@@ -623,7 +633,9 @@
 
 {#if settingsOpen}
   <Settings
-    onClose={() => (settingsOpen = false)}
+    initialTab={settingsAt?.tab}
+    initialAccount={settingsAt?.account}
+    onClose={() => ((settingsOpen = false), (settingsAt = null))}
     onAddAccount={() => ((settingsOpen = false), (signIn = { account: null }))}
     onSignInAgain={(account) => ((settingsOpen = false), (signIn = { account }))}
   />

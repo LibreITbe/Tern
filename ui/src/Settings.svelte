@@ -25,11 +25,14 @@
 
   let {
     initialTab = "appearance",
+    initialAccount,
     onClose,
     onAddAccount,
     onSignInAgain,
   }: {
     initialTab?: Tab;
+    /** Account for the Out of office / Filters tabs. */
+    initialAccount?: string;
     onClose: () => void;
     onAddAccount: () => void;
     onSignInAgain: (account: string) => void;
@@ -37,6 +40,8 @@
 
   // svelte-ignore state_referenced_locally
   let tab = $state<Tab>(initialTab);
+  // svelte-ignore state_referenced_locally
+  let rulesAccount = $state(initialAccount ?? accounts.list[0]?.key ?? "");
   /** Allowed senders per account. */
   let senders = $state<Record<string, string[]>>({});
   /** Sending addresses of all accounts; `value` is "account|identity id". */
@@ -365,10 +370,10 @@
         {/if}
       {:else if tab === "vacation"}
         <h3>Out of office</h3>
-        <MailRules section="vacation" />
+        <MailRules section="vacation" bind:account={rulesAccount} />
       {:else if tab === "rules"}
         <h3>Filters</h3>
-        <MailRules section="rules" />
+        <MailRules section="rules" bind:account={rulesAccount} />
       {:else}
         <h3>{several ? "Accounts" : "Account"}</h3>
         {#each accounts.list as a, i (a.key)}
