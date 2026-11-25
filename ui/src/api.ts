@@ -97,7 +97,15 @@ export type ConnStatus =
 
 export type AppEvent =
   | { type: "status"; account: string; status: ConnStatus }
-  | { type: "synced"; account: string; mailboxes: boolean; emails: boolean; threads: boolean; contacts: boolean }
+  | {
+      type: "synced";
+      account: string;
+      mailboxes: boolean;
+      emails: boolean;
+      threads: boolean;
+      contacts: boolean;
+      files: boolean;
+    }
   | { type: "authFailed"; account: string; error: CommandError }
   | { type: "actionFailed"; account: string; message: string }
   | { type: "accountsChanged" };
@@ -526,3 +534,61 @@ export interface FilterState {
 export const getFilters = (account: string): Promise<FilterState> => invoke<FilterState>("get_filters", { account });
 export const saveFilters = (account: string, filters: Filters): Promise<FilterState> =>
   invoke<FilterState>("save_filters", { account, filters });
+
+// --- Files --------------------------------------------------------------------------
+
+export const FILES_CAPABILITY = "urn:ietf:params:jmap:filenode";
+
+export interface FileNode {
+  id: string;
+  parentId: string | null;
+  name: string;
+  isFolder: boolean;
+  blobId: string | null;
+  size: number;
+  mediaType: string | null;
+  /** Unix seconds. */
+  modified: number;
+}
+
+export interface FolderView {
+  path: FileNode[];
+  items: FileNode[];
+}
+
+export interface FolderChoice {
+  id: string;
+  path: string;
+}
+
+export type FilePreview = { kind: "image"; dataUrl: string } | { kind: "text"; text: string } | { kind: "none" };
+
+export const listFiles = (account: string, parent: string | null): Promise<FolderView> =>
+  invoke<FolderView>("list_files", { account, parent });
+export const listFileFolders = (account: string): Promise<FolderChoice[]> =>
+  invoke<FolderChoice[]>("list_file_folders", { account });
+export const createFileFolder = (account: string, parent: string | null, name: string): Promise<string> =>
+  invoke<string>("create_file_folder", { account, parent, name });
+/** File dialog in Rust; resolves with the names used (empty if cancelled). */
+export const uploadFiles = (account: string, parent: string | null): Promise<string[]> =>
+  invoke<string[]>("upload_files", { account, parent });
+export const uploadFileBytes = (account: string, parent: string | null, name: string, data: Uint8Array): Promise<string> =>
+  invoke<string>("upload_file_bytes", { account, parent, name, data: Array.from(data) });
+export const renameFile = (account: string, id: string, name: string): Promise<void> =>
+  invoke<void>("rename_file", { account, id, name });
+export const moveFiles = (account: string, ids: string[], parent: string | null): Promise<void> =>
+  invoke<void>("move_files", { account, ids, parent });
+export const deleteFiles = (account: string, ids: string[]): Promise<void> => invoke<void>("delete_files", { account, ids });
+export const downloadFile = (account: string, id: string): Promise<string | null> =>
+  invoke<string | null>("download_file", { account, id });
+export const previewFile = (account: string, id: string): Promise<FilePreview> =>
+  invoke<FilePreview>("preview_file", { account, id });
+export const saveAttachmentToFiles = (
+  account: string,
+  blobId: string,
+  name: string | null,
+  mediaType: string,
+  parent: string | null,
+): Promise<string> => invoke<string>("save_attachment_to_files", { account, blobId, name, mediaType, parent });
+export const attachFromFiles = (account: string, draftId: string, filesAccount: string, ids: string[]): Promise<DraftAttachment[]> =>
+  invoke<DraftAttachment[]>("attach_from_files", { account, draftId, filesAccount, ids });

@@ -3,6 +3,8 @@
   import {
     addAttachmentBytes,
     addAttachments,
+    attachFromFiles,
+    FILES_CAPABILITY,
     discardDraft,
     listIdentities,
     moveDraft,
@@ -21,6 +23,7 @@
   import Icon from "./Icon.svelte";
   import RichEditor from "./RichEditor.svelte";
   import RecipientInput from "./RecipientInput.svelte";
+  import FilePicker from "./FilePicker.svelte";
   import { prefs } from "./settings.svelte";
   import { accountLabel, accounts } from "./accounts.svelte";
 
@@ -64,6 +67,18 @@
   let message = $state<string | null>(null);
   let sending = $state(false);
   let confirmDiscard = $state(false);
+  let pickingFiles = $state(false);
+  const hasFiles = $derived(accounts.list.some((a) => a.capabilities.includes(FILES_CAPABILITY)));
+
+  async function attachPicked(filesAccount: string, ids: string[]) {
+    pickingFiles = false;
+    try {
+      draft.attachments.push(...(await attachFromFiles(account, draft.id, filesAccount, ids)));
+      changed();
+    } catch (e) {
+      message = toCommandError(e).message;
+    }
+  }
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<void> = Promise.resolve();
 
@@ -347,6 +362,9 @@
     <button onclick={send} disabled={sending} title="Send (Ctrl+Enter)">
       <Icon name="sent" size={16} />{sending ? "Sending…" : "Send"}
     </button>
+    {#if hasFiles}
+      <button class="ghost" title="Attach from Files" onclick={() => (pickingFiles = true)}><Icon name="cloud" size={17} />From Files</button>
+    {/if}
     {#if message}<span class="error" role="alert">{message}</span>{/if}
     <span class="spacer"></span>
     {#if confirmDiscard}
@@ -359,6 +377,10 @@
     {/if}
   </footer>
 </section>
+
+{#if pickingFiles}
+  <FilePicker initialAccount={account} onPick={attachPicked} onCancel={() => (pickingFiles = false)} />
+{/if}
 
 <style>
   .composer {

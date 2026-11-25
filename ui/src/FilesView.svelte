@@ -1,0 +1,705 @@
+<script lang="ts">
+  import { onDestroy } from "svelte";
+  import {
+    createFileFolder,
+    deleteFiles,
+    downloadFile,
+    FILES_CAPABILITY,
+    listFiles,
+    moveFiles,
+    onAppEvent,
+    previewFile,
+    renameFile,
+    toCommandError,
+    uploadFileBytes,
+    uploadFiles,
+    type FileNode,
+    type FilePreview,
+    type FolderView,
+  } from "./api";
+  import { accountLabel, accounts, refreshQuota } from "./accounts.svelte";
+  import FolderPicker from "./FolderPicker.svelte";
+  import { fileSize, shortDate, usage } from "./format";
+  import Icon from "./Icon.svelte";
+
+  let { active }: { active: boolean } = $props();
+
+  /** Dropped files bigger than this go through "Upload" (read from disk in Rust). */
+  const MAX_DROP = 25 * 1024 * 1024;
+
+  const fileAccounts = $derived(accounts.list.filter((a) => a.capabilities.includes(FILES_CAPABILITY)));
+  const several = $derived(fileAccounts.length > 1);
+
+  let account = $state<string>("");
+  let folder = $state<string | null>(null);
+  let view = $state<FolderView>({ path: [], items: [] });
+  let selectedId = $state<string | null>(null);
+  let preview = $state<FilePreview | null>(null);
+  let previewing = $state(false);
+  let renaming = $state<{ id: string; name: string } | null>(null);
+  let newFolder = $state<string | null>(null);
+  let confirmDelete = $state(false);
+  let moving = $state(false);
+  let busy = $state<string | null>(null);
+  let error = $state<string | null>(null);
+  let notice = $state<string | null>(null);
+  let dragging = $state(false);
+  let token = 0;
+
+  const online = $derived(accounts.statuses[account]?.state === "online");
+  const selected = $derived(view.items.find((n) => n.id === selectedId) ?? null);
+  const quota = $derived(accounts.quotas[account]);
+
+  async function load() {
+    if (!account) return;
+    const t = ++token;
+    try {
+      const v = await listFiles(account, folder);
+      if (t !== token) return;
+      view = v;
+      if (selectedId && !v.items.some((n) => n.id === selectedId)) selectedId = null;
+    } catch (e) {
+      // The folder may be gone (deleted elsewhere): back to the top.
+      if (t === token && folder) {
+        folder = null;
+        void load();
+      } else if (t === token) error = toCommandError(e).message;
+    }
+  }
+
+  $effect(() => {
+    // Pick the first account with files when shown (or when the list changes).
+    if (active && (!account || !fileAccounts.some((a) => a.key === account))) {
+      account = fileAccounts[0]?.key ?? "";
+      folder = null;
+      void load();
+    }
+  });
+
+  const unlisten = onAppEvent((e) => {
+    if (e.type === "synced" && e.files && e.account === account) void load();
+  });
+  onDestroy(() => {
+    unlisten.then((f) => f());
+  });
+
+  function open(id: string | null, acc = account) {
+    account = acc;
+    folder = id;
+    selectedId = null;
+    preview = null;
+    renaming = null;
+    confirmDelete = false;
+    notice = null;
+    error = null;
+    void load();
+  }
+
+  async function select(n: FileNode) {
+    if (selectedId === n.id) return;
+    selectedId = n.id;
+    preview = null;
+    confirmDelete = false;
+    error = null;
+    if (n.isFolder || !online) return;
+    previewing = true;
+    const id = n.id;
+    try {
+      const p = await previewFile(account, id);
+      if (selectedId === id) preview = p;
+    } catch {
+      if (selectedId === id) preview = { kind: "none" };
+    } finally {
+      previewing = false;
+    }
+  }
+
+  async function run(label: string, f: () => Promise<unknown>, done?: string) {
+    busy = label;
+    error = null;
+    notice = null;
+    try {
+      await f();
+      if (done) notice = done;
+      void refreshQuota(account);
+    } catch (e) {
+      error = toCommandError(e).message;
+    } finally {
+      busy = null;
+    }
+  }
+
+  const upload = () =>
+    run("Uploading…", async () => {
+      const names = await uploadFiles(account, folder);
+      if (names.length) notice = names.length === 1 ? `Uploaded ${names[0]}.` : `Uploaded ${names.length} files.`;
+    });
+
+  function onDrop(e: DragEvent) {
+    e.preventDefault();
+    dragging = false;
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (!files.length || !online) return;
+    void run("Uploading…", async () => {
+      for (const f of files) {
+        if (f.size > MAX_DROP) throw { kind: "invalidInput", message: `${f.name} is large: use Upload for files over 25 MB.` };
+        await uploadFileBytes(account, folder, f.name, new Uint8Array(await f.arrayBuffer()));
+      }
+      notice = files.length === 1 ? `Uploaded ${files[0].name}.` : `Uploaded ${files.length} files.`;
+    });
+  }
+
+  const createFolder = () => {
+    const name = newFolder ?? "";
+    newFolder = null;
+    void run("Creating…", () => createFileFolder(account, folder, name));
+  };
+
+  const commitRename = () => {
+    if (!renaming) return;
+    const { id, name } = renaming;
+    renaming = null;
+    if (name.trim() && name.trim() !== view.items.find((n) => n.id === id)?.name) void run("Renaming…", () => renameFile(account, id, name));
+  };
+
+  const remove = () => {
+    if (!selected) return;
+    const n = selected;
+    confirmDelete = false;
+    selectedId = null;
+    void run("Deleting…", () => deleteFiles(account, [n.id]), `${n.name} was deleted.`);
+  };
+
+  const download = () => {
+    if (!selected) return;
+    const n = selected;
+    void run("Downloading…", async () => {
+      const path = await downloadFile(account, n.id);
+      if (path) notice = `Saved to ${path}`;
+    });
+  };
+
+  function moveTo(parent: string | null) {
+    moving = false;
+    if (!selected) return;
+    const n = selected;
+    void run("Moving…", () => moveFiles(account, [n.id], parent), `${n.name} was moved.`);
+  }
+
+  function onKeydown(e: KeyboardEvent) {
+    if (!active || renaming || newFolder !== null || moving) return;
+    const t = e.target as HTMLElement;
+    if (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
+    if (e.key === "Backspace" && view.path.length) {
+      e.preventDefault();
+      open(view.path.at(-2)?.id ?? null);
+    } else if (e.key === "Enter" && selected?.isFolder) {
+      e.preventDefault();
+      open(selected.id);
+    } else if (e.key === "Delete" && selected) {
+      e.preventDefault();
+      confirmDelete = true;
+    } else if (e.key === "F2" && selected) {
+      e.preventDefault();
+      renaming = { id: selected.id, name: selected.name };
+    }
+  }
+
+  function kind(n: FileNode): string {
+    if (n.isFolder) return "Folder";
+    const ext = n.name.includes(".") ? n.name.split(".").pop()!.toUpperCase() : "";
+    return ext ? `${ext} file` : (n.mediaType ?? "File");
+  }
+
+  function focusInput(el: HTMLInputElement) {
+    el.focus();
+    // Select the name without the extension.
+    const dot = el.value.lastIndexOf(".");
+    el.setSelectionRange(0, dot > 0 ? dot : el.value.length);
+  }
+</script>
+
+<svelte:window onkeydown={onKeydown} />
+
+<div class="layout" class:single={!several}>
+  {#if several}
+    <aside class="accounts">
+      <h2>Files</h2>
+      {#each fileAccounts as a (a.key)}
+        <button class="acc" class:selected={a.key === account} style:--acc={a.color} onclick={() => open(null, a.key)}>
+          <span class="dot"></span>
+          <span class="who">
+            <span>{accountLabel(a)}</span>
+            {#if accounts.quotas[a.key]}<small>{usage(accounts.quotas[a.key]!.used, accounts.quotas[a.key]!.limit)}</small>{/if}
+          </span>
+        </button>
+      {/each}
+    </aside>
+  {/if}
+
+  <section
+    class="main"
+    class:dragging
+    aria-label="Files"
+    ondragover={(e) => {
+      e.preventDefault();
+      dragging = online;
+    }}
+    ondragleave={(e) => {
+      if (e.currentTarget === e.target) dragging = false;
+    }}
+    ondrop={onDrop}
+  >
+    <header class="bar">
+      <nav class="crumbs" aria-label="Folder path">
+        <button class="crumb" onclick={() => open(null)}><Icon name="cloud" size={16} />{several ? accountLabel(accounts.list.find((a) => a.key === account)) : "Files"}</button>
+        {#each view.path as p (p.id)}
+          <span class="sep">/</span>
+          <button class="crumb" onclick={() => open(p.id)}>{p.name}</button>
+        {/each}
+      </nav>
+      <span class="spacer"></span>
+      {#if busy}<span class="busy" role="status">{busy}</span>{/if}
+      <button class="secondary" disabled={!online} title={online ? "New folder" : "Connect to change files"} onclick={() => (newFolder = "")}>
+        <Icon name="folderPlus" size={16} />New folder
+      </button>
+      <button disabled={!online} title={online ? "Upload files (or drop them here)" : "Connect to upload"} onclick={upload}>
+        <Icon name="upload" size={16} />Upload
+      </button>
+    </header>
+
+    {#if !online && account}
+      <p class="status" role="status"><Icon name="offline" size={14} /> Offline: showing the saved list. Changes and downloads need a connection.</p>
+    {/if}
+    {#if error}<p class="error pad" role="alert">{error}</p>{/if}
+    {#if notice}<p class="ok pad" role="status">{notice}</p>{/if}
+
+    <div class="table" role="grid" aria-label="Folder contents">
+      <div class="row head" role="row">
+        <span role="columnheader">Name</span><span role="columnheader">Size</span><span role="columnheader">Modified</span>
+      </div>
+      {#if newFolder !== null}
+        <div class="row" role="row">
+          <span class="name"><Icon name="folder" size={18} />
+            <!-- svelte-ignore a11y_autofocus -->
+            <input
+              bind:value={newFolder}
+              autofocus
+              placeholder="Folder name"
+              aria-label="New folder name"
+              onkeydown={(e) => {
+                if (e.key === "Enter") createFolder();
+                if (e.key === "Escape") newFolder = null;
+              }}
+              onblur={() => (newFolder?.trim() ? createFolder() : (newFolder = null))}
+            />
+          </span>
+          <span></span><span></span>
+        </div>
+      {/if}
+      {#each view.items as n (n.id)}
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <div
+          class="row item"
+          class:selected={n.id === selectedId}
+          role="row"
+          tabindex="-1"
+          aria-selected={n.id === selectedId}
+          onclick={() => select(n)}
+          ondblclick={() => n.isFolder && open(n.id)}
+        >
+          <span class="name" class:folder={n.isFolder}>
+            <Icon name={n.isFolder ? "folder" : "file"} size={18} />
+            {#if renaming?.id === n.id}
+              <input
+                bind:value={renaming.name}
+                use:focusInput
+                aria-label="New name"
+                onclick={(e) => e.stopPropagation()}
+                onkeydown={(e) => {
+                  if (e.key === "Enter") commitRename();
+                  if (e.key === "Escape") renaming = null;
+                }}
+                onblur={commitRename}
+              />
+            {:else}
+              <span class="label">{n.name}</span>
+            {/if}
+          </span>
+          <span class="muted">{n.isFolder ? "" : fileSize(n.size)}</span>
+          <span class="muted">{n.modified ? shortDate(n.modified) : ""}</span>
+        </div>
+      {:else}
+        {#if newFolder === null}
+          <div class="empty">
+            <Icon name="cloud" size={44} />
+            <p>{folder ? "This folder is empty." : "No files yet."}</p>
+            {#if online}<p class="tip">Drop files here, or use Upload.</p>{/if}
+          </div>
+        {/if}
+      {/each}
+    </div>
+    {#if dragging}<div class="drop-hint">Drop to upload into {view.path.at(-1)?.name ?? "Files"}</div>{/if}
+    {#if quota && !several}
+      <footer class="quota">{usage(quota.used, quota.limit)} used</footer>
+    {/if}
+  </section>
+
+  <aside class="details">
+    {#if selected}
+      {@const n = selected}
+      <div class="info">
+        <div class="preview">
+          {#if n.isFolder}
+            <Icon name="folder" size={64} />
+          {:else if previewing}
+            <span class="muted">Loading preview…</span>
+          {:else if preview?.kind === "image"}
+            <img src={preview.dataUrl} alt="Preview of {n.name}" />
+          {:else if preview?.kind === "text"}
+            <pre>{preview.text}</pre>
+          {:else}
+            <Icon name="file" size={64} />
+          {/if}
+        </div>
+        <h3 title={n.name}>{n.name}</h3>
+        <dl>
+          <dt>Kind</dt><dd>{kind(n)}</dd>
+          {#if !n.isFolder}<dt>Size</dt><dd>{fileSize(n.size)}</dd>{/if}
+          {#if n.modified}<dt>Modified</dt><dd>{shortDate(n.modified)}</dd>{/if}
+        </dl>
+        <div class="actions">
+          {#if n.isFolder}
+            <button onclick={() => open(n.id)}>Open</button>
+          {:else}
+            <button disabled={!online} onclick={download}><Icon name="download" size={16} />Download</button>
+          {/if}
+          <button class="secondary" disabled={!online} onclick={() => (renaming = { id: n.id, name: n.name })}>Rename</button>
+          <button class="secondary" disabled={!online} onclick={() => (moving = true)}>Move…</button>
+          {#if confirmDelete}
+            <button class="danger" onclick={remove}>{n.isFolder ? "Delete folder and contents?" : "Delete for good?"}</button>
+            <button class="secondary" onclick={() => (confirmDelete = false)}>Cancel</button>
+          {:else}
+            <button class="ghost" aria-label="Delete" title="Delete" disabled={!online} onclick={() => (confirmDelete = true)}><Icon name="trash" size={18} /></button>
+          {/if}
+        </div>
+        {#if confirmDelete}<p class="warn">Files have no trash: this can't be undone.</p>{/if}
+      </div>
+    {:else}
+      <div class="placeholder">
+        <Icon name="file" size={48} />
+        <p>Select a file to see it here.</p>
+      </div>
+    {/if}
+  </aside>
+</div>
+
+{#if moving && selected}
+  <FolderPicker
+    {account}
+    title="Move {selected.name}"
+    action="Move here"
+    exclude={selected.isFolder ? [selected.id] : []}
+    onPick={moveTo}
+    onCancel={() => (moving = false)}
+  />
+{/if}
+
+<style>
+  .layout {
+    display: grid;
+    grid-template-columns: minmax(11rem, 14rem) 1fr minmax(16rem, 22rem);
+    height: 100vh;
+    background: var(--bg);
+  }
+  .layout.single {
+    grid-template-columns: 1fr minmax(16rem, 22rem);
+  }
+  .accounts {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 0.6rem;
+    background: var(--sidebar);
+  }
+  .accounts h2 {
+    margin: 0;
+    padding: 1.1rem 0.5rem 0.8rem;
+    font-size: 1.1rem;
+  }
+  .acc {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.6rem;
+    padding: 0.5rem 0.7rem;
+    background: transparent;
+    color: var(--fg);
+    font-weight: 500;
+    text-align: left;
+  }
+  .acc:hover {
+    background: var(--hover);
+  }
+  .acc.selected {
+    background: var(--accent-soft);
+    font-weight: 600;
+  }
+  .dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--acc);
+  }
+  .who {
+    display: grid;
+    min-width: 0;
+  }
+  .who span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .who small {
+    color: var(--faint);
+    font-weight: normal;
+  }
+  .main {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    margin: 0.5rem 0;
+    border: 1px solid var(--border);
+    border-right: 0;
+    border-radius: var(--radius) 0 0 var(--radius);
+    background: var(--surface);
+  }
+  .layout.single .main {
+    margin-left: 0.5rem;
+  }
+  .main.dragging {
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.7rem 0.9rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .crumbs {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.1rem;
+    min-width: 0;
+  }
+  .crumb {
+    padding: 0.3rem 0.5rem;
+    background: transparent;
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .crumb:hover {
+    background: var(--hover);
+  }
+  .sep {
+    color: var(--faint);
+  }
+  .spacer {
+    flex: 1;
+  }
+  .busy {
+    color: var(--muted);
+    font-size: 0.88em;
+  }
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0.5rem 0.9rem 0;
+    padding: 0.45rem 0.75rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 0.85em;
+  }
+  .pad {
+    margin: 0.5rem 0.9rem 0;
+  }
+  .table {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0.4rem 0.5rem 1rem;
+  }
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 6rem 7rem;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 0.45rem 0.6rem;
+    border-radius: var(--radius-sm);
+  }
+  .row.head {
+    color: var(--faint);
+    font-size: 0.78em;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+  .row.item {
+    cursor: default;
+    user-select: none;
+  }
+  .row.item:hover {
+    background: var(--hover);
+  }
+  .row.item.selected {
+    background: var(--selected);
+  }
+  .name {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+    color: var(--muted);
+  }
+  .name.folder {
+    color: var(--accent);
+  }
+  .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg);
+  }
+  .name input {
+    flex: 1;
+    padding: 0.2rem 0.45rem;
+  }
+  .muted {
+    color: var(--muted);
+    font-size: 0.88em;
+  }
+  .empty {
+    display: grid;
+    justify-items: center;
+    gap: 0.2rem;
+    padding: 4rem 1rem;
+    color: var(--faint);
+  }
+  .empty p {
+    margin: 0;
+    color: var(--muted);
+  }
+  .empty .tip {
+    font-size: 0.85em;
+    color: var(--faint);
+  }
+  .drop-hint {
+    position: absolute;
+    left: 50%;
+    bottom: 1.5rem;
+    transform: translateX(-50%);
+    padding: 0.5rem 1rem;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    font-weight: 600;
+    pointer-events: none;
+  }
+  .quota {
+    padding: 0.5rem 1rem;
+    border-top: 1px solid var(--border);
+    color: var(--faint);
+    font-size: 0.8em;
+  }
+  .details {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    margin: 0.5rem 0.5rem 0.5rem 0;
+    border: 1px solid var(--border);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    background: var(--surface-2);
+  }
+  :global([data-resolved-theme="dark"]) .details {
+    background: var(--bg);
+  }
+  .info {
+    padding: 1.1rem;
+  }
+  .preview {
+    display: grid;
+    place-items: center;
+    min-height: 9rem;
+    max-height: 22rem;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--faint);
+  }
+  .preview img {
+    max-width: 100%;
+    max-height: 22rem;
+    object-fit: contain;
+  }
+  .preview pre {
+    align-self: start;
+    justify-self: stretch;
+    margin: 0;
+    padding: 0.7rem;
+    overflow: auto;
+    max-height: 22rem;
+    font-size: 0.8em;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--fg);
+    user-select: text;
+  }
+  h3 {
+    margin: 0.9rem 0 0.4rem;
+    font-size: 1.05rem;
+    overflow-wrap: anywhere;
+  }
+  dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.25rem 0.8rem;
+    margin: 0 0 0.9rem;
+    font-size: 0.88em;
+  }
+  dt {
+    color: var(--muted);
+  }
+  dd {
+    margin: 0;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .warn {
+    margin: 0.6rem 0 0;
+    color: var(--danger);
+    font-size: 0.85em;
+  }
+  .placeholder {
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 0.3rem;
+    height: 100%;
+    color: var(--faint);
+  }
+  .placeholder p {
+    margin: 0;
+    color: var(--muted);
+  }
+</style>

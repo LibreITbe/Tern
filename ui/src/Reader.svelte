@@ -13,6 +13,8 @@
 <script lang="ts">
   import {
     addToContacts,
+    FILES_CAPABILITY,
+    saveAttachmentToFiles,
     allowRemoteContent,
     CONTACTS_CAPABILITY,
     saveAttachment,
@@ -27,6 +29,7 @@
   import { flattenMailboxes } from "./mailboxTree";
   import { accounts } from "./accounts.svelte";
   import { lookUp, people } from "./people.svelte";
+  import FolderPicker from "./FolderPicker.svelte";
 
   let {
     account,
@@ -91,6 +94,23 @@
     accounts.list.find((a) => a.key === account && a.capabilities.includes(CONTACTS_CAPABILITY)) ??
       accounts.list.find((a) => a.capabilities.includes(CONTACTS_CAPABILITY)),
   );
+
+  // "Save to Files": the attachment's blob is reused, so only within this account.
+  const filesHere = $derived(accounts.list.find((x) => x.key === account)?.capabilities.includes(FILES_CAPABILITY) ?? false);
+  let savingToFiles = $state<Attachment | null>(null);
+
+  async function saveToFiles(parent: string | null) {
+    const a = savingToFiles;
+    savingToFiles = null;
+    if (!a) return;
+    notice = null;
+    try {
+      const used = await saveAttachmentToFiles(account, a.blobId, a.name, a.mimeType, parent);
+      notice = `Saved to Files as ${used}.`;
+    } catch (e) {
+      notice = toCommandError(e).message;
+    }
+  }
 
   async function addSender() {
     if (!sender || !contactAccount) return;
@@ -263,6 +283,11 @@
                   <Icon name="paperclip" size={15} />
                   {a.name ?? "attachment"} <span class="size">{fileSize(a.size)}</span>
                 </button>
+                {#if filesHere}
+                  <button class="ghost to-files" title="Save to Files" aria-label="Save {a.name ?? 'attachment'} to Files" onclick={() => (savingToFiles = a)}>
+                    <Icon name="cloud" size={16} />
+                  </button>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -290,6 +315,16 @@
     {/if}
   </div>
 </article>
+
+{#if savingToFiles}
+  <FolderPicker
+    {account}
+    title="Save {savingToFiles.name ?? 'attachment'} to Files"
+    action="Save here"
+    onPick={saveToFiles}
+    onCancel={() => (savingToFiles = null)}
+  />
+{/if}
 
 <style>
   .reader {
@@ -482,6 +517,14 @@
     padding: 0.8rem 1.1rem;
     list-style: none;
     border-top: 1px solid var(--border);
+  }
+  .attachments li {
+    display: flex;
+    align-items: center;
+    gap: 0.1rem;
+  }
+  .to-files {
+    padding: 0.35rem 0.45rem;
   }
   .attachments button {
     font-weight: normal;
