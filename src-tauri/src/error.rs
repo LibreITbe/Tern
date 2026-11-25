@@ -22,6 +22,7 @@ pub enum ErrorKind {
     /// No account, or its secret is gone from the keyring: show the login form.
     NeedsLogin,
     AlreadySignedIn,
+    NotConnected,
     Internal,
 }
 

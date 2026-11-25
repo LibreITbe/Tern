@@ -2,10 +2,12 @@
 //! identities, and small security-relevant value types.
 
 mod account;
+mod mail;
 mod secret;
 mod server_url;
 
 pub use account::{Account, AccountKey};
+pub use mail::{Address, Attachment, EmailSummary, EmailView, Mailbox, ThreadPage};
 pub use secret::Secret;
 pub use server_url::{ServerUrl, ServerUrlError};
 

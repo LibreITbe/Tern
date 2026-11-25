@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Seed the test Stalwart (see docker-compose.yml) with:
-#   alice@tern.test / alice-test-pw   plain account
+#   alice@tern.test / alice-test-pw   plain account with sample mail (see seed_mail.py)
 #   bob@tern.test   / bob-test-pw     TOTP 2FA enabled (secret JBSWY3DPEHPK3PXP)
 #                                     plus an app password, printed as BOB_APP_PASSWORD=...
 # Uses Stalwart's management JMAP API (urn:stalwart:jmap), verified against v1.2.
@@ -43,6 +43,9 @@ app=$(jmap '{
   "using": ["urn:ietf:params:jmap:core", "urn:stalwart:jmap"],
   "methodCalls": [["x:AppPassword/set",
     {"accountId": "'"$bob_id"'", "create": {"p": {"description": "tern-tests"}}}, "0"]]}')
+
+# Sample mail for alice (folders, plain/HTML/attachment messages, a thread).
+python3 -I "$(dirname "$0")/seed_mail.py"
 
 python3 -c 'import json,sys; print("BOB_APP_PASSWORD=" + json.load(sys.stdin)["methodResponses"][0][1]["created"]["p"]["secret"])' <<<"$app" || {
   echo "creating app password failed: $app" >&2

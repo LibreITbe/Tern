@@ -7,8 +7,8 @@
     type Account,
     type CommandError,
   } from "./api";
-  import AccountView from "./AccountView.svelte";
   import Login from "./Login.svelte";
+  import MailView from "./MailView.svelte";
 
   type View =
     | { name: "loading" }
@@ -64,7 +64,7 @@
   start();
 </script>
 
-<main>
+<main class:full={view.name === "connected"}>
   {#if view.name === "loading"}
     <p>Starting…</p>
   {:else if view.name === "login"}
@@ -77,7 +77,7 @@
   {:else if view.name === "connecting"}
     <p role="status">Connecting to {view.account.server}…</p>
   {:else if view.name === "connected"}
-    <AccountView account={view.account} onLogout={signOut} />
+    <MailView account={view.account} onLogout={signOut} />
   {:else if view.name === "offline"}
     {@const account = view.account}
     <section class="card">
@@ -98,6 +98,13 @@
     min-height: 100vh;
     padding: 2rem;
     box-sizing: border-box;
+  }
+  main.full {
+    display: block;
+    /* WebKit applies place-items to block layout too (CSS box alignment),
+       which would shrink-wrap and center the mail layout. */
+    place-items: normal;
+    padding: 0;
   }
   h1 {
     margin: 0;

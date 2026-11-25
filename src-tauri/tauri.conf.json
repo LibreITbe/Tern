@@ -10,16 +10,7 @@
   },
   "app": {
     "withGlobalTauri": false,
-    "windows": [
-      {
-        "label": "main",
-        "title": "Tern",
-        "width": 1200,
-        "height": 800,
-        "minWidth": 720,
-        "minHeight": 480
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": {
         "default-src": "'self'",

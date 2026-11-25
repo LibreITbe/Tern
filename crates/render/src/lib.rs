@@ -1,0 +1,367 @@
+//! Turns untrusted mail bodies into a self-contained, sanitized HTML document
+//! for Tern's reader.
+//!
+//! Security model (see CLAUDE.md):
+//! - Everything goes through `ammonia`: no scripts, event handlers, forms,
+//!   iframes, objects, meta refreshes, or relative URLs.
+//! - No network access: remote images are removed (and counted, so the UI can
+//!   say "N remote images blocked"); `cid:` images are replaced by `data:` URIs
+//!   from parts the caller downloaded; CSS `url(...)` is stripped from inline styles.
+//! - The output document carries its own CSP meta tag and is meant for a
+//!   sandboxed iframe (no `allow-scripts`, no `allow-same-origin`).
+//! - Links keep only `http`, `https` and `mailto` and open in a new window,
+//!   which the app intercepts and hands to the system browser.
+
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+
+use base64::Engine as _;
+
+/// CSP for the rendered document. Matches the rule in CLAUDE.md.
+pub const MAIL_CSP: &str = "default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'";
+
+/// One displayable piece of a message body, in order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BodyChunk {
+    Html(String),
+    Text(String),
+    /// An inline image part that is part of the body sequence (not referenced by `cid:`).
+    Image {
+        cid_key: String,
+    },
+}
+
+/// An image the caller downloaded, keyed by Content-ID (without `<>`) or by an
+/// opaque key for [`BodyChunk::Image`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InlineImage {
+    pub mime_type: String,
+    pub data: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rendered {
+    /// Complete HTML document for the iframe's `srcdoc`.
+    pub document: String,
+    /// Number of remote resources (images, CSS backgrounds) that were removed.
+    pub remote_blocked: u32,
+    /// Content-IDs that the HTML referenced and that were embedded.
+    pub used_cids: HashSet<String>,
+}
+
+/// Content-IDs referenced via `cid:` in `<img src>` across the HTML chunks, so the
+/// caller knows which inline parts to download before rendering.
+pub fn referenced_cids(chunks: &[BodyChunk]) -> HashSet<String> {
+    let found = Arc::new(Mutex::new(HashSet::new()));
+    for chunk in chunks {
+        if let BodyChunk::Html(html) = chunk {
+            let sink = found.clone();
+            let mut builder = base_builder();
+            builder.attribute_filter(move |element, attribute, value| {
+                if element == "img"
+                    && attribute == "src"
+                    && let Some(cid) = strip_cid(value)
+                {
+                    sink.lock().unwrap().insert(cid);
+                }
+                Some(value.into())
+            });
+            let _ = builder.clean(html);
+        }
+    }
+    Arc::try_unwrap(found).unwrap().into_inner().unwrap()
+}
+
+/// Sanitize and assemble the body chunks into one document.
+pub fn render(chunks: &[BodyChunk], images: &HashMap<String, InlineImage>) -> Rendered {
+    let blocked = Arc::new(AtomicU32::new(0));
+    let used = Arc::new(Mutex::new(HashSet::new()));
+    // ammonia's filter must be 'static, so share the (small) image map via Arc.
+    let data_uris: Arc<HashMap<String, String>> = Arc::new(
+        images
+            .iter()
+            .filter(|(_, img)| is_safe_image_type(&img.mime_type))
+            .map(|(k, img)| (k.clone(), data_uri(img)))
+            .collect(),
+    );
+
+    let mut body = String::new();
+    for chunk in chunks {
+        match chunk {
+            BodyChunk::Html(html) => {
+                let mut builder = base_builder();
+                let (blocked, used, data_uris) = (blocked.clone(), used.clone(), data_uris.clone());
+                builder.attribute_filter(move |element, attribute, value| {
+                    filter_attribute(element, attribute, value, &blocked, &used, &data_uris)
+                });
+                body.push_str("<div class=\"tern-part\">");
+                body.push_str(&builder.clean(html).to_string());
+                body.push_str("</div>");
+            }
+            BodyChunk::Text(text) => {
+                body.push_str("<pre class=\"tern-plain\">");
+                body.push_str(&text_to_html(text));
+                body.push_str("</pre>");
+            }
+            BodyChunk::Image { cid_key } => {
+                if let Some(uri) = data_uris.get(cid_key) {
+                    body.push_str("<p><img alt=\"\" src=\"");
+                    body.push_str(uri);
+                    body.push_str("\"></p>");
+                }
+            }
+        }
+    }
+
+    let used_cids = used.lock().unwrap().clone();
+    Rendered {
+        document: wrap_document(&body),
+        remote_blocked: blocked.load(Ordering::Relaxed),
+        used_cids,
+    }
+}
+
+fn base_builder() -> ammonia::Builder<'static> {
+    let mut b = ammonia::Builder::default();
+    b.add_tags([
+        "style", "font", "center", "big", "small", "u", "s", "strike",
+    ])
+    .rm_clean_content_tags(["style"])
+    .add_generic_attributes([
+        "style",
+        "class",
+        "align",
+        "valign",
+        "width",
+        "height",
+        "bgcolor",
+        "border",
+        "cellpadding",
+        "cellspacing",
+        "color",
+        "dir",
+        "face",
+        "size",
+        "colspan",
+        "rowspan",
+    ])
+    // Scheme check happens before the attribute filter, which narrows further.
+    .url_schemes(HashSet::from(["http", "https", "mailto", "cid", "data"]))
+    .url_relative(ammonia::UrlRelative::Deny)
+    .link_rel(Some("noopener noreferrer"))
+    .set_tag_attribute_value("a", "target", "_blank")
+    .strip_comments(true);
+    b
+}
+
+fn filter_attribute<'u>(
+    element: &str,
+    attribute: &str,
+    value: &'u str,
+    blocked: &AtomicU32,
+    used: &Mutex<HashSet<String>>,
+    data_uris: &HashMap<String, String>,
+) -> Option<Cow<'u, str>> {
+    let lower = value.trim().to_ascii_lowercase();
+    match attribute {
+        "src" => {
+            if element != "img" {
+                return None;
+            }
+            if lower.starts_with("http:") || lower.starts_with("https:") {
+                blocked.fetch_add(1, Ordering::Relaxed);
+                return None;
+            }
+            if let Some(cid) = strip_cid(value) {
+                let uri = data_uris.get(&cid)?;
+                used.lock().unwrap().insert(cid);
+                return Some(Cow::Owned(uri.clone()));
+            }
+            if lower.starts_with("data:image/") && !lower.starts_with("data:image/svg") {
+                return Some(value.into());
+            }
+            None
+        }
+        "href" => {
+            if lower.starts_with("http:")
+                || lower.starts_with("https:")
+                || lower.starts_with("mailto:")
+            {
+                Some(value.into())
+            } else {
+                None
+            }
+        }
+        "style" => {
+            let (clean, removed_remote) = sanitize_inline_style(value);
+            if removed_remote {
+                blocked.fetch_add(1, Ordering::Relaxed);
+            }
+            if clean.is_empty() { None } else { Some(clean) }
+        }
+        _ => Some(value.into()),
+    }
+}
+
+/// Drop CSS declarations that could fetch something or hide such a fetch
+/// behind escapes. Defense in depth: the CSP blocks the requests anyway.
+/// Returns the cleaned style and whether a remote reference was removed.
+fn sanitize_inline_style(style: &str) -> (Cow<'_, str>, bool) {
+    const BAD: [&str; 6] = [
+        "url(",
+        "image-set(",
+        "\\",
+        "expression(",
+        "@import",
+        "behavior",
+    ];
+    let lower = style.to_ascii_lowercase();
+    if !BAD.iter().any(|b| lower.contains(b)) {
+        return (Cow::Borrowed(style), false);
+    }
+    let mut removed_remote = false;
+    let kept: Vec<&str> = style
+        .split(';')
+        .filter(|decl| {
+            let d = decl.to_ascii_lowercase();
+            let bad = BAD.iter().any(|b| d.contains(b));
+            if bad && (d.contains("http") || d.contains("//")) {
+                removed_remote = true;
+            }
+            !bad
+        })
+        .collect();
+    (Cow::Owned(kept.join(";").trim().to_owned()), removed_remote)
+}
+
+fn strip_cid(value: &str) -> Option<String> {
+    let v = value.trim();
+    if v.len() > 4 && v[..4].eq_ignore_ascii_case("cid:") {
+        let id = v[4..].trim().trim_start_matches('<').trim_end_matches('>');
+        // Content-IDs in URLs may be percent-encoded (RFC 2392).
+        Some(percent_decode(id))
+    } else {
+        None
+    }
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
+        {
+            out.push(h * 16 + l);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// Raster formats only: SVG can carry scripts and external references.
+pub fn is_safe_image_type(mime: &str) -> bool {
+    matches!(
+        mime.to_ascii_lowercase().as_str(),
+        "image/png" | "image/jpeg" | "image/jpg" | "image/gif" | "image/webp" | "image/bmp"
+    )
+}
+
+fn data_uri(img: &InlineImage) -> String {
+    format!(
+        "data:{};base64,{}",
+        img.mime_type.to_ascii_lowercase(),
+        base64::engine::general_purpose::STANDARD.encode(&img.data)
+    )
+}
+
+/// Escape plain text and turn bare http(s) URLs into links.
+pub fn text_to_html(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + text.len() / 8);
+    let mut rest = text;
+    while let Some(start) = find_url_start(rest) {
+        escape_into(&mut out, &rest[..start]);
+        let tail = &rest[start..];
+        let mut end = tail
+            .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"' | '\''))
+            .unwrap_or(tail.len());
+        // Trailing punctuation is almost always sentence punctuation.
+        while end > 0 && tail[..end].ends_with(['.', ',', ';', ':', '!', '?', ')', ']']) {
+            end -= 1;
+        }
+        let url = &tail[..end];
+        if url.len() <= "https://".len() {
+            escape_into(&mut out, &tail[..end.max(1)]);
+            rest = &tail[end.max(1)..];
+            continue;
+        }
+        out.push_str("<a href=\"");
+        escape_into(&mut out, url);
+        out.push_str("\" target=\"_blank\" rel=\"noopener noreferrer\">");
+        escape_into(&mut out, url);
+        out.push_str("</a>");
+        rest = &tail[end..];
+    }
+    escape_into(&mut out, rest);
+    out
+}
+
+fn find_url_start(s: &str) -> Option<usize> {
+    let a = s.find("https://");
+    let b = s.find("http://");
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    }
+}
+
+fn escape_into(out: &mut String, s: &str) {
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+}
+
+fn wrap_document(body: &str) -> String {
+    format!(
+        concat!(
+            "<!DOCTYPE html><html><head><meta charset=\"utf-8\">",
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">",
+            "<base target=\"_blank\">",
+            "<style>",
+            "html{{color-scheme:light}}",
+            "body{{margin:16px;font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;",
+            "font-size:14px;line-height:1.45;color:#1b1f23;background:#fff;overflow-wrap:anywhere}}",
+            "img{{max-width:100%;height:auto}}",
+            "pre.tern-plain{{white-space:pre-wrap;font-family:inherit;margin:0}}",
+            "</style></head><body>{body}</body></html>"
+        ),
+        csp = MAIL_CSP,
+        body = body
+    )
+}
+
+#[cfg(test)]
+mod tests;

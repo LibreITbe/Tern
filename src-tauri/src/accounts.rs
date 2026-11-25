@@ -16,7 +16,7 @@ use crate::error::{CommandError, ErrorKind};
 pub struct AccountService {
     file: AccountsFile,
     secrets: Arc<dyn SecretStore>,
-    client: Mutex<Option<JmapClient>>,
+    client: Mutex<Option<Arc<JmapClient>>>,
 }
 
 impl AccountService {
@@ -83,7 +83,7 @@ impl AccountService {
         })
         .await??;
 
-        *self.client.lock().await = Some(client);
+        *self.client.lock().await = Some(Arc::new(client));
         Ok(account)
     }
 
@@ -115,7 +115,7 @@ impl AccountService {
             let (file, acc) = (self.file.clone(), refreshed.clone());
             tokio::task::spawn_blocking(move || file.upsert(&acc)).await??;
         }
-        *self.client.lock().await = Some(client);
+        *self.client.lock().await = Some(Arc::new(client));
         Ok(refreshed)
     }
 
@@ -132,6 +132,13 @@ impl AccountService {
             Ok(())
         })
         .await?
+    }
+
+    /// The live connection, for mail commands.
+    pub async fn client(&self) -> Result<Arc<JmapClient>, CommandError> {
+        self.client.lock().await.clone().ok_or_else(|| {
+            CommandError::new(ErrorKind::NotConnected, "not connected to the mail server")
+        })
     }
 
     #[cfg(test)]

@@ -6,6 +6,7 @@
 //! come with later milestones.
 
 mod error;
+mod mail;
 
 use std::time::Duration;
 
@@ -13,6 +14,7 @@ use jmap_client::client::Client;
 use tern_core::{Account, AccountKey, Secret, ServerUrl};
 
 pub use error::JmapError;
+pub use mail::{BodyPart, FullEmail, InlinePart};
 
 /// Capability a server must offer for Tern to be useful.
 pub const CAP_MAIL: &str = "urn:ietf:params:jmap:mail";
@@ -63,7 +65,7 @@ impl JmapClient {
     /// Redirects are only followed to the server's own host. Fails with
     /// [`JmapError::NoMailAccount`] if the server has no JMAP Mail account for the user.
     pub async fn connect(server: &ServerUrl, credentials: &Credentials) -> Result<Self, JmapError> {
-        let inner = Client::new()
+        let mut inner = Client::new()
             .credentials(credentials.to_jmap())
             .follow_redirects([server.host()])
             .timeout(TIMEOUT)
@@ -81,6 +83,8 @@ impl JmapClient {
             .map(|(_, id)| id.clone())
             .ok_or(JmapError::NoMailAccount)?;
 
+        // Blob downloads use the client's default account; make that the mail account.
+        inner.set_default_account_id(&mail_account_id);
         Ok(Self {
             inner,
             server: server.clone(),
