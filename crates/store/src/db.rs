@@ -179,6 +179,14 @@ const MIGRATIONS: &[&str] = &[
         preview, ''
     FROM email;
     "#,
+    // v6: preferences and locally edited signatures
+    r#"
+    CREATE TABLE setting (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+    ALTER TABLE identity ADD COLUMN dirty INTEGER NOT NULL DEFAULT 0;
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -763,6 +771,47 @@ impl Store {
             "INSERT OR IGNORE INTO remote_allow (account, kind, value) VALUES (?1, ?2, ?3)",
             params![account, kind.as_str(), value],
         )?;
+        Ok(())
+    }
+
+    /// Senders whose remote content is always loaded (for the settings screen).
+    pub fn allowed_senders(&self, account: &str) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT value FROM remote_allow WHERE account = ?1 AND kind = 'sender' ORDER BY value",
+        )?;
+        let rows = stmt.query_map([account], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn disallow_remote(&self, account: &str, kind: RemoteAllow, value: &str) -> Result<()> {
+        let value = normalize_allow(kind, value);
+        self.conn.execute(
+            "DELETE FROM remote_allow WHERE account = ?1 AND kind = ?2 AND value = ?3",
+            params![account, kind.as_str(), value],
+        )?;
+        Ok(())
+    }
+
+    /// Drop everything synced from the server (it's fetched again), keeping
+    /// the account, drafts, queued actions, identities and permissions.
+    pub fn clear_cache(&mut self, account: &str) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for table in [
+            "sync_state",
+            "mailbox",
+            "email",
+            "email_mailbox",
+            "thread",
+            "body",
+            "blob",
+            "mailbox_page",
+        ] {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE account = ?1"),
+                [account],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

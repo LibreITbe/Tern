@@ -5,6 +5,7 @@
     | { kind: "archive" }
     | { kind: "delete" }
     | { kind: "unread" }
+    | { kind: "read" }
     | { kind: "flag"; flagged: boolean }
     | { kind: "move"; to: string };
 </script>
@@ -18,10 +19,10 @@
     type EmailView,
     type Mailbox,
   } from "./api";
-  import { flattenMailboxes } from "./mailboxTree";
-
-
+  import Avatar from "./Avatar.svelte";
   import { addressList, displayName, fileSize, longDate, shortDate } from "./format";
+  import Icon from "./Icon.svelte";
+  import { flattenMailboxes } from "./mailboxTree";
 
   let {
     emails,
@@ -38,6 +39,7 @@
   } = $props();
 
   let flagged = $derived(emails.some((e) => e.flagged));
+  let anyUnread = $derived(emails.some((e) => !e.seen));
   let inTrash = $derived(mailbox?.role === "trash");
   let inArchive = $derived(mailbox?.role === "archive");
   let inDrafts = $derived(mailbox?.role === "drafts");
@@ -58,10 +60,22 @@
   let openId = $state<string | null>(initialOpen(emails));
   let notice = $state<string | null>(null);
 
-  let openIndex = $derived(emails.findIndex((e) => e.id === openId));
+  // If the open message left the conversation (e.g. a discarded reply draft),
+  // fall back to the default one instead of showing nothing.
+  let openIndex = $derived.by(() => {
+    const i = emails.findIndex((e) => e.id === openId);
+    if (i >= 0) return i;
+    const fallback = initialOpen(emails);
+    return emails.findIndex((e) => e.id === fallback);
+  });
   let before = $derived(emails.slice(0, Math.max(openIndex, 0)));
   let open = $derived(openIndex >= 0 ? emails[openIndex] : null);
   let after = $derived(openIndex >= 0 ? emails.slice(openIndex + 1) : []);
+
+  /** The message shown expanded (keyboard reply/forward act on it). */
+  export function openEmailId(): string | null {
+    return open?.id ?? null;
+  }
 
   async function allowRemote(e: EmailView, sender: string | null) {
     notice = null;
@@ -86,6 +100,7 @@
 
 {#snippet collapsed(e: EmailView)}
   <button class="collapsed" onclick={() => (openId = e.id)}>
+    <Avatar address={e.from[0]} size={28} />
     <span class="who" class:unread={!e.seen}>{e.from.map(displayName).join(", ")}</span>
     <span class="snippet">{e.preview}</span>
     <time>{shortDate(e.receivedAt)}</time>
@@ -95,106 +110,145 @@
 <article class="reader">
   <div class="toolbar" role="toolbar" aria-label="Conversation actions">
     {#if inDrafts && open}
-      <button class="small" onclick={() => onAction({ kind: "editDraft", emailId: open!.id })}>Edit draft</button>
+      <button class="small" onclick={() => onAction({ kind: "editDraft", emailId: open!.id })}>
+        <Icon name="drafts" size={16} />Edit draft
+      </button>
     {/if}
     {#if !inArchive}
-      <button class="secondary small" onclick={() => onAction({ kind: "archive" })}>Archive</button>
+      <button class="ghost" title="Archive (e)" aria-label="Archive" onclick={() => onAction({ kind: "archive" })}>
+        <Icon name="archive" />
+      </button>
     {/if}
     {#if inTrash}
       {#if confirmDelete}
         <button class="danger small" onclick={() => onAction({ kind: "delete" })}>Delete forever?</button>
         <button class="secondary small" onclick={() => (confirmDelete = false)}>Cancel</button>
       {:else}
-        <button class="secondary small" onclick={() => (confirmDelete = true)}>Delete forever</button>
+        <button class="ghost" title="Delete forever" aria-label="Delete forever" onclick={() => (confirmDelete = true)}>
+          <Icon name="trash" />
+        </button>
       {/if}
     {:else}
-      <button class="secondary small" onclick={() => onAction({ kind: "delete" })}>Delete</button>
+      <button class="ghost" title="Delete (#)" aria-label="Delete" onclick={() => onAction({ kind: "delete" })}>
+        <Icon name="trash" />
+      </button>
     {/if}
-    <button class="secondary small" onclick={() => onAction({ kind: "unread" })}>Mark unread</button>
+    <label class="move ghost-like" title="Move to folder">
+      <Icon name="move" />
+      <select aria-label="Move to folder" onchange={onMove}>
+        <option value="">Move to…</option>
+        {#each moveTargets as { mailbox: m, depth } (m.id)}
+          <option value={m.id}>{"\u00a0\u00a0".repeat(depth)}{m.name}</option>
+        {/each}
+      </select>
+    </label>
+    <span class="sep"></span>
+    {#if anyUnread}
+      <button class="ghost" title="Mark read" aria-label="Mark read" onclick={() => onAction({ kind: "read" })}>
+        <Icon name="check" />
+      </button>
+    {:else}
+      <button class="ghost" title="Mark unread (u)" aria-label="Mark unread" onclick={() => onAction({ kind: "unread" })}>
+        <Icon name="mail" />
+      </button>
+    {/if}
     <button
-      class="secondary small"
+      class="ghost"
+      class:flagged
+      title={flagged ? "Unflag (s)" : "Flag (s)"}
+      aria-label={flagged ? "Unflag" : "Flag"}
       aria-pressed={flagged}
-      onclick={() => onAction({ kind: "flag", flagged: !flagged })}>{flagged ? "★ Unflag" : "☆ Flag"}</button
+      onclick={() => onAction({ kind: "flag", flagged: !flagged })}><Icon name="star" filled={flagged} /></button
     >
-    <select class="small" aria-label="Move to folder" onchange={onMove}>
-      <option value="">Move to…</option>
-      {#each moveTargets as { mailbox: m, depth } (m.id)}
-        <option value={m.id}>{"  ".repeat(depth)}{m.name}</option>
-      {/each}
-    </select>
   </div>
-  <h2>{emails[0]?.subject || "(no subject)"}</h2>
 
-  {#if before.length}
-    <div class="others">
-      {#each before as e (e.id)}{@render collapsed(e)}{/each}
-    </div>
-  {/if}
+  <div class="scroll">
+    <h2>{emails[0]?.subject || "(no subject)"}</h2>
 
-  {#if open}
-    <section class="message" aria-label="Message from {open.from.map(displayName).join(', ')}">
-      <header>
-        <div class="msg-actions">
-          <button class="secondary small" onclick={() => onAction({ kind: "compose", compose: "reply", emailId: open!.id })}>Reply</button>
-          <button class="secondary small" onclick={() => onAction({ kind: "compose", compose: "replyAll", emailId: open!.id })}>Reply all</button>
-          <button class="secondary small" onclick={() => onAction({ kind: "compose", compose: "forward", emailId: open!.id })}>Forward</button>
-        </div>
-        <div class="from">{addressList(open.from)}</div>
-        <dl>
-          {#if open.to.length}<dt>To</dt><dd>{addressList(open.to)}</dd>{/if}
-          {#if open.cc.length}<dt>Cc</dt><dd>{addressList(open.cc)}</dd>{/if}
-          <dt>Date</dt><dd>{longDate(open.sentAt ?? open.receivedAt)}</dd>
-        </dl>
-      </header>
+    {#if before.length}
+      <div class="others">
+        {#each before as e (e.id)}{@render collapsed(e)}{/each}
+      </div>
+    {/if}
 
-      {#if open.remoteBlocked > 0 && !open.remoteAllowed}
-        {@const sender = open.from[0]?.email ?? null}
-        <div class="banner" role="status">
-          <span>
-            {open.remoteBlocked} remote {open.remoteBlocked === 1 ? "image was" : "images were"} blocked
-            to protect your privacy.
-          </span>
-          <button class="secondary small" onclick={() => allowRemote(open!, null)}>Load images</button>
-          {#if sender}
-            <button class="secondary small" onclick={() => allowRemote(open!, sender)}>
-              Always load from {sender}
-            </button>
-          {/if}
-        </div>
-      {/if}
-      {#if open.truncated}
-        <p class="banner" role="status">This message is very large and was shortened.</p>
-      {/if}
+    {#if open}
+      <section class="message" aria-label="Message from {open.from.map(displayName).join(', ')}">
+        <header>
+          <Avatar address={open.from[0]} size={40} />
+          <div class="meta">
+            <div class="from">
+              <strong>{open.from[0] ? displayName(open.from[0]) : "(no sender)"}</strong>
+              {#if open.from[0]?.name}<span class="addr">{open.from[0].email}</span>{/if}
+            </div>
+            <div class="recipients">
+              {#if open.to.length}to {addressList(open.to)}{/if}{#if open.cc.length}, cc {addressList(open.cc)}{/if}
+            </div>
+          </div>
+          <time title={longDate(open.sentAt ?? open.receivedAt)}>{longDate(open.sentAt ?? open.receivedAt)}</time>
+        </header>
 
-      <!-- No allow-scripts and no allow-same-origin: mail can't run code or reach the app.
-           allow-popups only lets link clicks reach Rust, which opens them in the browser. -->
-      <iframe
-        title="Message body"
-        sandbox="allow-popups"
-        referrerpolicy="no-referrer"
-        srcdoc={open.bodyDocument}
-      ></iframe>
-
-      {#if open.attachments.length}
-        <ul class="attachments" aria-label="Attachments">
-          {#each open.attachments as a (a.blobId)}
-            <li>
-              <button class="secondary" onclick={() => save(a)} title="Save {a.name ?? 'attachment'}…">
-                📎 {a.name ?? "attachment"} <span class="size">{fileSize(a.size)}</span>
+        {#if open.remoteBlocked > 0 && !open.remoteAllowed}
+          {@const sender = open.from[0]?.email ?? null}
+          <div class="banner" role="status">
+            <span>
+              {open.remoteBlocked} remote {open.remoteBlocked === 1 ? "image was" : "images were"} blocked
+              to protect your privacy.
+            </span>
+            <button class="secondary small" onclick={() => allowRemote(open!, null)}>Load images</button>
+            {#if sender}
+              <button class="secondary small" onclick={() => allowRemote(open!, sender)}>
+                Always from {sender}
               </button>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-      {#if notice}<p class="notice" role="status">{notice}</p>{/if}
-    </section>
-  {/if}
+            {/if}
+          </div>
+        {/if}
+        {#if open.truncated}
+          <p class="banner" role="status">This message is very large and was shortened.</p>
+        {/if}
 
-  {#if after.length}
-    <div class="others">
-      {#each after as e (e.id)}{@render collapsed(e)}{/each}
-    </div>
-  {/if}
+        <!-- No allow-scripts and no allow-same-origin: mail can't run code or reach the app.
+             allow-popups only lets link clicks reach Rust, which opens them in the browser. -->
+        <iframe
+          title="Message body"
+          sandbox="allow-popups"
+          referrerpolicy="no-referrer"
+          srcdoc={open.bodyDocument}
+        ></iframe>
+
+        {#if open.attachments.length}
+          <ul class="attachments" aria-label="Attachments">
+            {#each open.attachments as a (a.blobId)}
+              <li>
+                <button class="secondary" onclick={() => save(a)} title="Save {a.name ?? 'attachment'}…">
+                  <Icon name="paperclip" size={15} />
+                  {a.name ?? "attachment"} <span class="size">{fileSize(a.size)}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if notice}<p class="notice" role="status">{notice}</p>{/if}
+
+        <div class="reply-bar">
+          <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "reply", emailId: open!.id })} title="Reply (r)">
+            <Icon name="reply" size={16} />Reply
+          </button>
+          <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "replyAll", emailId: open!.id })} title="Reply all (a)">
+            <Icon name="replyAll" size={16} />Reply all
+          </button>
+          <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "forward", emailId: open!.id })} title="Forward (f)">
+            <Icon name="forward" size={16} />Forward
+          </button>
+        </div>
+      </section>
+    {/if}
+
+    {#if after.length}
+      <div class="others">
+        {#each after as e (e.id)}{@render collapsed(e)}{/each}
+      </div>
+    {/if}
+  </div>
 </article>
 
 <style>
@@ -203,52 +257,82 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
-  }
-  h2 {
-    margin: 0;
-    padding: 0.5rem 1.1rem 0.6rem;
-    font-size: 1.2rem;
+    animation: fade-in 0.18s var(--ease);
   }
   .toolbar {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
-    padding: 0.6rem 1.1rem 0;
+    align-items: center;
+    gap: 0.15rem;
+    padding: 0.55rem 1rem;
+    border-bottom: 1px solid var(--border);
   }
-  select.small {
-    font: inherit;
-    font-size: 0.85em;
-    padding: 0.2rem 0.4rem;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: transparent;
+  .sep {
+    width: 1px;
+    height: 1.3rem;
+    margin: 0 0.35rem;
+    background: var(--border);
+  }
+  .flagged {
+    color: #f59e0b;
+  }
+  .move {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    padding: 0.4rem 0.55rem;
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .move:hover {
+    background: var(--hover);
     color: var(--fg);
   }
-  .danger {
-    background: var(--danger);
-    border-color: var(--danger);
-    color: var(--surface);
+  .move select {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 1.5rem 1.5rem;
+    display: flex;
+    flex-direction: column;
+  }
+  h2 {
+    margin: 1.2rem 0 1rem;
+    font-size: 1.4rem;
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
   }
   .others {
-    max-height: 30%;
-    overflow-y: auto;
-    flex-shrink: 0;
+    display: grid;
+    gap: 0.4rem;
+    margin-bottom: 0.4rem;
+  }
+  .others:last-child {
+    margin: 0.4rem 0 0;
   }
   .collapsed {
     display: flex;
-    gap: 0.6rem;
+    align-items: center;
+    gap: 0.7rem;
     width: 100%;
-    padding: 0.5rem 1.1rem;
-    border: 0;
-    border-top: 1px solid var(--border);
-    border-radius: 0;
-    background: transparent;
+    padding: 0.55rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
     color: var(--fg);
     font-weight: normal;
     text-align: left;
   }
   .collapsed:hover {
-    background: var(--hover);
+    background: var(--surface-2);
   }
   .who {
     flex-shrink: 0;
@@ -256,6 +340,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-weight: 500;
   }
   .who.unread {
     font-weight: 700;
@@ -269,85 +354,104 @@
   }
   time,
   .size {
+    flex-shrink: 0;
     color: var(--muted);
-    font-size: 0.85em;
+    font-size: 0.82em;
   }
   .message {
     display: flex;
     flex-direction: column;
-    flex: 1;
-    min-height: 0;
-    border-top: 1px solid var(--border);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    flex: 1 0 auto;
+    min-height: 24rem;
   }
   header {
-    padding: 0.6rem 1.1rem;
-  }
-  .msg-actions {
-    float: right;
     display: flex;
-    gap: 0.3rem;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 1rem 1.1rem 0.8rem;
+  }
+  .meta {
+    flex: 1;
+    min-width: 0;
   }
   .from {
-    font-weight: 600;
     overflow-wrap: anywhere;
   }
-  dl {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 0.1rem 0.6rem;
-    margin: 0.3rem 0 0;
-    font-size: 0.85em;
-  }
-  dt {
+  .addr {
+    margin-left: 0.35rem;
     color: var(--muted);
+    font-size: 0.88em;
   }
-  dd {
-    margin: 0;
+  .recipients {
+    color: var(--muted);
+    font-size: 0.85em;
     overflow-wrap: anywhere;
+  }
+  header time {
+    max-width: 40%;
+    text-align: right;
   }
   .banner {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
-    margin: 0 1.1rem 0.5rem;
-    padding: 0.4rem 0.7rem;
-    border-radius: 6px;
-    background: var(--hover);
-    font-size: 0.85em;
+    margin: 0 1.1rem 0.8rem;
+    padding: 0.5rem 0.8rem;
+    border-radius: var(--radius-sm);
+    background: var(--accent-soft);
+    font-size: 0.87em;
   }
   .banner span {
     flex: 1;
   }
   button.small {
-    padding: 0.2rem 0.55rem;
-    font-size: 0.9em;
-    font-weight: normal;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.88em;
   }
   iframe {
-    flex: 1;
-    min-height: 12rem;
+    display: block;
     width: 100%;
+    flex: 1;
+    min-height: 14rem;
     border: 0;
+    border-top: 1px solid var(--border);
     background: #fff;
   }
   .attachments {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
+    gap: 0.5rem;
     margin: 0;
-    padding: 0.6rem 1.1rem;
+    padding: 0.8rem 1.1rem;
     list-style: none;
     border-top: 1px solid var(--border);
   }
   .attachments button {
     font-weight: normal;
-    padding: 0.3rem 0.6rem;
+    padding: 0.35rem 0.7rem;
   }
   .notice {
     margin: 0;
     padding: 0 1.1rem 0.6rem;
     font-size: 0.85em;
     color: var(--muted);
+  }
+  .reply-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.8rem 1.1rem;
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .pill {
+    border-radius: 999px;
+    padding: 0.4rem 0.95rem;
   }
 </style>

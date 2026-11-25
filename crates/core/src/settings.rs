@@ -1,0 +1,124 @@
+//! App preferences (per device, not per account).
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Density {
+    #[default]
+    Comfortable,
+    Compact,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MarkRead {
+    #[default]
+    Immediately,
+    /// After the conversation stayed open for `mark_read_delay` seconds.
+    AfterDelay,
+    Manually,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReplyPosition {
+    /// Write above the quoted message (top-posting), the common default.
+    #[default]
+    Above,
+    Below,
+}
+
+/// Accent colours offered in Settings (CSS hex).
+pub const ACCENTS: [&str; 6] = [
+    "#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub theme: Theme,
+    pub accent: String,
+    pub density: Density,
+    /// Lines of preview text per message row (0–2).
+    pub preview_lines: u8,
+    pub mark_read: MarkRead,
+    pub mark_read_delay: u8,
+    /// Identity id to send from by default (None: the first).
+    pub default_identity: Option<String>,
+    pub reply_position: ReplyPosition,
+    pub include_quote: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: Theme::System,
+            accent: ACCENTS[0].to_owned(),
+            density: Density::Comfortable,
+            preview_lines: 1,
+            mark_read: MarkRead::Immediately,
+            mark_read_delay: 3,
+            default_identity: None,
+            reply_position: ReplyPosition::Above,
+            include_quote: true,
+        }
+    }
+}
+
+impl Settings {
+    /// Clamp values from storage or the UI into their valid ranges.
+    pub fn normalized(mut self) -> Self {
+        self.preview_lines = self.preview_lines.min(2);
+        self.mark_read_delay = self.mark_read_delay.clamp(1, 30);
+        let hex = self.accent.trim_start_matches('#');
+        if !(hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit())) {
+            self.accent = ACCENTS[0].to_owned();
+        }
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_fields_take_defaults() {
+        let s: Settings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(s.theme, Theme::Dark);
+        assert_eq!(s.preview_lines, 1);
+        assert!(s.include_quote);
+    }
+
+    #[test]
+    fn normalizing_clamps_and_rejects_bad_colours() {
+        let s = Settings {
+            preview_lines: 9,
+            mark_read_delay: 0,
+            accent: "red; background:url(x)".into(),
+            ..Settings::default()
+        }
+        .normalized();
+        assert_eq!((s.preview_lines, s.mark_read_delay), (2, 1));
+        assert_eq!(s.accent, ACCENTS[0]);
+        assert_eq!(
+            Settings {
+                accent: "#ABCdef".into(),
+                ..Settings::default()
+            }
+            .normalized()
+            .accent,
+            "#ABCdef"
+        );
+    }
+}

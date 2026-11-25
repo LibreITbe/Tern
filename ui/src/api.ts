@@ -304,3 +304,27 @@ export interface SearchResult {
 /** Search mail; `mailboxId` null = all folders. */
 export const searchMail = (query: string, mailboxId: string | null, position: number, limit: number): Promise<SearchResult> =>
   invoke<SearchResult>("search_mail", { query, mailboxId, position, limit });
+
+// --- Settings -------------------------------------------------------------------
+
+export interface Settings {
+  theme: "system" | "light" | "dark";
+  accent: string;
+  density: "comfortable" | "compact";
+  previewLines: number;
+  markRead: "immediately" | "afterDelay" | "manually";
+  markReadDelay: number;
+  defaultIdentity: string | null;
+  replyPosition: "above" | "below";
+  includeQuote: boolean;
+}
+
+export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706"];
+
+export const getSettings = (): Promise<Settings> => invoke<Settings>("get_settings");
+export const saveSettings = (settings: Settings): Promise<Settings> => invoke<Settings>("save_settings", { settings });
+export const setSignature = (identityId: string, html: string): Promise<void> =>
+  invoke<void>("set_signature", { identityId, html });
+export const allowedSenders = (): Promise<string[]> => invoke<string[]>("allowed_senders");
+export const removeAllowedSender = (sender: string): Promise<void> => invoke<void>("remove_allowed_sender", { sender });
+export const resetCache = (): Promise<void> => invoke<void>("reset_cache");

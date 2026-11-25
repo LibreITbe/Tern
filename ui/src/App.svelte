@@ -60,7 +60,7 @@
 
 <main class:full={view.name === "mail"}>
   {#if view.name === "loading"}
-    <p>Starting…</p>
+    <p class="starting">Starting…</p>
   {:else if view.name === "login"}
     <Login
       onLogin={(account) => (view = { name: "mail", account })}
@@ -81,6 +81,13 @@
     min-height: 100vh;
     padding: 2rem;
     box-sizing: border-box;
+    background:
+      radial-gradient(60rem 30rem at 15% -10%, var(--accent-soft), transparent 70%),
+      radial-gradient(40rem 30rem at 110% 110%, var(--accent-soft), transparent 70%),
+      var(--bg);
+  }
+  .starting {
+    color: var(--muted);
   }
   main.full {
     display: block;
@@ -88,5 +95,6 @@
        which would shrink-wrap and center the mail layout. */
     place-items: normal;
     padding: 0;
+    background: var(--bg);
   }
 </style>

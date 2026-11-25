@@ -1,6 +1,9 @@
 <script lang="ts">
   import type { EmailSummary } from "./api";
+  import Avatar from "./Avatar.svelte";
   import { displayName, shortDate } from "./format";
+  import Icon from "./Icon.svelte";
+  import { prefs } from "./settings.svelte";
 
   let {
     items,
@@ -20,6 +23,8 @@
 
   let hasMore = $derived(total === null ? false : items.length < total);
   let sentinel = $state<HTMLElement | null>(null);
+  const compact = $derived(prefs.value.density === "compact");
+  const lines = $derived(prefs.value.previewLines);
 
   // Load the next page when the end of the list scrolls into view.
   $effect(() => {
@@ -31,12 +36,18 @@
     return () => observer.disconnect();
   });
 
+  // Keep the selected row in view (keyboard navigation).
+  $effect(() => {
+    if (!selectedThreadId) return;
+    document.querySelector(".list .row.selected")?.scrollIntoView({ block: "nearest" });
+  });
+
   function senders(e: EmailSummary): string {
     return e.from.length ? e.from.map(displayName).join(", ") : "(no sender)";
   }
 </script>
 
-<ul class="list" aria-label="Messages">
+<ul class="list" class:compact aria-label="Messages">
   {#each items as e (e.id)}
     <li>
       <button
@@ -46,20 +57,31 @@
         aria-current={e.threadId === selectedThreadId ? "true" : undefined}
         onclick={() => onSelect(e)}
       >
-        <span class="top">
-          <span class="from">{senders(e)}</span>
-          {#if e.threadSize > 1}<span class="badge" aria-label="{e.threadSize} messages">{e.threadSize}</span>{/if}
-          {#if e.hasAttachment}<span class="icon" title="Has attachments" aria-label="has attachments">📎</span>{/if}
-          {#if e.flagged}<span class="icon flag" title="Flagged" aria-label="flagged">★</span>{/if}
-          <time>{shortDate(e.receivedAt)}</time>
+        {#if !compact}<Avatar address={e.from[0]} size={36} />{/if}
+        <span class="body">
+          <span class="top">
+            {#if !e.seen}<span class="dot" aria-label="unread"></span>{/if}
+            <span class="from">{senders(e)}</span>
+            {#if e.threadSize > 1}<span class="badge" aria-label="{e.threadSize} messages">{e.threadSize}</span>{/if}
+            <time>{shortDate(e.receivedAt)}</time>
+          </span>
+          <span class="mid">
+            <span class="subject">{e.subject || "(no subject)"}</span>
+            {#if e.hasAttachment}<span class="icon" title="Has attachments" aria-label="has attachments"><Icon name="paperclip" size={14} /></span>{/if}
+            {#if e.flagged}<span class="icon flag" title="Flagged" aria-label="flagged"><Icon name="star" size={14} filled /></span>{/if}
+          </span>
+          {#if lines > 0 && e.preview}
+            <span class="preview" style:-webkit-line-clamp={lines}>{e.preview}</span>
+          {/if}
         </span>
-        <span class="subject">{e.subject || "(no subject)"}</span>
-        <span class="preview">{e.preview}</span>
       </button>
     </li>
   {:else}
     {#if !loading}
-      <li class="empty">No messages</li>
+      <li class="empty">
+        <Icon name="inbox" size={40} />
+        <span>Nothing here</span>
+      </li>
     {/if}
   {/each}
   {#if hasMore}
@@ -77,70 +99,119 @@
   .list {
     list-style: none;
     margin: 0;
-    padding: 0;
+    padding: 0.3rem 0.5rem 0.6rem;
+    display: grid;
+    gap: 2px;
   }
   .row {
-    display: grid;
-    gap: 0.15rem;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
     width: 100%;
-    padding: 0.6rem 0.9rem;
-    border: 0;
-    border-bottom: 1px solid var(--border);
-    border-radius: 0;
+    padding: var(--row-pad) 0.75rem;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--fg);
     font-weight: normal;
     text-align: left;
+    justify-content: flex-start;
   }
   .row:hover {
     background: var(--hover);
   }
+  .row:active {
+    transform: none;
+  }
   .row.selected {
     background: var(--selected);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
   }
-  .top {
+  .body {
+    display: grid;
+    gap: 0.1rem;
+    flex: 1;
+    min-width: 0;
+  }
+  .top,
+  .mid {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 0.4rem;
+    min-width: 0;
   }
-  .from {
+  .from,
+  .subject {
     flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .from {
+    font-weight: 500;
+  }
   .unread .from,
   .unread .subject {
     font-weight: 700;
   }
-  .unread {
-    box-shadow: inset 3px 0 0 var(--accent);
+  .subject {
+    color: color-mix(in srgb, var(--fg) 85%, var(--muted));
   }
-  time,
-  .preview {
+  .dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  time {
+    flex-shrink: 0;
     color: var(--muted);
-    font-size: 0.85em;
+    font-size: 0.8em;
+    font-variant-numeric: tabular-nums;
   }
-  .subject,
+  .unread time {
+    color: var(--accent);
+    font-weight: 600;
+  }
   .preview {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    color: var(--muted);
+    font-size: 0.87em;
+    line-height: 1.4;
   }
   .badge {
-    font-size: 0.75em;
-    padding: 0 0.35rem;
-    border: 1px solid var(--border);
+    flex-shrink: 0;
+    font-size: 0.72em;
+    font-weight: 600;
+    padding: 0 0.4rem;
     border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
     color: var(--muted);
   }
   .icon {
-    font-size: 0.85em;
+    display: inline-flex;
+    flex-shrink: 0;
+    color: var(--muted);
   }
   .flag {
-    color: #d4a017;
+    color: #f59e0b;
   }
-  .empty,
+  .compact .row {
+    border-radius: 6px;
+  }
+  .compact .body {
+    gap: 0;
+  }
+  .empty {
+    display: grid;
+    justify-items: center;
+    gap: 0.5rem;
+    padding: 3rem 1rem;
+    color: var(--faint);
+  }
   .more {
     padding: 1rem;
     text-align: center;

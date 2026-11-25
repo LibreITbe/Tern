@@ -99,6 +99,8 @@ fn builder_with(src: Arc<SrcFilter>, styles: bool) -> ammonia::Builder<'static> 
             },
         )
         .add_tag_attributes("ol", ["start"])
+        // Marks the signature block so the composer can swap it when the sender changes.
+        .add_allowed_classes("div", ["tern-signature"])
         .filter_style_properties(STYLE_PROPERTIES.iter().copied().collect())
         .url_schemes(HashSet::from(["http", "https", "mailto", "cid", "data"]))
         .url_relative(ammonia::UrlRelative::Deny)

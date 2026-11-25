@@ -1,21 +1,96 @@
 //! Identities and local drafts (with attachment bytes until they're uploaded).
 
 use rusqlite::{OptionalExtension, params};
-use tern_core::{Draft, Identity};
+use tern_core::{Draft, Identity, Settings};
 
 use super::{Result, Store, from_json, json};
 
 impl Store {
+    /// Replace the cached identities with the server's, keeping signatures
+    /// that were edited here and haven't been pushed yet.
     pub fn replace_identities(&mut self, account: &str, identities: &[Identity]) -> Result<()> {
+        let pending: Vec<Identity> = self.dirty_identities(account)?;
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM identity WHERE account = ?1", [account])?;
         for i in identities {
+            let (row, dirty) = match pending.iter().find(|p| p.id == i.id) {
+                Some(local) => (
+                    Identity {
+                        text_signature: local.text_signature.clone(),
+                        html_signature: local.html_signature.clone(),
+                        ..i.clone()
+                    },
+                    true,
+                ),
+                None => (i.clone(), false),
+            };
             tx.execute(
-                "INSERT INTO identity (account, id, data) VALUES (?1, ?2, ?3)",
-                params![account, i.id, json(i)],
+                "INSERT INTO identity (account, id, data, dirty) VALUES (?1, ?2, ?3, ?4)",
+                params![account, row.id, json(&row), dirty],
             )?;
         }
         tx.commit()?;
+        Ok(())
+    }
+
+    /// Change an identity's signature locally; it's pushed on the next sync.
+    pub fn set_identity_signature(
+        &self,
+        account: &str,
+        id: &str,
+        html: &str,
+        text: &str,
+    ) -> Result<bool> {
+        let Some(mut identity) = self.identities(account)?.into_iter().find(|i| i.id == id) else {
+            return Ok(false);
+        };
+        identity.html_signature = html.to_owned();
+        identity.text_signature = text.to_owned();
+        self.conn.execute(
+            "UPDATE identity SET data = ?3, dirty = 1 WHERE account = ?1 AND id = ?2",
+            params![account, id, json(&identity)],
+        )?;
+        Ok(true)
+    }
+
+    pub fn dirty_identities(&self, account: &str) -> Result<Vec<Identity>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT data FROM identity WHERE account = ?1 AND dirty = 1")?;
+        let rows = stmt.query_map([account], |r| r.get::<_, String>(0))?;
+        rows.map(|r| from_json(&r?)).collect()
+    }
+
+    /// The server has `pushed`; clear the flag unless it was edited again since.
+    pub fn mark_identity_synced(&self, account: &str, pushed: &Identity) -> Result<()> {
+        self.conn.execute(
+            "UPDATE identity SET dirty = 0 WHERE account = ?1 AND id = ?2 AND data = ?3",
+            params![account, pushed.id, json(pushed)],
+        )?;
+        Ok(())
+    }
+
+    // --- preferences (per device) -------------------------------------------------
+
+    pub fn settings(&self) -> Result<Settings> {
+        let value: Option<String> = self
+            .conn
+            .query_row("SELECT value FROM setting WHERE key = 'app'", [], |r| {
+                r.get(0)
+            })
+            .optional()?;
+        Ok(match value {
+            Some(v) => from_json::<Settings>(&v).unwrap_or_default().normalized(),
+            None => Settings::default(),
+        })
+    }
+
+    pub fn save_settings(&self, settings: &Settings) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO setting (key, value) VALUES ('app', ?1)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [json(settings)],
+        )?;
         Ok(())
     }
 

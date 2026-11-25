@@ -109,6 +109,23 @@ async fn identities_are_listed() {
 
 #[tokio::test]
 #[ignore = "needs Stalwart: scripts/integration.sh"]
+async fn signatures_are_saved_on_the_identity() {
+    let c = client().await;
+    let mut identity = c.identities().await.unwrap().remove(0);
+    let original = identity.clone();
+    identity.html_signature = "<p>Cheers, <b>Alice</b></p>".into();
+    identity.text_signature = "Cheers, Alice".into();
+    c.set_signature(&identity).await.unwrap();
+    let stored = c.identities().await.unwrap();
+    let stored = stored.iter().find(|i| i.id == identity.id).unwrap();
+    assert_eq!(stored.html_signature, identity.html_signature);
+    assert_eq!(stored.text_signature, "Cheers, Alice");
+    // Leave the seeded account as it was.
+    c.set_signature(&original).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs Stalwart: scripts/integration.sh"]
 async fn drafts_are_saved_and_replaced() {
     let c = client().await;
     let raw = raw().await;

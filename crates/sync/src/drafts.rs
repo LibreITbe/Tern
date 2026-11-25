@@ -27,6 +27,32 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         Ok(list)
     }
 
+    /// Push locally edited signatures. Refusals are reported and not retried
+    /// until the signature is edited again.
+    pub(crate) async fn sync_signatures(&self) -> Result<Vec<String>, SyncError> {
+        let account = self.account.clone();
+        let pending = with_db(&self.db, move |s| s.dirty_identities(&account)).await?;
+        let mut rejected = Vec::new();
+        for identity in pending {
+            match self.server.set_signature(&identity).await {
+                Ok(()) => {}
+                Err(JmapError::Rejected(reason)) => {
+                    rejected.push(format!(
+                        "Couldn't save the signature for {}: {reason}",
+                        identity.email
+                    ));
+                }
+                Err(e) => return Err(e.into()),
+            }
+            let account = self.account.clone();
+            with_db(&self.db, move |s| {
+                s.mark_identity_synced(&account, &identity)
+            })
+            .await?;
+        }
+        Ok(rejected)
+    }
+
     /// Push every locally changed draft to the server's Drafts mailbox.
     /// Network errors abort (drafts stay dirty); a refused draft is reported
     /// and not retried until it is edited again.

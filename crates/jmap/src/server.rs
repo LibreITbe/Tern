@@ -163,6 +163,12 @@ pub trait MailServer: Send + Sync {
 
     fn identities(&self) -> impl Future<Output = Result<Vec<Identity>, JmapError>> + Send;
 
+    /// Save an identity's text and HTML signature.
+    fn set_signature(
+        &self,
+        identity: &Identity,
+    ) -> impl Future<Output = Result<(), JmapError>> + Send;
+
     /// Upload bytes as a blob; returns the blob id.
     fn upload(
         &self,
@@ -399,6 +405,10 @@ impl MailServer for JmapClient {
 
     async fn identities(&self) -> Result<Vec<Identity>, JmapError> {
         JmapClient::identities(self).await
+    }
+
+    async fn set_signature(&self, identity: &Identity) -> Result<(), JmapError> {
+        JmapClient::set_signature(self, identity).await
     }
 
     async fn upload(&self, data: Vec<u8>, mime_type: &str) -> Result<String, JmapError> {

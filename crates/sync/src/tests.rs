@@ -116,6 +116,13 @@ impl MailServer for Fake {
             html_signature: String::new(),
         }])
     }
+    async fn set_signature(&self, identity: &Identity) -> Result<(), JmapError> {
+        self.log(format!(
+            "Identity/set {} {:?}",
+            identity.id, identity.text_signature
+        ));
+        Ok(())
+    }
     async fn upload(&self, data: Vec<u8>, mime_type: &str) -> Result<String, JmapError> {
         let mut n = self.uploads.lock().unwrap();
         *n += 1;
@@ -984,4 +991,24 @@ async fn server_search_results_are_cached_for_offline_use() {
     // Offline later: the local index finds it.
     let (local, _) = db.lock().unwrap().search(ACC, &q, None, 0, 20).unwrap();
     assert_eq!(local[0].id, "old");
+}
+
+#[tokio::test]
+async fn edited_signatures_are_pushed_once() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+    db.lock()
+        .unwrap()
+        .set_identity_signature(ACC, "i1", "<p>Cheers, <b>Alice</b></p>", "Cheers, Alice")
+        .unwrap();
+    quiet_pull(&fake);
+    engine.sync_all().await.unwrap();
+    quiet_pull(&fake);
+    engine.sync_all().await.unwrap();
+    let pushes: Vec<String> = fake
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("Identity/set"))
+        .collect();
+    assert_eq!(pushes, ["Identity/set i1 \"Cheers, Alice\""]);
 }

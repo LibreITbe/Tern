@@ -8,6 +8,7 @@ mod error;
 mod mail;
 mod remote;
 mod search;
+mod settings;
 
 use std::sync::{Arc, Mutex};
 
@@ -135,6 +136,45 @@ async fn search_mail(
     limit: u32,
 ) -> CmdResult<search::SearchResult> {
     search::search(&svc, &query, mailbox_id, position, limit.clamp(1, 200)).await
+}
+
+#[tauri::command]
+async fn get_settings(svc: State<'_, AccountService>) -> CmdResult<tern_core::Settings> {
+    settings::get(&svc).await
+}
+
+#[tauri::command]
+async fn save_settings(
+    svc: State<'_, AccountService>,
+    settings: tern_core::Settings,
+) -> CmdResult<tern_core::Settings> {
+    settings::save(&svc, settings).await
+}
+
+/// Save an identity's signature (synced to the server's Identity).
+#[tauri::command]
+async fn set_signature(
+    svc: State<'_, AccountService>,
+    identity_id: String,
+    html: String,
+) -> CmdResult<()> {
+    settings::set_signature(&svc, &identity_id, &html).await
+}
+
+#[tauri::command]
+async fn allowed_senders(svc: State<'_, AccountService>) -> CmdResult<Vec<String>> {
+    settings::allowed_senders(&svc).await
+}
+
+#[tauri::command]
+async fn remove_allowed_sender(svc: State<'_, AccountService>, sender: String) -> CmdResult<()> {
+    settings::remove_allowed_sender(&svc, &sender).await
+}
+
+/// Throw away the local copy of the mail and sync it again.
+#[tauri::command]
+async fn reset_cache(svc: State<'_, AccountService>) -> CmdResult<()> {
+    svc.reset_cache().await
 }
 
 /// Allow remote images for one message, or (with `sender`) for everything from that sender.
@@ -384,6 +424,12 @@ pub fn run() {
             email_action,
             pending_actions,
             search_mail,
+            get_settings,
+            save_settings,
+            set_signature,
+            allowed_senders,
+            remove_allowed_sender,
+            reset_cache,
             save_attachment,
             list_identities,
             new_draft,

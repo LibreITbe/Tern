@@ -79,17 +79,22 @@
 </script>
 
 <form class="card" onsubmit={submit} aria-busy={busy}>
-  <h1>Sign in to Tern</h1>
+  <div class="logo" aria-hidden="true">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+      ><path d="M2 9c4-1 7 0 10 4 3-4 6-5 10-4-3 1-6 3-8 7l-2 3-2-3C8 12 5 10 2 9z" /></svg
+    >
+  </div>
+  <h1>Welcome to Tern</h1>
+  <p class="lead">Sign in to your mail account.</p>
   {#if notice}
     <p class="notice" role="status">{notice}</p>
   {/if}
 
-  <div class="modes" role="radiogroup" aria-label="Sign-in method">
+  <div class="modes segmented" role="radiogroup" aria-label="Sign-in method">
     <button
       type="button"
       role="radio"
       aria-checked={mode === "password"}
-      class:secondary={mode !== "password"}
       disabled={waiting}
       onclick={() => {
         mode = "password";
@@ -100,7 +105,6 @@
       type="button"
       role="radio"
       aria-checked={mode === "browser"}
-      class:secondary={mode !== "browser"}
       disabled={waiting}
       onclick={() => {
         mode = "browser";
@@ -191,12 +195,34 @@
 <style>
   form {
     display: grid;
-    gap: 0.9rem;
-    width: min(22rem, 90vw);
+    gap: 0.95rem;
+    width: min(24rem, 92vw);
+    padding: 2rem;
+    box-shadow: var(--shadow-lg);
+    animation: fade-in 0.3s var(--ease);
+  }
+  .logo {
+    display: grid;
+    place-items: center;
+    width: 3rem;
+    height: 3rem;
+    border-radius: 14px;
+    color: #fff;
+    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #22d3ee));
+    box-shadow: 0 8px 20px var(--accent-soft);
   }
   h1 {
-    margin: 0 0 0.25rem;
-    font-size: 1.4rem;
+    margin: 0.3rem 0 0;
+    font-size: 1.45rem;
+    letter-spacing: -0.01em;
+  }
+  .lead {
+    margin: -0.6rem 0 0.2rem;
+    color: var(--muted);
+  }
+  button[type="submit"] {
+    margin-top: 0.3rem;
+    padding: 0.65rem 1rem;
   }
   label {
     display: grid;
@@ -210,11 +236,6 @@
   .notice {
     margin: 0;
     color: var(--muted);
-  }
-  .modes {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.4rem;
   }
   fieldset {
     display: grid;

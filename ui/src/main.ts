@@ -1,8 +1,11 @@
 import { mount } from "svelte";
 import App from "./App.svelte";
 import "./app.css";
+import { loadPrefs } from "./settings.svelte";
 
 const target = document.getElementById("app");
 if (!target) throw new Error("#app element missing");
 
-export default mount(App, { target });
+// Apply theme/accent before the first paint of the real UI.
+// (No top-level await: the WebKitGTK build target doesn't allow it.)
+void loadPrefs().then(() => mount(App, { target }));

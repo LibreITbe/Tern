@@ -153,3 +153,11 @@ fn plain_text_alternative_keeps_structure() {
     let expected = "Plan\n\nHello Alice,\nsee the doc <https://e.example/doc>.\n\n- one\n- two\n\n5. five\n6. six\n\n> quoted\n>\n> more\n\na b\n\nhttps://same.example mail me\n\n  keep   spacing";
     assert_eq!(text, expected, "\n---\n{text}\n---");
 }
+
+#[test]
+fn only_the_signature_marker_class_survives() {
+    let out = sanitize_compose(
+        r#"<div class="tern-signature evil">sig</div><p class="tern-signature">x</p>"#,
+    );
+    assert_eq!(out, r#"<div class="tern-signature">sig</div><p>x</p>"#);
+}

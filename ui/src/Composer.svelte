@@ -3,13 +3,9 @@
   import {
     addAttachmentBytes,
     addAttachments,
-    cleanHtml,
-    cleanPaste,
     discardDraft,
-    imageDataUrl,
     listIdentities,
     parseAddresses,
-    pickInlineImage,
     removeAttachment,
     saveDraft,
     sendDraft,
@@ -21,6 +17,9 @@
     type Identity,
   } from "./api";
   import { addressList, escapeHtml, fileSize, longDate } from "./format";
+  import Icon from "./Icon.svelte";
+  import RichEditor from "./RichEditor.svelte";
+  import { prefs } from "./settings.svelte";
 
   let {
     initial,
@@ -47,24 +46,15 @@
   // svelte-ignore state_referenced_locally
   let showCcBcc = $state(initial.cc.length > 0 || initial.bcc.length > 0);
   let identities = $state<Identity[]>([]);
-  let editor = $state<HTMLDivElement | null>(null);
+  let rich = $state<RichEditor | null>(null);
   let status = $state<"idle" | "dirty" | "saving" | "saved" | "error">("idle");
   let message = $state<string | null>(null);
   let sending = $state(false);
   let confirmDiscard = $state(false);
-  let linkUrl = $state<string | null>(null);
-  let tableSize = $state<{ rows: number; cols: number } | null>(null);
-  let savedRange: Range | null = null;
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<void> = Promise.resolve();
 
-  const FONTS = ["System", "Arial", "Georgia", "Times New Roman", "Courier New", "Verdana"];
-  const SIZES: [string, string][] = [
-    ["2", "Small"],
-    ["3", "Normal"],
-    ["4", "Large"],
-    ["6", "Huge"],
-  ];
+  const replyBelow = $derived(kind !== "forward" && context !== null && prefs.value.replyPosition === "below");
 
   function attribution(ctx: ComposeContext): string {
     const who = ctx.originalFrom.map((a) => a.name ?? a.email).join(", ") || "someone";
@@ -83,6 +73,7 @@
     );
   }
 
+  /** The signature's content ("-- " separator included), without the wrapper. */
   function signatureHtml(id: Identity | undefined): string {
     if (!id) return "";
     if (id.htmlSignature.trim()) return `<p>-- </p>${id.htmlSignature}`;
@@ -90,34 +81,25 @@
     return "";
   }
 
-  async function initialBody(): Promise<string> {
-    if (draft.html.trim()) return draft.html;
-    const sig = signatureHtml(identities.find((i) => i.id === draft.identityId));
-    let html = `<p><br></p>${sig}`;
-    if (context) {
-      html += kind === "forward"
-        ? `<p><br></p>${forwardHeader(context)}${context.quotedHtml}`
-        : `<p>${attribution(context)}</p><blockquote>${context.quotedHtml}</blockquote>`;
-    }
-    return cleanHtml(html);
+  function initialBody(): string {
+    const sigContent = signatureHtml(identities.find((i) => i.id === draft.identityId));
+    const sig = sigContent ? `<div class="tern-signature">${sigContent}</div>` : "";
+    const blank = "<p><br></p>";
+    if (!context) return blank + sig;
+    if (kind === "forward") return `${blank}${sig}${blank}${forwardHeader(context)}${context.quotedHtml}`;
+    if (!prefs.value.includeQuote) return blank + sig;
+    const quote = `<p>${attribution(context)}</p><blockquote>${context.quotedHtml}</blockquote>`;
+    return replyBelow ? `${quote}${blank}${sig}` : `${blank}${sig}${quote}`;
   }
 
   onMount(async () => {
-    editor?.addEventListener("paste", onPaste, { capture: true });
-    editor?.addEventListener("drop", onDrop, { capture: true });
-    editor?.addEventListener("beforeinput", onBeforeInput, { capture: true });
     identities = await listIdentities().catch(() => []);
-    if (!draft.identityId && identities[0]) draft.identityId = identities[0].id;
-    if (editor) {
-      editor.innerHTML = await initialBody();
-      document.execCommand("styleWithCSS", false, "false");
-      editor.focus();
-      const range = document.createRange();
-      range.setStart(editor, 0);
-      range.collapse(true);
-      getSelection()?.removeAllRanges();
-      getSelection()?.addRange(range);
+    if (!draft.identityId) {
+      const preferred = identities.find((i) => i.id === prefs.value.defaultIdentity);
+      draft.identityId = (preferred ?? identities[0])?.id ?? draft.identityId;
     }
+    await rich?.setHtml(draft.html.trim() ? draft.html : initialBody());
+    if (replyBelow && !draft.html.trim()) rich?.focusAfterQuote();
     // Reply/forward drafts are worth keeping right away; blank ones only once edited.
     if (context) changed();
   });
@@ -132,6 +114,10 @@
     status = "dirty";
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => void save(), 1200);
+  }
+
+  function identityChanged() {
+    void rich?.replaceSignature(signatureHtml(identities.find((i) => i.id === draft.identityId)), replyBelow);
   }
 
   async function parseField(text: string, label: string): Promise<Address[]> {
@@ -151,7 +137,7 @@
         draft.to = await parseField(toText, "To");
         draft.cc = await parseField(ccText, "Cc");
         draft.bcc = await parseField(bccText, "Bcc");
-        draft.html = editor?.innerHTML ?? draft.html;
+        draft.html = rich?.getHtml() ?? draft.html;
         const stored = await saveDraft($state.snapshot(draft) as Draft);
         draft.updatedAt = stored.updatedAt;
         draft.serverEmailId = stored.serverEmailId;
@@ -190,156 +176,16 @@
     onClose(false);
   }
 
-  // --- editor commands ------------------------------------------------------------
-
-  function rememberSelection() {
-    const sel = getSelection();
-    if (sel && sel.rangeCount > 0 && editor?.contains(sel.anchorNode)) {
-      savedRange = sel.getRangeAt(0).cloneRange();
+  async function attachFiles(files: File[]) {
+    for (const file of files) {
+      try {
+        const data = new Uint8Array(await file.arrayBuffer());
+        draft.attachments.push(await addAttachmentBytes(draft.id, file.name, data));
+        changed();
+      } catch (e) {
+        message = toCommandError(e).message;
+      }
     }
-  }
-
-  function restoreSelection() {
-    editor?.focus();
-    if (savedRange) {
-      const sel = getSelection();
-      sel?.removeAllRanges();
-      sel?.addRange(savedRange);
-    }
-  }
-
-  function exec(command: string, value?: string) {
-    restoreSelection();
-    document.execCommand(command, false, value);
-    rememberSelection();
-    changed();
-  }
-
-  /**
-   * Insert sanitized HTML at the caret via the DOM. (execCommand("insertHTML")
-   * copies the app's computed styles onto the content in WebKit, e.g. the dark
-   * theme's white text colour, which would also end up in the sent mail.)
-   */
-  async function insertHtml(html: string) {
-    const clean = await cleanHtml(html);
-    restoreSelection();
-    const sel = getSelection();
-    if (!editor || !sel) return;
-    let range = sel.rangeCount ? sel.getRangeAt(0) : null;
-    if (!range || !editor.contains(range.commonAncestorContainer)) {
-      range = document.createRange();
-      range.selectNodeContents(editor);
-      range.collapse(false);
-    }
-    range.deleteContents();
-    const template = document.createElement("template");
-    template.innerHTML = clean;
-    const last = template.content.lastChild;
-    range.insertNode(template.content);
-    if (last) {
-      range.setStartAfter(last);
-      range.collapse(true);
-      sel.removeAllRanges();
-      sel.addRange(range);
-    }
-    rememberSelection();
-    changed();
-  }
-
-  async function insertImage(dataUrl: string) {
-    exec("insertImage", dataUrl);
-  }
-
-  async function chooseImage() {
-    rememberSelection();
-    try {
-      const url = await pickInlineImage();
-      if (url) await insertImage(url);
-    } catch (e) {
-      message = toCommandError(e).message;
-    }
-  }
-
-  function applyLink() {
-    if (linkUrl && /^(https?:|mailto:)/i.test(linkUrl.trim())) exec("createLink", linkUrl.trim());
-    else if (linkUrl) message = "Links must start with https://, http:// or mailto:";
-    linkUrl = null;
-  }
-
-  function applyTable() {
-    if (!tableSize) return;
-    const rows = Math.min(Math.max(tableSize.rows, 1), 20);
-    const cols = Math.min(Math.max(tableSize.cols, 1), 10);
-    const cell = '<td style="border: 1px solid #999; padding: 4px">&nbsp;</td>';
-    const row = `<tr>${cell.repeat(cols)}</tr>`;
-    void insertHtml(
-      `<table style="border-collapse: collapse; width: 100%"><tbody>${row.repeat(rows)}</tbody></table><p><br></p>`,
-    );
-    tableSize = null;
-  }
-
-  async function imageFromFile(file: File) {
-    const data = new Uint8Array(await file.arrayBuffer());
-    try {
-      await insertImage(await imageDataUrl(data));
-    } catch (e) {
-      message = toCommandError(e).message;
-    }
-  }
-
-  async function attachFile(file: File) {
-    try {
-      const data = new Uint8Array(await file.arrayBuffer());
-      draft.attachments.push(await addAttachmentBytes(draft.id, file.name, data));
-      changed();
-    } catch (e) {
-      message = toCommandError(e).message;
-    }
-  }
-
-  // Pasted/dropped content never goes into the editor unsanitized. The
-  // listeners are attached in capture phase in onMount (Svelte's onpaste
-  // attribute didn't receive WebKitGTK's paste events). Read everything
-  // synchronously: a DataTransfer is only readable during the event.
-  function readTransfer(data: DataTransfer) {
-    return {
-      images: [...data.files].filter((f) => f.type.startsWith("image/")),
-      others: [...data.files].filter((f) => !f.type.startsWith("image/")),
-      html: data.getData("text/html"),
-      text: data.getData("text/plain"),
-    };
-  }
-
-  async function insertTransfer(t: ReturnType<typeof readTransfer>) {
-    if (t.images.length || t.others.length) {
-      for (const f of t.images) await imageFromFile(f);
-      for (const f of t.others) await attachFile(f);
-    } else if (t.html) {
-      // WebKitGTK bakes computed styles into foreign HTML: keep structure only.
-      await insertHtml(await cleanPaste(t.html));
-    } else if (t.text) {
-      exec("insertText", t.text);
-    }
-  }
-
-  function onPaste(e: ClipboardEvent) {
-    e.preventDefault();
-    rememberSelection();
-    if (e.clipboardData) void insertTransfer(readTransfer(e.clipboardData));
-  }
-
-  function onDrop(e: DragEvent) {
-    e.preventDefault();
-    rememberSelection();
-    if (e.dataTransfer) void insertTransfer(readTransfer(e.dataTransfer));
-  }
-
-  // Fallback for engines that skip `paste`/`drop` but fire `beforeinput`.
-  function onBeforeInput(e: InputEvent) {
-    if (e.inputType !== "insertFromPaste" && e.inputType !== "insertFromDrop") return;
-    e.preventDefault();
-    rememberSelection();
-    if (e.dataTransfer) void insertTransfer(readTransfer(e.dataTransfer));
   }
 
   async function attach() {
@@ -360,6 +206,13 @@
     changed();
   }
 
+  function onKeydown(e: KeyboardEvent) {
+    if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !sending) {
+      e.preventDefault();
+      void send();
+    }
+  }
+
   const statusText = $derived(
     {
       idle: "",
@@ -371,11 +224,26 @@
   );
 </script>
 
-<section class="composer" aria-label="New message">
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<section class="composer" aria-label="New message" onkeydown={onKeydown}>
+  <header class="head">
+    <h2>{kind === "forward" ? "Forward" : context ? "Reply" : "New message"}</h2>
+    <span class="status" role="status">{statusText}</span>
+    <button
+      class="ghost"
+      title="Close (saved as a draft)"
+      aria-label="Close"
+      onclick={async () => {
+        await save();
+        onClose(false);
+      }}><Icon name="close" size={18} /></button
+    >
+  </header>
+
   <div class="fields">
     <label>
       <span>From</span>
-      <select bind:value={draft.identityId} onchange={changed}>
+      <select bind:value={draft.identityId} onchange={() => (identityChanged(), changed())}>
         {#each identities as i (i.id)}
           <option value={i.id}>{i.name && i.name !== i.email ? `${i.name} <${i.email}>` : i.email}</option>
         {/each}
@@ -385,7 +253,7 @@
       <span>To</span>
       <input bind:value={toText} oninput={changed} autocomplete="off" spellcheck="false" />
       {#if !showCcBcc}
-        <button class="link" onclick={() => (showCcBcc = true)}>Cc/Bcc</button>
+        <button class="ghost small" onclick={() => (showCcBcc = true)}>Cc / Bcc</button>
       {/if}
     </label>
     {#if showCcBcc}
@@ -398,124 +266,40 @@
     </label>
   </div>
 
-  <div class="toolbar" role="toolbar" aria-label="Formatting">
-    <select
-      aria-label="Paragraph style"
-      onmousedown={rememberSelection}
-      onchange={(e) => {
-        exec("formatBlock", (e.currentTarget as HTMLSelectElement).value);
-        (e.currentTarget as HTMLSelectElement).value = "";
-      }}
-    >
-      <option value="">Style</option>
-      <option value="<p>">Normal</option>
-      <option value="<h1>">Heading 1</option>
-      <option value="<h2>">Heading 2</option>
-      <option value="<h3>">Heading 3</option>
-      <option value="<blockquote>">Quote</option>
-      <option value="<pre>">Code</option>
-    </select>
-    <select
-      aria-label="Font"
-      onmousedown={rememberSelection}
-      onchange={(e) => {
-        const v = (e.currentTarget as HTMLSelectElement).value;
-        exec("fontName", v === "System" ? "system-ui" : v);
-        (e.currentTarget as HTMLSelectElement).value = "";
-      }}
-    >
-      <option value="">Font</option>
-      {#each FONTS as f (f)}<option value={f}>{f}</option>{/each}
-    </select>
-    <select
-      aria-label="Size"
-      onmousedown={rememberSelection}
-      onchange={(e) => {
-        exec("fontSize", (e.currentTarget as HTMLSelectElement).value);
-        (e.currentTarget as HTMLSelectElement).value = "";
-      }}
-    >
-      <option value="">Size</option>
-      {#each SIZES as [v, label] (v)}<option value={v}>{label}</option>{/each}
-    </select>
-    <span class="sep"></span>
-    {#each [["bold", "B", "Bold"], ["italic", "I", "Italic"], ["underline", "U", "Underline"], ["strikeThrough", "S", "Strikethrough"]] as [cmd, label, title] (cmd)}
-      <button class="tool {cmd}" {title} aria-label={title} onmousedown={(e) => e.preventDefault()} onclick={() => exec(cmd)}>{label}</button>
-    {/each}
-    <label class="tool color" title="Text color">
-      <span aria-hidden="true">A</span>
-      <input
-        type="color"
-        aria-label="Text color"
-        onmousedown={rememberSelection}
-        onchange={(e) => exec("foreColor", (e.currentTarget as HTMLInputElement).value)}
-      />
-    </label>
-    <span class="sep"></span>
-    <button class="tool" title="Bulleted list" aria-label="Bulleted list" onmousedown={(e) => e.preventDefault()} onclick={() => exec("insertUnorderedList")}>•≡</button>
-    <button class="tool" title="Numbered list" aria-label="Numbered list" onmousedown={(e) => e.preventDefault()} onclick={() => exec("insertOrderedList")}>1≡</button>
-    <button class="tool" title="Link" aria-label="Link" onmousedown={(e) => { e.preventDefault(); rememberSelection(); }} onclick={() => (linkUrl = "https://")}>🔗</button>
-    <button class="tool" title="Table" aria-label="Table" onmousedown={(e) => { e.preventDefault(); rememberSelection(); }} onclick={() => (tableSize = { rows: 2, cols: 2 })}>▦</button>
-    <button class="tool" title="Insert image" aria-label="Insert image" onmousedown={(e) => e.preventDefault()} onclick={chooseImage}>🖼</button>
-    <button class="tool" title="Clear formatting" aria-label="Clear formatting" onmousedown={(e) => e.preventDefault()} onclick={() => exec("removeFormat")}>Tx</button>
-    <span class="sep"></span>
-    <button class="tool" title="Attach files" aria-label="Attach files" onclick={attach}>📎</button>
-  </div>
-
-  {#if linkUrl !== null}
-    <div class="inline-form">
-      <!-- svelte-ignore a11y_autofocus -->
-      <input bind:value={linkUrl} aria-label="Link address" autofocus onkeydown={(e) => e.key === "Enter" && applyLink()} />
-      <button class="secondary small" onclick={applyLink}>Add link</button>
-      <button class="secondary small" onclick={() => (linkUrl = null)}>Cancel</button>
-    </div>
-  {/if}
-  {#if tableSize}
-    <div class="inline-form">
-      <label>Rows <input type="number" min="1" max="20" bind:value={tableSize.rows} /></label>
-      <label>Columns <input type="number" min="1" max="10" bind:value={tableSize.cols} /></label>
-      <button class="secondary small" onclick={applyTable}>Insert table</button>
-      <button class="secondary small" onclick={() => (tableSize = null)}>Cancel</button>
-    </div>
-  {/if}
-
-  <div
-    class="editor"
-    bind:this={editor}
-    contenteditable="true"
-    role="textbox"
-    aria-multiline="true"
-    aria-label="Message"
-    tabindex="0"
-    oninput={changed}
-    onkeyup={rememberSelection}
-    onmouseup={rememberSelection}
-    onblur={rememberSelection}
-    ondragover={(e) => e.preventDefault()}
-  ></div>
+  <RichEditor
+    bind:this={rich}
+    onChange={changed}
+    onFiles={attachFiles}
+    onAttach={attach}
+    onError={(m) => (message = m)}
+  />
 
   {#if draft.attachments.length}
     <ul class="attachments" aria-label="Attachments">
       {#each draft.attachments as a (a.id)}
         <li>
-          📎 {a.name} <span class="size">{fileSize(a.size)}</span>
-          <button class="link" aria-label="Remove {a.name}" onclick={() => detach(a.id)}>✕</button>
+          <Icon name="paperclip" size={14} />
+          {a.name} <span class="size">{fileSize(a.size)}</span>
+          <button class="ghost x" aria-label="Remove {a.name}" onclick={() => detach(a.id)}><Icon name="close" size={13} /></button>
         </li>
       {/each}
     </ul>
   {/if}
 
   <footer>
-    <button onclick={send} disabled={sending}>{sending ? "Sending…" : "Send"}</button>
+    <button onclick={send} disabled={sending} title="Send (Ctrl+Enter)">
+      <Icon name="sent" size={16} />{sending ? "Sending…" : "Send"}
+    </button>
+    {#if message}<span class="error" role="alert">{message}</span>{/if}
+    <span class="spacer"></span>
     {#if confirmDiscard}
       <button class="danger" onclick={discard}>Discard draft?</button>
       <button class="secondary" onclick={() => (confirmDiscard = false)}>Keep</button>
     {:else}
-      <button class="secondary" onclick={() => (confirmDiscard = true)}>Discard</button>
+      <button class="ghost" title="Discard draft" aria-label="Discard draft" onclick={() => (confirmDiscard = true)}
+        ><Icon name="trash" size={18} /></button
+      >
     {/if}
-    <button class="secondary" onclick={async () => { await save(); onClose(false); }}>Close</button>
-    <span class="status" role="status">{statusText}</span>
-    {#if message}<span class="error" role="alert">{message}</span>{/if}
   </footer>
 </section>
 
@@ -525,144 +309,74 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
+    background: var(--surface);
+    animation: fade-in 0.2s var(--ease);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.7rem 0.8rem 0.4rem 1.25rem;
+  }
+  .head h2 {
+    margin: 0;
+    font-size: 1.05rem;
+    flex: 1;
   }
   .fields {
-    padding: 0.6rem 1.1rem 0.2rem;
+    padding: 0 1.25rem 0.3rem;
     border-bottom: 1px solid var(--border);
   }
   .fields label {
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    padding: 0.25rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .fields label:last-child {
+    border-bottom: 0;
   }
   .fields label > span {
-    width: 4.5rem;
+    width: 4rem;
     color: var(--muted);
     font-size: 0.9em;
   }
   .fields input,
   .fields select {
     flex: 1;
-    font: inherit;
-    padding: 0.35rem 0.5rem;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg);
-    color: var(--fg);
+    border: 0;
+    border-radius: 0;
+    background-color: transparent;
+    padding: 0.55rem 0.2rem;
   }
-  .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.25rem;
-    padding: 0.4rem 1.1rem;
-    border-bottom: 1px solid var(--border);
+  .fields input:focus,
+  .fields select:focus {
+    box-shadow: none;
   }
-  .toolbar select {
-    font: inherit;
-    font-size: 0.85em;
-    padding: 0.2rem 0.3rem;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: transparent;
-    color: var(--fg);
-  }
-  .tool {
-    min-width: 2rem;
-    padding: 0.2rem 0.45rem;
-    border: 1px solid transparent;
-    background: transparent;
-    color: var(--fg);
-    font-weight: normal;
-  }
-  .tool:hover {
-    border-color: var(--border);
-  }
-  .bold {
-    font-weight: 700;
-  }
-  .italic {
-    font-style: italic;
-  }
-  .underline {
-    text-decoration: underline;
-  }
-  .strikeThrough {
-    text-decoration: line-through;
-  }
-  .color {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    border-radius: 6px;
-  }
-  .color input {
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-    cursor: pointer;
-  }
-  .sep {
-    width: 1px;
-    height: 1.3rem;
-    background: var(--border);
-    margin: 0 0.25rem;
-  }
-  .inline-form {
-    display: flex;
-    gap: 0.5rem;
-    align-items: center;
-    padding: 0.4rem 1.1rem;
-    border-bottom: 1px solid var(--border);
-  }
-  .inline-form input {
-    font: inherit;
-    padding: 0.25rem 0.4rem;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg);
-    color: var(--fg);
-  }
-  .inline-form input[type="number"] {
-    width: 4rem;
-  }
-  .editor {
-    flex: 1;
-    overflow-y: auto;
-    padding: 1rem 1.1rem;
-    background: #fff;
-    color: #1b1f23;
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    font-size: 14px;
-    line-height: 1.45;
-    outline: none;
-    overflow-wrap: anywhere;
-  }
-  .editor :global(blockquote) {
-    margin: 0.5rem 0 0.5rem 0.2rem;
-    padding-left: 0.8rem;
-    border-left: 3px solid #c8d1dc;
-    color: #444;
-  }
-  .editor :global(img) {
-    max-width: 100%;
-    height: auto;
-  }
-  .editor :global(table) {
-    border-collapse: collapse;
+  .fields label:focus-within {
+    border-bottom-color: var(--accent);
   }
   .attachments {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.6rem;
+    gap: 0.5rem;
     margin: 0;
-    padding: 0.5rem 1.1rem;
+    padding: 0.6rem 1.25rem;
     list-style: none;
     border-top: 1px solid var(--border);
     font-size: 0.9em;
+  }
+  .attachments li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.25rem 0.3rem 0.25rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-2);
+  }
+  .x {
+    padding: 0.15rem;
   }
   .size,
   .status {
@@ -671,26 +385,20 @@
   }
   footer {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 0.5rem;
-    padding: 0.6rem 1.1rem;
+    gap: 0.6rem;
+    padding: 0.7rem 1.25rem;
     border-top: 1px solid var(--border);
   }
-  button.link {
-    border: 0;
-    background: none;
-    color: var(--accent);
-    padding: 0 0.3rem;
-    font-weight: normal;
+  footer > button:first-child {
+    padding: 0.55rem 1.3rem;
+    border-radius: 999px;
   }
-  .danger {
-    background: var(--danger);
-    border-color: var(--danger);
-    color: var(--surface);
+  .spacer {
+    flex: 1;
   }
   button.small {
-    padding: 0.2rem 0.55rem;
+    padding: 0.2rem 0.5rem;
     font-size: 0.85em;
   }
 </style>

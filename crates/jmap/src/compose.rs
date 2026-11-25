@@ -79,6 +79,24 @@ impl JmapClient {
             .collect())
     }
 
+    /// Save an identity's signature on the server.
+    pub async fn set_signature(&self, identity: &Identity) -> Result<(), JmapError> {
+        let mut req = self.inner.build();
+        let set = req.set_identity();
+        set.account_id(&self.mail_account_id);
+        set.update(&identity.id)
+            .text_signature(identity.text_signature.clone())
+            .html_signature(identity.html_signature.clone());
+        let _permit = self.permit().await;
+        let mut res = req
+            .send_single::<jmap_client::core::response::IdentitySetResponse>()
+            .await
+            .map_err(JmapError::from_client)?;
+        res.updated(&identity.id)
+            .map(|_| ())
+            .map_err(|e| rejected(e, "the signature couldn't be saved"))
+    }
+
     /// Upload bytes as a blob of the mail account.
     pub async fn upload(&self, data: Vec<u8>, mime_type: &str) -> Result<String, JmapError> {
         let _permit = self.permit().await;

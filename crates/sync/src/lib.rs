@@ -111,6 +111,7 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         let rolled_back = !rejected.is_empty();
         self.ensure_identities().await?;
         rejected.extend(self.sync_drafts().await?);
+        rejected.extend(self.sync_signatures().await?);
         // A rollback leaves the optimistic counters off: refetch them all.
         let mailboxes = if rolled_back {
             self.full_mailboxes().await?

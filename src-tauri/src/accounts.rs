@@ -403,6 +403,20 @@ impl AccountService {
         Ok(account)
     }
 
+    /// Drop the local copy of the mail and sync it again from the server.
+    /// Drafts, queued actions and settings are kept.
+    pub async fn reset_cache(&self) -> Result<(), CommandError> {
+        let key = self.require_account().await?.key.as_str().to_owned();
+        self.stop_session().await;
+        with_db(&self.db, move |s| s.clear_cache(&key)).await?;
+        self.emit(AppEvent::Synced {
+            mailboxes: true,
+            emails: true,
+            threads: true,
+        });
+        self.start().await.map(|_| ())
+    }
+
     /// Stop waiting for a browser sign-in.
     pub fn cancel_login(&self) {
         if let Some(tx) = self.pending_login.lock().unwrap().take() {

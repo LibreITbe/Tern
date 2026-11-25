@@ -821,3 +821,90 @@ fn migration_backfills_the_index_for_existing_mail() {
     assert_eq!(found(&s, "invoice"), ["old"]);
     assert_eq!(found(&s, "from:erin"), ["old"]);
 }
+
+// --- settings, signatures, cache --------------------------------------------------
+
+#[test]
+fn settings_roundtrip_with_defaults() {
+    let s = store();
+    assert_eq!(s.settings().unwrap(), tern_core::Settings::default());
+    let custom = tern_core::Settings {
+        theme: tern_core::Theme::Dark,
+        preview_lines: 2,
+        ..Default::default()
+    };
+    s.save_settings(&custom).unwrap();
+    assert_eq!(s.settings().unwrap(), custom);
+}
+
+fn identity(id: &str, sig: &str) -> Identity {
+    Identity {
+        id: id.into(),
+        name: "Alice".into(),
+        email: "alice@example.com".into(),
+        text_signature: sig.into(),
+        html_signature: format!("<p>{sig}</p>"),
+    }
+}
+
+#[test]
+fn local_signature_edits_survive_server_refreshes_until_pushed() {
+    let mut s = store();
+    s.replace_identities(A, &[identity("i1", "old")]).unwrap();
+    assert!(
+        s.set_identity_signature(A, "i1", "<p>new</p>", "new")
+            .unwrap()
+    );
+    assert!(!s.set_identity_signature(A, "nope", "", "").unwrap());
+
+    // A refresh from the server (still with the old signature) keeps our edit.
+    s.replace_identities(A, &[identity("i1", "old")]).unwrap();
+    let i = &s.identities(A).unwrap()[0];
+    assert_eq!(i.text_signature, "new");
+    let pushed = s.dirty_identities(A).unwrap().remove(0);
+
+    // Edited again while the push was in flight: stays dirty.
+    s.set_identity_signature(A, "i1", "<p>newer</p>", "newer")
+        .unwrap();
+    s.mark_identity_synced(A, &pushed).unwrap();
+    assert_eq!(s.dirty_identities(A).unwrap().len(), 1);
+
+    let latest = s.dirty_identities(A).unwrap().remove(0);
+    s.mark_identity_synced(A, &latest).unwrap();
+    assert!(s.dirty_identities(A).unwrap().is_empty());
+    // Now the server's version wins again.
+    s.replace_identities(A, &[identity("i1", "server")])
+        .unwrap();
+    assert_eq!(s.identities(A).unwrap()[0].text_signature, "server");
+}
+
+#[test]
+fn allowed_senders_can_be_listed_and_removed() {
+    let s = store();
+    s.allow_remote(A, RemoteAllow::Sender, "News@Example.com")
+        .unwrap();
+    s.allow_remote(A, RemoteAllow::Sender, "a@b.org").unwrap();
+    s.allow_remote(A, RemoteAllow::Message, "e1").unwrap();
+    assert_eq!(
+        s.allowed_senders(A).unwrap(),
+        ["a@b.org", "news@example.com"]
+    );
+    s.disallow_remote(A, RemoteAllow::Sender, "NEWS@example.com")
+        .unwrap();
+    assert_eq!(s.allowed_senders(A).unwrap(), ["a@b.org"]);
+}
+
+#[test]
+fn clearing_the_cache_keeps_account_drafts_and_queue() {
+    let mut s = queue_store();
+    s.save_draft(A, &draft("d1", 1)).unwrap();
+    s.enqueue(A, &seen(&["e1"], true)).unwrap();
+    s.put_body(A, &full("e1")).unwrap();
+    s.clear_cache(A).unwrap();
+    assert!(s.mailboxes(A).unwrap().is_empty());
+    assert!(s.thread_page(A, "inbox", 0, 10).unwrap().is_empty());
+    assert_eq!(s.body(A, "e1").unwrap(), None);
+    assert_eq!(s.state(A, StateKind::Mailbox).unwrap(), None);
+    assert!(s.draft(A, "d1").unwrap().is_some());
+    assert_eq!(s.pending_count(A).unwrap(), 1);
+}

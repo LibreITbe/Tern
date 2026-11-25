@@ -1,0 +1,494 @@
+<script lang="ts">
+  // Rich-text editing shared by the composer and the signature editor.
+  // contenteditable + execCommand for formatting; inserted HTML always goes
+  // through Rust sanitizers and the Range API (see CLAUDE.md, milestone 6).
+  import { onMount } from "svelte";
+  import { cleanHtml, cleanPaste, imageDataUrl, pickInlineImage, toCommandError } from "./api";
+  import Icon from "./Icon.svelte";
+
+  let {
+    initialHtml = "",
+    compact = false,
+    minHeight = "12rem",
+    onChange,
+    onFiles,
+    onAttach,
+    onError,
+  }: {
+    initialHtml?: string;
+    /** Fewer tools (signature editor). */
+    compact?: boolean;
+    minHeight?: string;
+    onChange: () => void;
+    /** Non-image files pasted or dropped (the composer attaches them). */
+    onFiles?: (files: File[]) => void;
+    /** Shows the attach button. */
+    onAttach?: () => void;
+    onError?: (message: string) => void;
+  } = $props();
+
+  let editor = $state<HTMLDivElement | null>(null);
+  let linkUrl = $state<string | null>(null);
+  let tableSize = $state<{ rows: number; cols: number } | null>(null);
+  let savedRange: Range | null = null;
+
+  const FONTS = ["System", "Arial", "Georgia", "Times New Roman", "Courier New", "Verdana"];
+  const SIZES: [string, string][] = [
+    ["2", "Small"],
+    ["3", "Normal"],
+    ["4", "Large"],
+    ["6", "Huge"],
+  ];
+
+  const fail = (e: unknown) => onError?.(typeof e === "string" ? e : toCommandError(e).message);
+
+  // --- API for the parent ---------------------------------------------------------
+
+  export function getHtml(): string {
+    return editor?.innerHTML ?? "";
+  }
+
+  /** Replace the editor's content (sanitized) and put the caret at the start. */
+  export async function setHtml(html: string) {
+    if (!editor) return;
+    editor.innerHTML = await cleanHtml(html);
+    focusStart();
+  }
+
+  export function focusStart() {
+    if (!editor) return;
+    editor.focus();
+    const range = document.createRange();
+    range.setStart(editor, 0);
+    range.collapse(true);
+    getSelection()?.removeAllRanges();
+    getSelection()?.addRange(range);
+    rememberSelection();
+  }
+
+  /** Put the caret at the start of the paragraph after the last top-level quote
+   * (replying below the quote). */
+  export function focusAfterQuote() {
+    const quote = editor ? [...editor.children].filter((c) => c.tagName === "BLOCKQUOTE").pop() : null;
+    const target = quote?.nextElementSibling;
+    if (!editor || !target) return focusStart();
+    editor.focus();
+    const range = document.createRange();
+    range.setStart(target, 0);
+    range.collapse(true);
+    getSelection()?.removeAllRanges();
+    getSelection()?.addRange(range);
+    rememberSelection();
+  }
+
+  /** Swap the `.tern-signature` block (or remove it when `html` is empty).
+   * Without one yet, it goes after the paragraph the user writes in. */
+  export async function replaceSignature(html: string, below = false) {
+    if (!editor) return;
+    const block = editor.querySelector("div.tern-signature");
+    const clean = html ? await cleanHtml(`<div class="tern-signature">${html}</div>`) : "";
+    const template = document.createElement("template");
+    template.innerHTML = clean;
+    if (block) block.replaceWith(template.content);
+    else if (clean) {
+      const quote = below ? [...editor.children].filter((c) => c.tagName === "BLOCKQUOTE").pop() : null;
+      const anchor = quote ? quote.nextElementSibling : editor.firstElementChild;
+      if (anchor) anchor.after(template.content);
+      else editor.append(template.content);
+    }
+    onChange();
+  }
+
+  // --- editing -------------------------------------------------------------------
+
+  function rememberSelection() {
+    const sel = getSelection();
+    if (sel && sel.rangeCount > 0 && editor?.contains(sel.anchorNode)) {
+      savedRange = sel.getRangeAt(0).cloneRange();
+    }
+  }
+
+  function restoreSelection() {
+    editor?.focus();
+    if (savedRange) {
+      const sel = getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(savedRange);
+    }
+  }
+
+  function exec(command: string, value?: string) {
+    restoreSelection();
+    document.execCommand(command, false, value);
+    rememberSelection();
+    onChange();
+  }
+
+  /**
+   * Insert sanitized HTML at the caret via the DOM. (execCommand("insertHTML")
+   * copies the app's computed styles onto the content in WebKit.)
+   */
+  async function insertHtml(html: string) {
+    const clean = await cleanHtml(html);
+    restoreSelection();
+    const sel = getSelection();
+    if (!editor || !sel) return;
+    let range = sel.rangeCount ? sel.getRangeAt(0) : null;
+    if (!range || !editor.contains(range.commonAncestorContainer)) {
+      range = document.createRange();
+      range.selectNodeContents(editor);
+      range.collapse(false);
+    }
+    range.deleteContents();
+    const template = document.createElement("template");
+    template.innerHTML = clean;
+    const last = template.content.lastChild;
+    range.insertNode(template.content);
+    if (last) {
+      range.setStartAfter(last);
+      range.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
+    rememberSelection();
+    onChange();
+  }
+
+  async function chooseImage() {
+    rememberSelection();
+    try {
+      const url = await pickInlineImage();
+      if (url) exec("insertImage", url);
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  function applyLink() {
+    if (linkUrl && /^(https?:|mailto:)/i.test(linkUrl.trim())) exec("createLink", linkUrl.trim());
+    else if (linkUrl) fail("Links must start with https://, http:// or mailto:");
+    linkUrl = null;
+  }
+
+  function applyTable() {
+    if (!tableSize) return;
+    const rows = Math.min(Math.max(tableSize.rows, 1), 20);
+    const cols = Math.min(Math.max(tableSize.cols, 1), 10);
+    const cell = '<td style="border: 1px solid #999; padding: 4px">&nbsp;</td>';
+    const row = `<tr>${cell.repeat(cols)}</tr>`;
+    void insertHtml(
+      `<table style="border-collapse: collapse; width: 100%"><tbody>${row.repeat(rows)}</tbody></table><p><br></p>`,
+    );
+    tableSize = null;
+  }
+
+  async function imageFromFile(file: File) {
+    try {
+      exec("insertImage", await imageDataUrl(new Uint8Array(await file.arrayBuffer())));
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  // Pasted/dropped content never goes into the editor unsanitized. Listeners
+  // are attached in capture phase in onMount (Svelte's onpaste attribute didn't
+  // receive WebKitGTK's paste events). A DataTransfer is only readable during
+  // the event, so read it synchronously.
+  function readTransfer(data: DataTransfer) {
+    return {
+      images: [...data.files].filter((f) => f.type.startsWith("image/")),
+      others: [...data.files].filter((f) => !f.type.startsWith("image/")),
+      html: data.getData("text/html"),
+      text: data.getData("text/plain"),
+    };
+  }
+
+  async function insertTransfer(t: ReturnType<typeof readTransfer>) {
+    if (t.images.length || t.others.length) {
+      for (const f of t.images) await imageFromFile(f);
+      if (t.others.length) {
+        if (onFiles) onFiles(t.others);
+        else fail("Files can't be added here.");
+      }
+    } else if (t.html) {
+      // WebKitGTK bakes computed styles into foreign HTML: keep structure only.
+      await insertHtml(await cleanPaste(t.html));
+    } else if (t.text) {
+      exec("insertText", t.text);
+    }
+  }
+
+  function onPaste(e: ClipboardEvent) {
+    e.preventDefault();
+    rememberSelection();
+    if (e.clipboardData) void insertTransfer(readTransfer(e.clipboardData));
+  }
+
+  function onDrop(e: DragEvent) {
+    e.preventDefault();
+    rememberSelection();
+    if (e.dataTransfer) void insertTransfer(readTransfer(e.dataTransfer));
+  }
+
+  function onBeforeInput(e: InputEvent) {
+    if (e.inputType !== "insertFromPaste" && e.inputType !== "insertFromDrop") return;
+    e.preventDefault();
+    rememberSelection();
+    if (e.dataTransfer) void insertTransfer(readTransfer(e.dataTransfer));
+  }
+
+  onMount(async () => {
+    editor?.addEventListener("paste", onPaste, { capture: true });
+    editor?.addEventListener("drop", onDrop, { capture: true });
+    editor?.addEventListener("beforeinput", onBeforeInput, { capture: true });
+    document.execCommand("styleWithCSS", false, "false");
+    if (editor && initialHtml) editor.innerHTML = await cleanHtml(initialHtml);
+  });
+
+  const select = (e: Event) => e.currentTarget as HTMLSelectElement;
+</script>
+
+<div class="rich">
+  <div class="toolbar" role="toolbar" aria-label="Formatting">
+    {#if !compact}
+      <select
+        aria-label="Paragraph style"
+        onmousedown={rememberSelection}
+        onchange={(e) => {
+          exec("formatBlock", select(e).value);
+          select(e).value = "";
+        }}
+      >
+        <option value="">Style</option>
+        <option value="<p>">Normal</option>
+        <option value="<h1>">Heading 1</option>
+        <option value="<h2>">Heading 2</option>
+        <option value="<h3>">Heading 3</option>
+        <option value="<blockquote>">Quote</option>
+        <option value="<pre>">Code</option>
+      </select>
+      <select
+        aria-label="Font"
+        onmousedown={rememberSelection}
+        onchange={(e) => {
+          exec("fontName", select(e).value === "System" ? "system-ui" : select(e).value);
+          select(e).value = "";
+        }}
+      >
+        <option value="">Font</option>
+        {#each FONTS as f (f)}<option value={f}>{f}</option>{/each}
+      </select>
+      <select
+        aria-label="Size"
+        onmousedown={rememberSelection}
+        onchange={(e) => {
+          exec("fontSize", select(e).value);
+          select(e).value = "";
+        }}
+      >
+        <option value="">Size</option>
+        {#each SIZES as [v, label] (v)}<option value={v}>{label}</option>{/each}
+      </select>
+      <span class="sep"></span>
+    {/if}
+    {#each [["bold", "B", "Bold"], ["italic", "I", "Italic"], ["underline", "U", "Underline"], ["strikeThrough", "S", "Strikethrough"]] as [cmd, label, title] (cmd)}
+      <button type="button" class="ghost tool {cmd}" {title} aria-label={title} onmousedown={(e) => e.preventDefault()} onclick={() => exec(cmd)}
+        >{label}</button
+      >
+    {/each}
+    <label class="tool color" title="Text color">
+      <span aria-hidden="true">A</span>
+      <input
+        type="color"
+        aria-label="Text color"
+        onmousedown={rememberSelection}
+        onchange={(e) => exec("foreColor", (e.currentTarget as HTMLInputElement).value)}
+      />
+    </label>
+    <span class="sep"></span>
+    <button type="button" class="ghost tool" title="Bulleted list" aria-label="Bulleted list" onmousedown={(e) => e.preventDefault()} onclick={() => exec("insertUnorderedList")}>•≡</button>
+    <button type="button" class="ghost tool" title="Numbered list" aria-label="Numbered list" onmousedown={(e) => e.preventDefault()} onclick={() => exec("insertOrderedList")}>1≡</button>
+    <button
+      type="button"
+      class="ghost tool"
+      title="Link"
+      aria-label="Link"
+      onmousedown={(e) => {
+        e.preventDefault();
+        rememberSelection();
+      }}
+      onclick={() => (linkUrl = "https://")}>🔗</button
+    >
+    {#if !compact}
+      <button
+        type="button"
+        class="ghost tool"
+        title="Table"
+        aria-label="Table"
+        onmousedown={(e) => {
+          e.preventDefault();
+          rememberSelection();
+        }}
+        onclick={() => (tableSize = { rows: 2, cols: 2 })}>▦</button
+      >
+    {/if}
+    <button type="button" class="ghost tool" title="Insert image" aria-label="Insert image" onmousedown={(e) => e.preventDefault()} onclick={chooseImage}>🖼</button>
+    <button type="button" class="ghost tool" title="Clear formatting" aria-label="Clear formatting" onmousedown={(e) => e.preventDefault()} onclick={() => exec("removeFormat")}>Tx</button>
+    {#if onAttach}
+      <span class="sep"></span>
+      <button type="button" class="ghost tool" title="Attach files" aria-label="Attach files" onclick={onAttach}>
+        <Icon name="paperclip" size={16} />
+      </button>
+    {/if}
+  </div>
+
+  {#if linkUrl !== null}
+    <div class="inline-form">
+      <!-- svelte-ignore a11y_autofocus -->
+      <input bind:value={linkUrl} aria-label="Link address" autofocus onkeydown={(e) => e.key === "Enter" && (e.preventDefault(), applyLink())} />
+      <button type="button" class="secondary small" onclick={applyLink}>Add link</button>
+      <button type="button" class="ghost small" onclick={() => (linkUrl = null)}>Cancel</button>
+    </div>
+  {/if}
+  {#if tableSize}
+    <div class="inline-form">
+      <label>Rows <input type="number" min="1" max="20" bind:value={tableSize.rows} /></label>
+      <label>Columns <input type="number" min="1" max="10" bind:value={tableSize.cols} /></label>
+      <button type="button" class="secondary small" onclick={applyTable}>Insert table</button>
+      <button type="button" class="ghost small" onclick={() => (tableSize = null)}>Cancel</button>
+    </div>
+  {/if}
+
+  <div
+    class="editor"
+    style:min-height={minHeight}
+    bind:this={editor}
+    contenteditable="true"
+    role="textbox"
+    aria-multiline="true"
+    aria-label="Message"
+    tabindex="0"
+    oninput={onChange}
+    onkeyup={rememberSelection}
+    onmouseup={rememberSelection}
+    onblur={rememberSelection}
+    ondragover={(e) => e.preventDefault()}
+  ></div>
+</div>
+
+<style>
+  .rich {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.15rem;
+    padding: 0.35rem 0.6rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .toolbar select {
+    font-size: 0.85em;
+    padding: 0.25rem 1.6rem 0.25rem 0.5rem;
+    background-color: transparent;
+    background-position: right 0.4rem center;
+    border-color: transparent;
+  }
+  .toolbar select:hover {
+    background-color: var(--hover);
+  }
+  .tool {
+    min-width: 2rem;
+    padding: 0.3rem 0.45rem;
+  }
+  .bold {
+    font-weight: 700;
+  }
+  .italic {
+    font-style: italic;
+  }
+  .underline {
+    text-decoration: underline;
+  }
+  .strikeThrough {
+    text-decoration: line-through;
+  }
+  .color {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2rem;
+    height: 1.9rem;
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .color:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .color input {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .sep {
+    width: 1px;
+    height: 1.3rem;
+    background: var(--border);
+    margin: 0 0.3rem;
+  }
+  .inline-form {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    padding: 0.45rem 0.8rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .inline-form input {
+    padding: 0.3rem 0.5rem;
+  }
+  .inline-form input[type="number"] {
+    width: 4rem;
+  }
+  button.small {
+    padding: 0.25rem 0.6rem;
+    font-size: 0.85em;
+  }
+  .editor {
+    flex: 1;
+    overflow-y: auto;
+    padding: 1.1rem 1.25rem;
+    background: #fff;
+    color: #1b1f23;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    outline: none;
+    overflow-wrap: anywhere;
+  }
+  .editor :global(blockquote) {
+    margin: 0.5rem 0 0.5rem 0.2rem;
+    padding-left: 0.8rem;
+    border-left: 3px solid #c8d1dc;
+    color: #444;
+  }
+  .editor :global(img) {
+    max-width: 100%;
+    height: auto;
+  }
+  .editor :global(table) {
+    border-collapse: collapse;
+  }
+  .editor :global(.tern-signature) {
+    color: #555;
+  }
+</style>

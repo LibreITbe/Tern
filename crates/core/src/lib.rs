@@ -8,6 +8,7 @@ mod ops;
 mod search;
 mod secret;
 mod server_url;
+mod settings;
 
 pub use account::{Account, AccountKey, AuthMethod};
 pub use compose::{
@@ -22,6 +23,7 @@ pub use ops::{EmailOp, MailboxTarget, QueuedOp};
 pub use search::{SearchQuery, parse_date, parse_search};
 pub use secret::Secret;
 pub use server_url::{ServerUrl, ServerUrlError};
+pub use settings::{ACCENTS, Density, MarkRead, ReplyPosition, Settings, Theme};
 
 /// Name of the application, used for keyring service names, data directories, etc.
 pub const APP_NAME: &str = "Tern";
