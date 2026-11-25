@@ -727,6 +727,7 @@ mod tests {
                 ),
             ],
             truncated: false,
+            sender_check: None,
         }
     }
 

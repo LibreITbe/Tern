@@ -86,6 +86,8 @@ pub struct EmailView {
     /// The server cut the body short (very large message).
     pub truncated: bool,
     pub attachments: Vec<Attachment>,
+    /// SPF / DKIM / DMARC as the server recorded them (none for local or old cached mail).
+    pub sender_check: Option<crate::SenderCheck>,
 }
 
 // --- Raw (unsanitized) email for the reader pipeline and the body cache ---
@@ -144,6 +146,9 @@ pub struct FullEmail {
     /// All non-body parts, including inline ones (the app hides those it embedded).
     pub attachments: Vec<(Attachment, Option<String>)>,
     pub truncated: bool,
+    /// From the topmost `Authentication-Results` header (see [`crate::sender_check`]).
+    #[serde(default)]
+    pub sender_check: Option<crate::SenderCheck>,
 }
 
 /// A JMAP thread: the ids of its emails, oldest first.

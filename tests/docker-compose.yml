@@ -7,6 +7,8 @@ services:
     ports:
       # JMAP over plain HTTP, loopback only.
       - "127.0.0.1:18080:8080"
+      # SMTP (inbound delivery, as from another server), loopback only.
+      - "127.0.0.1:12525:25"
     environment:
       # Fixed admin used by seed.sh (test-only credential).
       STALWART_RECOVERY_ADMIN: "admin:tern-admin-pw"

@@ -15,6 +15,7 @@
     addToContacts,
     answerInvitation,
     readInvitation,
+    type CheckResult,
     type Invitation,
     type ParticipationStatus,
     FILES_CAPABILITY,
@@ -159,6 +160,27 @@
     return i.allDay ? `${day.format(s)} · all day` : `${day.format(s)} · ${time.format(s)} – ${time.format(e)}`;
   };
 
+  let showCheck = $state(false);
+  $effect(() => {
+    void open?.id;
+    showCheck = false;
+  });
+  const CHECK_LABEL = {
+    verified: "Sender verified (DMARC / DKIM)",
+    failed: "Sender could not be verified: possibly forged",
+    unverified: "Sender not verified",
+  } as const;
+  const RESULT_LABEL: Record<string, string> = {
+    pass: "pass",
+    fail: "failed",
+    softfail: "soft fail",
+    none: "none",
+    neutral: "neutral",
+    temperror: "temporary error",
+    permerror: "error",
+    policy: "policy",
+  };
+
   async function addSender() {
     if (!sender || !contactAccount) return;
     notice = null;
@@ -279,6 +301,19 @@
             <div class="from">
               <strong>{open.from[0] ? displayName(open.from[0]) : "(no sender)"}</strong>
               {#if open.from[0]?.name}<span class="addr">{open.from[0].email}</span>{/if}
+              {#if open.senderCheck}
+                {@const c = open.senderCheck}
+                <button
+                  class="ghost check {c.verdict}"
+                  aria-expanded={showCheck}
+                  aria-label={CHECK_LABEL[c.verdict]}
+                  title={CHECK_LABEL[c.verdict]}
+                  onclick={() => (showCheck = !showCheck)}
+                >
+                  <Icon name={c.verdict === "verified" ? "shieldCheck" : c.verdict === "failed" ? "shieldAlert" : "shield"} size={15} />
+                  {#if c.verdict === "verified"}<span>Verified</span>{/if}
+                </button>
+              {/if}
               {#if senderContact === null && contactAccount}
                 <button class="ghost add-contact" title="Add to contacts" aria-label="Add {open.from[0]?.name ?? open.from[0]?.email} to contacts" onclick={addSender}>
                   <Icon name="userPlus" size={15} />
@@ -294,6 +329,37 @@
           <time title={longDate(open.sentAt ?? open.receivedAt)}>{longDate(open.sentAt ?? open.receivedAt)}</time>
         </header>
 
+        {#if open.senderCheck?.verdict === "failed" && !showCheck}
+          <div class="banner danger" role="alert">
+            <Icon name="shieldAlert" size={18} />
+            <span>
+              Be careful: this message says it's from <strong>{open.senderCheck.fromDomain ?? "this sender"}</strong>, but that
+              domain didn't confirm it. It may be forged; don't trust its links or requests.
+            </span>
+            <button class="ghost small" onclick={() => (showCheck = true)}>Details</button>
+          </div>
+        {/if}
+        {#if showCheck && open.senderCheck}
+          {@const c = open.senderCheck}
+          <div class="checks" role="region" aria-label="Sender checks">
+            <p>
+              {#if c.verdict === "verified"}<strong>{c.fromDomain}</strong> confirmed that it sent this message.
+              {:else if c.verdict === "failed"}<strong>{c.fromDomain}</strong> did not confirm this message: it may be forged.
+              {:else}Nothing confirms that <strong>{c.fromDomain ?? "the sender"}</strong> sent this message. Many legitimate senders look like this, but be careful with requests for money or passwords.{/if}
+            </p>
+            <dl>
+              {#each [["DMARC", c.dmarc, "the domain's policy for its From address"], ["DKIM", c.dkim, "a cryptographic signature"], ["SPF", c.spf, "the sending server is allowed"]] as [name, r, what] (name)}
+                {@const res = r as CheckResult | null}
+                <dt>{name}</dt>
+                <dd class={res?.result === "pass" ? "ok" : res && ["fail", "softfail", "permerror"].includes(res.result) ? "bad" : ""}>
+                  {res ? RESULT_LABEL[res.result] ?? res.result : "not checked"}{res?.domain ? ` · ${res.domain}` : ""}
+                  <small>{what}</small>
+                </dd>
+              {/each}
+            </dl>
+            <small class="muted-small">As checked by your mail server on arrival.</small>
+          </div>
+        {/if}
         {#if open.remoteBlocked > 0 && !open.remoteAllowed}
           {@const sender = open.from[0]?.email ?? null}
           <div class="banner" role="status">
@@ -553,6 +619,63 @@
   header time {
     max-width: 40%;
     text-align: right;
+  }
+  .check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.1rem 0.35rem;
+    font-size: 0.78em;
+    font-weight: 600;
+    color: var(--faint);
+  }
+  .check.verified {
+    color: var(--ok);
+  }
+  .check.failed {
+    color: var(--danger);
+  }
+  .banner.danger {
+    border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));
+    background: color-mix(in srgb, var(--danger) 10%, var(--surface));
+    color: var(--fg);
+  }
+  .banner.danger :global(svg) {
+    flex-shrink: 0;
+    color: var(--danger);
+  }
+  .checks {
+    margin: 0 1.1rem 0.8rem;
+    padding: 0.7rem 0.9rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    font-size: 0.9em;
+  }
+  .checks p {
+    margin: 0 0 0.5rem;
+  }
+  .checks dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0.25rem 0.9rem;
+    margin: 0 0 0.4rem;
+  }
+  .checks dt {
+    font-weight: 600;
+  }
+  .checks dd {
+    margin: 0;
+  }
+  .checks dd small {
+    margin-left: 0.4rem;
+    color: var(--muted);
+  }
+  .checks dd.ok {
+    color: var(--ok);
+  }
+  .checks dd.bad {
+    color: var(--danger);
   }
   .invite {
     display: flex;

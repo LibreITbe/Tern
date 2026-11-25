@@ -55,6 +55,7 @@ impl JmapClient {
             email::Property::HtmlBody,
             email::Property::Attachments,
             email::Property::BodyValues,
+            email::Property::Header(auth_results_header()),
         ]);
         get.arguments()
             .fetch_html_body_values(true)
@@ -150,6 +151,10 @@ fn mime(part: &EmailBodyPart) -> String {
         .to_ascii_lowercase()
 }
 
+fn auth_results_header() -> email::Header {
+    email::Header::as_text("Authentication-Results", true)
+}
+
 fn convert_full(e: &Email) -> FullEmail {
     let html = e.html_body().unwrap_or_default();
     let text = e.text_body().unwrap_or_default();
@@ -235,5 +240,12 @@ fn convert_full(e: &Email) -> FullEmail {
         inline_parts,
         attachments,
         truncated,
+        sender_check: tern_core::sender_check(
+            &match e.header(&auth_results_header()) {
+                Some(email::HeaderValue::AsTextAll(all)) => all.clone(),
+                _ => Vec::new(),
+            },
+            e.from().and_then(|f| f.first()).map(|a| a.email()),
+        ),
     }
 }

@@ -288,6 +288,7 @@ fn full(id: &str) -> FullEmail {
         inline_parts: vec![],
         attachments: vec![],
         truncated: false,
+        sender_check: None,
     }
 }
 

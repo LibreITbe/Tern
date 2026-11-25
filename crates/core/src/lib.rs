@@ -10,6 +10,7 @@ mod mail;
 mod ops;
 mod search;
 mod secret;
+mod sender_check;
 mod server_url;
 mod settings;
 
@@ -34,6 +35,7 @@ pub use mail::{
 pub use ops::{EmailOp, MailboxTarget, QueuedOp};
 pub use search::{SearchQuery, parse_date, parse_search};
 pub use secret::Secret;
+pub use sender_check::{CheckResult, SenderCheck, SenderVerdict, sender_check};
 pub use server_url::{ServerUrl, ServerUrlError};
 pub use settings::{ACCENTS, Density, MarkRead, ReplyPosition, Settings, Theme};
 

@@ -310,6 +310,7 @@ pub async fn render_email(
         remote_blocked: rendered.remote_blocked,
         remote_allowed: allowed,
         truncated: email.truncated,
+        sender_check: email.sender_check.clone(),
         attachments,
     })
 }

@@ -188,6 +188,21 @@ export interface EmailView {
   remoteAllowed: boolean;
   truncated: boolean;
   attachments: Attachment[];
+  /** SPF / DKIM / DMARC as the server recorded them; null for local or older cached mail. */
+  senderCheck: SenderCheck | null;
+}
+
+export interface CheckResult {
+  result: string;
+  domain: string | null;
+}
+
+export interface SenderCheck {
+  verdict: "verified" | "failed" | "unverified";
+  spf: CheckResult | null;
+  dkim: CheckResult | null;
+  dmarc: CheckResult | null;
+  fromDomain: string | null;
 }
 
 export const listMailboxes = (account: string): Promise<Mailbox[]> =>
