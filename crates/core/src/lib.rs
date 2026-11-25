@@ -2,12 +2,17 @@
 //! identities, and small security-relevant value types.
 
 mod account;
+mod compose;
 mod mail;
 mod ops;
 mod secret;
 mod server_url;
 
 pub use account::{Account, AccountKey};
+pub use compose::{
+    AddressError, ComposeContext, ComposeKind, Draft, DraftAttachment, Identity, is_valid_email,
+    parse_addresses, prefixed_subject,
+};
 pub use mail::{
     Address, Attachment, BodyPart, EmailSummary, EmailView, FullEmail, InlinePart, Mailbox, Thread,
     ThreadPage,

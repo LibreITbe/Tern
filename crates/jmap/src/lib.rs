@@ -5,6 +5,7 @@
 //! Handles session discovery (`/.well-known/jmap`); method batching and push
 //! come with later milestones.
 
+mod compose;
 mod error;
 mod mail;
 mod server;
@@ -14,6 +15,7 @@ use std::time::Duration;
 use jmap_client::client::Client;
 use tern_core::{Account, AccountKey, Secret, ServerUrl};
 
+pub use compose::{OutgoingMessage, OutgoingPart, PartContent};
 pub use error::JmapError;
 pub use server::{Changes, MailServer, OpOutcome, PageStart, QueryPage, Snapshot, StateChange};
 pub use tern_core::{BodyPart, FullEmail, InlinePart};

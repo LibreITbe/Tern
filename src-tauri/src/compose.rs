@@ -1,0 +1,710 @@
+//! Writing mail: drafts (saved locally, synced by the session), replies and
+//! forwards, attachments and inline images picked through Rust-side dialogs,
+//! and sending (online only).
+
+use std::collections::HashSet;
+use std::hash::{BuildHasher, RandomState};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+use tauri::{AppHandle, Manager};
+use tauri_plugin_dialog::DialogExt;
+use tern_core::{
+    Address, BodyPart, ComposeContext, ComposeKind, Draft, DraftAttachment, EmailOp, FullEmail,
+    Identity, prefixed_subject,
+};
+use tern_render::BodyChunk;
+use tern_sync::with_db;
+
+use crate::accounts::{AccountService, AppEvent};
+use crate::error::{CommandError, ErrorKind};
+
+/// Per attachment and for all attachments of a message together.
+const MAX_ATTACHMENTS: u64 = 25 * 1024 * 1024;
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or_default()
+}
+
+/// Locally unique id: time plus a random-seeded hash.
+fn new_id(prefix: &str) -> String {
+    let noise = RandomState::new().hash_one(now_ms());
+    format!("{prefix}{:x}{:08x}", now_ms(), noise as u32)
+}
+
+async fn key(svc: &AccountService) -> Result<String, CommandError> {
+    Ok(svc.require_account().await?.key.as_str().to_owned())
+}
+
+/// Sending identities from the cache, refreshed in the background. Only
+/// waits for the server when nothing is cached yet: opening the composer must
+/// never hang on a connection that died without us noticing.
+pub async fn identities(svc: &AccountService) -> Result<Vec<Identity>, CommandError> {
+    let k = key(svc).await?;
+    let cached = with_db(svc.db(), move |s| s.identities(&k)).await?;
+    let Some(engine) = svc.engine() else {
+        return Ok(cached);
+    };
+    if cached.is_empty() {
+        return Ok(engine.refresh_identities().await.unwrap_or_default());
+    }
+    tokio::spawn(async move {
+        let _ = engine.refresh_identities().await;
+    });
+    Ok(cached)
+}
+
+/// The original message, from the body cache or (online) the server.
+async fn original(
+    svc: &AccountService,
+    email_id: &str,
+    thread_id: &str,
+) -> Result<FullEmail, CommandError> {
+    let k = key(svc).await?;
+    let id = email_id.to_owned();
+    if let Some(e) = with_db(svc.db(), move |s| s.body(&k, &id)).await? {
+        return Ok(e);
+    }
+    let engine = svc.engine_or_offline()?;
+    engine
+        .server()
+        .thread_emails(thread_id)
+        .await?
+        .into_iter()
+        .find(|e| e.id == email_id)
+        .ok_or_else(|| CommandError::new(ErrorKind::Internal, "the message no longer exists"))
+}
+
+fn chunks(email: &FullEmail) -> Vec<BodyChunk> {
+    email
+        .body
+        .iter()
+        .filter_map(|p| match p {
+            BodyPart::Html(h) => Some(BodyChunk::Html(h.clone())),
+            BodyPart::Text(t) => Some(BodyChunk::Text(t.clone())),
+            BodyPart::Image { .. } => None,
+        })
+        .collect()
+}
+
+/// Recipients for a reply: Reply-To (or From); reply-all adds To and Cc.
+/// Our own addresses are left out; duplicates are removed.
+pub fn reply_recipients(
+    email: &FullEmail,
+    all: bool,
+    own: &HashSet<String>,
+) -> (Vec<Address>, Vec<Address>) {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut take = |list: &[Address]| -> Vec<Address> {
+        list.iter()
+            .filter(|a| {
+                let e = a.email.to_lowercase();
+                !own.contains(&e) && seen.insert(e)
+            })
+            .cloned()
+            .collect()
+    };
+    let sender = if email.reply_to.is_empty() {
+        &email.from
+    } else {
+        &email.reply_to
+    };
+    let mut to = take(sender);
+    let cc = if all {
+        to.extend(take(&email.to));
+        take(&email.cc)
+    } else {
+        Vec::new()
+    };
+    if to.is_empty() {
+        // Replying to our own message: write to its recipients instead.
+        to = email.to.clone();
+    }
+    (to, cc)
+}
+
+pub fn context(email: &FullEmail, kind: ComposeKind, own: &HashSet<String>) -> ComposeContext {
+    let (to, cc, subject, attachments) = match kind {
+        ComposeKind::Reply | ComposeKind::ReplyAll => {
+            let (to, cc) = reply_recipients(email, kind == ComposeKind::ReplyAll, own);
+            (to, cc, prefixed_subject("Re", &email.subject), Vec::new())
+        }
+        ComposeKind::Forward => {
+            let attachments = email
+                .attachments
+                .iter()
+                .filter(|(_, cid)| cid.is_none())
+                .map(|(a, _)| DraftAttachment {
+                    id: new_id("a"),
+                    name: a.name.clone().unwrap_or_else(|| "attachment".into()),
+                    mime_type: a.mime_type.clone(),
+                    size: a.size,
+                    blob_id: Some(a.blob_id.clone()),
+                })
+                .collect();
+            (
+                Vec::new(),
+                Vec::new(),
+                prefixed_subject("Fwd", &email.subject),
+                attachments,
+            )
+        }
+    };
+    let (in_reply_to, references) = match kind {
+        ComposeKind::Forward => (Vec::new(), Vec::new()),
+        _ => {
+            let mut refs = email.references.clone();
+            refs.extend(email.message_id.iter().cloned());
+            (email.message_id.clone(), refs)
+        }
+    };
+    ComposeContext {
+        to,
+        cc,
+        subject,
+        quoted_html: tern_render::quote_body(&chunks(email)),
+        original_from: email.from.clone(),
+        original_to: email.to.clone(),
+        original_date: email.sent_at.unwrap_or(email.received_at),
+        original_subject: email.subject.clone(),
+        in_reply_to,
+        references,
+        attachments,
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewDraft {
+    pub draft: Draft,
+    pub context: Option<ComposeContext>,
+}
+
+/// A fresh draft (not saved until the user changes something).
+pub async fn new_draft(
+    svc: &AccountService,
+    kind: Option<ComposeKind>,
+    email_id: Option<String>,
+    thread_id: Option<String>,
+) -> Result<NewDraft, CommandError> {
+    let k = key(svc).await?;
+    let ids = identities(svc).await.unwrap_or_default();
+    let mut draft = Draft {
+        id: new_id("d"),
+        identity_id: ids.first().map(|i| i.id.clone()),
+        to: vec![],
+        cc: vec![],
+        bcc: vec![],
+        subject: String::new(),
+        html: String::new(),
+        in_reply_to: vec![],
+        references: vec![],
+        attachments: vec![],
+        server_email_id: None,
+        updated_at: now_ms(),
+    };
+    let context = match (kind, email_id, thread_id) {
+        (Some(kind), Some(email_id), Some(thread_id)) => {
+            let email = original(svc, &email_id, &thread_id).await?;
+            let mut own: HashSet<String> = ids.iter().map(|i| i.email.to_lowercase()).collect();
+            if let Some((user, _)) = k.rsplit_once('@') {
+                own.insert(user.to_lowercase());
+            }
+            let ctx = context(&email, kind, &own);
+            // Answer from the identity the original was addressed to, if any.
+            let addressed: HashSet<String> = email
+                .to
+                .iter()
+                .chain(&email.cc)
+                .map(|a| a.email.to_lowercase())
+                .collect();
+            if let Some(i) = ids
+                .iter()
+                .find(|i| addressed.contains(&i.email.to_lowercase()))
+            {
+                draft.identity_id = Some(i.id.clone());
+            }
+            draft.to = ctx.to.clone();
+            draft.cc = ctx.cc.clone();
+            draft.subject = ctx.subject.clone();
+            draft.in_reply_to = ctx.in_reply_to.clone();
+            draft.references = ctx.references.clone();
+            draft.attachments = ctx.attachments.clone();
+            Some(ctx)
+        }
+        _ => None,
+    };
+    Ok(NewDraft { draft, context })
+}
+
+/// Save locally (sanitized) and let the session push it to the server.
+pub async fn save_draft(svc: &AccountService, mut draft: Draft) -> Result<Draft, CommandError> {
+    let k = key(svc).await?;
+    draft.html = tern_render::sanitize_compose(&draft.html);
+    draft.updated_at = now_ms().max(draft.updated_at + 1);
+    let total: u64 = draft.attachments.iter().map(|a| a.size).sum();
+    if total > MAX_ATTACHMENTS {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            "attachments are larger than 25 MB in total",
+        ));
+    }
+    // The server copy id is owned by the sync; never let the UI overwrite it.
+    let (k2, id) = (k.clone(), draft.id.clone());
+    draft.server_email_id = with_db(svc.db(), move |s| s.draft(&k2, &id))
+        .await?
+        .and_then(|d| d.server_email_id);
+    let stored = draft.clone();
+    with_db(svc.db(), move |s| s.save_draft(&k, &stored)).await?;
+    svc.kick().await;
+    Ok(draft)
+}
+
+pub async fn list_drafts(svc: &AccountService) -> Result<Vec<Draft>, CommandError> {
+    let k = key(svc).await?;
+    Ok(with_db(svc.db(), move |s| s.drafts(&k)).await?)
+}
+
+pub async fn get_draft(svc: &AccountService, id: &str) -> Result<Option<Draft>, CommandError> {
+    let (k, id) = (key(svc).await?, id.to_owned());
+    Ok(with_db(svc.db(), move |s| s.draft(&k, &id)).await?)
+}
+
+/// Throw a draft away, including its server copy (queued, works offline).
+pub async fn discard_draft(svc: &AccountService, id: &str) -> Result<(), CommandError> {
+    let (k, id) = (key(svc).await?, id.to_owned());
+    let had_server_copy = with_db(svc.db(), move |s| {
+        let server = s.draft(&k, &id)?.and_then(|d| d.server_email_id);
+        if let Some(email_id) = &server {
+            s.enqueue(
+                &k,
+                &EmailOp::Destroy {
+                    email_ids: vec![email_id.clone()],
+                },
+            )?;
+        }
+        s.delete_draft(&k, &id)?;
+        Ok(server.is_some())
+    })
+    .await?;
+    if had_server_copy {
+        svc.emit(AppEvent::Synced {
+            mailboxes: true,
+            emails: true,
+            threads: false,
+        });
+        svc.kick().await;
+    }
+    Ok(())
+}
+
+pub async fn send_draft(svc: &AccountService, id: &str) -> Result<(), CommandError> {
+    let engine = svc.engine().ok_or_else(|| {
+        CommandError::new(
+            ErrorKind::NotConnected,
+            "you're offline: the message is saved as a draft and can be sent once you're connected",
+        )
+    })?;
+    engine.send_draft(id).await?;
+    svc.emit(AppEvent::Synced {
+        mailboxes: true,
+        emails: true,
+        threads: false,
+    });
+    svc.kick().await;
+    Ok(())
+}
+
+/// Turn an existing server draft (e.g. from another device) into a local one.
+pub async fn edit_server_draft(
+    svc: &AccountService,
+    email_id: &str,
+    thread_id: &str,
+) -> Result<Draft, CommandError> {
+    let (k, id) = (key(svc).await?, email_id.to_owned());
+    if let Some(local) = with_db(svc.db(), move |s| s.draft_by_server_email(&k, &id)).await? {
+        return Ok(local);
+    }
+    let email = original(svc, email_id, thread_id).await?;
+    let ids = identities(svc).await.unwrap_or_default();
+    let from = email.from.first().map(|a| a.email.to_lowercase());
+    let identity_id = ids
+        .iter()
+        .find(|i| Some(i.email.to_lowercase()) == from)
+        .or_else(|| ids.first())
+        .map(|i| i.id.clone());
+
+    // Inline images: bring the cid: parts back as data: URLs for the editor.
+    let mut html = String::new();
+    for chunk in chunks(&email) {
+        match chunk {
+            BodyChunk::Html(h) => html.push_str(&h),
+            BodyChunk::Text(t) => {
+                html.push_str("<div style=\"white-space: pre-wrap\">");
+                html.push_str(&tern_render::text_to_html(&t));
+                html.push_str("</div>");
+            }
+            BodyChunk::Image { .. } => {}
+        }
+    }
+    if let Some(engine) = svc.engine() {
+        for part in &email.inline_parts {
+            if tern_render::is_safe_image_type(&part.mime_type)
+                && let Ok(data) = engine.server().download(&part.blob_id).await
+            {
+                let url = tern_render::data_url(&part.mime_type, &data);
+                html = html.replace(&format!("cid:{}", part.cid), &url);
+            }
+        }
+    }
+    let draft = Draft {
+        id: new_id("d"),
+        identity_id,
+        to: email.to.clone(),
+        cc: email.cc.clone(),
+        bcc: email.bcc.clone(),
+        subject: email.subject.clone(),
+        html: tern_render::sanitize_compose(&html),
+        in_reply_to: vec![],
+        references: email.references.clone(),
+        attachments: email
+            .attachments
+            .iter()
+            .filter(|(_, cid)| cid.is_none())
+            .map(|(a, _)| DraftAttachment {
+                id: new_id("a"),
+                name: a.name.clone().unwrap_or_else(|| "attachment".into()),
+                mime_type: a.mime_type.clone(),
+                size: a.size,
+                blob_id: Some(a.blob_id.clone()),
+            })
+            .collect(),
+        server_email_id: Some(email.id.clone()),
+        updated_at: now_ms(),
+    };
+    let (k, stored) = (key(svc).await?, draft.clone());
+    with_db(svc.db(), move |s| {
+        s.save_draft(&k, &stored)?;
+        // It already is on the server as-is.
+        s.mark_draft_synced(
+            &k,
+            &stored.id,
+            stored.updated_at,
+            &stored.server_email_id.clone().unwrap_or_default(),
+        )
+    })
+    .await?;
+    Ok(draft)
+}
+
+fn mime_for(name: &str) -> &'static str {
+    let ext = name
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "pdf" => "application/pdf",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "txt" | "log" => "text/plain",
+        "csv" => "text/csv",
+        "md" => "text/markdown",
+        "ics" => "text/calendar",
+        "vcf" => "text/vcard",
+        "json" => "application/json",
+        "xml" => "application/xml",
+        "zip" => "application/zip",
+        "gz" => "application/gzip",
+        "tar" => "application/x-tar",
+        "7z" => "application/x-7z-compressed",
+        "doc" => "application/msword",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xls" => "application/vnd.ms-excel",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "ppt" => "application/vnd.ms-powerpoint",
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "odt" => "application/vnd.oasis.opendocument.text",
+        "ods" => "application/vnd.oasis.opendocument.spreadsheet",
+        "odp" => "application/vnd.oasis.opendocument.presentation",
+        "mp3" => "audio/mpeg",
+        "mp4" => "video/mp4",
+        _ => "application/octet-stream",
+    }
+}
+
+fn pick_files(app: &AppHandle, images_only: bool) -> Vec<std::path::PathBuf> {
+    let mut dialog = app.dialog().file();
+    if images_only {
+        dialog = dialog.add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp"]);
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    let picked = if images_only {
+        dialog.blocking_pick_file().into_iter().collect::<Vec<_>>()
+    } else {
+        dialog.blocking_pick_files().unwrap_or_default()
+    };
+    picked
+        .into_iter()
+        .filter_map(|p| p.into_path().ok())
+        .collect()
+}
+
+/// Let the user pick files; their bytes are stored with the draft.
+pub async fn add_attachments(
+    app: AppHandle,
+    svc: &AccountService,
+    draft_id: &str,
+) -> Result<Vec<DraftAttachment>, CommandError> {
+    let k = key(svc).await?;
+    let paths = tokio::task::spawn_blocking(move || pick_files(&app, false)).await?;
+    let mut added = Vec::new();
+    for path in paths {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "attachment".into());
+        let p = path.clone();
+        let data = tokio::task::spawn_blocking(move || std::fs::read(&p))
+            .await?
+            .map_err(|e| {
+                CommandError::new(ErrorKind::Storage, format!("could not read {name}: {e}"))
+            })?;
+        if data.len() as u64 > MAX_ATTACHMENTS {
+            return Err(CommandError::new(
+                ErrorKind::InvalidInput,
+                format!("{name} is larger than 25 MB"),
+            ));
+        }
+        let attachment = DraftAttachment {
+            id: new_id("a"),
+            mime_type: mime_for(&name).to_owned(),
+            size: data.len() as u64,
+            name,
+            blob_id: None,
+        };
+        let (k, d, a) = (k.clone(), draft_id.to_owned(), attachment.id.clone());
+        with_db(svc.db(), move |s| s.put_draft_attachment(&k, &d, &a, &data)).await?;
+        added.push(attachment);
+    }
+    Ok(added)
+}
+
+/// Store bytes the UI already has (dropped or pasted files) as an attachment.
+pub async fn add_attachment_bytes(
+    svc: &AccountService,
+    draft_id: &str,
+    name: &str,
+    data: Vec<u8>,
+) -> Result<DraftAttachment, CommandError> {
+    if data.len() as u64 > MAX_ATTACHMENTS {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            format!("{name} is larger than 25 MB"),
+        ));
+    }
+    let name = std::path::Path::new(name)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "attachment".into());
+    let attachment = DraftAttachment {
+        id: new_id("a"),
+        mime_type: mime_for(&name).to_owned(),
+        size: data.len() as u64,
+        name,
+        blob_id: None,
+    };
+    let (k, d, a) = (key(svc).await?, draft_id.to_owned(), attachment.id.clone());
+    with_db(svc.db(), move |s| s.put_draft_attachment(&k, &d, &a, &data)).await?;
+    Ok(attachment)
+}
+
+pub async fn remove_attachment(
+    svc: &AccountService,
+    draft_id: &str,
+    attachment_id: &str,
+) -> Result<(), CommandError> {
+    let (k, d, a) = (
+        key(svc).await?,
+        draft_id.to_owned(),
+        attachment_id.to_owned(),
+    );
+    Ok(with_db(svc.db(), move |s| s.delete_draft_attachment(&k, &d, &a)).await?)
+}
+
+/// Pick an image to insert into the body; returned as a `data:` URL.
+pub async fn pick_inline_image(app: AppHandle) -> Result<Option<String>, CommandError> {
+    let Some(path) = tokio::task::spawn_blocking(move || pick_files(&app, true))
+        .await?
+        .into_iter()
+        .next()
+    else {
+        return Ok(None);
+    };
+    let data = tokio::task::spawn_blocking(move || std::fs::read(path))
+        .await?
+        .map_err(|e| CommandError::new(ErrorKind::Storage, e.to_string()))?;
+    image_data_url(&data).map(Some)
+}
+
+/// A `data:` URL for raster image bytes (size and type checked).
+pub fn image_data_url(data: &[u8]) -> Result<String, CommandError> {
+    if data.len() > tern_render::MAX_INLINE_IMAGE {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            "images in the message body can be at most 5 MB",
+        ));
+    }
+    let mime = crate::remote::sniff_image(data).ok_or_else(|| {
+        CommandError::new(
+            ErrorKind::InvalidInput,
+            "only PNG, JPEG, GIF and WebP images can be inserted",
+        )
+    })?;
+    Ok(tern_render::data_url(mime, data))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn a(email: &str) -> Address {
+        Address {
+            name: None,
+            email: email.into(),
+        }
+    }
+
+    fn email() -> FullEmail {
+        FullEmail {
+            id: "e1".into(),
+            thread_id: "t1".into(),
+            message_id: vec!["m2@x".into()],
+            references: vec!["m1@x".into()],
+            bcc: vec![],
+            from: vec![a("carol@x.org")],
+            to: vec![a("alice@tern.test"), a("dave@x.org")],
+            cc: vec![a("Erin@x.org"), a("carol@x.org")],
+            reply_to: vec![],
+            subject: "Plan".into(),
+            preview: String::new(),
+            received_at: 100,
+            sent_at: Some(90),
+            seen: true,
+            flagged: false,
+            body: vec![BodyPart::Html("<p>Hi <script>x()</script></p>".into())],
+            inline_parts: vec![],
+            attachments: vec![
+                (
+                    tern_core::Attachment {
+                        blob_id: "b1".into(),
+                        name: Some("r.pdf".into()),
+                        mime_type: "application/pdf".into(),
+                        size: 3,
+                    },
+                    None,
+                ),
+                (
+                    tern_core::Attachment {
+                        blob_id: "b2".into(),
+                        name: None,
+                        mime_type: "image/png".into(),
+                        size: 3,
+                    },
+                    Some("logo".into()),
+                ),
+            ],
+            truncated: false,
+        }
+    }
+
+    fn own() -> HashSet<String> {
+        HashSet::from(["alice@tern.test".to_string()])
+    }
+
+    fn emails(v: &[Address]) -> Vec<&str> {
+        v.iter().map(|a| a.email.as_str()).collect()
+    }
+
+    #[test]
+    fn reply_goes_to_sender_with_threading_headers() {
+        let c = context(&email(), ComposeKind::Reply, &own());
+        assert_eq!(emails(&c.to), ["carol@x.org"]);
+        assert!(c.cc.is_empty());
+        assert_eq!(c.subject, "Re: Plan");
+        assert_eq!(c.in_reply_to, ["m2@x"]);
+        assert_eq!(c.references, ["m1@x", "m2@x"]);
+        assert!(!c.quoted_html.contains("script"));
+        assert_eq!(c.original_date, 90);
+    }
+
+    #[test]
+    fn reply_all_adds_everyone_but_us_once() {
+        let c = context(&email(), ComposeKind::ReplyAll, &own());
+        assert_eq!(emails(&c.to), ["carol@x.org", "dave@x.org"]);
+        assert_eq!(emails(&c.cc), ["Erin@x.org"], "carol is already in To");
+    }
+
+    #[test]
+    fn reply_to_header_wins() {
+        let mut e = email();
+        e.reply_to = vec![a("list@x.org")];
+        assert_eq!(
+            emails(&context(&e, ComposeKind::Reply, &own()).to),
+            ["list@x.org"]
+        );
+    }
+
+    #[test]
+    fn replying_to_own_message_writes_to_its_recipients() {
+        let mut e = email();
+        e.from = vec![a("alice@tern.test")];
+        let c = context(&e, ComposeKind::Reply, &own());
+        assert_eq!(emails(&c.to), ["alice@tern.test", "dave@x.org"]);
+    }
+
+    #[test]
+    fn forward_carries_real_attachments_only() {
+        let c = context(&email(), ComposeKind::Forward, &own());
+        assert!(c.to.is_empty());
+        assert_eq!(c.subject, "Fwd: Plan");
+        assert_eq!(c.attachments.len(), 1, "inline logo isn't re-attached");
+        assert_eq!(c.attachments[0].blob_id.as_deref(), Some("b1"));
+        assert!(c.in_reply_to.is_empty());
+    }
+
+    #[test]
+    fn mime_types_by_extension() {
+        assert_eq!(mime_for("Report.PDF"), "application/pdf");
+        assert_eq!(mime_for("notes"), "application/octet-stream");
+        assert_eq!(
+            mime_for("a.docx"),
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        );
+    }
+
+    #[test]
+    fn inline_images_must_be_small_rasters() {
+        assert!(
+            image_data_url(b"\x89PNG\r\n")
+                .unwrap()
+                .starts_with("data:image/png;base64,")
+        );
+        assert!(image_data_url(b"<svg/>").is_err());
+        assert!(image_data_url(&vec![0u8; tern_render::MAX_INLINE_IMAGE + 1]).is_err());
+    }
+
+    #[test]
+    fn ids_are_unique() {
+        let ids: HashSet<String> = (0..1000).map(|_| new_id("d")).collect();
+        assert_eq!(ids.len(), 1000);
+    }
+}

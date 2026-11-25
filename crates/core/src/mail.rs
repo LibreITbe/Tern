@@ -121,6 +121,14 @@ pub struct InlinePart {
 pub struct FullEmail {
     pub id: String,
     pub thread_id: String,
+    /// `Message-ID` / `References` (without `<>`), for replying. Absent in
+    /// bodies cached before milestone 6, hence the defaults.
+    #[serde(default)]
+    pub message_id: Vec<String>,
+    #[serde(default)]
+    pub references: Vec<String>,
+    #[serde(default)]
+    pub bcc: Vec<Address>,
     pub from: Vec<Address>,
     pub to: Vec<Address>,
     pub cc: Vec<Address>,

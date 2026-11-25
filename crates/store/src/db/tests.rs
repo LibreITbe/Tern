@@ -270,6 +270,9 @@ fn full(id: &str) -> FullEmail {
     FullEmail {
         id: id.into(),
         thread_id: "t1".into(),
+        message_id: vec![],
+        references: vec![],
+        bcc: vec![],
         from: vec![],
         to: vec![],
         cc: vec![],
@@ -541,8 +544,8 @@ fn rejecting_a_destroy_brings_the_email_back() {
 }
 
 #[test]
-fn schema_is_at_v3() {
-    assert_eq!(store().schema_version().unwrap(), 3);
+fn schema_is_at_latest() {
+    assert_eq!(store().schema_version().unwrap(), MIGRATIONS.len());
 }
 
 #[test]
@@ -567,4 +570,111 @@ fn page_cursors_are_per_mailbox_and_reset_with_the_cache() {
         None,
         "dropped on a full resync"
     );
+}
+
+// --- identities and drafts ------------------------------------------------------
+
+use tern_core::{Draft, DraftAttachment, Identity};
+
+fn draft(id: &str, updated_at: i64) -> Draft {
+    Draft {
+        id: id.into(),
+        identity_id: Some("i1".into()),
+        to: vec![Address {
+            name: None,
+            email: "bob@example.com".into(),
+        }],
+        cc: vec![],
+        bcc: vec![],
+        subject: "Hi".into(),
+        html: "<p>hello</p>".into(),
+        in_reply_to: vec![],
+        references: vec![],
+        attachments: vec![DraftAttachment {
+            id: "a1".into(),
+            name: "x.pdf".into(),
+            mime_type: "application/pdf".into(),
+            size: 3,
+            blob_id: None,
+        }],
+        server_email_id: None,
+        updated_at,
+    }
+}
+
+#[test]
+fn identities_are_replaced_wholesale() {
+    let mut s = store();
+    let id = |i: &str| Identity {
+        id: i.into(),
+        name: "Alice".into(),
+        email: format!("{i}@example.com"),
+        text_signature: String::new(),
+        html_signature: String::new(),
+    };
+    s.replace_identities(A, &[id("a"), id("b")]).unwrap();
+    s.replace_identities(A, &[id("c")]).unwrap();
+    assert_eq!(s.identities(A).unwrap(), vec![id("c")]);
+    assert!(s.identities(B).unwrap().is_empty());
+}
+
+#[test]
+fn drafts_roundtrip_and_track_dirtiness() {
+    let s = store();
+    s.save_draft(A, &draft("d1", 10)).unwrap();
+    s.save_draft(A, &draft("d2", 20)).unwrap();
+    assert_eq!(s.draft(A, "d1").unwrap(), Some(draft("d1", 10)));
+    assert_eq!(
+        s.drafts(A)
+            .unwrap()
+            .iter()
+            .map(|d| d.id.as_str())
+            .collect::<Vec<_>>(),
+        ["d2", "d1"],
+        "most recent first"
+    );
+    assert_eq!(s.dirty_drafts(A).unwrap().len(), 2);
+
+    s.mark_draft_synced(A, "d1", 10, "srv1").unwrap();
+    assert_eq!(s.dirty_drafts(A).unwrap().len(), 1);
+    assert_eq!(
+        s.draft(A, "d1")
+            .unwrap()
+            .unwrap()
+            .server_email_id
+            .as_deref(),
+        Some("srv1")
+    );
+    assert_eq!(
+        s.draft_by_server_email(A, "srv1").unwrap().unwrap().id,
+        "d1"
+    );
+
+    // Edited while the sync was in flight: the server id is recorded, but it stays dirty.
+    s.save_draft(A, &draft("d2", 25)).unwrap();
+    s.mark_draft_synced(A, "d2", 20, "srv2").unwrap();
+    let d2 = s.draft(A, "d2").unwrap().unwrap();
+    assert_eq!(d2.server_email_id.as_deref(), Some("srv2"));
+    assert_eq!(s.dirty_drafts(A).unwrap().len(), 1);
+
+    // Marking a draft that's gone is a no-op.
+    s.mark_draft_synced(A, "gone", 1, "x").unwrap();
+}
+
+#[test]
+fn draft_attachments_are_deleted_with_their_draft() {
+    let mut s = store();
+    s.save_draft(A, &draft("d1", 1)).unwrap();
+    s.put_draft_attachment(A, "d1", "a1", b"pdf").unwrap();
+    assert_eq!(
+        s.draft_attachment_data(A, "d1", "a1").unwrap(),
+        Some(b"pdf".to_vec())
+    );
+    s.delete_draft_attachment(A, "d1", "a1").unwrap();
+    assert_eq!(s.draft_attachment_data(A, "d1", "a1").unwrap(), None);
+
+    s.put_draft_attachment(A, "d1", "a2", b"x").unwrap();
+    s.delete_draft(A, "d1").unwrap();
+    assert_eq!(s.draft(A, "d1").unwrap(), None);
+    assert_eq!(s.draft_attachment_data(A, "d1", "a2").unwrap(), None);
 }

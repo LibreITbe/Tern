@@ -21,6 +21,12 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
 
+mod compose;
+pub use compose::{
+    InlinePart, MAX_INLINE_IMAGE, extract_inline_images, html_to_text, quote_body,
+    sanitize_compose, sanitize_paste,
+};
+
 /// CSP for the rendered document. Matches the rule in CLAUDE.md.
 pub const MAIL_CSP: &str = "default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'";
 
@@ -355,6 +361,15 @@ pub fn is_safe_image_type(mime: &str) -> bool {
     matches!(
         mime.to_ascii_lowercase().as_str(),
         "image/png" | "image/jpeg" | "image/jpg" | "image/gif" | "image/webp" | "image/bmp"
+    )
+}
+
+/// `data:` URL for bytes of the given type.
+pub fn data_url(mime_type: &str, data: &[u8]) -> String {
+    format!(
+        "data:{};base64,{}",
+        mime_type.to_ascii_lowercase(),
+        base64::engine::general_purpose::STANDARD.encode(data)
     )
 }
 

@@ -18,6 +18,15 @@
   import MailboxList from "./MailboxList.svelte";
   import MessageList from "./MessageList.svelte";
   import Reader, { type ReaderAction } from "./Reader.svelte";
+  import Composer from "./Composer.svelte";
+  import {
+    editServerDraft,
+    listDrafts,
+    newDraft,
+    type ComposeContext,
+    type ComposeKind,
+    type Draft,
+  } from "./api";
 
   let { account, onLogout }: { account: Account; onLogout: () => void } = $props();
 
@@ -35,11 +44,34 @@
   let error = $state<string | null>(null);
   let status = $state<ConnStatus>({ state: "connecting" });
   let pending = $state(0);
+  let compose = $state<{ draft: Draft; context: ComposeContext | null; kind: ComposeKind | null } | null>(null);
+  let localDrafts = $state<Draft[]>([]);
+  const unsynced = $derived(localDrafts.filter((d) => !d.serverEmailId));
+
+  const refreshDrafts = () => listDrafts().then((d) => (localDrafts = d)).catch(() => {});
+
+  async function startCompose(kind: ComposeKind | null, emailId?: string) {
+    try {
+      const nd = await newDraft(kind ?? undefined, emailId, emailId ? threadId ?? undefined : undefined);
+      compose = { ...nd, kind };
+    } catch (e) {
+      showToast(toCommandError(e).message);
+    }
+  }
+
+  function closeCompose(sent: boolean) {
+    compose = null;
+    if (sent) showToast("Message sent.", false);
+    refreshDrafts();
+    if (threadId) loadThread(threadId, false);
+  }
   let toast = $state<string | null>(null);
+  let toastIsError = $state(true);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
-  function showToast(message: string) {
+  function showToast(message: string, isError = true) {
     toast = message;
+    toastIsError = isError;
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (toast = null), 8000);
   }
@@ -112,6 +144,16 @@
   }
 
   async function onReaderAction(a: ReaderAction) {
+    if (a.kind === "compose") return startCompose(a.compose, a.emailId);
+    if (a.kind === "editDraft") {
+      if (!threadId) return;
+      try {
+        compose = { draft: await editServerDraft(a.emailId, threadId), context: null, kind: null };
+      } catch (e) {
+        showToast(toCommandError(e).message);
+      }
+      return;
+    }
     if (!threadId || !mailboxId) return;
     const base = { threadIds: [threadId], mailboxId };
     const leaves = a.kind === "archive" || a.kind === "delete" || a.kind === "move";
@@ -161,13 +203,17 @@
     if (e.type === "status") status = e.status;
     else if (e.type === "synced") refresh(e.emails || e.threads);
     else if (e.type === "actionFailed") showToast(e.message);
-    if (e.type === "status" || e.type === "synced") updatePending();
+    if (e.type === "status" || e.type === "synced") {
+      updatePending();
+      refreshDrafts();
+    }
   });
   onDestroy(() => {
     unlisten.then((f) => f());
     clearTimeout(toastTimer);
   });
   updatePending();
+  refreshDrafts();
 
   connectionStatus().then((s) => (status = s));
   loadMailboxes();
@@ -176,7 +222,20 @@
 <div class="layout">
   <aside class="sidebar">
     <div class="brand">Tern</div>
+    <button class="new" onclick={() => startCompose(null)}>✎ New message</button>
     <MailboxList {mailboxes} selectedId={mailboxId} onSelect={selectMailbox} />
+    {#if unsynced.length}
+      <div class="local-drafts">
+        <div class="label" title="Saved on this device; they reach the server's Drafts when you're online">
+          Not yet synced
+        </div>
+        {#each unsynced as d (d.id)}
+          <button class="local" onclick={() => (compose = { draft: d, context: null, kind: null })}>
+            ✎ {d.subject || "(no subject)"}
+          </button>
+        {/each}
+      </div>
+    {/if}
     <footer>
       <div class="account" title={account.key}>{account.displayName}</div>
       <button class="secondary small" onclick={onLogout}>Sign out</button>
@@ -206,7 +265,11 @@
       <p class="status pad" role="status">Connecting…</p>
     {/if}
     {#if error}<p class="error pad" role="alert">{error}</p>{/if}
-    {#if toast}<p class="error pad toast" role="alert">{toast}</p>{/if}
+    {#if toast}
+      <p class="pad toast" class:error={toastIsError} class:status={!toastIsError} role={toastIsError ? "alert" : "status"}>
+        {toast}
+      </p>
+    {/if}
     <div class="scroll">
       <MessageList
         {items}
@@ -220,7 +283,17 @@
   </section>
 
   <section class="reader-pane">
-    {#if thread}
+    {#if compose}
+      {#key compose.draft.id}
+        <Composer
+          initial={compose.draft}
+          context={compose.context}
+          kind={compose.kind}
+          online={status.state === "online"}
+          onClose={closeCompose}
+        />
+      {/key}
+    {:else if thread}
       {#key threadId}
         <Reader
           emails={thread}
@@ -261,6 +334,35 @@
     font-weight: 700;
     font-size: 1.1rem;
     color: var(--accent);
+  }
+  .new {
+    margin: 0.2rem 0.75rem 0.5rem;
+  }
+  .local-drafts {
+    border-top: 1px solid var(--border);
+    padding: 0.4rem 0;
+  }
+  .local-drafts .label {
+    padding: 0.2rem 0.75rem;
+    font-size: 0.8em;
+    color: var(--muted);
+  }
+  .local {
+    display: block;
+    width: 100%;
+    padding: 0.3rem 0.75rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--fg);
+    font-weight: normal;
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .local:hover {
+    background: var(--hover);
   }
   .sidebar :global(nav) {
     flex: 1;

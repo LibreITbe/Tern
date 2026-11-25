@@ -177,3 +177,95 @@ export const pendingActions = (): Promise<number> => invoke<number>("pending_act
 /** Resolves to the saved path, or null if the user cancelled the dialog. */
 export const saveAttachment = (blobId: string, name: string | null): Promise<string | null> =>
   invoke<string | null>("save_attachment", { blobId, name });
+
+// --- Writing mail -------------------------------------------------------------
+
+export interface Identity {
+  id: string;
+  name: string;
+  email: string;
+  textSignature: string;
+  htmlSignature: string;
+}
+
+export interface DraftAttachment {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  blobId: string | null;
+}
+
+export interface Draft {
+  id: string;
+  identityId: string | null;
+  to: Address[];
+  cc: Address[];
+  bcc: Address[];
+  subject: string;
+  /** Sanitized HTML; inline images as data: URLs. */
+  html: string;
+  inReplyTo: string[];
+  references: string[];
+  attachments: DraftAttachment[];
+  serverEmailId: string | null;
+  updatedAt: number;
+}
+
+export type ComposeKind = "reply" | "replyAll" | "forward";
+
+export interface ComposeContext {
+  to: Address[];
+  cc: Address[];
+  subject: string;
+  quotedHtml: string;
+  originalFrom: Address[];
+  originalTo: Address[];
+  originalDate: number;
+  originalSubject: string;
+  inReplyTo: string[];
+  references: string[];
+  attachments: DraftAttachment[];
+}
+
+export interface NewDraft {
+  draft: Draft;
+  context: ComposeContext | null;
+}
+
+export const listIdentities = (): Promise<Identity[]> => invoke<Identity[]>("list_identities");
+
+export const newDraft = (kind?: ComposeKind, emailId?: string, threadId?: string): Promise<NewDraft> =>
+  invoke<NewDraft>("new_draft", { kind: kind ?? null, emailId: emailId ?? null, threadId: threadId ?? null });
+
+export const saveDraft = (draft: Draft): Promise<Draft> => invoke<Draft>("save_draft", { draft });
+export const listDrafts = (): Promise<Draft[]> => invoke<Draft[]>("list_drafts");
+export const getDraft = (id: string): Promise<Draft | null> => invoke<Draft | null>("get_draft", { id });
+export const discardDraft = (id: string): Promise<void> => invoke<void>("discard_draft", { id });
+export const sendDraft = (id: string): Promise<void> => invoke<void>("send_draft", { id });
+
+export const editServerDraft = (emailId: string, threadId: string): Promise<Draft> =>
+  invoke<Draft>("edit_server_draft", { emailId, threadId });
+
+export const addAttachments = (draftId: string): Promise<DraftAttachment[]> =>
+  invoke<DraftAttachment[]>("add_attachments", { draftId });
+
+export const addAttachmentBytes = (draftId: string, name: string, data: Uint8Array): Promise<DraftAttachment> =>
+  invoke<DraftAttachment>("add_attachment_bytes", { draftId, name, data: Array.from(data) });
+
+export const removeAttachment = (draftId: string, attachmentId: string): Promise<void> =>
+  invoke<void>("remove_attachment", { draftId, attachmentId });
+
+export const pickInlineImage = (): Promise<string | null> => invoke<string | null>("pick_inline_image");
+
+export const imageDataUrl = (data: Uint8Array): Promise<string> =>
+  invoke<string>("image_data_url", { data: Array.from(data) });
+
+export const parseAddresses = (input: string): Promise<Address[]> =>
+  invoke<Address[]>("parse_addresses", { input });
+
+/** Sanitize pasted/dropped HTML: structure only, no inline styles. */
+export const cleanPaste = (html: string): Promise<string> => invoke<string>("clean_paste", { html });
+
+/** Sanitize HTML before it enters the editor. */
+export const cleanHtml = (html: string): Promise<string> => invoke<string>("clean_html", { html });

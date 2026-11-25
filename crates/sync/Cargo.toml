@@ -13,6 +13,7 @@ workspace = true
 futures-util = "0.3"
 tern-core.workspace = true
 tern-jmap.workspace = true
+tern-render.workspace = true
 tern-store.workspace = true
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }

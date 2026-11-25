@@ -3,8 +3,8 @@
 use std::collections::VecDeque;
 use std::sync::Mutex as StdMutex;
 
-use tern_core::{Address, EmailOp, EmailSummary, FullEmail, Mailbox, Thread};
-use tern_jmap::{Changes, OpOutcome, PageStart, QueryPage, Snapshot};
+use tern_core::{Address, EmailOp, EmailSummary, FullEmail, Identity, Mailbox, Thread};
+use tern_jmap::{Changes, OpOutcome, OutgoingMessage, PageStart, QueryPage, Snapshot};
 
 use super::*;
 
@@ -21,6 +21,11 @@ struct Fake {
     queries: StdMutex<VecDeque<Result<QueryPage, JmapError>>>,
     threads: StdMutex<VecDeque<Result<Snapshot<Thread>, JmapError>>>,
     ops: StdMutex<VecDeque<Result<OpOutcome, JmapError>>>,
+    saves: StdMutex<VecDeque<Result<String, JmapError>>>,
+    sends: StdMutex<VecDeque<Result<String, JmapError>>>,
+    /// Every message handed to save_draft/send, for assertions.
+    outgoing: StdMutex<Vec<OutgoingMessage>>,
+    uploads: StdMutex<u32>,
 }
 
 fn next<T>(q: &StdMutex<VecDeque<Result<T, JmapError>>>, what: &str) -> Result<T, JmapError> {
@@ -86,6 +91,44 @@ impl MailServer for Fake {
     async fn apply_op(&self, op: &EmailOp) -> Result<OpOutcome, JmapError> {
         self.log(format!("Email/set {}", op.describe()));
         next(&self.ops, "Email/set")
+    }
+    async fn identities(&self) -> Result<Vec<Identity>, JmapError> {
+        // Not logged: fetched once per first sync, would clutter call-order assertions.
+        Ok(vec![Identity {
+            id: "i1".into(),
+            name: "Alice".into(),
+            email: "alice@example.com".into(),
+            text_signature: String::new(),
+            html_signature: String::new(),
+        }])
+    }
+    async fn upload(&self, data: Vec<u8>, mime_type: &str) -> Result<String, JmapError> {
+        let mut n = self.uploads.lock().unwrap();
+        *n += 1;
+        self.log(format!("upload {mime_type} {}", data.len()));
+        Ok(format!("blob-{n}"))
+    }
+    async fn save_draft(
+        &self,
+        msg: &OutgoingMessage,
+        replace: Option<&str>,
+    ) -> Result<String, JmapError> {
+        self.log(format!("save draft {:?} replace={replace:?}", msg.subject));
+        self.outgoing.lock().unwrap().push(msg.clone());
+        next(&self.saves, "save draft")
+    }
+    async fn send(
+        &self,
+        msg: &OutgoingMessage,
+        identity_id: &str,
+        replace: Option<&str>,
+    ) -> Result<String, JmapError> {
+        self.log(format!(
+            "send {:?} as {identity_id} replace={replace:?}",
+            msg.subject
+        ));
+        self.outgoing.lock().unwrap().push(msg.clone());
+        next(&self.sends, "send")
     }
 }
 
@@ -686,4 +729,217 @@ async fn refused_actions_are_rolled_back_and_reported() {
     assert_eq!(pending(&db), 0);
     assert!(!is_seen(&db, "inbox"), "e1 rolled back to unread");
     assert_eq!(list(&db, "archive"), ["e2"], "e2 restored");
+}
+
+// --- drafts and sending -----------------------------------------------------------
+
+use tern_core::{Draft, DraftAttachment};
+
+const PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+
+fn new_draft(id: &str, version: i64) -> Draft {
+    Draft {
+        id: id.into(),
+        identity_id: None,
+        to: vec![Address {
+            name: Some("Bob".into()),
+            email: "bob@example.com".into(),
+        }],
+        cc: vec![],
+        bcc: vec![],
+        subject: "Plan".into(),
+        html: format!(
+            "<p>Hi <b>Bob</b></p><img src=\"data:image/png;base64,{PNG_B64}\"><script>x()</script>"
+        ),
+        in_reply_to: vec!["orig@x".into()],
+        references: vec!["root@x".into(), "orig@x".into()],
+        attachments: vec![],
+        server_email_id: None,
+        updated_at: version,
+    }
+}
+
+fn save_local(db: &Db, d: &Draft) {
+    db.lock().unwrap().save_draft(ACC, d).unwrap();
+}
+
+fn stored(db: &Db, id: &str) -> Option<Draft> {
+    db.lock().unwrap().draft(ACC, id).unwrap()
+}
+
+#[tokio::test]
+async fn changed_drafts_are_pushed_and_replace_their_previous_copy() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+
+    save_local(&db, &new_draft("d1", 1));
+    fake.saves.lock().unwrap().push_back(Ok("srv1".into()));
+    quiet_pull(&fake);
+    engine.sync_all().await.unwrap();
+    assert_eq!(
+        stored(&db, "d1").unwrap().server_email_id.as_deref(),
+        Some("srv1")
+    );
+    assert!(db.lock().unwrap().dirty_drafts(ACC).unwrap().is_empty());
+
+    let msg = fake.outgoing.lock().unwrap()[0].clone();
+    assert_eq!(msg.from.email, "alice@example.com", "default identity");
+    assert!(
+        !msg.html.contains("script"),
+        "sanitized again before leaving"
+    );
+    assert!(msg.html.contains("cid:img1.d1@tern"), "{}", msg.html);
+    assert_eq!(msg.inline.len(), 1);
+    assert_eq!(msg.text, "Hi Bob");
+    assert_eq!(msg.in_reply_to, ["orig@x"]);
+
+    // Nothing changed: no new save.
+    quiet_pull(&fake);
+    engine.sync_all().await.unwrap();
+    assert_eq!(
+        fake.calls()
+            .iter()
+            .filter(|c| c.starts_with("save draft"))
+            .count(),
+        1
+    );
+
+    // Edited: saved again, replacing srv1.
+    let mut d = stored(&db, "d1").unwrap();
+    d.subject = "Plan v2".into();
+    d.updated_at = 2;
+    save_local(&db, &d);
+    fake.saves.lock().unwrap().push_back(Ok("srv2".into()));
+    quiet_pull(&fake);
+    engine.sync_all().await.unwrap();
+    assert!(
+        fake.calls()
+            .contains(&"save draft \"Plan v2\" replace=Some(\"srv1\")".to_string())
+    );
+    assert_eq!(
+        stored(&db, "d1").unwrap().server_email_id.as_deref(),
+        Some("srv2")
+    );
+}
+
+#[tokio::test]
+async fn attachments_are_uploaded_once() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+    let mut d = new_draft("d1", 1);
+    d.attachments.push(DraftAttachment {
+        id: "a1".into(),
+        name: "report.pdf".into(),
+        mime_type: "application/pdf".into(),
+        size: 4,
+        blob_id: None,
+    });
+    save_local(&db, &d);
+    db.lock()
+        .unwrap()
+        .put_draft_attachment(ACC, "d1", "a1", b"%PDF")
+        .unwrap();
+
+    fake.saves.lock().unwrap().push_back(Ok("srv1".into()));
+    quiet_pull(&fake);
+    engine.sync_all().await.unwrap();
+    let a = &stored(&db, "d1").unwrap().attachments[0];
+    assert_eq!(a.blob_id.as_deref(), Some("blob-1"));
+    assert_eq!(
+        db.lock()
+            .unwrap()
+            .draft_attachment_data(ACC, "d1", "a1")
+            .unwrap(),
+        None,
+        "local bytes dropped once uploaded"
+    );
+
+    let mut d = stored(&db, "d1").unwrap();
+    d.updated_at = 2;
+    save_local(&db, &d);
+    fake.saves.lock().unwrap().push_back(Ok("srv2".into()));
+    quiet_pull(&fake);
+    engine.sync_all().await.unwrap();
+    let pdf_uploads = fake
+        .calls()
+        .iter()
+        .filter(|c| c.starts_with("upload application/pdf"))
+        .count();
+    assert_eq!(pdf_uploads, 1);
+}
+
+#[tokio::test]
+async fn draft_sync_survives_offline_and_reports_refusals_once() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+    save_local(&db, &new_draft("d1", 1));
+
+    fake.saves
+        .lock()
+        .unwrap()
+        .push_back(Err(JmapError::Network("down".into())));
+    assert!(engine.sync_all().await.is_err());
+    assert_eq!(
+        db.lock().unwrap().dirty_drafts(ACC).unwrap().len(),
+        1,
+        "still to sync"
+    );
+
+    fake.saves
+        .lock()
+        .unwrap()
+        .push_back(Err(JmapError::Rejected("too large".into())));
+    quiet_pull(&fake);
+    let report = engine.sync_all().await.unwrap();
+    assert_eq!(
+        report.rejected,
+        ["Couldn't save the draft “Plan” on the server: too large"]
+    );
+    assert!(stored(&db, "d1").is_some(), "kept locally");
+    quiet_pull(&fake);
+    assert!(
+        engine.sync_all().await.unwrap().rejected.is_empty(),
+        "not retried until edited"
+    );
+}
+
+#[tokio::test]
+async fn sending_removes_the_local_draft_and_its_server_copy() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+    let mut d = new_draft("d1", 1);
+    d.server_email_id = Some("srv1".into());
+    save_local(&db, &d);
+
+    fake.sends.lock().unwrap().push_back(Ok("sent1".into()));
+    assert_eq!(engine.send_draft("d1").await.unwrap(), "sent1");
+    assert!(
+        fake.calls()
+            .contains(&"send \"Plan\" as i1 replace=Some(\"srv1\")".to_string())
+    );
+    assert_eq!(stored(&db, "d1"), None);
+}
+
+#[tokio::test]
+async fn sending_needs_recipients_and_keeps_the_draft_on_failure() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+    let mut d = new_draft("d1", 1);
+    d.to.clear();
+    save_local(&db, &d);
+    assert!(matches!(
+        engine.send_draft("d1").await,
+        Err(SyncError::Jmap(JmapError::Rejected(m))) if m.contains("recipient")
+    ));
+
+    save_local(&db, &new_draft("d2", 1));
+    fake.sends
+        .lock()
+        .unwrap()
+        .push_back(Err(JmapError::Rejected("forbidden from".into())));
+    assert!(engine.send_draft("d2").await.is_err());
+    assert!(
+        stored(&db, "d2").is_some(),
+        "nothing lost when sending fails"
+    );
 }

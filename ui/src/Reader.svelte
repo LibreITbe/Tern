@@ -1,5 +1,7 @@
 <script lang="ts" module>
   export type ReaderAction =
+    | { kind: "compose"; compose: "reply" | "replyAll" | "forward"; emailId: string }
+    | { kind: "editDraft"; emailId: string }
     | { kind: "archive" }
     | { kind: "delete" }
     | { kind: "unread" }
@@ -38,6 +40,7 @@
   let flagged = $derived(emails.some((e) => e.flagged));
   let inTrash = $derived(mailbox?.role === "trash");
   let inArchive = $derived(mailbox?.role === "archive");
+  let inDrafts = $derived(mailbox?.role === "drafts");
   let confirmDelete = $state(false);
   let moveTargets = $derived(flattenMailboxes(mailboxes).filter((n) => n.mailbox.id !== mailbox?.id));
 
@@ -91,6 +94,9 @@
 
 <article class="reader">
   <div class="toolbar" role="toolbar" aria-label="Conversation actions">
+    {#if inDrafts && open}
+      <button class="small" onclick={() => onAction({ kind: "editDraft", emailId: open!.id })}>Edit draft</button>
+    {/if}
     {#if !inArchive}
       <button class="secondary small" onclick={() => onAction({ kind: "archive" })}>Archive</button>
     {/if}
@@ -128,6 +134,11 @@
   {#if open}
     <section class="message" aria-label="Message from {open.from.map(displayName).join(', ')}">
       <header>
+        <div class="msg-actions">
+          <button class="secondary small" onclick={() => onAction({ kind: "compose", compose: "reply", emailId: open!.id })}>Reply</button>
+          <button class="secondary small" onclick={() => onAction({ kind: "compose", compose: "replyAll", emailId: open!.id })}>Reply all</button>
+          <button class="secondary small" onclick={() => onAction({ kind: "compose", compose: "forward", emailId: open!.id })}>Forward</button>
+        </div>
         <div class="from">{addressList(open.from)}</div>
         <dl>
           {#if open.to.length}<dt>To</dt><dd>{addressList(open.to)}</dd>{/if}
@@ -270,6 +281,11 @@
   }
   header {
     padding: 0.6rem 1.1rem;
+  }
+  .msg-actions {
+    float: right;
+    display: flex;
+    gap: 0.3rem;
   }
   .from {
     font-weight: 600;

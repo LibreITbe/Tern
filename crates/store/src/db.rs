@@ -116,6 +116,29 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (account, mailbox_id)
     );
     "#,
+    // v4: writing mail (milestone 6)
+    r#"
+    CREATE TABLE identity (
+        account TEXT NOT NULL,
+        id TEXT NOT NULL,
+        data TEXT NOT NULL,        -- JSON Identity
+        PRIMARY KEY (account, id)
+    );
+    CREATE TABLE draft (
+        account TEXT NOT NULL,
+        id TEXT NOT NULL,
+        data TEXT NOT NULL,        -- JSON Draft
+        dirty INTEGER NOT NULL,    -- changed since the last sync to the server
+        PRIMARY KEY (account, id)
+    );
+    CREATE TABLE draft_attachment (
+        account TEXT NOT NULL,
+        draft_id TEXT NOT NULL,
+        id TEXT NOT NULL,
+        data BLOB NOT NULL,
+        PRIMARY KEY (account, draft_id, id)
+    );
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -250,6 +273,9 @@ impl Store {
             "remote_allow",
             "op_queue",
             "mailbox_page",
+            "identity",
+            "draft",
+            "draft_attachment",
         ] {
             tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [key])?;
         }
@@ -767,6 +793,7 @@ fn upsert_mailboxes(
     Ok(())
 }
 
+mod drafts;
 mod queue;
 
 #[cfg(test)]

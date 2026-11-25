@@ -4934,6 +4934,7 @@ dependencies = [
  "futures-util",
  "tern-core",
  "tern-jmap",
+ "tern-render",
  "tern-store",
  "thiserror 2.0.21",
  "tokio",

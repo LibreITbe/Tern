@@ -1,0 +1,283 @@
+//! Writing mail: uploads, building the body structure, saving drafts and
+//! sending with `EmailSubmission/set`. The server builds the MIME message.
+
+use jmap_client::email::{EmailAddress, EmailBodyPart};
+use jmap_client::email_submission::SetArguments;
+use tern_core::{Address, Identity, MailboxTarget};
+
+use crate::{JmapClient, JmapError};
+
+/// Content of an outgoing part: bytes to upload, or an existing blob.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PartContent {
+    Bytes(Vec<u8>),
+    Blob(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutgoingPart {
+    pub name: Option<String>,
+    pub mime_type: String,
+    /// Content-ID (without `<>`) for inline images.
+    pub cid: Option<String>,
+    pub content: PartContent,
+}
+
+/// A message ready for the server: sanitized HTML (with `cid:` images), its
+/// plain-text alternative, inline images and attachments.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutgoingMessage {
+    pub from: Address,
+    pub to: Vec<Address>,
+    pub cc: Vec<Address>,
+    pub bcc: Vec<Address>,
+    pub subject: String,
+    pub html: String,
+    pub text: String,
+    pub inline: Vec<OutgoingPart>,
+    pub attachments: Vec<OutgoingPart>,
+    /// Message-IDs without `<>`.
+    pub in_reply_to: Vec<String>,
+    pub references: Vec<String>,
+}
+
+fn addr(a: &Address) -> EmailAddress {
+    (a.name.clone().unwrap_or_default(), a.email.clone()).into()
+}
+
+fn rejected(e: jmap_client::Error, what: &str) -> JmapError {
+    match e {
+        jmap_client::Error::Set(e) => JmapError::Rejected(format!(
+            "{what}: {}",
+            e.description()
+                .map(str::to_owned)
+                .unwrap_or_else(|| format!("{:?}", e.error()))
+        )),
+        other => JmapError::from_client(other),
+    }
+}
+
+impl JmapClient {
+    pub async fn identities(&self) -> Result<Vec<Identity>, JmapError> {
+        let mut req = self.inner.build();
+        req.get_identity().account_id(&self.mail_account_id);
+        let mut res = req
+            .send_single::<jmap_client::core::response::IdentityGetResponse>()
+            .await
+            .map_err(JmapError::from_client)?;
+        Ok(res
+            .take_list()
+            .iter()
+            .map(|i| Identity {
+                id: i.id().unwrap_or_default().to_owned(),
+                name: i.name().unwrap_or_default().to_owned(),
+                email: i.email().unwrap_or_default().to_owned(),
+                text_signature: i.text_signature().unwrap_or_default().to_owned(),
+                html_signature: i.html_signature().unwrap_or_default().to_owned(),
+            })
+            .collect())
+    }
+
+    /// Upload bytes as a blob of the mail account.
+    pub async fn upload(&self, data: Vec<u8>, mime_type: &str) -> Result<String, JmapError> {
+        let res = self
+            .inner
+            .upload(Some(&self.mail_account_id), data, Some(mime_type))
+            .await
+            .map_err(JmapError::from_client)?;
+        Ok(res.blob_id().to_owned())
+    }
+
+    async fn blob_of(&self, part: &OutgoingPart) -> Result<String, JmapError> {
+        match &part.content {
+            PartContent::Blob(id) => Ok(id.clone()),
+            PartContent::Bytes(data) => self.upload(data.clone(), &part.mime_type).await,
+        }
+    }
+
+    /// multipart/mixed[ multipart/related[ alternative[text, html], images ], attachments ],
+    /// with the outer layers only where needed.
+    async fn body_structure(&self, msg: &OutgoingMessage) -> Result<EmailBodyPart, JmapError> {
+        let alternative = EmailBodyPart::new()
+            .content_type("multipart/alternative")
+            .sub_part(
+                EmailBodyPart::new()
+                    .part_id("text")
+                    .content_type("text/plain")
+                    .into(),
+            )
+            .sub_part(
+                EmailBodyPart::new()
+                    .part_id("html")
+                    .content_type("text/html")
+                    .into(),
+            );
+        let mut body = alternative;
+        if !msg.inline.is_empty() {
+            let mut related = EmailBodyPart::new()
+                .content_type("multipart/related")
+                .sub_part(body.into());
+            for part in &msg.inline {
+                let mut p = EmailBodyPart::new()
+                    .blob_id(self.blob_of(part).await?)
+                    .content_type(part.mime_type.clone());
+                if let Some(cid) = &part.cid {
+                    p = p.content_id(format!("<{cid}>"));
+                }
+                related = related.sub_part(p.into());
+            }
+            body = related;
+        }
+        if !msg.attachments.is_empty() {
+            let mut mixed = EmailBodyPart::new()
+                .content_type("multipart/mixed")
+                .sub_part(body.into());
+            for part in &msg.attachments {
+                let mut p = EmailBodyPart::new()
+                    .blob_id(self.blob_of(part).await?)
+                    .content_type(part.mime_type.clone());
+                if let Some(name) = &part.name {
+                    p = p.name(name.clone());
+                }
+                mixed = mixed.sub_part(p.into());
+            }
+            body = mixed;
+        }
+        Ok(body.into())
+    }
+
+    async fn role_mailbox(&self, role: &str, name: &str) -> Result<String, JmapError> {
+        self.resolve_target(&MailboxTarget::Role {
+            role: role.into(),
+            name: name.into(),
+        })
+        .await
+    }
+
+    /// Fill an `Email/set` create for `msg` as a draft in `drafts`.
+    fn fill(
+        email: &mut jmap_client::email::Email<jmap_client::Set>,
+        msg: &OutgoingMessage,
+        body: EmailBodyPart,
+        drafts: &str,
+    ) {
+        email
+            .mailbox_ids([drafts])
+            .keywords(["$draft", "$seen"])
+            .from([addr(&msg.from)])
+            .subject(msg.subject.clone())
+            .body_structure(body)
+            .body_value("text".into(), msg.text.as_str())
+            .body_value("html".into(), msg.html.as_str());
+        if !msg.to.is_empty() {
+            email.to(msg.to.iter().map(addr));
+        }
+        if !msg.cc.is_empty() {
+            email.cc(msg.cc.iter().map(addr));
+        }
+        if !msg.bcc.is_empty() {
+            email.bcc(msg.bcc.iter().map(addr));
+        }
+        if !msg.in_reply_to.is_empty() {
+            email.in_reply_to(msg.in_reply_to.iter().cloned());
+        }
+        if !msg.references.is_empty() {
+            email.references(msg.references.iter().cloned());
+        }
+    }
+
+    /// Store `msg` in Drafts, replacing the previous server copy. Returns the new email id.
+    pub async fn save_draft(
+        &self,
+        msg: &OutgoingMessage,
+        replace: Option<&str>,
+    ) -> Result<String, JmapError> {
+        let drafts = self.role_mailbox("drafts", "Drafts").await?;
+        let body = self.body_structure(msg).await?;
+        let mut req = self.inner.build();
+        let set = req.set_email();
+        set.account_id(&self.mail_account_id);
+        Self::fill(set.create_with_id("draft"), msg, body, &drafts);
+        if let Some(old) = replace {
+            set.destroy([old]);
+        }
+        let mut res = req
+            .send_single::<jmap_client::core::response::EmailSetResponse>()
+            .await
+            .map_err(JmapError::from_client)?;
+        let created = res
+            .created("draft")
+            .map_err(|e| rejected(e, "the draft couldn't be saved"))?;
+        created
+            .id()
+            .map(str::to_owned)
+            .ok_or_else(|| JmapError::Server("created draft has no id".into()))
+    }
+
+    /// Create the message and submit it in one request. On success the server
+    /// moves it from Drafts to Sent and clears `$draft`; the previous draft copy
+    /// is destroyed. Returns the sent email's id.
+    pub async fn send(
+        &self,
+        msg: &OutgoingMessage,
+        identity_id: &str,
+        replace: Option<&str>,
+    ) -> Result<String, JmapError> {
+        let drafts = self.role_mailbox("drafts", "Drafts").await?;
+        let sent = self.role_mailbox("sent", "Sent").await?;
+        let body = self.body_structure(msg).await?;
+
+        let mut req = self.inner.build();
+        let set = req.set_email();
+        set.account_id(&self.mail_account_id);
+        Self::fill(set.create_with_id("msg"), msg, body, &drafts);
+        if let Some(old) = replace {
+            set.destroy([old]);
+        }
+
+        let submit = req.set_email_submission();
+        submit.account_id(&self.mail_account_id);
+        submit
+            .create_with_id("send")
+            .identity_id(identity_id)
+            .email_id("#msg");
+        let args: &mut SetArguments = submit.arguments();
+        args.on_success_update_email("send")
+            .mailbox_id(&drafts, false)
+            .mailbox_id(&sent, true)
+            .keyword("$draft", false);
+
+        let mut responses = req
+            .send()
+            .await
+            .map_err(JmapError::from_client)?
+            .unwrap_method_responses();
+        if responses.len() < 2 {
+            return Err(JmapError::Server(format!(
+                "expected at least 2 method responses, got {}",
+                responses.len()
+            )));
+        }
+        // [Email/set, EmailSubmission/set, (implicit Email/set for onSuccessUpdateEmail)]
+        let mut rest = responses.split_off(1);
+        let mut email_set = responses
+            .pop()
+            .unwrap()
+            .unwrap_set_email()
+            .map_err(JmapError::from_client)?;
+        let email_id = email_set
+            .created("msg")
+            .map_err(|e| rejected(e, "the message couldn't be created"))?
+            .id()
+            .map(str::to_owned)
+            .ok_or_else(|| JmapError::Server("created message has no id".into()))?;
+        let mut submission = rest
+            .remove(0)
+            .unwrap_set_email_submission()
+            .map_err(JmapError::from_client)?;
+        submission
+            .created("send")
+            .map_err(|e| rejected(e, "the message couldn't be sent"))?;
+        Ok(email_id)
+    }
+}

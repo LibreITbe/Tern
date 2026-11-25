@@ -10,6 +10,7 @@
 //! replays them (in order) and only then pulls server changes, so a pull never
 //! overwrites an optimistic change that hasn't reached the server yet.
 
+mod drafts;
 mod session;
 
 use std::sync::{Arc, Mutex};
@@ -102,11 +103,14 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         &self.server
     }
 
-    /// Replay queued actions, then bring mailboxes, emails and threads up to date.
+    /// Replay queued actions and push changed drafts, then bring mailboxes,
+    /// emails and threads up to date.
     pub async fn sync_all(&self) -> Result<SyncReport, SyncError> {
         let _guard = self.lock.lock().await;
-        let rejected = self.flush_queue().await?;
+        let mut rejected = self.flush_queue().await?;
         let rolled_back = !rejected.is_empty();
+        self.ensure_identities().await?;
+        rejected.extend(self.sync_drafts().await?);
         // A rollback leaves the optimistic counters off: refetch them all.
         let mailboxes = if rolled_back {
             self.full_mailboxes().await?

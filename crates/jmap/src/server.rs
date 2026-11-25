@@ -10,7 +10,9 @@ use jmap_client::core::response::TaggedMethodResponse;
 use jmap_client::email;
 use jmap_client::event_source::PushNotification;
 use jmap_client::thread;
-use tern_core::{EmailOp, EmailSummary, FullEmail, Mailbox, MailboxTarget, Thread};
+use tern_core::{EmailOp, EmailSummary, FullEmail, Identity, Mailbox, MailboxTarget, Thread};
+
+use crate::OutgoingMessage;
 
 use crate::mail::{LIST_PROPERTIES, convert_mailbox, convert_summary};
 use crate::{JmapClient, JmapError};
@@ -114,6 +116,30 @@ pub trait MailServer: Send + Sync {
 
     /// Replay a queued action with `Email/set`.
     fn apply_op(&self, op: &EmailOp) -> impl Future<Output = Result<OpOutcome, JmapError>> + Send;
+
+    fn identities(&self) -> impl Future<Output = Result<Vec<Identity>, JmapError>> + Send;
+
+    /// Upload bytes as a blob; returns the blob id.
+    fn upload(
+        &self,
+        data: Vec<u8>,
+        mime_type: &str,
+    ) -> impl Future<Output = Result<String, JmapError>> + Send;
+
+    /// Store a draft in Drafts, replacing `replace`; returns the new email id.
+    fn save_draft(
+        &self,
+        msg: &OutgoingMessage,
+        replace: Option<&str>,
+    ) -> impl Future<Output = Result<String, JmapError>> + Send;
+
+    /// Send (moving to Sent on success), destroying the draft copy `replace`.
+    fn send(
+        &self,
+        msg: &OutgoingMessage,
+        identity_id: &str,
+        replace: Option<&str>,
+    ) -> impl Future<Output = Result<String, JmapError>> + Send;
 }
 
 fn expect_responses(
@@ -407,6 +433,31 @@ impl MailServer for JmapClient {
         JmapClient::download(self, blob_id).await
     }
 
+    async fn identities(&self) -> Result<Vec<Identity>, JmapError> {
+        JmapClient::identities(self).await
+    }
+
+    async fn upload(&self, data: Vec<u8>, mime_type: &str) -> Result<String, JmapError> {
+        JmapClient::upload(self, data, mime_type).await
+    }
+
+    async fn save_draft(
+        &self,
+        msg: &OutgoingMessage,
+        replace: Option<&str>,
+    ) -> Result<String, JmapError> {
+        JmapClient::save_draft(self, msg, replace).await
+    }
+
+    async fn send(
+        &self,
+        msg: &OutgoingMessage,
+        identity_id: &str,
+        replace: Option<&str>,
+    ) -> Result<String, JmapError> {
+        JmapClient::send(self, msg, identity_id, replace).await
+    }
+
     async fn apply_op(&self, op: &EmailOp) -> Result<OpOutcome, JmapError> {
         let target = match op {
             EmailOp::Move { to, .. } => Some(self.resolve_target(to).await?),
@@ -485,7 +536,7 @@ fn role_from_str(role: &str) -> jmap_client::mailbox::Role {
 
 impl JmapClient {
     /// The mailbox id for a move target; a missing role mailbox is created.
-    async fn resolve_target(&self, target: &MailboxTarget) -> Result<String, JmapError> {
+    pub(crate) async fn resolve_target(&self, target: &MailboxTarget) -> Result<String, JmapError> {
         let (role, name) = match target {
             MailboxTarget::Id { id } => return Ok(id.clone()),
             MailboxTarget::Role { role, name } => (role, name),

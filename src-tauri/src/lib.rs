@@ -3,6 +3,7 @@
 
 mod accounts;
 mod actions;
+mod compose;
 mod error;
 mod mail;
 mod remote;
@@ -14,7 +15,9 @@ use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 use tern_auth::KeyringStore;
-use tern_core::{Account, EmailView, Mailbox, Secret, ThreadPage};
+use tern_core::{
+    Account, ComposeKind, Draft, DraftAttachment, EmailView, Identity, Mailbox, Secret, ThreadPage,
+};
 use tern_store::{AccountsFile, Store};
 use tern_sync::with_db;
 
@@ -125,6 +128,121 @@ async fn pending_actions(svc: State<'_, AccountService>) -> CmdResult<u32> {
     svc.pending_count().await
 }
 
+// --- writing mail ---------------------------------------------------------------
+
+#[tauri::command]
+async fn list_identities(svc: State<'_, AccountService>) -> CmdResult<Vec<Identity>> {
+    compose::identities(&svc).await
+}
+
+/// Start a draft: blank, or a reply/reply-all/forward of `email_id`.
+#[tauri::command]
+async fn new_draft(
+    svc: State<'_, AccountService>,
+    kind: Option<ComposeKind>,
+    email_id: Option<String>,
+    thread_id: Option<String>,
+) -> CmdResult<compose::NewDraft> {
+    compose::new_draft(&svc, kind, email_id, thread_id).await
+}
+
+/// Save locally (sanitized); synced to the server's Drafts in the background.
+#[tauri::command]
+async fn save_draft(svc: State<'_, AccountService>, draft: Draft) -> CmdResult<Draft> {
+    compose::save_draft(&svc, draft).await
+}
+
+#[tauri::command]
+async fn list_drafts(svc: State<'_, AccountService>) -> CmdResult<Vec<Draft>> {
+    compose::list_drafts(&svc).await
+}
+
+#[tauri::command]
+async fn get_draft(svc: State<'_, AccountService>, id: String) -> CmdResult<Option<Draft>> {
+    compose::get_draft(&svc, &id).await
+}
+
+#[tauri::command]
+async fn discard_draft(svc: State<'_, AccountService>, id: String) -> CmdResult<()> {
+    compose::discard_draft(&svc, &id).await
+}
+
+/// Send now (online only); the draft is removed on success.
+#[tauri::command]
+async fn send_draft(svc: State<'_, AccountService>, id: String) -> CmdResult<()> {
+    compose::send_draft(&svc, &id).await
+}
+
+#[tauri::command]
+async fn edit_server_draft(
+    svc: State<'_, AccountService>,
+    email_id: String,
+    thread_id: String,
+) -> CmdResult<Draft> {
+    compose::edit_server_draft(&svc, &email_id, &thread_id).await
+}
+
+/// File dialog in Rust; the bytes are stored with the draft.
+#[tauri::command]
+async fn add_attachments(
+    app: AppHandle,
+    svc: State<'_, AccountService>,
+    draft_id: String,
+) -> CmdResult<Vec<DraftAttachment>> {
+    compose::add_attachments(app, &svc, &draft_id).await
+}
+
+#[tauri::command]
+async fn remove_attachment(
+    svc: State<'_, AccountService>,
+    draft_id: String,
+    attachment_id: String,
+) -> CmdResult<()> {
+    compose::remove_attachment(&svc, &draft_id, &attachment_id).await
+}
+
+/// Image picker for the body; returns a `data:` URL (or null if cancelled).
+#[tauri::command]
+async fn pick_inline_image(app: AppHandle) -> CmdResult<Option<String>> {
+    compose::pick_inline_image(app).await
+}
+
+/// Pasted/dropped image bytes → checked `data:` URL.
+#[tauri::command]
+fn image_data_url(data: Vec<u8>) -> CmdResult<String> {
+    compose::image_data_url(&data)
+}
+
+/// Dropped files (bytes from the UI) as an attachment.
+#[tauri::command]
+async fn add_attachment_bytes(
+    svc: State<'_, AccountService>,
+    draft_id: String,
+    name: String,
+    data: Vec<u8>,
+) -> CmdResult<DraftAttachment> {
+    compose::add_attachment_bytes(&svc, &draft_id, &name, data).await
+}
+
+/// Parse a recipient field ("Name <a@b>, c@d").
+#[tauri::command]
+fn parse_addresses(input: String) -> CmdResult<Vec<tern_core::Address>> {
+    tern_core::parse_addresses(&input)
+        .map_err(|e| CommandError::new(ErrorKind::InvalidInput, e.to_string()))
+}
+
+/// Sanitize HTML before it enters the editor (loaded content, quotes, tables).
+#[tauri::command]
+fn clean_html(html: String) -> String {
+    tern_render::sanitize_compose(&html)
+}
+
+/// Sanitize pasted/dropped HTML: structure only, no styles (see `sanitize_paste`).
+#[tauri::command]
+fn clean_paste(html: String) -> String {
+    tern_render::sanitize_paste(&html)
+}
+
 /// Ask where to save, then download the blob there. Returns the saved path,
 /// or `None` if the user cancelled. The UI gets no file-system access itself.
 #[tauri::command]
@@ -231,7 +349,23 @@ pub fn run() {
             allow_remote_content,
             email_action,
             pending_actions,
-            save_attachment
+            save_attachment,
+            list_identities,
+            new_draft,
+            save_draft,
+            list_drafts,
+            get_draft,
+            discard_draft,
+            send_draft,
+            edit_server_draft,
+            add_attachments,
+            remove_attachment,
+            pick_inline_image,
+            image_data_url,
+            add_attachment_bytes,
+            parse_addresses,
+            clean_html,
+            clean_paste
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tern");
