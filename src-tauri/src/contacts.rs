@@ -43,6 +43,7 @@ fn changed(svc: &AccountService, account: &str) {
         emails: false,
         threads: false,
         contacts: true,
+        files: false,
     });
 }
 

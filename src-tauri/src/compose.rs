@@ -30,7 +30,7 @@ fn now_ms() -> i64 {
 }
 
 /// Locally unique id: time plus a random-seeded hash.
-fn new_id(prefix: &str) -> String {
+pub(crate) fn new_id(prefix: &str) -> String {
     let noise = RandomState::new().hash_one(now_ms());
     format!("{prefix}{:x}{:08x}", now_ms(), noise as u32)
 }
@@ -374,6 +374,7 @@ pub async fn discard_draft(
             emails: true,
             threads: false,
             contacts: false,
+            files: false,
         });
         svc.kick(account).await;
     }
@@ -405,6 +406,7 @@ pub async fn send_draft(svc: &AccountService, account: &str, id: &str) -> Result
         emails: true,
         threads: false,
         contacts: false,
+        files: false,
     });
     svc.kick(account).await;
     Ok(())
@@ -493,7 +495,7 @@ pub async fn edit_server_draft(
     Ok(draft)
 }
 
-fn mime_for(name: &str) -> &'static str {
+pub(crate) fn mime_for(name: &str) -> &'static str {
     let ext = name
         .rsplit_once('.')
         .map(|(_, e)| e.to_ascii_lowercase())
@@ -531,7 +533,7 @@ fn mime_for(name: &str) -> &'static str {
     }
 }
 
-fn pick_files(app: &AppHandle, images_only: bool) -> Vec<std::path::PathBuf> {
+pub(crate) fn pick_files(app: &AppHandle, images_only: bool) -> Vec<std::path::PathBuf> {
     let mut dialog = app.dialog().file();
     if images_only {
         dialog = dialog.add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp"]);

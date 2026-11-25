@@ -6,6 +6,7 @@ mod actions;
 mod compose;
 mod contacts;
 mod error;
+mod files;
 mod filters;
 mod mail;
 mod remote;
@@ -264,6 +265,143 @@ async fn save_filters(
     filters: tern_core::Filters,
 ) -> CmdResult<tern_jmap::FilterState> {
     filters::save(&svc, &account, filters).await
+}
+
+// --- files ---------------------------------------------------------------------
+
+/// A folder's contents (None: the top level), from the cache.
+#[tauri::command]
+async fn list_files(
+    svc: State<'_, AccountService>,
+    account: String,
+    parent: Option<String>,
+) -> CmdResult<files::FolderView> {
+    files::list(&svc, &account, parent).await
+}
+
+/// Every folder with its path (for move / save pickers).
+#[tauri::command]
+async fn list_file_folders(
+    svc: State<'_, AccountService>,
+    account: String,
+) -> CmdResult<Vec<files::FolderChoice>> {
+    files::folders(&svc, &account).await
+}
+
+#[tauri::command]
+async fn create_file_folder(
+    svc: State<'_, AccountService>,
+    account: String,
+    parent: Option<String>,
+    name: String,
+) -> CmdResult<String> {
+    files::create_folder(&svc, &account, parent, &name).await
+}
+
+/// Pick files (dialog in Rust) and upload them into `parent`.
+#[tauri::command]
+async fn upload_files(
+    app: AppHandle,
+    svc: State<'_, AccountService>,
+    account: String,
+    parent: Option<String>,
+) -> CmdResult<Vec<String>> {
+    files::upload_picked(app, &svc, &account, parent).await
+}
+
+/// Upload dropped files (bytes from the UI).
+#[tauri::command]
+async fn upload_file_bytes(
+    svc: State<'_, AccountService>,
+    account: String,
+    parent: Option<String>,
+    name: String,
+    data: Vec<u8>,
+) -> CmdResult<String> {
+    files::upload_bytes(&svc, &account, parent, &name, data).await
+}
+
+#[tauri::command]
+async fn rename_file(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+    name: String,
+) -> CmdResult<()> {
+    files::rename(&svc, &account, &id, &name).await
+}
+
+#[tauri::command]
+async fn move_files(
+    svc: State<'_, AccountService>,
+    account: String,
+    ids: Vec<String>,
+    parent: Option<String>,
+) -> CmdResult<()> {
+    files::move_to(&svc, &account, &ids, parent).await
+}
+
+/// Delete for good (there's no trash for files).
+#[tauri::command]
+async fn delete_files(
+    svc: State<'_, AccountService>,
+    account: String,
+    ids: Vec<String>,
+) -> CmdResult<()> {
+    files::delete(&svc, &account, &ids).await
+}
+
+#[tauri::command]
+async fn download_file(
+    app: AppHandle,
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<Option<String>> {
+    files::download(app, &svc, &account, &id).await
+}
+
+/// In-app preview of images and text (nothing is executed or opened outside).
+#[tauri::command]
+async fn preview_file(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<files::Preview> {
+    files::preview(&svc, &account, &id).await
+}
+
+/// Save a mail attachment into Files (reuses its blob on the server).
+#[tauri::command]
+async fn save_attachment_to_files(
+    svc: State<'_, AccountService>,
+    account: String,
+    blob_id: String,
+    name: Option<String>,
+    media_type: String,
+    parent: Option<String>,
+) -> CmdResult<String> {
+    files::save_attachment(
+        &svc,
+        &account,
+        &blob_id,
+        name.as_deref(),
+        &media_type,
+        parent,
+    )
+    .await
+}
+
+/// Attach files from Files to a draft.
+#[tauri::command]
+async fn attach_from_files(
+    svc: State<'_, AccountService>,
+    account: String,
+    draft_id: String,
+    files_account: String,
+    ids: Vec<String>,
+) -> CmdResult<Vec<DraftAttachment>> {
+    files::attach(&svc, &account, &draft_id, &files_account, &ids).await
 }
 
 // --- contacts ------------------------------------------------------------------
@@ -658,6 +796,18 @@ pub fn run() {
             remove_allowed_sender,
             reset_cache,
             get_quota,
+            list_files,
+            list_file_folders,
+            create_file_folder,
+            upload_files,
+            upload_file_bytes,
+            rename_file,
+            move_files,
+            delete_files,
+            download_file,
+            preview_file,
+            save_attachment_to_files,
+            attach_from_files,
             get_filters,
             save_filters,
             list_address_books,

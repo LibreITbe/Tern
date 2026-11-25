@@ -29,6 +29,8 @@ struct Fake {
     searches: StdMutex<VecDeque<Result<QueryPage, JmapError>>>,
     /// A tiny contacts server (None: the server has no JMAP Contacts).
     contacts: StdMutex<Option<FakeContacts>>,
+    /// A tiny file store (None: no file storage), reusing the contacts model.
+    files: StdMutex<Option<FakeContacts>>,
 }
 
 #[derive(Default)]
@@ -161,6 +163,52 @@ impl MailServer for Fake {
             text_signature: String::new(),
             html_signature: String::new(),
         }])
+    }
+    fn supports_files(&self) -> bool {
+        self.files.lock().unwrap().is_some()
+    }
+    async fn all_file_nodes(&self) -> Result<Snapshot<serde_json::Value>, JmapError> {
+        self.log("FileNode/get all".into());
+        let c = self.files.lock().unwrap();
+        let c = c.as_ref().unwrap();
+        Ok(Snapshot {
+            state: c.state.to_string(),
+            list: c.cards.values().cloned().collect(),
+        })
+    }
+    async fn file_node_changes(
+        &self,
+        since: &str,
+    ) -> Result<Changes<serde_json::Value>, JmapError> {
+        self.log(format!("FileNode/changes {since}"));
+        let c = self.files.lock().unwrap();
+        let c = c.as_ref().unwrap();
+        if c.forgot {
+            return Err(JmapError::CannotCalculateChanges);
+        }
+        let since: u32 = since.parse().unwrap();
+        let (mut changed, mut destroyed) = (Vec::new(), Vec::new());
+        for (state, id, gone) in &c.log {
+            if *state <= since {
+                continue;
+            }
+            changed.retain(|x| x != id);
+            destroyed.retain(|x| x != id);
+            if *gone {
+                destroyed.push(id.clone())
+            } else {
+                changed.push(id.clone())
+            }
+        }
+        Ok(Changes {
+            new_state: c.state.to_string(),
+            has_more: false,
+            changed: changed
+                .iter()
+                .filter_map(|id| c.cards.get(id).cloned())
+                .collect(),
+            destroyed,
+        })
     }
     fn supports_contacts(&self) -> bool {
         self.contacts.lock().unwrap().is_some()
@@ -410,6 +458,7 @@ async fn initial(fake: &Fake, engine: &SyncEngine<Fake>) {
             emails: true,
             threads: false,
             contacts: fake.contacts.lock().unwrap().is_some(),
+            files: fake.files.lock().unwrap().is_some(),
             rejected: vec![],
         }
     );
@@ -474,6 +523,7 @@ async fn incremental_sync_applies_changes_and_follows_has_more() {
             emails: true,
             threads: true,
             contacts: false,
+            files: false,
             rejected: vec![],
         }
     );
@@ -1340,4 +1390,56 @@ async fn servers_without_contacts_are_left_alone() {
             .iter()
             .any(|c| c.contains("Contact") || c.contains("AddressBook"))
     );
+}
+
+// --- files ----------------------------------------------------------------------
+
+fn fnode(id: &str, parent: Option<&str>, name: &str) -> serde_json::Value {
+    serde_json::json!({"id": id, "parentId": parent, "name": name, "@type": "Directory"})
+}
+
+fn top_level(db: &Db) -> Vec<String> {
+    db.lock()
+        .unwrap()
+        .file_children(ACC, None)
+        .unwrap()
+        .into_iter()
+        .map(|n| n.name)
+        .collect()
+}
+
+#[tokio::test]
+async fn the_file_tree_is_synced() {
+    let (fake, db, engine) = setup();
+    let mut files = FakeContacts::default();
+    files.put(fnode("d1", None, "Documents"));
+    *fake.files.lock().unwrap() = Some(files);
+    initial(&fake, &engine).await;
+    assert_eq!(top_level(&db), ["Documents"]);
+
+    quiet_pull(&fake);
+    assert!(!engine.sync_all().await.unwrap().files, "nothing new");
+
+    // Renamed elsewhere, and a new folder.
+    {
+        let mut f = fake.files.lock().unwrap();
+        let f = f.as_mut().unwrap();
+        f.put(fnode("d1", None, "Docs"));
+        f.put(fnode("d2", None, "Photos"));
+    }
+    quiet_pull(&fake);
+    assert!(engine.sync_all().await.unwrap().files);
+    assert_eq!(top_level(&db), ["Docs", "Photos"]);
+
+    // State lost: full refetch.
+    {
+        let mut f = fake.files.lock().unwrap();
+        let f = f.as_mut().unwrap();
+        f.forgot = true;
+        f.cards.remove("d1");
+        f.touch("d1", true);
+    }
+    quiet_pull(&fake);
+    assert!(engine.sync_all().await.unwrap().files);
+    assert_eq!(top_level(&db), ["Photos"]);
 }

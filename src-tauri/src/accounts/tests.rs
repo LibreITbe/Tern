@@ -1037,3 +1037,90 @@ async fn filters_need_a_connection_and_valid_rules() {
         ErrorKind::NotConnected
     );
 }
+
+#[tokio::test]
+async fn files_list_offline_and_guard_changes() {
+    let f = fixture().await;
+    let acc = login(&f).await;
+    let key = acc.key.as_str();
+    wait_for(&f.events, |e| {
+        is_status(e, |s| matches!(s, ConnStatus::Offline { .. }))
+    })
+    .await;
+    let node = |id: &str, parent: Option<&str>, name: &str, dir: bool| {
+        let mut v = json!({"id": id, "parentId": parent, "name": name, "@type": if dir { "Directory" } else { "File" }});
+        if !dir {
+            v["blobId"] = json!("b1");
+        }
+        v
+    };
+    f.db.lock()
+        .unwrap()
+        .replace_file_nodes(
+            key,
+            &[
+                node("d1", None, "Docs", true),
+                node("d2", Some("d1"), "Sub", true),
+                node("f1", Some("d2"), "a.txt", false),
+            ],
+            "s1",
+        )
+        .unwrap();
+
+    // Browsing works from the cache, offline.
+    let top = crate::files::list(&f.svc, key, None).await.unwrap();
+    assert_eq!(top.items.len(), 1);
+    assert!(top.path.is_empty());
+    let sub = crate::files::list(&f.svc, key, Some("d2".into()))
+        .await
+        .unwrap();
+    assert_eq!(
+        sub.path.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(),
+        ["Docs", "Sub"]
+    );
+    assert_eq!(sub.items[0].name, "a.txt");
+    let folders = crate::files::folders(&f.svc, key).await.unwrap();
+    assert_eq!(
+        folders.iter().map(|c| c.path.as_str()).collect::<Vec<_>>(),
+        ["Docs", "Docs / Sub"]
+    );
+
+    // Checks before the network.
+    let bad = crate::files::create_folder(&f.svc, key, None, "a/b")
+        .await
+        .unwrap_err();
+    assert_eq!(bad.kind, ErrorKind::InvalidInput);
+    let into_itself = crate::files::move_to(&f.svc, key, &["d1".into()], Some("d2".into()))
+        .await
+        .unwrap_err();
+    assert_eq!(into_itself.kind, ErrorKind::InvalidInput);
+    // Changes need the server.
+    let err = crate::files::create_folder(&f.svc, key, None, "New")
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::NotConnected);
+    assert_eq!(
+        crate::files::delete(&f.svc, key, &["f1".into()])
+            .await
+            .unwrap_err()
+            .kind,
+        ErrorKind::NotConnected
+    );
+    assert_eq!(
+        crate::files::preview(&f.svc, key, "f1")
+            .await
+            .unwrap_err()
+            .kind,
+        ErrorKind::NotConnected,
+        "text can be previewed, but that needs the server"
+    );
+    f.db.lock()
+        .unwrap()
+        .apply_file_node_changes(key, &[node("f2", None, "data.bin", false)], &[], "s2")
+        .unwrap();
+    assert_eq!(
+        crate::files::preview(&f.svc, key, "f2").await.unwrap(),
+        crate::files::Preview::None,
+        "nothing to show for other types (no download needed)"
+    );
+}

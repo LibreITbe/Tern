@@ -12,6 +12,7 @@
 
 mod contacts;
 mod drafts;
+mod files;
 mod session;
 
 use std::sync::{Arc, Mutex};
@@ -41,13 +42,19 @@ pub struct SyncReport {
     pub emails: bool,
     pub threads: bool,
     pub contacts: bool,
+    pub files: bool,
     /// Queued actions the server refused (already rolled back locally).
     pub rejected: Vec<String>,
 }
 
 impl SyncReport {
     pub fn any(&self) -> bool {
-        self.mailboxes || self.emails || self.threads || self.contacts || !self.rejected.is_empty()
+        self.mailboxes
+            || self.emails
+            || self.threads
+            || self.contacts
+            || self.files
+            || !self.rejected.is_empty()
     }
 }
 
@@ -124,11 +131,13 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         let threads = self.sync_threads().await?;
         let (contacts, refused) = self.sync_contacts().await?;
         rejected.extend(refused);
+        let files = self.sync_files().await?;
         Ok(SyncReport {
             mailboxes,
             emails,
             threads,
             contacts,
+            files,
             rejected,
         })
     }

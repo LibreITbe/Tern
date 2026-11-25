@@ -8,6 +8,7 @@
 mod compose;
 mod contacts;
 mod error;
+mod files;
 mod filters;
 mod mail;
 mod raw;

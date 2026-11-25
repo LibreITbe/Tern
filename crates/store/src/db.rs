@@ -224,6 +224,17 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (account, address)
     );
     "#,
+    // v9: file storage listing (milestone 15); contents are downloaded on demand.
+    r#"
+    CREATE TABLE file_node (
+        account TEXT NOT NULL,
+        id TEXT NOT NULL,
+        parent_id TEXT,
+        data TEXT NOT NULL,
+        PRIMARY KEY (account, id)
+    );
+    CREATE INDEX file_node_by_parent ON file_node (account, parent_id);
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -233,6 +244,7 @@ pub enum StateKind {
     Email,
     Thread,
     ContactCard,
+    FileNode,
 }
 
 impl StateKind {
@@ -242,6 +254,7 @@ impl StateKind {
             StateKind::Email => "Email",
             StateKind::Thread => "Thread",
             StateKind::ContactCard => "ContactCard",
+            StateKind::FileNode => "FileNode",
         }
     }
 }
@@ -421,6 +434,7 @@ impl Store {
             "address_book",
             "contact",
             "recipient",
+            "file_node",
             "mailbox_page",
             "identity",
             "draft",
@@ -985,6 +999,7 @@ fn upsert_mailboxes(
 
 mod contacts;
 mod drafts;
+mod files;
 mod search;
 mod unified;
 pub use contacts::{PendingContact, Suggestion};

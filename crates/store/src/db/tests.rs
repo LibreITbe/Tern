@@ -1366,3 +1366,79 @@ fn address_books_sort_default_first() {
         .collect();
     assert_eq!(names, ["Personal", "Work"]);
 }
+
+// --- files ----------------------------------------------------------------------
+
+fn node(id: &str, parent: Option<&str>, name: &str, folder: bool) -> serde_json::Value {
+    let mut v = serde_json::json!({"id": id, "parentId": parent, "name": name,
+        "@type": if folder { "Directory" } else { "File" }, "modified": "2026-11-25T20:00:00Z"});
+    if !folder {
+        v["blobId"] = serde_json::json!(format!("blob-{id}"));
+        v["size"] = serde_json::json!(3);
+    }
+    v
+}
+
+fn names_of(list: &[tern_core::FileNode]) -> Vec<&str> {
+    list.iter().map(|n| n.name.as_str()).collect()
+}
+
+#[test]
+fn the_file_tree_is_cached_and_updated() {
+    let mut s = store();
+    s.replace_file_nodes(
+        A,
+        &[
+            node("d1", None, "Documents", true),
+            node("f1", None, "zeta.txt", false),
+            node("f0", None, "Alpha.txt", false),
+            node("d2", Some("d1"), "Taxes", true),
+            node("f2", Some("d2"), "2026.pdf", false),
+        ],
+        "s1",
+    )
+    .unwrap();
+    assert_eq!(
+        s.state(A, StateKind::FileNode).unwrap().as_deref(),
+        Some("s1")
+    );
+    assert_eq!(
+        names_of(&s.file_children(A, None).unwrap()),
+        ["Documents", "Alpha.txt", "zeta.txt"]
+    );
+    assert_eq!(
+        names_of(&s.file_children(A, Some("d2")).unwrap()),
+        ["2026.pdf"]
+    );
+    assert_eq!(
+        names_of(&s.file_path(A, "f2").unwrap()),
+        ["Documents", "Taxes", "2026.pdf"]
+    );
+    assert_eq!(
+        names_of(&s.file_folders(A).unwrap()),
+        ["Documents", "Taxes"]
+    );
+    assert!(s.file_children(B, None).unwrap().is_empty(), "per account");
+
+    // Moved and renamed, one deleted.
+    s.apply_file_node_changes(
+        A,
+        &[node("f2", None, "2026 taxes.pdf", false)],
+        &["f1".into()],
+        "s2",
+    )
+    .unwrap();
+    assert_eq!(
+        names_of(&s.file_children(A, None).unwrap()),
+        ["Documents", "2026 taxes.pdf", "Alpha.txt"]
+    );
+    assert!(s.file_children(A, Some("d2")).unwrap().is_empty());
+    assert_eq!(s.file_node(A, "f1").unwrap(), None);
+    let f2 = s.file_node(A, "f2").unwrap().unwrap();
+    assert_eq!((f2.blob_id.as_deref(), f2.size), (Some("blob-f2"), 3));
+
+    // A full refresh replaces everything.
+    s.replace_file_nodes(A, &[node("d9", None, "Only", true)], "s3")
+        .unwrap();
+    assert_eq!(names_of(&s.file_children(A, None).unwrap()), ["Only"]);
+}

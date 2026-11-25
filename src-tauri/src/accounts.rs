@@ -47,6 +47,7 @@ pub enum AppEvent {
         emails: bool,
         threads: bool,
         contacts: bool,
+        files: bool,
     },
     /// The server rejected the stored credentials; the session has stopped.
     /// The account and its cache stay: signing in again resumes it.
@@ -78,6 +79,7 @@ fn emit_report(events: &EventSink, account: &str, report: tern_sync::SyncReport)
             emails: report.emails,
             threads: report.threads,
             contacts: report.contacts,
+            files: report.files,
         });
     }
 }
@@ -520,6 +522,7 @@ impl AccountService {
             emails: true,
             threads: true,
             contacts: false,
+            files: false,
         });
         self.start(&account).await
     }

@@ -109,6 +109,7 @@ pub struct StateChange {
     pub email: bool,
     pub thread: bool,
     pub contacts: bool,
+    pub files: bool,
 }
 
 pub trait MailServer: Send + Sync {
@@ -191,6 +192,19 @@ pub trait MailServer: Send + Sync {
         &self,
         set: &crate::CardSet,
     ) -> impl Future<Output = Result<crate::CardSetResult, JmapError>> + Send;
+
+    // --- files (only called when `supports_files`) --------------------------------
+
+    fn supports_files(&self) -> bool;
+
+    fn all_file_nodes(
+        &self,
+    ) -> impl Future<Output = Result<Snapshot<serde_json::Value>, JmapError>> + Send;
+
+    fn file_node_changes(
+        &self,
+        since: &str,
+    ) -> impl Future<Output = Result<Changes<serde_json::Value>, JmapError>> + Send;
 
     /// Upload bytes as a blob; returns the blob id.
     fn upload(
@@ -452,6 +466,21 @@ impl MailServer for JmapClient {
 
     async fn set_cards(&self, set: &crate::CardSet) -> Result<crate::CardSetResult, JmapError> {
         JmapClient::set_cards(self, set).await
+    }
+
+    fn supports_files(&self) -> bool {
+        JmapClient::supports_files(self)
+    }
+
+    async fn all_file_nodes(&self) -> Result<Snapshot<serde_json::Value>, JmapError> {
+        JmapClient::all_file_nodes(self).await
+    }
+
+    async fn file_node_changes(
+        &self,
+        since: &str,
+    ) -> Result<Changes<serde_json::Value>, JmapError> {
+        JmapClient::file_node_changes(self, since).await
     }
 
     async fn upload(&self, data: Vec<u8>, mime_type: &str) -> Result<String, JmapError> {
@@ -738,6 +767,7 @@ impl JmapClient {
                     DataType::Thread,
                     DataType::AddressBook,
                     DataType::ContactCard,
+                    DataType::FileNode,
                 ]),
                 false,
                 Some(ping_seconds),
@@ -756,8 +786,13 @@ impl JmapClient {
                             thread: types.contains(&DataType::Thread),
                             contacts: types.contains(&DataType::AddressBook)
                                 || types.contains(&DataType::ContactCard),
+                            files: types.contains(&DataType::FileNode),
                         };
-                        (change.mailbox || change.email || change.thread || change.contacts)
+                        (change.mailbox
+                            || change.email
+                            || change.thread
+                            || change.contacts
+                            || change.files)
                             .then_some(Ok(change))
                     })
                 }

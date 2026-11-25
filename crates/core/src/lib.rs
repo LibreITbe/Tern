@@ -4,6 +4,7 @@
 mod account;
 mod compose;
 mod contact;
+mod files;
 mod filters;
 mod mail;
 mod ops;
@@ -21,6 +22,7 @@ pub use contact::{
     AddressBook, Contact, ContactEntry, Label, PhotoRef, address_book_from_json, card_for_new,
     contact_from_card, patch_for,
 };
+pub use files::{FileNode, check_file_name, numbered_name, parse_utc};
 pub use filters::{
     Action as FilterAction, Condition, Field, Filters, Op, Rule, SCRIPT_NAME, Vacation,
     filters_from_script, sieve_script, validate as validate_filters,
