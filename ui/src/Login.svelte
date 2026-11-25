@@ -68,7 +68,10 @@
   <label>
     Password
     <input type="password" bind:value={password} autocomplete="current-password" required />
-    <small>Use an app password if your server supports them.</small>
+    <small>
+      If two-factor authentication is enabled for your account, use an app password (created
+      in your mail server's account settings).
+    </small>
   </label>
 
   {#if error}

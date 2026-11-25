@@ -2,7 +2,9 @@
 /// they never contain credentials.
 #[derive(Debug, thiserror::Error)]
 pub enum JmapError {
-    #[error("the server rejected the username or password")]
+    #[error(
+        "wrong username or password. If two-factor authentication is enabled for this account, sign in with an app password instead"
+    )]
     Unauthorized,
     #[error("could not reach the server: {0}")]
     Network(String),
