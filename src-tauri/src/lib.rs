@@ -4,18 +4,20 @@
 mod accounts;
 mod error;
 mod mail;
+mod remote;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 use tern_auth::KeyringStore;
 use tern_core::{Account, EmailView, Mailbox, Secret, ThreadPage};
-use tern_store::AccountsFile;
+use tern_store::{AccountsFile, Store};
+use tern_sync::with_db;
 
-use crate::accounts::AccountService;
+use crate::accounts::{AccountService, AppEvent, ConnStatus};
 use crate::error::{CommandError, ErrorKind};
 
 type CmdResult<T> = Result<T, CommandError>;
@@ -55,10 +57,16 @@ async fn login_basic(
         .await
 }
 
-/// Connect the stored account using the keyring secret.
+/// Start the background session (sync + push) for the stored account.
+/// Returns at once; progress arrives as `tern-event`s.
 #[tauri::command]
-async fn connect_account(svc: State<'_, AccountService>) -> CmdResult<Account> {
-    svc.connect().await
+async fn start_account(svc: State<'_, AccountService>) -> CmdResult<Account> {
+    svc.start().await
+}
+
+#[tauri::command]
+fn connection_status(svc: State<'_, AccountService>) -> ConnStatus {
+    svc.status()
 }
 
 #[tauri::command]
@@ -66,12 +74,14 @@ async fn logout(svc: State<'_, AccountService>) -> CmdResult<()> {
     svc.logout().await
 }
 
+/// Mailboxes from the local cache.
 #[tauri::command]
 async fn list_mailboxes(svc: State<'_, AccountService>) -> CmdResult<Vec<Mailbox>> {
-    Ok(svc.client().await?.mailboxes().await?)
+    let key = svc.require_account().await?.key.as_str().to_owned();
+    Ok(with_db(svc.db(), move |s| s.mailboxes(&key)).await?)
 }
 
-/// One page of the mailbox's thread list, newest first.
+/// One page of the mailbox's thread list, newest first (from the cache).
 #[tauri::command]
 async fn list_threads(
     svc: State<'_, AccountService>,
@@ -79,12 +89,7 @@ async fn list_threads(
     position: u32,
     limit: u32,
 ) -> CmdResult<ThreadPage> {
-    let limit = limit.clamp(1, 200);
-    Ok(svc
-        .client()
-        .await?
-        .thread_page(&mailbox_id, position, limit)
-        .await?)
+    mail::list_threads(&svc, &mailbox_id, position, limit.clamp(1, 200)).await
 }
 
 /// All emails of a thread, oldest first, sanitized and ready to display.
@@ -93,12 +98,17 @@ async fn get_thread(
     svc: State<'_, AccountService>,
     thread_id: String,
 ) -> CmdResult<Vec<EmailView>> {
-    let client = svc.client().await?;
-    let mut views = Vec::new();
-    for email in client.thread_emails(&thread_id).await? {
-        views.push(mail::render_email(&client, email).await?);
-    }
-    Ok(views)
+    mail::load_thread(&svc, &thread_id).await
+}
+
+/// Allow remote images for one message, or (with `sender`) for everything from that sender.
+#[tauri::command]
+async fn allow_remote_content(
+    svc: State<'_, AccountService>,
+    email_id: String,
+    sender: Option<String>,
+) -> CmdResult<()> {
+    mail::allow_remote(&svc, &email_id, sender.as_deref()).await
 }
 
 /// Ask where to save, then download the blob there. Returns the saved path,
@@ -110,7 +120,7 @@ async fn save_attachment(
     blob_id: String,
     name: Option<String>,
 ) -> CmdResult<Option<String>> {
-    let client = svc.client().await?;
+    let engine = svc.engine_or_offline()?;
     let file_name = mail::safe_file_name(name.as_deref());
     let dialog_app = app.clone();
     let Some(target) = tokio::task::spawn_blocking(move || {
@@ -133,7 +143,7 @@ async fn save_attachment(
         .into_path()
         .map_err(|e| CommandError::new(ErrorKind::Storage, e.to_string()))?;
 
-    let bytes = client.download(&blob_id).await?;
+    let bytes = engine.server().download(&blob_id).await?;
     let written = path.clone();
     tokio::task::spawn_blocking(move || std::fs::write(&written, bytes))
         .await?
@@ -170,9 +180,16 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let config_dir = app.path().app_config_dir()?;
-            let file = AccountsFile::new(config_dir.join("accounts.json"));
-            app.manage(AccountService::new(file, Arc::new(KeyringStore)));
+            let store = Store::open(&app.path().app_data_dir()?.join("tern.db"))?;
+            let db = Arc::new(Mutex::new(store));
+            let legacy = AccountsFile::new(app.path().app_config_dir()?.join("accounts.json"));
+            accounts::migrate_legacy_accounts(&db, &legacy)?;
+
+            let handle = app.handle().clone();
+            let events = Arc::new(move |event: AppEvent| {
+                let _ = handle.emit("tern-event", event);
+            });
+            app.manage(AccountService::new(db, Arc::new(KeyringStore), events));
 
             // Built here rather than in tauri.conf.json so we can police navigation.
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -191,11 +208,13 @@ pub fn run() {
             app_info,
             get_account,
             login_basic,
-            connect_account,
+            start_account,
+            connection_status,
             logout,
             list_mailboxes,
             list_threads,
             get_thread,
+            allow_remote_content,
             save_attachment
         ])
         .run(tauri::generate_context!())

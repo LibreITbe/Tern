@@ -12,6 +12,9 @@ workspace = true
 [dependencies]
 
 [dev-dependencies]
+jmap-client = { version = "0.4", default-features = false, features = ["async", "websockets", "ring"] }
 tern-core.workspace = true
 tern-jmap.workspace = true
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tern-store.workspace = true
+tern-sync.workspace = true
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }

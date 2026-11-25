@@ -26,7 +26,7 @@ pub enum ErrorKind {
     Internal,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CommandError {
     pub kind: ErrorKind,
     pub message: String,
@@ -40,6 +40,14 @@ impl CommandError {
         }
     }
 }
+
+impl std::fmt::Display for CommandError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for CommandError {}
 
 impl From<ServerUrlError> for CommandError {
     fn from(e: ServerUrlError) -> Self {
@@ -55,7 +63,7 @@ impl From<JmapError> for CommandError {
             JmapError::Network(_) => ErrorKind::Network,
             JmapError::NotJmap(_) => ErrorKind::NotJmap,
             JmapError::NoMailAccount => ErrorKind::NoMailAccount,
-            JmapError::Server(_) => ErrorKind::Server,
+            JmapError::Server(_) | JmapError::CannotCalculateChanges => ErrorKind::Server,
         };
         Self::new(kind, e.to_string())
     }
@@ -70,6 +78,16 @@ impl From<AuthError> for CommandError {
 impl From<StoreError> for CommandError {
     fn from(e: StoreError) -> Self {
         Self::new(ErrorKind::Storage, e.to_string())
+    }
+}
+
+impl From<tern_sync::SyncError> for CommandError {
+    fn from(e: tern_sync::SyncError) -> Self {
+        match e {
+            tern_sync::SyncError::Jmap(e) => e.into(),
+            tern_sync::SyncError::Store(e) => e.into(),
+            tern_sync::SyncError::Internal(m) => Self::new(ErrorKind::Internal, m),
+        }
     }
 }
 

@@ -18,6 +18,9 @@ pub enum JmapError {
     NoMailAccount,
     #[error("server error: {0}")]
     Server(String),
+    /// `Foo/changes` can't go back that far: resync that type from scratch.
+    #[error("the server can no longer calculate changes since the stored state")]
+    CannotCalculateChanges,
 }
 
 impl JmapError {
@@ -44,6 +47,12 @@ impl JmapError {
                     Some(code) => Self::from_status(code, &msg),
                     None => Self::Server(msg),
                 }
+            }
+            E::Method(m)
+                if *m.error()
+                    == jmap_client::core::error::MethodErrorType::CannotCalculateChanges =>
+            {
+                Self::CannotCalculateChanges
             }
             E::Parse(e) => Self::NotJmap(format!("invalid session response ({e})")),
             other => Self::Server(other.to_string()),

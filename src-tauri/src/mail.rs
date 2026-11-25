@@ -1,21 +1,196 @@
-//! Reader pipeline: fetch from JMAP, download inline images, sanitize with
-//! `tern-render`, and hand the UI ready-to-display [`EmailView`]s.
+//! Read side for the UI, cache first: the message list always comes from
+//! SQLite (fetching further pages when online), threads from cached bodies or
+//! the server, and rendering goes through `tern-render` with inline and
+//! (allowed) remote images from the blob cache.
 
 use std::collections::HashMap;
 
-use tern_core::{Attachment, EmailView};
-use tern_jmap::{BodyPart, FullEmail, JmapClient};
+use tern_core::{Attachment, EmailView, FullEmail, ThreadPage};
+use tern_jmap::BodyPart;
 use tern_render::{BodyChunk, InlineImage};
+use tern_store::RemoteAllow;
+use tern_sync::with_db;
 
-use crate::error::CommandError;
+use crate::accounts::AccountService;
+use crate::error::{CommandError, ErrorKind};
 
 /// Inline images bigger than this aren't embedded (they stay downloadable).
 const MAX_INLINE_IMAGE: u64 = 5 * 1024 * 1024;
 /// Budget for all inline images of one email.
 const MAX_INLINE_TOTAL: u64 = 20 * 1024 * 1024;
 
+/// One page of the mailbox list from the cache, fetching more from the
+/// server first if the page lies past what's cached and we're online.
+pub async fn list_threads(
+    svc: &AccountService,
+    mailbox_id: &str,
+    position: u32,
+    limit: u32,
+) -> Result<ThreadPage, CommandError> {
+    let key = svc.require_account().await?.key.as_str().to_owned();
+    let online = match svc.engine() {
+        // A failed fetch just means we serve what's cached.
+        Some(engine) => engine
+            .ensure_page(mailbox_id, position, limit)
+            .await
+            .is_ok(),
+        None => false,
+    };
+    let id = mailbox_id.to_owned();
+    with_db(svc.db(), move |s| {
+        let items = s.thread_page(&key, &id, position, limit)?;
+        let cached = s.cached_thread_count(&key, &id)?;
+        let server_total = s.mailbox(&key, &id)?.map(|m| m.total_threads).unwrap_or(0);
+        Ok(ThreadPage {
+            position,
+            // Offline, only what's cached can be shown.
+            total: Some(if online {
+                server_total.max(cached)
+            } else {
+                cached
+            }),
+            items,
+        })
+    })
+    .await
+    .map_err(Into::into)
+}
+
+/// All emails of a thread, oldest first, rendered. Uses cached bodies when
+/// every email of the thread has one; otherwise fetches (and caches) them.
+pub async fn load_thread(
+    svc: &AccountService,
+    thread_id: &str,
+) -> Result<Vec<EmailView>, CommandError> {
+    let key = svc.require_account().await?.key.as_str().to_owned();
+    let (k, t) = (key.clone(), thread_id.to_owned());
+    let cached: Option<Vec<FullEmail>> = with_db(svc.db(), move |s| {
+        let Some(thread) = s.thread(&k, &t)? else {
+            return Ok(None);
+        };
+        let mut bodies = Vec::new();
+        for id in &thread.email_ids {
+            match s.body(&k, id)? {
+                Some(b) => bodies.push(b),
+                None => return Ok(None),
+            }
+        }
+        Ok((!bodies.is_empty()).then_some(bodies))
+    })
+    .await?;
+
+    let mut emails = match cached {
+        Some(emails) => emails,
+        None => {
+            let engine = svc.engine().ok_or_else(|| {
+                CommandError::new(
+                    ErrorKind::NotConnected,
+                    "this conversation isn't available offline yet",
+                )
+            })?;
+            let fetched = engine.server().thread_emails(thread_id).await?;
+            let (k, list) = (key.clone(), fetched.clone());
+            with_db(svc.db(), move |s| {
+                for e in &list {
+                    s.put_body(&k, e)?;
+                }
+                Ok(())
+            })
+            .await?;
+            fetched
+        }
+    };
+    emails.sort_by_key(|e| e.received_at);
+
+    let mut views = Vec::with_capacity(emails.len());
+    for email in emails {
+        views.push(render_email(svc, &key, email).await?);
+    }
+    Ok(views)
+}
+
+/// A blob from the cache, or downloaded (when online) and cached.
+async fn cached_blob(
+    svc: &AccountService,
+    key: &str,
+    blob_id: &str,
+    mime: &str,
+) -> Option<Vec<u8>> {
+    let (k, b) = (key.to_owned(), blob_id.to_owned());
+    if let Ok(Some((_, data))) = with_db(svc.db(), move |s| s.blob(&k, &b)).await {
+        return Some(data);
+    }
+    let data = svc.engine()?.server().download(blob_id).await.ok()?;
+    let (k, b, m, d) = (
+        key.to_owned(),
+        blob_id.to_owned(),
+        mime.to_owned(),
+        data.clone(),
+    );
+    let _ = with_db(svc.db(), move |s| s.put_blob(&k, &b, &m, &d)).await;
+    Some(data)
+}
+
+async fn remote_allowed(svc: &AccountService, key: &str, email: &FullEmail) -> bool {
+    let (k, id) = (key.to_owned(), email.id.clone());
+    let senders: Vec<String> = email.from.iter().map(|a| a.email.clone()).collect();
+    with_db(svc.db(), move |s| {
+        if s.is_remote_allowed(&k, RemoteAllow::Message, &id)? {
+            return Ok(true);
+        }
+        for sender in &senders {
+            if s.is_remote_allowed(&k, RemoteAllow::Sender, sender)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    })
+    .await
+    .unwrap_or(false)
+}
+
+/// Remote images for an allowed message: cached ones from the blob table
+/// (key `remote:<url>`), the rest fetched (if online) and cached.
+async fn remote_images(
+    svc: &AccountService,
+    key: &str,
+    urls: Vec<String>,
+) -> HashMap<String, InlineImage> {
+    let (k, list) = (key.to_owned(), urls.clone());
+    let mut found: HashMap<String, InlineImage> = with_db(svc.db(), move |s| {
+        let mut out = HashMap::new();
+        for url in list {
+            if let Some((mime_type, data)) = s.blob(&k, &format!("remote:{url}"))? {
+                out.insert(url, InlineImage { mime_type, data });
+            }
+        }
+        Ok(out)
+    })
+    .await
+    .unwrap_or_default();
+
+    let missing: Vec<String> = urls
+        .into_iter()
+        .filter(|u| !found.contains_key(u))
+        .collect();
+    if !missing.is_empty() && svc.engine().is_some() {
+        let fetched = crate::remote::fetch_images(missing).await;
+        let (k, store) = (key.to_owned(), fetched.clone());
+        let _ = with_db(svc.db(), move |s| {
+            for (url, img) in &store {
+                s.put_blob(&k, &format!("remote:{url}"), &img.mime_type, &img.data)?;
+            }
+            Ok(())
+        })
+        .await;
+        found.extend(fetched);
+    }
+    found
+}
+
 pub async fn render_email(
-    client: &JmapClient,
+    svc: &AccountService,
+    key: &str,
     email: FullEmail,
 ) -> Result<EmailView, CommandError> {
     let mut chunks = Vec::with_capacity(email.body.len());
@@ -29,9 +204,9 @@ pub async fn render_email(
                 mime_type,
                 size,
             } => {
-                let key = format!("blob:{blob_id}");
-                wanted.push((key.clone(), blob_id.clone(), mime_type.clone(), *size));
-                chunks.push(BodyChunk::Image { cid_key: key });
+                let cid_key = format!("blob:{blob_id}");
+                wanted.push((cid_key.clone(), blob_id.clone(), mime_type.clone(), *size));
+                chunks.push(BodyChunk::Image { cid_key });
             }
         }
     }
@@ -50,19 +225,26 @@ pub async fn render_email(
 
     let mut images = HashMap::new();
     let mut budget = MAX_INLINE_TOTAL;
-    for (key, blob_id, mime_type, size) in wanted {
+    for (cid_key, blob_id, mime_type, size) in wanted {
         if !tern_render::is_safe_image_type(&mime_type) || size > MAX_INLINE_IMAGE || size > budget
         {
             continue;
         }
-        // A failed inline image shouldn't make the whole message unreadable.
-        if let Ok(data) = client.download(&blob_id).await {
+        // A missing inline image shouldn't make the whole message unreadable.
+        if let Some(data) = cached_blob(svc, key, &blob_id, &mime_type).await {
             budget = budget.saturating_sub(data.len() as u64);
-            images.insert(key, InlineImage { mime_type, data });
+            images.insert(cid_key, InlineImage { mime_type, data });
         }
     }
 
-    let rendered = tern_render::render(&chunks, &images);
+    let allowed = remote_allowed(svc, key, &email).await;
+    let remote = if allowed {
+        remote_images(svc, key, tern_render::referenced_remote_images(&chunks)).await
+    } else {
+        HashMap::new()
+    };
+
+    let rendered = tern_render::render(&chunks, &images, &remote);
     let attachments: Vec<Attachment> = email
         .attachments
         .into_iter()
@@ -85,9 +267,25 @@ pub async fn render_email(
         flagged: email.flagged,
         body_document: rendered.document,
         remote_blocked: rendered.remote_blocked,
+        remote_allowed: allowed,
         truncated: email.truncated,
         attachments,
     })
+}
+
+/// Allow remote content for one message, or for everything from a sender.
+pub async fn allow_remote(
+    svc: &AccountService,
+    email_id: &str,
+    sender: Option<&str>,
+) -> Result<(), CommandError> {
+    let key = svc.require_account().await?.key.as_str().to_owned();
+    let (kind, value) = match sender {
+        Some(s) => (RemoteAllow::Sender, s.to_owned()),
+        None => (RemoteAllow::Message, email_id.to_owned()),
+    };
+    with_db(svc.db(), move |s| s.allow_remote(&key, kind, &value)).await?;
+    Ok(())
 }
 
 /// A safe file name for the save dialog: no path separators, reserved or

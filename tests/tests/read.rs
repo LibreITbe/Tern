@@ -2,7 +2,7 @@
 //! Run with `scripts/integration.sh`.
 
 use tern_core::{Secret, ServerUrl};
-use tern_jmap::{BodyPart, Credentials, JmapClient};
+use tern_jmap::{BodyPart, Credentials, JmapClient, MailServer};
 
 async fn alice() -> JmapClient {
     let url = std::env::var("TERN_STALWART_URL").unwrap_or("http://127.0.0.1:18080".into());
@@ -18,7 +18,7 @@ async fn alice() -> JmapClient {
 }
 
 async fn inbox_id(client: &JmapClient) -> String {
-    let boxes = client.mailboxes().await.unwrap();
+    let boxes = client.mailboxes().await.unwrap().list;
     boxes
         .iter()
         .find(|m| m.role.as_deref() == Some("inbox"))
@@ -31,7 +31,7 @@ async fn inbox_id(client: &JmapClient) -> String {
 #[ignore = "needs Stalwart: scripts/integration.sh"]
 async fn mailboxes_include_roles_and_subfolder() {
     let client = alice().await;
-    let boxes = client.mailboxes().await.unwrap();
+    let boxes = client.mailboxes().await.unwrap().list;
     let inbox = boxes
         .iter()
         .find(|m| m.role.as_deref() == Some("inbox"))
@@ -54,19 +54,19 @@ async fn mailboxes_include_roles_and_subfolder() {
 async fn thread_page_is_newest_first_and_collapsed() {
     let client = alice().await;
     let page = client
-        .thread_page(&inbox_id(&client).await, 0, 50)
+        .query_mailbox(&inbox_id(&client).await, 0, 50)
         .await
         .unwrap();
-    let subjects: Vec<&str> = page.items.iter().map(|e| e.subject.as_str()).collect();
+    let subjects: Vec<&str> = page.emails.iter().map(|e| e.subject.as_str()).collect();
     assert_eq!(subjects, ["Re: Lunch?", "Rich newsletter", "Plain hello"]);
     assert_eq!(page.total, Some(3));
 
-    let lunch = &page.items[0];
+    let lunch = &page.emails[0];
     assert_eq!(lunch.thread_size, 2);
     assert!(lunch.seen && lunch.flagged);
     assert_eq!(lunch.from[0].email, "alice@tern.test");
 
-    let news = &page.items[1];
+    let news = &page.emails[1];
     assert!(!news.seen);
     assert!(news.has_attachment);
     assert_eq!(news.from[0].name.as_deref(), Some("News"));
@@ -77,12 +77,12 @@ async fn thread_page_is_newest_first_and_collapsed() {
 async fn thread_page_paginates() {
     let client = alice().await;
     let inbox = inbox_id(&client).await;
-    let first = client.thread_page(&inbox, 0, 2).await.unwrap();
-    let second = client.thread_page(&inbox, 2, 2).await.unwrap();
-    assert_eq!(first.items.len(), 2);
-    assert_eq!(second.items.len(), 1);
+    let first = client.query_mailbox(&inbox, 0, 2).await.unwrap();
+    let second = client.query_mailbox(&inbox, 2, 2).await.unwrap();
+    assert_eq!(first.emails.len(), 2);
+    assert_eq!(second.emails.len(), 1);
     assert_eq!(second.position, 2);
-    assert_eq!(second.items[0].subject, "Plain hello");
+    assert_eq!(second.emails[0].subject, "Plain hello");
 }
 
 #[tokio::test]
@@ -90,11 +90,11 @@ async fn thread_page_paginates() {
 async fn thread_emails_are_oldest_first_with_bodies() {
     let client = alice().await;
     let page = client
-        .thread_page(&inbox_id(&client).await, 0, 50)
+        .query_mailbox(&inbox_id(&client).await, 0, 50)
         .await
         .unwrap();
     let emails = client
-        .thread_emails(&page.items[0].thread_id)
+        .thread_emails(&page.emails[0].thread_id)
         .await
         .unwrap();
     assert_eq!(emails.len(), 2);
@@ -109,11 +109,11 @@ async fn thread_emails_are_oldest_first_with_bodies() {
 async fn html_email_exposes_inline_image_and_attachment() {
     let client = alice().await;
     let page = client
-        .thread_page(&inbox_id(&client).await, 0, 50)
+        .query_mailbox(&inbox_id(&client).await, 0, 50)
         .await
         .unwrap();
     let news = page
-        .items
+        .emails
         .iter()
         .find(|e| e.subject == "Rich newsletter")
         .unwrap();

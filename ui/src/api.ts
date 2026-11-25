@@ -1,6 +1,7 @@
 // Typed wrappers around Tauri commands. All server and storage access goes
 // through Rust; the UI only calls these.
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export interface AppInfo {
   name: string;
@@ -56,7 +57,24 @@ export const getAccount = (): Promise<Account | null> => invoke<Account | null>(
 export const loginBasic = (server: string, username: string, password: string): Promise<Account> =>
   invoke<Account>("login_basic", { server, username, password });
 
-export const connectAccount = (): Promise<Account> => invoke<Account>("connect_account");
+/** Start background sync + push for the stored account; resolves at once. */
+export const startAccount = (): Promise<Account> => invoke<Account>("start_account");
+
+export type ConnStatus =
+  | { state: "stopped" }
+  | { state: "connecting" }
+  | { state: "online" }
+  | { state: "offline"; message: string; retryInSecs: number };
+
+export type AppEvent =
+  | { type: "status"; status: ConnStatus }
+  | { type: "synced"; mailboxes: boolean; emails: boolean; threads: boolean }
+  | { type: "authFailed"; error: CommandError };
+
+export const connectionStatus = (): Promise<ConnStatus> => invoke<ConnStatus>("connection_status");
+
+export const onAppEvent = (handler: (e: AppEvent) => void): Promise<UnlistenFn> =>
+  listen<AppEvent>("tern-event", (e) => handler(e.payload));
 
 export const logout = (): Promise<void> => invoke<void>("logout");
 
@@ -124,6 +142,8 @@ export interface EmailView {
   /** Sanitized, self-contained document for a sandboxed iframe. */
   bodyDocument: string;
   remoteBlocked: number;
+  /** Remote images are allowed for this message or its sender (and were loaded). */
+  remoteAllowed: boolean;
   truncated: boolean;
   attachments: Attachment[];
 }
@@ -135,6 +155,10 @@ export const listThreads = (mailboxId: string, position: number, limit: number):
 
 export const getThread = (threadId: string): Promise<EmailView[]> =>
   invoke<EmailView[]>("get_thread", { threadId });
+
+/** Allow remote images for one message, or with `sender` for everything from them. */
+export const allowRemoteContent = (emailId: string, sender: string | null): Promise<void> =>
+  invoke<void>("allow_remote_content", { emailId, sender });
 
 /** Resolves to the saved path, or null if the user cancelled the dialog. */
 export const saveAttachment = (blobId: string, name: string | null): Promise<string | null> =>

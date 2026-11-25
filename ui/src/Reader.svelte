@@ -1,8 +1,14 @@
 <script lang="ts">
-  import { saveAttachment, toCommandError, type Attachment, type EmailView } from "./api";
+  import {
+    allowRemoteContent,
+    saveAttachment,
+    toCommandError,
+    type Attachment,
+    type EmailView,
+  } from "./api";
   import { addressList, displayName, fileSize, longDate, shortDate } from "./format";
 
-  let { emails }: { emails: EmailView[] } = $props();
+  let { emails, onRemoteAllowed }: { emails: EmailView[]; onRemoteAllowed: () => void } = $props();
 
   // Open the oldest unread message, or else the newest one.
   function initialOpen(list: EmailView[]): string | null {
@@ -16,6 +22,16 @@
   let before = $derived(emails.slice(0, Math.max(openIndex, 0)));
   let open = $derived(openIndex >= 0 ? emails[openIndex] : null);
   let after = $derived(openIndex >= 0 ? emails.slice(openIndex + 1) : []);
+
+  async function allowRemote(e: EmailView, sender: string | null) {
+    notice = null;
+    try {
+      await allowRemoteContent(e.id, sender);
+      onRemoteAllowed();
+    } catch (err) {
+      notice = toCommandError(err).message;
+    }
+  }
 
   async function save(a: Attachment) {
     notice = null;
@@ -56,11 +72,20 @@
         </dl>
       </header>
 
-      {#if open.remoteBlocked > 0}
-        <p class="banner" role="status">
-          {open.remoteBlocked} remote {open.remoteBlocked === 1 ? "image was" : "images were"} blocked to
-          protect your privacy.
-        </p>
+      {#if open.remoteBlocked > 0 && !open.remoteAllowed}
+        {@const sender = open.from[0]?.email ?? null}
+        <div class="banner" role="status">
+          <span>
+            {open.remoteBlocked} remote {open.remoteBlocked === 1 ? "image was" : "images were"} blocked
+            to protect your privacy.
+          </span>
+          <button class="secondary small" onclick={() => allowRemote(open!, null)}>Load images</button>
+          {#if sender}
+            <button class="secondary small" onclick={() => allowRemote(open!, sender)}>
+              Always load from {sender}
+            </button>
+          {/if}
+        </div>
       {/if}
       {#if open.truncated}
         <p class="banner" role="status">This message is very large and was shortened.</p>
@@ -181,11 +206,23 @@
     overflow-wrap: anywhere;
   }
   .banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
     margin: 0 1.1rem 0.5rem;
     padding: 0.4rem 0.7rem;
     border-radius: 6px;
     background: var(--hover);
     font-size: 0.85em;
+  }
+  .banner span {
+    flex: 1;
+  }
+  button.small {
+    padding: 0.2rem 0.55rem;
+    font-size: 0.9em;
+    font-weight: normal;
   }
   iframe {
     flex: 1;

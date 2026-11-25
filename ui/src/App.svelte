@@ -1,11 +1,12 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import {
-    connectAccount,
     getAccount,
     logout,
+    onAppEvent,
+    startAccount,
     toCommandError,
     type Account,
-    type CommandError,
   } from "./api";
   import Login from "./Login.svelte";
   import MailView from "./MailView.svelte";
@@ -13,44 +14,37 @@
   type View =
     | { name: "loading" }
     | { name: "login"; notice: string | null; prefill: Account | null }
-    | { name: "connecting"; account: Account }
-    | { name: "connected"; account: Account }
-    | { name: "offline"; account: Account; error: CommandError };
+    | { name: "mail"; account: Account };
 
   let view = $state<View>({ name: "loading" });
 
   async function start() {
     try {
       const account = await getAccount();
-      if (account) {
-        await connect(account);
-      } else {
+      if (!account) {
         view = { name: "login", notice: null, prefill: null };
+        return;
       }
+      // Cached mail shows right away; connecting happens in the background.
+      view = { name: "mail", account: await startAccount() };
     } catch (e) {
-      view = { name: "login", notice: toCommandError(e).message, prefill: null };
+      const error = toCommandError(e);
+      const account = await getAccount().catch(() => null);
+      if (error.kind === "needsLogin" && account) await logout().catch(() => {});
+      view = { name: "login", notice: error.message, prefill: account };
     }
   }
 
-  async function connect(account: Account) {
-    view = { name: "connecting", account };
-    try {
-      view = { name: "connected", account: await connectAccount() };
-    } catch (e) {
-      const error = toCommandError(e);
-      if (
-        error.kind === "needsLogin" ||
-        error.kind === "unauthorized" ||
-        error.kind === "twoFactorRequired"
-      ) {
-        // Password changed, 2FA switched on, or keyring entry gone: sign in again.
-        await logout().catch(() => {});
-        view = { name: "login", notice: error.message, prefill: account };
-      } else {
-        view = { name: "offline", account, error };
-      }
-    }
-  }
+  // Password changed, 2FA switched on, ...: back to the login form.
+  const unlisten = onAppEvent(async (e) => {
+    if (e.type !== "authFailed" || view.name !== "mail") return;
+    const prefill = view.account;
+    await logout().catch(() => {});
+    view = { name: "login", notice: e.error.message, prefill };
+  });
+  onDestroy(() => {
+    unlisten.then((f) => f());
+  });
 
   async function signOut() {
     try {
@@ -64,30 +58,18 @@
   start();
 </script>
 
-<main class:full={view.name === "connected"}>
+<main class:full={view.name === "mail"}>
   {#if view.name === "loading"}
     <p>Starting…</p>
   {:else if view.name === "login"}
     <Login
-      onLogin={(account) => (view = { name: "connected", account })}
+      onLogin={(account) => (view = { name: "mail", account })}
       notice={view.notice}
       initialServer={view.prefill?.server ?? ""}
       initialUsername={view.prefill?.username ?? ""}
     />
-  {:else if view.name === "connecting"}
-    <p role="status">Connecting to {view.account.server}…</p>
-  {:else if view.name === "connected"}
+  {:else}
     <MailView account={view.account} onLogout={signOut} />
-  {:else if view.name === "offline"}
-    {@const account = view.account}
-    <section class="card">
-      <h1>{account.displayName}</h1>
-      <p class="error" role="alert">{view.error.message}</p>
-      <div class="row">
-        <button onclick={() => connect(account)}>Retry</button>
-        <button class="secondary" onclick={signOut}>Sign out</button>
-      </div>
-    </section>
   {/if}
 </main>
 
@@ -105,13 +87,5 @@
        which would shrink-wrap and center the mail layout. */
     place-items: normal;
     padding: 0;
-  }
-  h1 {
-    margin: 0;
-    font-size: 1.4rem;
-  }
-  .row {
-    display: flex;
-    gap: 0.6rem;
   }
 </style>

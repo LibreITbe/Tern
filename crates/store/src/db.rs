@@ -1,0 +1,708 @@
+//! The SQLite cache: accounts, mailboxes, list data for emails, threads,
+//! sync states, opened bodies, inline blobs and remote-content permissions.
+//!
+//! Every table is keyed by the local account key, so several accounts can
+//! share one database later. Schema changes go through [`MIGRATIONS`]; the
+//! applied version is SQLite's `user_version`.
+
+use std::path::Path;
+
+use rusqlite::{Connection, OptionalExtension, params};
+use tern_core::{Account, Address, EmailSummary, FullEmail, Mailbox, Thread};
+
+use crate::StoreError;
+
+/// Each entry upgrades the schema by one version. Never edit a shipped entry;
+/// append a new one.
+const MIGRATIONS: &[&str] = &[
+    // v1
+    r#"
+    CREATE TABLE account (
+        key TEXT PRIMARY KEY,
+        data TEXT NOT NULL
+    );
+    CREATE TABLE sync_state (
+        account TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        state TEXT NOT NULL,
+        PRIMARY KEY (account, kind)
+    );
+    CREATE TABLE mailbox (
+        account TEXT NOT NULL,
+        id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        parent_id TEXT,
+        role TEXT,
+        sort_order INTEGER NOT NULL,
+        total_emails INTEGER NOT NULL,
+        unread_emails INTEGER NOT NULL,
+        total_threads INTEGER NOT NULL,
+        unread_threads INTEGER NOT NULL,
+        PRIMARY KEY (account, id)
+    );
+    CREATE TABLE email (
+        account TEXT NOT NULL,
+        id TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        received_at INTEGER NOT NULL,
+        subject TEXT NOT NULL,
+        preview TEXT NOT NULL,
+        sender TEXT NOT NULL,      -- JSON [Address]
+        recipients TEXT NOT NULL,  -- JSON [Address]
+        seen INTEGER NOT NULL,
+        flagged INTEGER NOT NULL,
+        answered INTEGER NOT NULL,
+        has_attachment INTEGER NOT NULL,
+        PRIMARY KEY (account, id)
+    );
+    CREATE INDEX email_by_thread ON email (account, thread_id);
+    -- Denormalised so the collapsed list is one indexed query.
+    CREATE TABLE email_mailbox (
+        account TEXT NOT NULL,
+        mailbox_id TEXT NOT NULL,
+        email_id TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        received_at INTEGER NOT NULL,
+        PRIMARY KEY (account, mailbox_id, email_id)
+    ) WITHOUT ROWID;
+    CREATE INDEX email_mailbox_by_email ON email_mailbox (account, email_id);
+    CREATE INDEX email_mailbox_by_date ON email_mailbox (account, mailbox_id, received_at DESC);
+    CREATE TABLE thread (
+        account TEXT NOT NULL,
+        id TEXT NOT NULL,
+        email_ids TEXT NOT NULL,   -- JSON [String]
+        size INTEGER NOT NULL,
+        PRIMARY KEY (account, id)
+    );
+    CREATE TABLE body (
+        account TEXT NOT NULL,
+        email_id TEXT NOT NULL,
+        data TEXT NOT NULL,        -- JSON FullEmail
+        PRIMARY KEY (account, email_id)
+    );
+    CREATE TABLE blob (
+        account TEXT NOT NULL,
+        blob_id TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        data BLOB NOT NULL,
+        PRIMARY KEY (account, blob_id)
+    );
+    CREATE TABLE remote_allow (
+        account TEXT NOT NULL,
+        kind TEXT NOT NULL,        -- 'sender' (lower-cased address) | 'message' (email id)
+        value TEXT NOT NULL,
+        PRIMARY KEY (account, kind, value)
+    );
+    "#,
+];
+
+/// Object types whose JMAP state we track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateKind {
+    Mailbox,
+    Email,
+    Thread,
+}
+
+impl StateKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            StateKind::Mailbox => "Mailbox",
+            StateKind::Email => "Email",
+            StateKind::Thread => "Thread",
+        }
+    }
+}
+
+/// What kind of remote-content permission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemoteAllow {
+    /// Value: lower-cased sender address.
+    Sender,
+    /// Value: email id.
+    Message,
+}
+
+impl RemoteAllow {
+    fn as_str(self) -> &'static str {
+        match self {
+            RemoteAllow::Sender => "sender",
+            RemoteAllow::Message => "message",
+        }
+    }
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+type Result<T> = std::result::Result<T, StoreError>;
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(e: rusqlite::Error) -> Self {
+        StoreError::Db(e.to_string())
+    }
+}
+
+fn json<T: serde::Serialize>(v: &T) -> String {
+    serde_json::to_string(v).expect("cache types serialize")
+}
+
+fn from_json<T: serde::de::DeserializeOwned>(s: &str) -> Result<T> {
+    serde_json::from_str(s).map_err(|e| StoreError::Db(format!("corrupt cached JSON: {e}")))
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|source| StoreError::Io {
+                path: dir.display().to_string(),
+                source,
+            })?;
+        }
+        let conn = Connection::open(path)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        Self::init(conn)
+    }
+
+    pub fn open_in_memory() -> Result<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(mut conn: Connection) -> Result<Self> {
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let version = usize::try_from(version).unwrap_or(usize::MAX);
+        if version > MIGRATIONS.len() {
+            return Err(StoreError::Db(format!(
+                "database schema v{version} is newer than this version of Tern supports"
+            )));
+        }
+        for (i, sql) in MIGRATIONS.iter().enumerate().skip(version) {
+            let tx = conn.transaction()?;
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", (i + 1) as i64)?;
+            tx.commit()?;
+        }
+        Ok(Self { conn })
+    }
+
+    pub fn schema_version(&self) -> Result<usize> {
+        let v: i64 = self
+            .conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))?;
+        Ok(v as usize)
+    }
+
+    // --- accounts -------------------------------------------------------------
+
+    pub fn accounts(&self) -> Result<Vec<Account>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT data FROM account ORDER BY rowid")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.map(|r| from_json(&r?)).collect()
+    }
+
+    pub fn upsert_account(&self, account: &Account) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO account (key, data) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET data = excluded.data",
+            params![account.key.as_str(), json(account)],
+        )?;
+        Ok(())
+    }
+
+    /// Remove the account and everything cached for it.
+    pub fn remove_account(&mut self, key: &str) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for table in [
+            "sync_state",
+            "mailbox",
+            "email",
+            "email_mailbox",
+            "thread",
+            "body",
+            "blob",
+            "remote_allow",
+        ] {
+            tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [key])?;
+        }
+        tx.execute("DELETE FROM account WHERE key = ?1", [key])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    // --- sync state -------------------------------------------------------------
+
+    pub fn state(&self, account: &str, kind: StateKind) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT state FROM sync_state WHERE account = ?1 AND kind = ?2",
+                params![account, kind.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_state(&self, account: &str, kind: StateKind, state: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO sync_state (account, kind, state) VALUES (?1, ?2, ?3)
+             ON CONFLICT (account, kind) DO UPDATE SET state = excluded.state",
+            params![account, kind.as_str(), state],
+        )?;
+        Ok(())
+    }
+
+    // --- mailboxes ----------------------------------------------------------------
+
+    /// Replace all mailboxes (full resync), dropping memberships of vanished ones.
+    pub fn replace_mailboxes(
+        &mut self,
+        account: &str,
+        mailboxes: &[Mailbox],
+        state: &str,
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM mailbox WHERE account = ?1", [account])?;
+        upsert_mailboxes(&tx, account, mailboxes)?;
+        tx.execute(
+            "DELETE FROM email_mailbox WHERE account = ?1
+             AND mailbox_id NOT IN (SELECT id FROM mailbox WHERE account = ?1)",
+            [account],
+        )?;
+        set_state_tx(&tx, account, StateKind::Mailbox, state)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Apply `Mailbox/changes` and store the new state atomically.
+    pub fn apply_mailbox_changes(
+        &mut self,
+        account: &str,
+        changed: &[Mailbox],
+        destroyed: &[String],
+        new_state: &str,
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        upsert_mailboxes(&tx, account, changed)?;
+        for id in destroyed {
+            tx.execute(
+                "DELETE FROM mailbox WHERE account = ?1 AND id = ?2",
+                params![account, id],
+            )?;
+            tx.execute(
+                "DELETE FROM email_mailbox WHERE account = ?1 AND mailbox_id = ?2",
+                params![account, id],
+            )?;
+        }
+        set_state_tx(&tx, account, StateKind::Mailbox, new_state)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn mailboxes(&self, account: &str) -> Result<Vec<Mailbox>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, parent_id, role, sort_order, total_emails, unread_emails,
+                    total_threads, unread_threads
+             FROM mailbox WHERE account = ?1",
+        )?;
+        let rows = stmt.query_map([account], |r| {
+            Ok(Mailbox {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                parent_id: r.get(2)?,
+                role: r.get(3)?,
+                sort_order: r.get(4)?,
+                total_emails: r.get(5)?,
+                unread_emails: r.get(6)?,
+                total_threads: r.get(7)?,
+                unread_threads: r.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn mailbox(&self, account: &str, id: &str) -> Result<Option<Mailbox>> {
+        Ok(self.mailboxes(account)?.into_iter().find(|m| m.id == id))
+    }
+
+    // --- emails -------------------------------------------------------------------
+
+    /// Insert or update list data for emails (from a query page or `Email/changes`),
+    /// optionally together with threads and new states, in one transaction.
+    pub fn apply_email_changes(
+        &mut self,
+        account: &str,
+        changed: &[EmailSummary],
+        destroyed: &[String],
+        new_state: Option<&str>,
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for e in changed {
+            tx.execute(
+                "INSERT INTO email (account, id, thread_id, received_at, subject, preview, sender,
+                                    recipients, seen, flagged, answered, has_attachment)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                 ON CONFLICT (account, id) DO UPDATE SET
+                    thread_id = excluded.thread_id, received_at = excluded.received_at,
+                    subject = excluded.subject, preview = excluded.preview,
+                    sender = excluded.sender, recipients = excluded.recipients,
+                    seen = excluded.seen, flagged = excluded.flagged,
+                    answered = excluded.answered, has_attachment = excluded.has_attachment",
+                params![
+                    account,
+                    e.id,
+                    e.thread_id,
+                    e.received_at,
+                    e.subject,
+                    e.preview,
+                    json(&e.from),
+                    json(&e.to),
+                    e.seen,
+                    e.flagged,
+                    e.answered,
+                    e.has_attachment
+                ],
+            )?;
+            tx.execute(
+                "DELETE FROM email_mailbox WHERE account = ?1 AND email_id = ?2",
+                params![account, e.id],
+            )?;
+            for mailbox_id in &e.mailbox_ids {
+                tx.execute(
+                    "INSERT OR IGNORE INTO email_mailbox (account, mailbox_id, email_id, thread_id, received_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5)",
+                    params![account, mailbox_id, e.id, e.thread_id, e.received_at],
+                )?;
+            }
+        }
+        for id in destroyed {
+            for table_col in [
+                ("email", "id"),
+                ("email_mailbox", "email_id"),
+                ("body", "email_id"),
+            ] {
+                tx.execute(
+                    &format!(
+                        "DELETE FROM {} WHERE account = ?1 AND {} = ?2",
+                        table_col.0, table_col.1
+                    ),
+                    params![account, id],
+                )?;
+            }
+            tx.execute(
+                "DELETE FROM remote_allow WHERE account = ?1 AND kind = 'message' AND value = ?2",
+                params![account, id],
+            )?;
+        }
+        if let Some(state) = new_state {
+            set_state_tx(&tx, account, StateKind::Email, state)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Forget all email list data and the Email state (before a full resync).
+    /// Bodies are kept: an email's content never changes.
+    pub fn clear_emails(&mut self, account: &str) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM email WHERE account = ?1", [account])?;
+        tx.execute("DELETE FROM email_mailbox WHERE account = ?1", [account])?;
+        tx.execute(
+            "DELETE FROM sync_state WHERE account = ?1 AND kind = 'Email'",
+            [account],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// One page of the mailbox's list: the newest cached email of each thread
+    /// in the mailbox, newest first.
+    pub fn thread_page(
+        &self,
+        account: &str,
+        mailbox_id: &str,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Vec<EmailSummary>> {
+        let mut stmt = self.conn.prepare_cached(
+            "WITH ranked AS (
+                SELECT email_id, thread_id, received_at,
+                       ROW_NUMBER() OVER (PARTITION BY thread_id
+                                          ORDER BY received_at DESC, email_id DESC) AS rn
+                FROM email_mailbox WHERE account = ?1 AND mailbox_id = ?2
+             )
+             SELECT e.id, e.thread_id, e.received_at, e.subject, e.preview, e.sender,
+                    e.recipients, e.seen, e.flagged, e.answered, e.has_attachment,
+                    COALESCE(t.size, 1),
+                    (SELECT json_group_array(mailbox_id) FROM email_mailbox m
+                      WHERE m.account = ?1 AND m.email_id = e.id)
+             FROM ranked r
+             JOIN email e ON e.account = ?1 AND e.id = r.email_id
+             LEFT JOIN thread t ON t.account = ?1 AND t.id = r.thread_id
+             WHERE r.rn = 1
+             ORDER BY r.received_at DESC, r.email_id DESC
+             LIMIT ?3 OFFSET ?4",
+        )?;
+        let rows = stmt.query_map(params![account, mailbox_id, limit, offset], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, bool>(7)?,
+                r.get::<_, bool>(8)?,
+                r.get::<_, bool>(9)?,
+                r.get::<_, bool>(10)?,
+                r.get::<_, u32>(11)?,
+                r.get::<_, String>(12)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (
+                id,
+                thread_id,
+                received_at,
+                subject,
+                preview,
+                from,
+                to,
+                seen,
+                flagged,
+                answered,
+                has_attachment,
+                size,
+                boxes,
+            ) = row?;
+            out.push(EmailSummary {
+                id,
+                thread_id,
+                mailbox_ids: from_json(&boxes)?,
+                from: from_json::<Vec<Address>>(&from)?,
+                to: from_json::<Vec<Address>>(&to)?,
+                subject,
+                preview,
+                received_at,
+                seen,
+                flagged,
+                answered,
+                has_attachment,
+                thread_size: size,
+            });
+        }
+        Ok(out)
+    }
+
+    /// Number of distinct threads cached for the mailbox.
+    pub fn cached_thread_count(&self, account: &str, mailbox_id: &str) -> Result<u32> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(DISTINCT thread_id) FROM email_mailbox WHERE account = ?1 AND mailbox_id = ?2",
+            params![account, mailbox_id],
+            |r| r.get(0),
+        )?)
+    }
+
+    // --- threads ------------------------------------------------------------------
+
+    pub fn apply_thread_changes(
+        &mut self,
+        account: &str,
+        changed: &[Thread],
+        destroyed: &[String],
+        new_state: Option<&str>,
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for t in changed {
+            tx.execute(
+                "INSERT INTO thread (account, id, email_ids, size) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (account, id) DO UPDATE SET
+                    email_ids = excluded.email_ids, size = excluded.size",
+                params![account, t.id, json(&t.email_ids), t.email_ids.len() as u32],
+            )?;
+        }
+        for id in destroyed {
+            tx.execute(
+                "DELETE FROM thread WHERE account = ?1 AND id = ?2",
+                params![account, id],
+            )?;
+        }
+        if let Some(state) = new_state {
+            set_state_tx(&tx, account, StateKind::Thread, state)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn clear_threads(&mut self, account: &str) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM thread WHERE account = ?1", [account])?;
+        tx.execute(
+            "DELETE FROM sync_state WHERE account = ?1 AND kind = 'Thread'",
+            [account],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn thread(&self, account: &str, id: &str) -> Result<Option<Thread>> {
+        let ids: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT email_ids FROM thread WHERE account = ?1 AND id = ?2",
+                params![account, id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        ids.map(|ids| {
+            Ok(Thread {
+                id: id.to_owned(),
+                email_ids: from_json(&ids)?,
+            })
+        })
+        .transpose()
+    }
+
+    /// Thread ids referenced by cached emails (to refetch threads after a reset).
+    pub fn referenced_thread_ids(&self, account: &str) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT thread_id FROM email WHERE account = ?1")?;
+        let rows = stmt.query_map([account], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    // --- bodies and blobs -----------------------------------------------------------
+
+    pub fn body(&self, account: &str, email_id: &str) -> Result<Option<FullEmail>> {
+        let data: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT data FROM body WHERE account = ?1 AND email_id = ?2",
+                params![account, email_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        data.map(|d| from_json(&d)).transpose()
+    }
+
+    pub fn put_body(&self, account: &str, email: &FullEmail) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO body (account, email_id, data) VALUES (?1, ?2, ?3)
+             ON CONFLICT (account, email_id) DO UPDATE SET data = excluded.data",
+            params![account, email.id, json(email)],
+        )?;
+        Ok(())
+    }
+
+    pub fn blob(&self, account: &str, blob_id: &str) -> Result<Option<(String, Vec<u8>)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT mime_type, data FROM blob WHERE account = ?1 AND blob_id = ?2",
+                params![account, blob_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?)
+    }
+
+    pub fn put_blob(
+        &self,
+        account: &str,
+        blob_id: &str,
+        mime_type: &str,
+        data: &[u8],
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO blob (account, blob_id, mime_type, data) VALUES (?1, ?2, ?3, ?4)",
+            params![account, blob_id, mime_type, data],
+        )?;
+        Ok(())
+    }
+
+    // --- remote content permissions ---------------------------------------------------
+
+    pub fn allow_remote(&self, account: &str, kind: RemoteAllow, value: &str) -> Result<()> {
+        let value = normalize_allow(kind, value);
+        self.conn.execute(
+            "INSERT OR IGNORE INTO remote_allow (account, kind, value) VALUES (?1, ?2, ?3)",
+            params![account, kind.as_str(), value],
+        )?;
+        Ok(())
+    }
+
+    pub fn is_remote_allowed(&self, account: &str, kind: RemoteAllow, value: &str) -> Result<bool> {
+        let value = normalize_allow(kind, value);
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT 1 FROM remote_allow WHERE account = ?1 AND kind = ?2 AND value = ?3",
+                params![account, kind.as_str(), value],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+    }
+}
+
+fn normalize_allow(kind: RemoteAllow, value: &str) -> String {
+    match kind {
+        RemoteAllow::Sender => value.trim().to_lowercase(),
+        RemoteAllow::Message => value.to_owned(),
+    }
+}
+
+fn set_state_tx(
+    tx: &rusqlite::Transaction<'_>,
+    account: &str,
+    kind: StateKind,
+    state: &str,
+) -> Result<()> {
+    tx.execute(
+        "INSERT INTO sync_state (account, kind, state) VALUES (?1, ?2, ?3)
+         ON CONFLICT (account, kind) DO UPDATE SET state = excluded.state",
+        params![account, kind.as_str(), state],
+    )?;
+    Ok(())
+}
+
+fn upsert_mailboxes(
+    tx: &rusqlite::Transaction<'_>,
+    account: &str,
+    mailboxes: &[Mailbox],
+) -> Result<()> {
+    for m in mailboxes {
+        tx.execute(
+            "INSERT INTO mailbox (account, id, name, parent_id, role, sort_order, total_emails,
+                                  unread_emails, total_threads, unread_threads)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT (account, id) DO UPDATE SET
+                name = excluded.name, parent_id = excluded.parent_id, role = excluded.role,
+                sort_order = excluded.sort_order, total_emails = excluded.total_emails,
+                unread_emails = excluded.unread_emails, total_threads = excluded.total_threads,
+                unread_threads = excluded.unread_threads",
+            params![
+                account,
+                m.id,
+                m.name,
+                m.parent_id,
+                m.role,
+                m.sort_order,
+                m.total_emails,
+                m.unread_emails,
+                m.total_threads,
+                m.unread_threads
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

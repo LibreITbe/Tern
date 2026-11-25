@@ -1,0 +1,435 @@
+//! Sync engine against a scripted fake server.
+
+use std::collections::VecDeque;
+use std::sync::Mutex as StdMutex;
+
+use tern_core::{Address, EmailSummary, FullEmail, Mailbox, Thread};
+use tern_jmap::{Changes, QueryPage, Snapshot};
+
+use super::*;
+
+const ACC: &str = "alice@test";
+
+/// Each method pops its next scripted answer; calls are recorded.
+#[derive(Default)]
+struct Fake {
+    calls: StdMutex<Vec<String>>,
+    mailboxes: StdMutex<VecDeque<Result<Snapshot<Mailbox>, JmapError>>>,
+    mailbox_changes: StdMutex<VecDeque<Result<Changes<Mailbox>, JmapError>>>,
+    email_changes: StdMutex<VecDeque<Result<Changes<EmailSummary>, JmapError>>>,
+    thread_changes: StdMutex<VecDeque<Result<Changes<Thread>, JmapError>>>,
+    queries: StdMutex<VecDeque<Result<QueryPage, JmapError>>>,
+    threads: StdMutex<VecDeque<Result<Snapshot<Thread>, JmapError>>>,
+}
+
+fn next<T>(q: &StdMutex<VecDeque<Result<T, JmapError>>>, what: &str) -> Result<T, JmapError> {
+    q.lock()
+        .unwrap()
+        .pop_front()
+        .unwrap_or_else(|| panic!("unexpected call: {what}"))
+}
+
+impl Fake {
+    fn log(&self, s: String) {
+        self.calls.lock().unwrap().push(s);
+    }
+    fn calls(&self) -> Vec<String> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+impl MailServer for Fake {
+    async fn mailboxes(&self) -> Result<Snapshot<Mailbox>, JmapError> {
+        self.log("Mailbox/get".into());
+        next(&self.mailboxes, "Mailbox/get")
+    }
+    async fn mailbox_changes(&self, since: &str) -> Result<Changes<Mailbox>, JmapError> {
+        self.log(format!("Mailbox/changes {since}"));
+        next(&self.mailbox_changes, "Mailbox/changes")
+    }
+    async fn email_changes(
+        &self,
+        since: &str,
+        _max: usize,
+    ) -> Result<Changes<EmailSummary>, JmapError> {
+        self.log(format!("Email/changes {since}"));
+        next(&self.email_changes, "Email/changes")
+    }
+    async fn thread_changes(&self, since: &str, _max: usize) -> Result<Changes<Thread>, JmapError> {
+        self.log(format!("Thread/changes {since}"));
+        next(&self.thread_changes, "Thread/changes")
+    }
+    async fn query_mailbox(
+        &self,
+        mailbox_id: &str,
+        position: u32,
+        limit: u32,
+    ) -> Result<QueryPage, JmapError> {
+        self.log(format!("Email/query {mailbox_id} {position} {limit}"));
+        next(&self.queries, "Email/query")
+    }
+    async fn threads(&self, ids: &[String]) -> Result<Snapshot<Thread>, JmapError> {
+        self.log(format!("Thread/get {}", ids.join(",")));
+        next(&self.threads, "Thread/get")
+    }
+    async fn thread_emails(&self, _thread_id: &str) -> Result<Vec<FullEmail>, JmapError> {
+        unimplemented!()
+    }
+    async fn download(&self, _blob_id: &str) -> Result<Vec<u8>, JmapError> {
+        unimplemented!()
+    }
+}
+
+fn mailbox(id: &str, total_threads: u32) -> Mailbox {
+    Mailbox {
+        id: id.into(),
+        name: id.into(),
+        parent_id: None,
+        role: None,
+        sort_order: 0,
+        total_emails: total_threads,
+        unread_emails: 0,
+        total_threads,
+        unread_threads: 0,
+    }
+}
+
+fn email(id: &str, thread: &str, at: i64, mailbox: &str) -> EmailSummary {
+    EmailSummary {
+        id: id.into(),
+        thread_id: thread.into(),
+        mailbox_ids: vec![mailbox.into()],
+        from: vec![Address {
+            name: None,
+            email: "x@example.com".into(),
+        }],
+        to: vec![],
+        subject: id.into(),
+        preview: String::new(),
+        received_at: at,
+        seen: false,
+        flagged: false,
+        answered: false,
+        has_attachment: false,
+        thread_size: 1,
+    }
+}
+
+fn thread(id: &str, emails: &[&str]) -> Thread {
+    Thread {
+        id: id.into(),
+        email_ids: emails.iter().map(|e| e.to_string()).collect(),
+    }
+}
+
+fn page(emails: Vec<EmailSummary>, threads: Vec<Thread>) -> QueryPage {
+    QueryPage {
+        email_state: "e0".into(),
+        thread_state: "t0".into(),
+        position: 0,
+        total: None,
+        emails,
+        threads,
+    }
+}
+
+fn changes<T>(new_state: &str, has_more: bool, changed: Vec<T>, destroyed: &[&str]) -> Changes<T> {
+    Changes {
+        new_state: new_state.into(),
+        has_more,
+        changed,
+        destroyed: destroyed.iter().map(|d| d.to_string()).collect(),
+    }
+}
+
+fn setup() -> (Arc<Fake>, Db, SyncEngine<Fake>) {
+    let fake = Arc::new(Fake::default());
+    let db: Db = Arc::new(Mutex::new(Store::open_in_memory().unwrap()));
+    let engine = SyncEngine::new(fake.clone(), db.clone(), ACC);
+    (fake, db, engine)
+}
+
+fn list(db: &Db, mailbox: &str) -> Vec<String> {
+    db.lock()
+        .unwrap()
+        .thread_page(ACC, mailbox, 0, 100)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.id)
+        .collect()
+}
+
+fn state(db: &Db, kind: StateKind) -> Option<String> {
+    db.lock().unwrap().state(ACC, kind).unwrap()
+}
+
+/// Script and run a first sync: two mailboxes, one email each.
+async fn initial(fake: &Fake, engine: &SyncEngine<Fake>) {
+    fake.mailboxes.lock().unwrap().push_back(Ok(Snapshot {
+        state: "m0".into(),
+        list: vec![mailbox("inbox", 1), mailbox("archive", 1)],
+    }));
+    for (m, e, t) in [("inbox", "e1", "t1"), ("archive", "e2", "t2")] {
+        fake.queries
+            .lock()
+            .unwrap()
+            .push_back(Ok(page(vec![email(e, t, 10, m)], vec![thread(t, &[e])])));
+    }
+    // Threads that changed during the walk are caught right away.
+    fake.thread_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("t0", false, vec![], &[])));
+    let report = engine.sync_all().await.unwrap();
+    assert_eq!(
+        report,
+        SyncReport {
+            mailboxes: true,
+            emails: true,
+            threads: false
+        }
+    );
+}
+
+#[tokio::test]
+async fn first_sync_fetches_mailboxes_and_first_pages() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+
+    let calls = fake.calls();
+    assert_eq!(calls[0], "Mailbox/get");
+    assert!(calls.contains(&format!(
+        "Email/query inbox 0 {}",
+        SyncEngine::<Fake>::INITIAL_PAGE
+    )));
+    assert!(calls.contains(&format!(
+        "Email/query archive 0 {}",
+        SyncEngine::<Fake>::INITIAL_PAGE
+    )));
+    // The thread state came with the query: no Thread/get refetch, just changes since then.
+    assert!(!calls.iter().any(|c| c.starts_with("Thread/get")));
+    assert_eq!(calls.last().unwrap(), "Thread/changes t0");
+
+    assert_eq!(list(&db, "inbox"), ["e1"]);
+    assert_eq!(list(&db, "archive"), ["e2"]);
+    assert_eq!(state(&db, StateKind::Mailbox).as_deref(), Some("m0"));
+    assert_eq!(state(&db, StateKind::Email).as_deref(), Some("e0"));
+    assert_eq!(state(&db, StateKind::Thread).as_deref(), Some("t0"));
+}
+
+#[tokio::test]
+async fn incremental_sync_applies_changes_and_follows_has_more() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+
+    fake.mailbox_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("m1", false, vec![], &[])));
+    fake.email_changes.lock().unwrap().extend([
+        Ok(changes(
+            "e1",
+            true,
+            vec![email("e3", "t1", 20, "inbox")],
+            &[],
+        )),
+        Ok(changes("e2", false, vec![], &["e2"])),
+    ]);
+    fake.thread_changes.lock().unwrap().push_back(Ok(changes(
+        "t1",
+        false,
+        vec![thread("t1", &["e1", "e3"])],
+        &["t2"],
+    )));
+
+    let report = engine.sync_all().await.unwrap();
+    assert_eq!(
+        report,
+        SyncReport {
+            mailboxes: false,
+            emails: true,
+            threads: true
+        }
+    );
+    let calls = fake.calls();
+    assert!(calls.contains(&"Mailbox/changes m0".to_string()));
+    assert!(calls.contains(&"Email/changes e0".to_string()));
+    assert!(
+        calls.contains(&"Email/changes e1".to_string()),
+        "has_more must loop: {calls:?}"
+    );
+    assert!(calls.contains(&"Thread/changes t0".to_string()));
+
+    assert_eq!(list(&db, "inbox"), ["e3"], "e3 is the newest of thread t1");
+    assert!(list(&db, "archive").is_empty());
+    let row = &db.lock().unwrap().thread_page(ACC, "inbox", 0, 10).unwrap()[0];
+    assert_eq!(row.thread_size, 2);
+    assert_eq!(state(&db, StateKind::Email).as_deref(), Some("e2"));
+    assert_eq!(state(&db, StateKind::Thread).as_deref(), Some("t1"));
+    assert_eq!(state(&db, StateKind::Mailbox).as_deref(), Some("m1"));
+}
+
+#[tokio::test]
+async fn cannot_calculate_email_changes_triggers_resync() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+
+    fake.mailbox_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("m0", false, vec![], &[])));
+    fake.email_changes
+        .lock()
+        .unwrap()
+        .push_back(Err(JmapError::CannotCalculateChanges));
+    let mut fresh = page(
+        vec![email("e9", "t9", 99, "inbox")],
+        vec![thread("t9", &["e9"])],
+    );
+    fresh.email_state = "e7".into();
+    fake.queries.lock().unwrap().push_back(Ok(fresh));
+    fake.queries
+        .lock()
+        .unwrap()
+        .push_back(Ok(page(vec![], vec![])));
+    fake.thread_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("t0", false, vec![], &[])));
+
+    let report = engine.sync_all().await.unwrap();
+    assert!(report.emails);
+    assert_eq!(
+        list(&db, "inbox"),
+        ["e9"],
+        "old cache dropped, fresh page stored"
+    );
+    assert!(list(&db, "archive").is_empty());
+    assert_eq!(state(&db, StateKind::Email).as_deref(), Some("e7"));
+    assert_eq!(
+        state(&db, StateKind::Thread).as_deref(),
+        Some("t0"),
+        "an existing Thread state is kept"
+    );
+}
+
+#[tokio::test]
+async fn cannot_calculate_thread_changes_refetches_referenced_threads() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+
+    fake.mailbox_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("m0", false, vec![], &[])));
+    fake.email_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("e0", false, vec![], &[])));
+    fake.thread_changes
+        .lock()
+        .unwrap()
+        .push_back(Err(JmapError::CannotCalculateChanges));
+    fake.threads.lock().unwrap().push_back(Ok(Snapshot {
+        state: "t5".into(),
+        list: vec![thread("t1", &["e1", "x"]), thread("t2", &["e2"])],
+    }));
+
+    engine.sync_all().await.unwrap();
+    let get = fake
+        .calls()
+        .into_iter()
+        .find(|c| c.starts_with("Thread/get"))
+        .unwrap();
+    assert!(get.contains("t1") && get.contains("t2"), "{get}");
+    assert_eq!(state(&db, StateKind::Thread).as_deref(), Some("t5"));
+    assert_eq!(
+        db.lock().unwrap().thread_page(ACC, "inbox", 0, 1).unwrap()[0].thread_size,
+        2
+    );
+}
+
+#[tokio::test]
+async fn cannot_calculate_mailbox_changes_replaces_all() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+
+    fake.mailbox_changes
+        .lock()
+        .unwrap()
+        .push_back(Err(JmapError::CannotCalculateChanges));
+    fake.mailboxes.lock().unwrap().push_back(Ok(Snapshot {
+        state: "m9".into(),
+        list: vec![mailbox("inbox", 1)],
+    }));
+    fake.email_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("e0", false, vec![], &[])));
+    fake.thread_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("t0", false, vec![], &[])));
+
+    let report = engine.sync_all().await.unwrap();
+    assert!(report.mailboxes);
+    let boxes = db.lock().unwrap().mailboxes(ACC).unwrap();
+    assert_eq!(boxes.len(), 1);
+    assert!(
+        list(&db, "archive").is_empty(),
+        "memberships of vanished mailboxes are dropped"
+    );
+    assert_eq!(state(&db, StateKind::Mailbox).as_deref(), Some("m9"));
+}
+
+#[tokio::test]
+async fn network_errors_propagate_without_touching_state() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+    fake.mailbox_changes
+        .lock()
+        .unwrap()
+        .push_back(Err(JmapError::Network("down".into())));
+    assert!(matches!(
+        engine.sync_all().await,
+        Err(SyncError::Jmap(JmapError::Network(_)))
+    ));
+    assert_eq!(state(&db, StateKind::Mailbox).as_deref(), Some("m0"));
+    assert_eq!(list(&db, "inbox"), ["e1"]);
+}
+
+#[tokio::test]
+async fn ensure_page_fetches_only_past_the_cache() {
+    let (fake, db, engine) = setup();
+    // inbox claims 3 threads on the server; 1 is cached after the first sync.
+    fake.mailboxes.lock().unwrap().push_back(Ok(Snapshot {
+        state: "m0".into(),
+        list: vec![mailbox("inbox", 3)],
+    }));
+    fake.queries
+        .lock()
+        .unwrap()
+        .push_back(Ok(page(vec![email("e1", "t1", 30, "inbox")], vec![])));
+    fake.thread_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("t0", false, vec![], &[])));
+    engine.sync_all().await.unwrap();
+
+    // Within the cache: no request.
+    assert!(!engine.ensure_page("inbox", 0, 1).await.unwrap());
+
+    fake.queries.lock().unwrap().push_back(Ok(page(
+        vec![
+            email("e2", "t2", 20, "inbox"),
+            email("e3", "t3", 10, "inbox"),
+        ],
+        vec![],
+    )));
+    assert!(engine.ensure_page("inbox", 0, 50).await.unwrap());
+    assert_eq!(fake.calls().last().unwrap(), "Email/query inbox 1 50");
+    assert_eq!(list(&db, "inbox"), ["e1", "e2", "e3"]);
+
+    // Everything the server has is cached now.
+    assert!(!engine.ensure_page("inbox", 0, 100).await.unwrap());
+}

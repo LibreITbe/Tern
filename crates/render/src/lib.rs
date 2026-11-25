@@ -5,8 +5,10 @@
 //! - Everything goes through `ammonia`: no scripts, event handlers, forms,
 //!   iframes, objects, meta refreshes, or relative URLs.
 //! - No network access: remote images are removed (and counted, so the UI can
-//!   say "N remote images blocked"); `cid:` images are replaced by `data:` URIs
-//!   from parts the caller downloaded; CSS `url(...)` is stripped from inline styles.
+//!   say "N remote images blocked") unless the caller fetched them itself and
+//!   passes them in, in which case they're embedded as `data:` URIs; `cid:`
+//!   images likewise come from parts the caller downloaded; CSS `url(...)` is
+//!   always stripped from inline styles.
 //! - The output document carries its own CSP meta tag and is meant for a
 //!   sandboxed iframe (no `allow-scripts`, no `allow-same-origin`).
 //! - Links keep only `http`, `https` and `mailto` and open in a new window,
@@ -74,8 +76,48 @@ pub fn referenced_cids(chunks: &[BodyChunk]) -> HashSet<String> {
     Arc::try_unwrap(found).unwrap().into_inner().unwrap()
 }
 
+/// At most this many remote images are considered per message.
+pub const MAX_REMOTE_IMAGES: usize = 50;
+
+/// `http(s)` image URLs referenced by `<img src>`, in document order, without
+/// duplicates and capped at [`MAX_REMOTE_IMAGES`]. Only for messages the user
+/// allowed to load remote content.
+pub fn referenced_remote_images(chunks: &[BodyChunk]) -> Vec<String> {
+    let found = Arc::new(Mutex::new(Vec::<String>::new()));
+    for chunk in chunks {
+        if let BodyChunk::Html(html) = chunk {
+            let sink = found.clone();
+            let mut builder = base_builder();
+            builder.attribute_filter(move |element, attribute, value| {
+                let lower = value.trim().to_ascii_lowercase();
+                if element == "img"
+                    && attribute == "src"
+                    && (lower.starts_with("http:") || lower.starts_with("https:"))
+                {
+                    let mut list = sink.lock().unwrap();
+                    let url = value.trim().to_owned();
+                    if list.len() < MAX_REMOTE_IMAGES && !list.contains(&url) {
+                        list.push(url);
+                    }
+                }
+                Some(value.into())
+            });
+            let _ = builder.clean(html);
+        }
+    }
+    Arc::try_unwrap(found).unwrap().into_inner().unwrap()
+}
+
 /// Sanitize and assemble the body chunks into one document.
-pub fn render(chunks: &[BodyChunk], images: &HashMap<String, InlineImage>) -> Rendered {
+///
+/// `images` maps Content-IDs (and [`BodyChunk::Image`] keys) to downloaded parts;
+/// `remote` maps remote image URLs to images the caller fetched (empty unless
+/// the user allowed remote content for this message).
+pub fn render(
+    chunks: &[BodyChunk],
+    images: &HashMap<String, InlineImage>,
+    remote: &HashMap<String, InlineImage>,
+) -> Rendered {
     let blocked = Arc::new(AtomicU32::new(0));
     let used = Arc::new(Mutex::new(HashSet::new()));
     // ammonia's filter must be 'static, so share the (small) image map via Arc.
@@ -87,14 +129,33 @@ pub fn render(chunks: &[BodyChunk], images: &HashMap<String, InlineImage>) -> Re
             .collect(),
     );
 
+    let remote_uris: Arc<HashMap<String, String>> = Arc::new(
+        remote
+            .iter()
+            .filter(|(_, img)| is_safe_image_type(&img.mime_type))
+            .map(|(k, img)| (k.clone(), data_uri(img)))
+            .collect(),
+    );
+
     let mut body = String::new();
     for chunk in chunks {
         match chunk {
             BodyChunk::Html(html) => {
                 let mut builder = base_builder();
-                let (blocked, used, data_uris) = (blocked.clone(), used.clone(), data_uris.clone());
+                let (blocked, used, data_uris, remote_uris) = (
+                    blocked.clone(),
+                    used.clone(),
+                    data_uris.clone(),
+                    remote_uris.clone(),
+                );
                 builder.attribute_filter(move |element, attribute, value| {
-                    filter_attribute(element, attribute, value, &blocked, &used, &data_uris)
+                    let ctx = FilterCtx {
+                        blocked: &blocked,
+                        used: &used,
+                        data_uris: &data_uris,
+                        remote_uris: &remote_uris,
+                    };
+                    filter_attribute(element, attribute, value, &ctx)
                 });
                 body.push_str("<div class=\"tern-part\">");
                 body.push_str(&builder.clean(html).to_string());
@@ -156,14 +217,25 @@ fn base_builder() -> ammonia::Builder<'static> {
     b
 }
 
+struct FilterCtx<'a> {
+    blocked: &'a AtomicU32,
+    used: &'a Mutex<HashSet<String>>,
+    data_uris: &'a HashMap<String, String>,
+    remote_uris: &'a HashMap<String, String>,
+}
+
 fn filter_attribute<'u>(
     element: &str,
     attribute: &str,
     value: &'u str,
-    blocked: &AtomicU32,
-    used: &Mutex<HashSet<String>>,
-    data_uris: &HashMap<String, String>,
+    ctx: &FilterCtx<'_>,
 ) -> Option<Cow<'u, str>> {
+    let FilterCtx {
+        blocked,
+        used,
+        data_uris,
+        remote_uris,
+    } = ctx;
     let lower = value.trim().to_ascii_lowercase();
     match attribute {
         "src" => {
@@ -171,6 +243,9 @@ fn filter_attribute<'u>(
                 return None;
             }
             if lower.starts_with("http:") || lower.starts_with("https:") {
+                if let Some(uri) = remote_uris.get(value.trim()) {
+                    return Some(Cow::Owned(uri.clone()));
+                }
                 blocked.fetch_add(1, Ordering::Relaxed);
                 return None;
             }

@@ -1,9 +1,13 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import {
+    connectionStatus,
     getThread,
     listMailboxes,
     listThreads,
+    onAppEvent,
     toCommandError,
+    type ConnStatus,
     type Account,
     type EmailSummary,
     type EmailView,
@@ -26,6 +30,7 @@
   let thread = $state<EmailView[] | null>(null);
   let threadLoading = $state(false);
   let error = $state<string | null>(null);
+  let status = $state<ConnStatus>({ state: "connecting" });
 
   // Responses for a folder/thread the user already left are dropped.
   let listToken = 0;
@@ -54,18 +59,20 @@
     await loadPage(0);
   }
 
-  async function loadPage(position: number) {
+  async function loadPage(position: number, limit = PAGE) {
     if (!mailboxId) return;
     const token = ++listToken;
     listLoading = true;
     error = null;
     try {
-      const page = await listThreads(mailboxId, position, PAGE);
+      const page = await listThreads(mailboxId, position, limit);
       if (token !== listToken) return;
       // Guard against duplicates if the list shifted between pages.
       const seen = new Set(items.map((i) => i.id));
-      items = position === 0 ? page.items : [...items, ...page.items.filter((i) => !seen.has(i.id))];
-      total = page.total;
+      const fresh = page.items.filter((i) => !seen.has(i.id));
+      items = position === 0 ? page.items : [...items, ...fresh];
+      // If a "load more" brought nothing new, stop asking (counts can disagree).
+      total = position > 0 && fresh.length === 0 ? items.length : page.total;
     } catch (e) {
       if (token === listToken) error = toCommandError(e).message;
     } finally {
@@ -75,11 +82,15 @@
 
   async function selectThread(e: EmailSummary) {
     threadId = e.threadId;
-    const token = ++threadToken;
-    threadLoading = true;
     thread = null;
+    await loadThread(e.threadId, true);
+  }
+
+  async function loadThread(id: string, showSpinner: boolean) {
+    const token = ++threadToken;
+    if (showSpinner) threadLoading = true;
     try {
-      const emails = await getThread(e.threadId);
+      const emails = await getThread(id);
       if (token === threadToken) thread = emails;
     } catch (err) {
       if (token === threadToken) error = toCommandError(err).message;
@@ -88,6 +99,22 @@
     }
   }
 
+  // Refresh from the cache when the background sync changed something.
+  async function refresh(emailsChanged: boolean) {
+    await loadMailboxes();
+    if (mailboxId && emailsChanged) await loadPage(0, Math.max(PAGE, items.length));
+    if (threadId && emailsChanged) await loadThread(threadId, false);
+  }
+
+  const unlisten = onAppEvent((e) => {
+    if (e.type === "status") status = e.status;
+    else if (e.type === "synced") refresh(e.emails || e.threads);
+  });
+  onDestroy(() => {
+    unlisten.then((f) => f());
+  });
+
+  connectionStatus().then((s) => (status = s));
   loadMailboxes();
 </script>
 
@@ -113,6 +140,13 @@
         title="Refresh">↻</button
       >
     </header>
+    {#if status.state === "offline"}
+      <p class="status pad" role="status" title={status.message}>
+        Offline: showing saved mail. Reconnecting automatically…
+      </p>
+    {:else if status.state === "connecting"}
+      <p class="status pad" role="status">Connecting…</p>
+    {/if}
     {#if error}<p class="error pad" role="alert">{error}</p>{/if}
     <div class="scroll">
       <MessageList
@@ -129,7 +163,7 @@
   <section class="reader-pane">
     {#if thread}
       {#key threadId}
-        <Reader emails={thread} />
+        <Reader emails={thread} onRemoteAllowed={() => threadId && loadThread(threadId, false)} />
       {/key}
     {:else if threadLoading}
       <p class="placeholder">Loading…</p>
@@ -212,6 +246,13 @@
   }
   .pad {
     padding: 0.5rem 0.9rem;
+  }
+  .status {
+    margin: 0;
+    font-size: 0.85em;
+    color: var(--muted);
+    background: var(--hover);
+    border-bottom: 1px solid var(--border);
   }
   button.small {
     padding: 0.25rem 0.6rem;

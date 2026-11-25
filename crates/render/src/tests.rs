@@ -1,7 +1,11 @@
 use super::*;
 
 fn html(s: &str) -> Rendered {
-    render(&[BodyChunk::Html(s.into())], &HashMap::new())
+    render(
+        &[BodyChunk::Html(s.into())],
+        &HashMap::new(),
+        &HashMap::new(),
+    )
 }
 
 /// The sanitized body, without our wrapper (which contains its own <style>/<meta>).
@@ -141,7 +145,7 @@ fn cid_images_become_data_uris() {
     );
 
     let images = HashMap::from([("logo@example".to_string(), png())]);
-    let r = render(&chunks, &images);
+    let r = render(&chunks, &images, &HashMap::new());
     let b = body(&r);
     assert!(b.contains("src=\"data:image/png;base64,iVBORw==\""), "{b}");
     assert_eq!(
@@ -163,7 +167,11 @@ fn svg_images_are_never_embedded() {
             data: b"<svg onload=alert(1)>".to_vec(),
         },
     )]);
-    let r = render(&[BodyChunk::Html("<img src=\"cid:x\">".into())], &images);
+    let r = render(
+        &[BodyChunk::Html("<img src=\"cid:x\">".into())],
+        &images,
+        &HashMap::new(),
+    );
     assert!(!body(&r).contains("data:"), "{}", body(&r));
 
     let r = html("<img src=\"data:image/svg+xml;base64,PHN2Zz4=\">");
@@ -187,6 +195,7 @@ fn body_sequence_images_are_embedded() {
             },
         ],
         &images,
+        &HashMap::new(),
     );
     assert!(body(&r).contains("<img alt=\"\" src=\"data:image/png;base64,"));
 }
@@ -239,4 +248,49 @@ fn mail_cannot_close_our_wrapper_early() {
         2,
         "only our two meta tags"
     );
+}
+
+// --- allowed remote content -------------------------------------------------
+
+#[test]
+fn remote_image_urls_are_listed_deduplicated_and_capped() {
+    let mut html = String::from(
+        "<img src=\"https://a.example/1.png\"><img src=\"https://a.example/1.png\">\
+         <img src=\"cid:x\"><img src=\"data:image/png;base64,AA==\"><img src=\"http://b.example/2.gif\">",
+    );
+    let urls = referenced_remote_images(&[BodyChunk::Html(html.clone())]);
+    assert_eq!(urls, ["https://a.example/1.png", "http://b.example/2.gif"]);
+
+    for i in 0..100 {
+        html.push_str(&format!("<img src=\"https://c.example/{i}.png\">"));
+    }
+    assert_eq!(
+        referenced_remote_images(&[BodyChunk::Html(html)]).len(),
+        MAX_REMOTE_IMAGES
+    );
+}
+
+#[test]
+fn fetched_remote_images_are_embedded_others_stay_blocked() {
+    let remote = HashMap::from([
+        ("https://a.example/1.png".to_string(), png()),
+        (
+            "https://a.example/evil.svg".to_string(),
+            InlineImage {
+                mime_type: "image/svg+xml".into(),
+                data: b"<svg/>".to_vec(),
+            },
+        ),
+    ]);
+    let r = render(
+        &[BodyChunk::Html(
+            "<img src=\"https://a.example/1.png\"><img src=\"https://a.example/evil.svg\"><img src=\"https://t.example/p.gif\">".into(),
+        )],
+        &HashMap::new(),
+        &remote,
+    );
+    let b = body(&r);
+    assert_eq!(b.matches("src=\"data:image/png;base64,").count(), 1, "{b}");
+    assert!(!b.contains("example"), "{b}");
+    assert_eq!(r.remote_blocked, 2, "svg and unfetched image stay blocked");
 }

@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+futures-util = "0.3"
 jmap-client = { version = "0.4", default-features = false, features = ["async", "websockets", "ring"] }
 tern-core.workspace = true
 thiserror = "2"

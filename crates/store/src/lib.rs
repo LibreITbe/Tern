@@ -1,12 +1,11 @@
-//! Local storage for Tern.
-//!
-//! For now this only holds the account list as a JSON file ([`AccountsFile`]).
-//! The SQLite cache (schema, migrations, FTS5 index) arrives in milestone 4,
-//! at which point accounts move into the database.
+//! Local storage for Tern: the SQLite cache ([`Store`]) and, for migrating
+//! milestone-2 installs, the legacy `accounts.json` ([`AccountsFile`]).
 
 mod accounts;
+mod db;
 
 pub use accounts::AccountsFile;
+pub use db::{RemoteAllow, StateKind, Store};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -16,6 +15,8 @@ pub enum StoreError {
         #[source]
         source: std::io::Error,
     },
+    #[error("local database error: {0}")]
+    Db(String),
     #[error("{path} is corrupt: {source}")]
     Corrupt {
         path: String,

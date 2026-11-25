@@ -7,7 +7,10 @@ mod secret;
 mod server_url;
 
 pub use account::{Account, AccountKey};
-pub use mail::{Address, Attachment, EmailSummary, EmailView, Mailbox, ThreadPage};
+pub use mail::{
+    Address, Attachment, BodyPart, EmailSummary, EmailView, FullEmail, InlinePart, Mailbox, Thread,
+    ThreadPage,
+};
 pub use secret::Secret;
 pub use server_url::{ServerUrl, ServerUrlError};
 

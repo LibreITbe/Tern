@@ -81,7 +81,67 @@ pub struct EmailView {
     /// Sanitized, self-contained HTML document for a sandboxed iframe.
     pub body_document: String,
     pub remote_blocked: u32,
+    /// Remote content is allowed for this message (or its sender) and was loaded.
+    pub remote_allowed: bool,
     /// The server cut the body short (very large message).
     pub truncated: bool,
     pub attachments: Vec<Attachment>,
+}
+
+// --- Raw (unsanitized) email for the reader pipeline and the body cache ---
+
+/// One piece of the displayable body, in order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BodyPart {
+    Html(String),
+    Text(String),
+    /// An image that is itself part of the body sequence.
+    Image {
+        blob_id: String,
+        mime_type: String,
+        size: u64,
+    },
+}
+
+/// A non-body part with a Content-ID, potentially referenced as `cid:` from HTML.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InlinePart {
+    /// Content-ID without angle brackets.
+    pub cid: String,
+    pub blob_id: String,
+    pub mime_type: String,
+    pub size: u64,
+}
+
+/// An email with everything the reader needs, before sanitizing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FullEmail {
+    pub id: String,
+    pub thread_id: String,
+    pub from: Vec<Address>,
+    pub to: Vec<Address>,
+    pub cc: Vec<Address>,
+    pub reply_to: Vec<Address>,
+    pub subject: String,
+    pub preview: String,
+    pub received_at: i64,
+    pub sent_at: Option<i64>,
+    pub seen: bool,
+    pub flagged: bool,
+    pub body: Vec<BodyPart>,
+    pub inline_parts: Vec<InlinePart>,
+    /// All non-body parts, including inline ones (the app hides those it embedded).
+    pub attachments: Vec<(Attachment, Option<String>)>,
+    pub truncated: bool,
+}
+
+/// A JMAP thread: the ids of its emails, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Thread {
+    pub id: String,
+    pub email_ids: Vec<String>,
 }

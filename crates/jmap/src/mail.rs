@@ -4,170 +4,28 @@
 use jmap_client::email::{self, Email, EmailBodyPart};
 use jmap_client::mailbox::Role;
 use jmap_client::thread;
-use tern_core::{Address, Attachment, EmailSummary, Mailbox, ThreadPage};
+use tern_core::{Address, Attachment, BodyPart, EmailSummary, FullEmail, InlinePart, Mailbox};
 
 use crate::{JmapClient, JmapError};
 
 /// Bodies larger than this are truncated by the server (flagged in [`FullEmail::truncated`]).
 const MAX_BODY_VALUE_BYTES: usize = 2 * 1024 * 1024;
 
-/// One piece of the displayable body, in order.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BodyPart {
-    Html(String),
-    Text(String),
-    /// An image that is itself part of the body sequence.
-    Image {
-        blob_id: String,
-        mime_type: String,
-        size: u64,
-    },
-}
-
-/// A non-body part with a Content-ID, potentially referenced as `cid:` from HTML.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InlinePart {
-    /// Content-ID without angle brackets.
-    pub cid: String,
-    pub blob_id: String,
-    pub mime_type: String,
-    pub size: u64,
-}
-
-/// An email with everything the reader needs, before sanitizing.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FullEmail {
-    pub id: String,
-    pub thread_id: String,
-    pub from: Vec<Address>,
-    pub to: Vec<Address>,
-    pub cc: Vec<Address>,
-    pub reply_to: Vec<Address>,
-    pub subject: String,
-    pub preview: String,
-    pub received_at: i64,
-    pub sent_at: Option<i64>,
-    pub seen: bool,
-    pub flagged: bool,
-    pub body: Vec<BodyPart>,
-    pub inline_parts: Vec<InlinePart>,
-    /// All non-body parts, including inline ones (the app hides those it embedded).
-    pub attachments: Vec<(Attachment, Option<String>)>,
-    pub truncated: bool,
-}
+/// Email properties for list rows (no bodies).
+pub(crate) const LIST_PROPERTIES: [email::Property; 10] = [
+    email::Property::Id,
+    email::Property::ThreadId,
+    email::Property::MailboxIds,
+    email::Property::Keywords,
+    email::Property::From,
+    email::Property::To,
+    email::Property::Subject,
+    email::Property::Preview,
+    email::Property::ReceivedAt,
+    email::Property::HasAttachment,
+];
 
 impl JmapClient {
-    /// All mailboxes of the account, unordered (the UI builds the tree).
-    pub async fn mailboxes(&self) -> Result<Vec<Mailbox>, JmapError> {
-        let mut req = self.inner.build();
-        req.get_mailbox().account_id(&self.mail_account_id);
-        let mut res = req
-            .send_single::<jmap_client::core::response::MailboxGetResponse>()
-            .await
-            .map_err(JmapError::from_client)?;
-        Ok(res.take_list().iter().map(convert_mailbox).collect())
-    }
-
-    /// One page of the mailbox's message list, newest first, one row per thread.
-    /// Uses back-references so it's a single round trip:
-    /// `Email/query` → `Email/get` (#ids) → `Thread/get` (#threadIds).
-    pub async fn thread_page(
-        &self,
-        mailbox_id: &str,
-        position: u32,
-        limit: u32,
-    ) -> Result<ThreadPage, JmapError> {
-        let account = self.mail_account_id.as_str();
-        let mut req = self.inner.build();
-
-        let query = req.query_email();
-        query
-            .account_id(account)
-            .filter(email::query::Filter::in_mailbox(mailbox_id))
-            .sort([email::query::Comparator::received_at().descending()])
-            .position(position as i32)
-            .limit(limit as usize)
-            .calculate_total(true);
-        query.arguments().collapse_threads(true);
-        let ids_ref = query.result_reference();
-
-        let get = req.get_email();
-        get.account_id(account).ids_ref(ids_ref).properties([
-            email::Property::Id,
-            email::Property::ThreadId,
-            email::Property::MailboxIds,
-            email::Property::Keywords,
-            email::Property::From,
-            email::Property::To,
-            email::Property::Subject,
-            email::Property::Preview,
-            email::Property::ReceivedAt,
-            email::Property::HasAttachment,
-        ]);
-        let thread_ref = get.result_reference(email::Property::ThreadId);
-
-        req.get_thread()
-            .account_id(account)
-            .ids_ref(thread_ref)
-            .properties([thread::Property::Id, thread::Property::EmailIds]);
-
-        let mut responses = req
-            .send()
-            .await
-            .map_err(JmapError::from_client)?
-            .unwrap_method_responses();
-        if responses.len() != 3 {
-            return Err(JmapError::Server(format!(
-                "expected 3 method responses, got {}",
-                responses.len()
-            )));
-        }
-        let mut threads = responses
-            .pop()
-            .unwrap()
-            .unwrap_get_thread()
-            .map_err(JmapError::from_client)?;
-        let mut emails = responses
-            .pop()
-            .unwrap()
-            .unwrap_get_email()
-            .map_err(JmapError::from_client)?;
-        let mut query = responses
-            .pop()
-            .unwrap()
-            .unwrap_query_email()
-            .map_err(JmapError::from_client)?;
-
-        let thread_sizes: std::collections::HashMap<String, u32> = threads
-            .take_list()
-            .iter()
-            .map(|t| (t.id().to_owned(), t.email_ids().len() as u32))
-            .collect();
-        let mut by_id: std::collections::HashMap<String, Email> = emails
-            .take_list()
-            .into_iter()
-            .filter_map(|e| Some((e.id()?.to_owned(), e)))
-            .collect();
-
-        // Email/get doesn't preserve order; follow the query's.
-        let items = query
-            .take_ids()
-            .into_iter()
-            .filter_map(|id| by_id.remove(&id))
-            .map(|e| {
-                let thread_id = e.thread_id().unwrap_or_default().to_owned();
-                let size = thread_sizes.get(&thread_id).copied().unwrap_or(1);
-                convert_summary(&e, size)
-            })
-            .collect();
-
-        Ok(ThreadPage {
-            position: query.position().max(0) as u32,
-            total: query.total().map(|t| t as u32),
-            items,
-        })
-    }
-
     /// All emails of a thread, oldest first, with body values.
     pub async fn thread_emails(&self, thread_id: &str) -> Result<Vec<FullEmail>, JmapError> {
         let account = self.mail_account_id.as_str();
@@ -230,7 +88,7 @@ impl JmapClient {
     }
 }
 
-fn convert_mailbox(m: &jmap_client::mailbox::Mailbox) -> Mailbox {
+pub(crate) fn convert_mailbox(m: &jmap_client::mailbox::Mailbox) -> Mailbox {
     let role = match m.role() {
         Role::None => None,
         Role::Other(s) => Some(s.to_lowercase()),
@@ -263,7 +121,7 @@ fn has_keyword(e: &Email, keyword: &str) -> bool {
     e.keywords().iter().any(|k| k.eq_ignore_ascii_case(keyword))
 }
 
-fn convert_summary(e: &Email, thread_size: u32) -> EmailSummary {
+pub(crate) fn convert_summary(e: &Email, thread_size: u32) -> EmailSummary {
     EmailSummary {
         id: e.id().unwrap_or_default().to_owned(),
         thread_id: e.thread_id().unwrap_or_default().to_owned(),

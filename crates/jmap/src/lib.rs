@@ -7,6 +7,7 @@
 
 mod error;
 mod mail;
+mod server;
 
 use std::time::Duration;
 
@@ -14,7 +15,8 @@ use jmap_client::client::Client;
 use tern_core::{Account, AccountKey, Secret, ServerUrl};
 
 pub use error::JmapError;
-pub use mail::{BodyPart, FullEmail, InlinePart};
+pub use server::{Changes, MailServer, QueryPage, Snapshot, StateChange};
+pub use tern_core::{BodyPart, FullEmail, InlinePart};
 
 /// Capability a server must offer for Tern to be useful.
 pub const CAP_MAIL: &str = "urn:ietf:params:jmap:mail";
