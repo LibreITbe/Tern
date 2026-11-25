@@ -8,8 +8,20 @@ export interface AppInfo {
   version: string;
 }
 
+export type AuthMethod =
+  | { type: "basic" }
+  | {
+      type: "oAuth";
+      issuer: string;
+      authorizationEndpoint: string;
+      tokenEndpoint: string;
+      clientId: string;
+      scopes: string[];
+    };
+
 export interface Account {
   key: string;
+  auth: AuthMethod;
   server: string;
   username: string;
   displayName: string;
@@ -35,6 +47,8 @@ export type ErrorKind =
   | "needsLogin"
   | "alreadySignedIn"
   | "notConnected"
+  | "cancelled"
+  | "rejected"
   | "internal";
 
 export interface CommandError {
@@ -56,6 +70,14 @@ export const getAccount = (): Promise<Account | null> => invoke<Account | null>(
 
 export const loginBasic = (server: string, username: string, password: string): Promise<Account> =>
   invoke<Account>("login_basic", { server, username, password });
+
+export type OAuthProvider = { type: "stalwart" } | { type: "oidc"; issuer: string; clientId: string };
+
+/** Sign in through the system browser; resolves when the user has finished there. */
+export const loginOauth = (server: string, provider: OAuthProvider): Promise<Account> =>
+  invoke<Account>("login_oauth", { server, provider });
+
+export const cancelLogin = (): Promise<void> => invoke<void>("cancel_login");
 
 /** Start background sync + push for the stored account; resolves at once. */
 export const startAccount = (): Promise<Account> => invoke<Account>("start_account");

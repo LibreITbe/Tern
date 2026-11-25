@@ -54,6 +54,9 @@ pub struct JmapClient {
     inner: Client,
     server: ServerUrl,
     mail_account_id: String,
+    /// The server's `maxConcurrentRequests` (Stalwart: 4). Sync, searches,
+    /// downloads and sends can overlap; going over the limit fails requests.
+    limit: std::sync::Arc<tokio::sync::Semaphore>,
 }
 
 impl std::fmt::Debug for JmapClient {
@@ -91,11 +94,31 @@ impl JmapClient {
 
         // Blob downloads use the client's default account; make that the mail account.
         inner.set_default_account_id(&mail_account_id);
+        let max = match inner.session().capability(jmap_client::URI::Core.as_ref()) {
+            Some(jmap_client::core::session::Capabilities::Core(core)) => {
+                core.max_concurrent_requests()
+            }
+            _ => 4,
+        };
         Ok(Self {
+            limit: std::sync::Arc::new(tokio::sync::Semaphore::new(max.clamp(1, 16))),
             inner,
             server: server.clone(),
             mail_account_id,
         })
+    }
+
+    /// Wait for a request slot (held for the duration of one HTTP request).
+    pub(crate) async fn permit(&self) -> tokio::sync::SemaphorePermit<'_> {
+        self.limit
+            .acquire()
+            .await
+            .expect("semaphore is never closed")
+    }
+
+    /// The login name the server reports for this session.
+    pub fn username(&self) -> String {
+        self.inner.session().username().to_owned()
     }
 
     /// The JMAP `accountId` of the user's primary mail account.
@@ -125,6 +148,7 @@ impl JmapClient {
             upload_url: session.upload_url().to_owned(),
             download_url: session.download_url().to_owned(),
             capabilities,
+            auth: Default::default(),
         }
     }
 }

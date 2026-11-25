@@ -7,7 +7,7 @@ pub enum JmapError {
     /// Stalwart answers basic auth for a TOTP-protected account with HTTP 402
     /// ("MFA code required"). Basic auth can't carry the code; an app password works.
     #[error(
-        "this account uses two-factor authentication. Sign in with an app password instead (create one in your mail server's account settings)"
+        "this account uses two-factor authentication: choose \"Browser\" on the sign-in screen, or use an app password (create one in your mail server's account settings)"
     )]
     TwoFactorRequired,
     #[error("could not reach the server: {0}")]

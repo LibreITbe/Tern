@@ -87,6 +87,7 @@ fn accounts_roundtrip_and_removal_clears_only_that_account() {
         upload_url: String::new(),
         download_url: String::new(),
         capabilities: vec![],
+        auth: Default::default(),
     };
     s.upsert_account(&account).unwrap();
     s.upsert_account(&account).unwrap();

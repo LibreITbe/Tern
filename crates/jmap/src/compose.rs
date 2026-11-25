@@ -61,6 +61,7 @@ impl JmapClient {
     pub async fn identities(&self) -> Result<Vec<Identity>, JmapError> {
         let mut req = self.inner.build();
         req.get_identity().account_id(&self.mail_account_id);
+        let _permit = self.permit().await;
         let mut res = req
             .send_single::<jmap_client::core::response::IdentityGetResponse>()
             .await
@@ -80,6 +81,7 @@ impl JmapClient {
 
     /// Upload bytes as a blob of the mail account.
     pub async fn upload(&self, data: Vec<u8>, mime_type: &str) -> Result<String, JmapError> {
+        let _permit = self.permit().await;
         let res = self
             .inner
             .upload(Some(&self.mail_account_id), data, Some(mime_type))
@@ -201,6 +203,7 @@ impl JmapClient {
         if let Some(old) = replace {
             set.destroy([old]);
         }
+        let _permit = self.permit().await;
         let mut res = req
             .send_single::<jmap_client::core::response::EmailSetResponse>()
             .await
@@ -247,6 +250,7 @@ impl JmapClient {
             .mailbox_id(&sent, true)
             .keyword("$draft", false);
 
+        let _permit = self.permit().await;
         let mut responses = req
             .send()
             .await

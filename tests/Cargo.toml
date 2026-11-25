@@ -12,9 +12,15 @@ workspace = true
 [dependencies]
 
 [dev-dependencies]
+base64 = "0.23.1"
 jmap-client = { version = "0.4", default-features = false, features = ["async", "websockets", "ring"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json"] }
+ring = "0.17"
+serde_json = "1"
+tern-auth.workspace = true
 tern-core.workspace = true
 tern-jmap.workspace = true
 tern-store.workspace = true
 tern-sync.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
+url = "2"

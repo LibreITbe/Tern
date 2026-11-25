@@ -121,6 +121,7 @@ mod tests {
             upload_url: String::new(),
             download_url: String::new(),
             capabilities: vec!["urn:ietf:params:jmap:mail".into()],
+            auth: Default::default(),
         }
     }
 

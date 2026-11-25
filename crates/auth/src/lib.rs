@@ -1,9 +1,11 @@
-//! Authentication for Tern: basic auth credentials and secret storage in the
-//! OS keyring. OIDC (Authorization Code + PKCE, loopback redirect, token
-//! refresh) arrives in milestone 8.
+//! Authentication for Tern: secret storage in the OS keyring, and OAuth /
+//! OpenID Connect sign-in ([`oauth`]: Authorization Code + PKCE, loopback
+//! redirect, token refresh).
 //!
 //! Keyring calls block (D-Bus on Linux, Win32 on Windows); call them from
 //! `tokio::task::spawn_blocking` in async code.
+
+pub mod oauth;
 
 use std::collections::HashMap;
 use std::sync::Mutex;

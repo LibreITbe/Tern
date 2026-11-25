@@ -211,6 +211,7 @@ impl MailServer for JmapClient {
     async fn mailboxes(&self) -> Result<Snapshot<Mailbox>, JmapError> {
         let mut req = self.inner.build();
         req.get_mailbox().account_id(&self.mail_account_id);
+        let _permit = self.permit().await;
         let mut res = req
             .send_single::<jmap_client::core::response::MailboxGetResponse>()
             .await
@@ -230,6 +231,7 @@ impl MailServer for JmapClient {
         req.get_mailbox().account_id(account).ids_ref(created);
         req.get_mailbox().account_id(account).ids_ref(updated);
 
+        let _permit = self.permit().await;
         let mut r = expect_responses(send(req).await?, 3)?;
         let mut upd = r
             .pop()
@@ -275,6 +277,7 @@ impl MailServer for JmapClient {
             .ids_ref(updated)
             .properties(LIST_PROPERTIES);
 
+        let _permit = self.permit().await;
         let mut r = expect_responses(send(req).await?, 3)?;
         let mut upd = r
             .pop()
@@ -314,6 +317,7 @@ impl MailServer for JmapClient {
         req.get_thread().account_id(account).ids_ref(created);
         req.get_thread().account_id(account).ids_ref(updated);
 
+        let _permit = self.permit().await;
         let mut r = expect_responses(send(req).await?, 3)?;
         let mut upd = r
             .pop()
@@ -374,6 +378,7 @@ impl MailServer for JmapClient {
         req.get_thread()
             .account_id(&self.mail_account_id)
             .ids(ids.iter().map(String::as_str));
+        let _permit = self.permit().await;
         let mut res = req
             .send_single::<jmap_client::core::response::ThreadGetResponse>()
             .await
@@ -451,6 +456,7 @@ impl MailServer for JmapClient {
                 set.destroy(email_ids.iter().map(String::as_str));
             }
         }
+        let _permit = self.permit().await;
         let mut res = req
             .send_single::<jmap_client::core::response::EmailSetResponse>()
             .await
@@ -541,6 +547,7 @@ impl JmapClient {
             .ids_ref(members_ref)
             .properties(LIST_PROPERTIES);
 
+        let _permit = self.permit().await;
         let mut r = expect_responses(send(req).await?, 4)?;
         let mut members = r
             .pop()
@@ -630,6 +637,7 @@ impl JmapClient {
         set.create_with_id("new")
             .name(name.clone())
             .role(role_from_str(role));
+        let _permit = self.permit().await;
         let mut res = req
             .send_single::<jmap_client::core::response::MailboxSetResponse>()
             .await

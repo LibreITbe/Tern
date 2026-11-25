@@ -61,6 +61,7 @@ impl JmapClient {
             .fetch_text_body_values(true)
             .max_body_value_bytes(MAX_BODY_VALUE_BYTES);
 
+        let _permit = self.permit().await;
         let mut responses = req
             .send()
             .await
@@ -84,6 +85,7 @@ impl JmapClient {
 
     /// Download a blob of the mail account (attachment or inline part).
     pub async fn download(&self, blob_id: &str) -> Result<Vec<u8>, JmapError> {
+        let _permit = self.permit().await;
         self.inner
             .download(blob_id)
             .await

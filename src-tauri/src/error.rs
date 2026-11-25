@@ -23,6 +23,8 @@ pub enum ErrorKind {
     NeedsLogin,
     AlreadySignedIn,
     NotConnected,
+    /// The user cancelled (or let time out) a browser sign-in.
+    Cancelled,
     /// The server refused a change.
     Rejected,
     Internal,

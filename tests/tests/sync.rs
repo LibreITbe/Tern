@@ -155,7 +155,12 @@ async fn push_triggers_sync_for_new_mail() {
 
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let session = tokio::spawn(run_session(
-        || async { JmapClient::connect(&ServerUrl::parse(&url()).unwrap(), &creds()).await },
+        || async {
+            Ok(tern_sync::Connection {
+                client: JmapClient::connect(&ServerUrl::parse(&url()).unwrap(), &creds()).await?,
+                renew_after: None,
+            })
+        },
         db.clone(),
         ACC.to_owned(),
         Arc::new(tokio::sync::Notify::new()),

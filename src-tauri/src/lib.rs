@@ -62,6 +62,25 @@ async fn login_basic(
         .await
 }
 
+/// Sign in through the system browser (OAuth / OpenID Connect). Resolves once
+/// the user has finished in the browser (or after `cancel_login`).
+#[tauri::command]
+async fn login_oauth(
+    svc: State<'_, AccountService>,
+    server: String,
+    provider: accounts::OAuthProvider,
+) -> CmdResult<Account> {
+    svc.login_oauth(&server, provider, |url| {
+        tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
+    })
+    .await
+}
+
+#[tauri::command]
+fn cancel_login(svc: State<'_, AccountService>) {
+    svc.cancel_login();
+}
+
 /// Start the background session (sync + push) for the stored account.
 /// Returns at once; progress arrives as `tern-event`s.
 #[tauri::command]
@@ -353,6 +372,8 @@ pub fn run() {
             app_info,
             get_account,
             login_basic,
+            login_oauth,
+            cancel_login,
             start_account,
             connection_status,
             logout,

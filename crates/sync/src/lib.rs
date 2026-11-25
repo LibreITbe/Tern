@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use tern_jmap::{JmapError, MailServer, PageStart};
 use tern_store::{StateKind, Store, StoreError};
 
-pub use session::{SessionEvent, run_session};
+pub use session::{Connection, SessionEvent, run_session};
 
 /// The cache, shared between the engine and the app's read commands.
 pub type Db = Arc<Mutex<Store>>;

@@ -67,6 +67,7 @@
       notice={view.notice}
       initialServer={view.prefill?.server ?? ""}
       initialUsername={view.prefill?.username ?? ""}
+      initialMode={view.prefill?.auth?.type === "oAuth" ? "browser" : "password"}
     />
   {:else}
     <MailView account={view.account} onLogout={signOut} />

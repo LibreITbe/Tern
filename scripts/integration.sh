@@ -27,4 +27,6 @@ export TERN_STALWART_URL="http://127.0.0.1:18080"
 seed_out=$(tests/seed.sh)
 export BOB_APP_PASSWORD="${seed_out#BOB_APP_PASSWORD=}"
 
-cargo test -p tern-integration-tests -- --ignored
+# One test at a time: Stalwart allows 4 concurrent requests per account, and
+# separate test functions use separate clients that can't share one limiter.
+cargo test -p tern-integration-tests -- --ignored --test-threads=1

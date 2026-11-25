@@ -8,6 +8,7 @@ use wiremock::matchers::{header, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
+use tern_core::AuthMethod;
 
 const ALICE_S3CRET: &str = "Basic YWxpY2U6czNjcmV0"; // base64("alice:s3cret")
 
@@ -267,6 +268,7 @@ fn legacy_accounts_json_is_migrated_once() {
         upload_url: String::new(),
         download_url: String::new(),
         capabilities: vec![],
+        auth: Default::default(),
     };
     file.upsert(&account).unwrap();
 
@@ -405,4 +407,199 @@ async fn search_falls_back_to_the_local_index_when_offline() {
         .await
         .unwrap();
     assert!(empty.items.is_empty());
+}
+
+// --- OAuth sign-in ------------------------------------------------------------
+
+use wiremock::matchers::{body_string_contains, method};
+
+/// A mock OpenID provider + JMAP server in one; JMAP only accepts the bearer
+/// tokens it's told about.
+async fn oauth_server(valid_access: &[&str]) -> MockServer {
+    let mock = MockServer::start().await;
+    let base = mock.uri();
+    Mock::given(path("/.well-known/openid-configuration"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "issuer": base,
+            "authorization_endpoint": format!("{base}/authorize"),
+            "token_endpoint": format!("{base}/token"),
+            "code_challenge_methods_supported": ["S256"],
+        })))
+        .mount(&mock)
+        .await;
+    let session = json!({
+        "capabilities": {
+            "urn:ietf:params:jmap:core": {
+                "maxSizeUpload": 1, "maxConcurrentUpload": 1, "maxSizeRequest": 1,
+                "maxConcurrentRequests": 4, "maxCallsInRequest": 1, "maxObjectsInGet": 1,
+                "maxObjectsInSet": 1, "collationAlgorithms": []
+            },
+            "urn:ietf:params:jmap:mail": {}
+        },
+        "accounts": { "acc1": { "name": "alice@example.com", "isPersonal": true,
+                                "isReadOnly": false, "accountCapabilities": {} } },
+        "primaryAccounts": { "urn:ietf:params:jmap:mail": "acc1" },
+        "username": "alice@example.com",
+        "apiUrl": format!("{base}/jmap/"),
+        "downloadUrl": format!("{base}/d/{{accountId}}/{{blobId}}/{{name}}?accept={{type}}"),
+        "uploadUrl": format!("{base}/u/{{accountId}}/"),
+        "eventSourceUrl": format!("{base}/es/?types={{types}}&closeafter={{closeafter}}&ping={{ping}}"),
+        "state": "s1"
+    });
+    for token in valid_access {
+        Mock::given(path("/.well-known/jmap"))
+            .and(header("authorization", format!("Bearer {token}").as_str()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(session.clone()))
+            .mount(&mock)
+            .await;
+    }
+    Mock::given(path("/.well-known/jmap"))
+        .respond_with(ResponseTemplate::new(401))
+        .mount(&mock)
+        .await;
+    mock
+}
+
+async fn mount_tokens(mock: &MockServer, grant: &str, status: u16, body: serde_json::Value) {
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .and(body_string_contains(format!("grant_type={grant}").as_str()))
+        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+        .mount(mock)
+        .await;
+}
+
+/// The user signs in in the browser: follow the redirect with a code.
+fn browser() -> impl FnOnce(&str) -> Result<(), String> {
+    |url: &str| {
+        let url = tauri::Url::parse(url).unwrap();
+        let q: std::collections::HashMap<String, String> = url.query_pairs().into_owned().collect();
+        let mut back = tauri::Url::parse(&q["redirect_uri"]).unwrap();
+        back.query_pairs_mut()
+            .append_pair("code", "c1")
+            .append_pair("state", &q["state"]);
+        tokio::spawn(async move { reqwest::get(back).await.unwrap() });
+        Ok(())
+    }
+}
+
+fn oidc(mock: &MockServer) -> OAuthProvider {
+    OAuthProvider::Oidc {
+        issuer: mock.uri(),
+        client_id: "tern".into(),
+    }
+}
+
+#[tokio::test]
+async fn oauth_sign_in_stores_refresh_token_and_starts_session() {
+    let mock = oauth_server(&["acc-1"]).await;
+    mount_tokens(
+        &mock,
+        "authorization_code",
+        200,
+        json!({"access_token": "acc-1", "refresh_token": "ref-1", "expires_in": 3600}),
+    )
+    .await;
+    let f = fixture().await;
+    let acc = f
+        .svc
+        .login_oauth(&mock.uri(), oidc(&mock), browser())
+        .await
+        .unwrap();
+    assert_eq!(acc.username, "alice@example.com");
+    assert!(matches!(acc.auth, AuthMethod::OAuth { ref client_id, .. } if client_id == "tern"));
+    assert_eq!(f.secrets.get(&acc.key).unwrap(), Some(Secret::new("ref-1")));
+    assert_eq!(
+        f.svc.current().await.unwrap().unwrap().auth,
+        acc.auth,
+        "stored with the account"
+    );
+    wait_for(&f.events, |e| is_status(e, |s| *s == ConnStatus::Online)).await;
+}
+
+#[tokio::test]
+async fn oauth_restart_refreshes_and_keeps_the_rotated_token() {
+    let mock = oauth_server(&["acc-1", "acc-2"]).await;
+    mount_tokens(
+        &mock,
+        "authorization_code",
+        200,
+        json!({"access_token": "acc-1", "refresh_token": "ref-1", "expires_in": 3600}),
+    )
+    .await;
+    mount_tokens(
+        &mock,
+        "refresh_token",
+        200,
+        json!({"access_token": "acc-2", "refresh_token": "ref-2", "expires_in": 3600}),
+    )
+    .await;
+    let f = fixture().await;
+    let acc = f
+        .svc
+        .login_oauth(&mock.uri(), oidc(&mock), browser())
+        .await
+        .unwrap();
+
+    // App restart: the access token is gone, the refresh token gets a new one.
+    let events = Arc::new(StdMutex::new(Vec::new()));
+    let svc2 = new_service(&f.db, &f.secrets, &events);
+    svc2.start().await.unwrap();
+    wait_for(&events, |e| is_status(e, |s| *s == ConnStatus::Online)).await;
+    assert_eq!(
+        f.secrets.get(&acc.key).unwrap(),
+        Some(Secret::new("ref-2")),
+        "rotated token saved"
+    );
+}
+
+#[tokio::test]
+async fn oauth_revoked_refresh_token_asks_to_sign_in_again() {
+    let mock = oauth_server(&["acc-1"]).await;
+    mount_tokens(
+        &mock,
+        "authorization_code",
+        200,
+        json!({"access_token": "acc-1", "refresh_token": "ref-1", "expires_in": 3600}),
+    )
+    .await;
+    mount_tokens(
+        &mock,
+        "refresh_token",
+        400,
+        json!({"error": "invalid_grant"}),
+    )
+    .await;
+    let f = fixture().await;
+    f.svc
+        .login_oauth(&mock.uri(), oidc(&mock), browser())
+        .await
+        .unwrap();
+
+    let events = Arc::new(StdMutex::new(Vec::new()));
+    let svc2 = new_service(&f.db, &f.secrets, &events);
+    svc2.start().await.unwrap();
+    wait_for(
+        &events,
+        |e| matches!(e, AppEvent::AuthFailed { error } if error.message.contains("sign in again")),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn oauth_sign_in_can_be_cancelled() {
+    let mock = oauth_server(&[]).await;
+    let f = Arc::new(fixture().await);
+    let f2 = f.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        f2.svc.cancel_login();
+    });
+    let err = f
+        .svc
+        .login_oauth(&mock.uri(), oidc(&mock), |_| Ok(()))
+        .await
+        .unwrap_err();
+    assert_eq!(err.kind, ErrorKind::Cancelled);
+    assert_eq!(f.svc.current().await.unwrap(), None, "nothing stored");
 }

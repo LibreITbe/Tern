@@ -9,10 +9,12 @@ use std::sync::{Arc, Mutex as StdMutex, RwLock};
 
 use serde::Serialize;
 use tern_auth::SecretStore;
+use tern_auth::oauth::{self, OAuthError, Provider, Tokens};
+use tern_core::AuthMethod;
 use tern_core::{Account, Secret, ServerUrl};
 use tern_jmap::{Credentials, JmapClient};
 use tern_store::AccountsFile;
-use tern_sync::{Db, SessionEvent, SyncEngine, run_session, with_db};
+use tern_sync::{Connection, Db, SessionEvent, SyncEngine, run_session, with_db};
 
 use crate::error::{CommandError, ErrorKind};
 
@@ -76,6 +78,102 @@ struct Session {
     wake: Arc<tokio::sync::Notify>,
 }
 
+/// How the session authenticates each (re)connection.
+#[derive(Clone)]
+enum SessionAuth {
+    Basic(Credentials),
+    OAuth(Arc<OAuthTokens>),
+}
+
+/// The access token for an OAuth account: the one from sign-in first, then
+/// refreshed on every reconnect. Rotated refresh tokens go to the keyring.
+struct OAuthTokens {
+    method: AuthMethod,
+    refresh: tokio::sync::Mutex<Secret>,
+    first: StdMutex<Option<Tokens>>,
+    secrets: Arc<dyn SecretStore>,
+    key: tern_core::AccountKey,
+}
+
+/// Renew this long before the access token expires.
+const RENEW_MARGIN_SECS: i64 = 120;
+
+impl OAuthTokens {
+    fn new(
+        method: AuthMethod,
+        refresh: Secret,
+        first: Option<Tokens>,
+        secrets: Arc<dyn SecretStore>,
+        key: tern_core::AccountKey,
+    ) -> Self {
+        Self {
+            method,
+            refresh: tokio::sync::Mutex::new(refresh),
+            first: StdMutex::new(first),
+            secrets,
+            key,
+        }
+    }
+
+    /// An access token, and when to reconnect to renew it.
+    async fn access(&self) -> Result<(Secret, Option<std::time::Duration>), tern_jmap::JmapError> {
+        let first = self.first.lock().unwrap().take();
+        let tokens = match first {
+            Some(t) => t,
+            None => {
+                let mut refresh = self.refresh.lock().await;
+                let t = oauth::refresh(&self.method, &refresh)
+                    .await
+                    .map_err(|e| match e {
+                        // Revoked or expired: the user has to sign in again.
+                        OAuthError::Expired => tern_jmap::JmapError::Unauthorized,
+                        OAuthError::Refused(m) => tern_jmap::JmapError::Rejected(m),
+                        other => tern_jmap::JmapError::Network(other.to_string()),
+                    })?;
+                if let Some(new) = &t.refresh {
+                    *refresh = new.clone();
+                    let (secrets, key, new) = (self.secrets.clone(), self.key.clone(), new.clone());
+                    // Losing a rotated refresh token would force a new sign-in; keep it.
+                    let _ = tokio::task::spawn_blocking(move || secrets.set(&key, &new)).await;
+                }
+                t
+            }
+        };
+        let renew = tokens.expires_at.map(|at| {
+            let secs = (at - now_secs() - RENEW_MARGIN_SECS).max(30);
+            std::time::Duration::from_secs(secs as u64)
+        });
+        Ok((tokens.access, renew))
+    }
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or_default()
+}
+
+/// Where to sign in with OAuth (from the login form).
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum OAuthProvider {
+    /// The mail server's own OAuth (Stalwart).
+    Stalwart,
+    /// Another OpenID provider, e.g. Authentik.
+    #[serde(rename_all = "camelCase")]
+    Oidc { issuer: String, client_id: String },
+}
+
+fn oauth_error(e: OAuthError) -> CommandError {
+    let kind = match e {
+        OAuthError::Network(_) => ErrorKind::Network,
+        OAuthError::Timeout | OAuthError::Denied => ErrorKind::Cancelled,
+        _ => ErrorKind::Unauthorized,
+    };
+    CommandError::new(kind, e.to_string())
+}
+
 impl Drop for Session {
     fn drop(&mut self) {
         self.task.abort();
@@ -89,6 +187,8 @@ pub struct AccountService {
     session: tokio::sync::Mutex<Option<Session>>,
     engine: Arc<RwLock<Option<Engine>>>,
     status: Arc<StdMutex<ConnStatus>>,
+    /// Cancels the OAuth sign-in waiting for the browser, if any.
+    pending_login: StdMutex<Option<tokio::sync::oneshot::Sender<()>>>,
 }
 
 impl AccountService {
@@ -100,6 +200,7 @@ impl AccountService {
             session: tokio::sync::Mutex::new(None),
             engine: Arc::new(RwLock::new(None)),
             status: Arc::new(StdMutex::new(ConnStatus::Stopped)),
+            pending_login: StdMutex::new(None),
         }
     }
 
@@ -183,9 +284,130 @@ impl AccountService {
             return Err(e.into());
         }
 
-        self.start_session(account.clone(), creds, Some(client))
-            .await;
+        self.start_session(
+            account.clone(),
+            SessionAuth::Basic(creds),
+            Some(Connection {
+                client,
+                renew_after: None,
+            }),
+        )
+        .await;
         Ok(account)
+    }
+
+    /// Sign in through the browser (OAuth / OpenID Connect): discover the
+    /// provider, register with Stalwart if needed, open `authorize_url` via
+    /// `open_browser`, wait for the redirect, then verify with JMAP and store
+    /// the refresh token. Cancel with [`Self::cancel_login`].
+    pub async fn login_oauth(
+        &self,
+        server: &str,
+        provider: OAuthProvider,
+        open_browser: impl FnOnce(&str) -> Result<(), String>,
+    ) -> Result<Account, CommandError> {
+        let server = ServerUrl::parse(server)?;
+        if let Some(existing) = self.current().await? {
+            return Err(CommandError::new(
+                ErrorKind::AlreadySignedIn,
+                format!("already signed in as {}; sign out first", existing.key),
+            ));
+        }
+        let (provider, scopes) = match provider {
+            OAuthProvider::Stalwart => (
+                Provider::Stalwart {
+                    server: server.clone(),
+                },
+                vec![oauth::MAIL_SCOPE.to_owned()],
+            ),
+            OAuthProvider::Oidc { issuer, client_id } => {
+                if client_id.trim().is_empty() {
+                    return Err(CommandError::new(
+                        ErrorKind::InvalidInput,
+                        "enter the client ID",
+                    ));
+                }
+                (
+                    Provider::Oidc {
+                        issuer: issuer.trim().to_owned(),
+                        client_id: client_id.trim().to_owned(),
+                    },
+                    ["openid", "email", "profile", "offline_access"]
+                        .map(str::to_owned)
+                        .to_vec(),
+                )
+            }
+        };
+        let metadata = oauth::discover(&provider).await.map_err(oauth_error)?;
+        let client_id = match &provider {
+            Provider::Stalwart { .. } => oauth::register(&metadata, "Tern")
+                .await
+                .map_err(oauth_error)?,
+            Provider::Oidc { client_id, .. } => client_id.clone(),
+        };
+        let method = oauth::auth_method(&metadata, &client_id, &scopes);
+        let pending = oauth::begin(&method).await.map_err(oauth_error)?;
+        open_browser(&pending.authorize_url).map_err(|e| {
+            CommandError::new(
+                ErrorKind::Internal,
+                format!("could not open the browser: {e}"),
+            )
+        })?;
+
+        let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+        *self.pending_login.lock().unwrap() = Some(cancel_tx);
+        let tokens = tokio::select! {
+            r = pending.complete(oauth::SIGN_IN_TIMEOUT) => r.map_err(oauth_error),
+            _ = cancel_rx => Err(CommandError::new(ErrorKind::Cancelled, "sign-in cancelled")),
+        };
+        self.pending_login.lock().unwrap().take();
+        let tokens = tokens?;
+        let refresh = tokens.refresh.clone().ok_or_else(|| {
+            CommandError::new(
+                ErrorKind::Unauthorized,
+                "the provider didn't issue a refresh token (for Authentik, allow the offline_access scope)",
+            )
+        })?;
+
+        let client =
+            JmapClient::connect(&server, &Credentials::Bearer(tokens.access.clone())).await?;
+        let mut account = client.account(&client.username());
+        account.auth = method.clone();
+        let (secrets, key, r) = (self.secrets.clone(), account.key.clone(), refresh.clone());
+        tokio::task::spawn_blocking(move || secrets.set(&key, &r)).await??;
+        let acc = account.clone();
+        if let Err(e) = with_db(&self.db, move |s| s.upsert_account(&acc)).await {
+            let (secrets, key) = (self.secrets.clone(), account.key.clone());
+            let _ = tokio::task::spawn_blocking(move || secrets.delete(&key)).await;
+            return Err(e.into());
+        }
+        let renew_after = tokens.expires_at.map(|at| {
+            std::time::Duration::from_secs((at - now_secs() - RENEW_MARGIN_SECS).max(30) as u64)
+        });
+        let auth = SessionAuth::OAuth(Arc::new(OAuthTokens::new(
+            method,
+            refresh,
+            None,
+            self.secrets.clone(),
+            account.key.clone(),
+        )));
+        self.start_session(
+            account.clone(),
+            auth,
+            Some(Connection {
+                client,
+                renew_after,
+            }),
+        )
+        .await;
+        Ok(account)
+    }
+
+    /// Stop waiting for a browser sign-in.
+    pub fn cancel_login(&self) {
+        if let Some(tx) = self.pending_login.lock().unwrap().take() {
+            let _ = tx.send(());
+        }
     }
 
     /// Start (or keep) the session for the stored account. Returns at once;
@@ -196,23 +418,32 @@ impl AccountService {
             return Ok(account);
         }
         let (secrets, key) = (self.secrets.clone(), account.key.clone());
-        let password = tokio::task::spawn_blocking(move || secrets.get(&key))
+        let secret = tokio::task::spawn_blocking(move || secrets.get(&key))
             .await??
             .ok_or_else(|| {
                 CommandError::new(
                     ErrorKind::NeedsLogin,
-                    "the saved password is missing from the keyring; sign in again",
+                    "the saved sign-in is missing from the keyring; sign in again",
                 )
             })?;
-        let creds = Credentials::Basic {
-            username: account.username.clone(),
-            password,
+        let auth = match &account.auth {
+            AuthMethod::Basic => SessionAuth::Basic(Credentials::Basic {
+                username: account.username.clone(),
+                password: secret,
+            }),
+            method @ AuthMethod::OAuth { .. } => SessionAuth::OAuth(Arc::new(OAuthTokens::new(
+                method.clone(),
+                secret,
+                None,
+                self.secrets.clone(),
+                account.key.clone(),
+            ))),
         };
-        self.start_session(account.clone(), creds, None).await;
+        self.start_session(account.clone(), auth, None).await;
         Ok(account)
     }
 
-    async fn start_session(&self, account: Account, creds: Credentials, first: Option<JmapClient>) {
+    async fn start_session(&self, account: Account, auth: SessionAuth, first: Option<Connection>) {
         let mut slot = self.session.lock().await;
         if slot.is_some() {
             return;
@@ -222,13 +453,24 @@ impl AccountService {
         let first = Arc::new(StdMutex::new(first));
         let server = account.server.clone();
         let connect = move || {
-            let (first, server, creds) = (first.clone(), server.clone(), creds.clone());
+            let (first, server, auth) = (first.clone(), server.clone(), auth.clone());
             async move {
-                // Reuse the client from login for the first connection.
-                if let Some(client) = first.lock().unwrap().take() {
-                    return Ok(client);
+                // Reuse the connection from login for the first round.
+                let reuse = first.lock().unwrap().take();
+                if let Some(conn) = reuse {
+                    return Ok(conn);
                 }
-                JmapClient::connect(&server, &creds).await
+                let (creds, renew_after) = match &auth {
+                    SessionAuth::Basic(creds) => (creds.clone(), None),
+                    SessionAuth::OAuth(tokens) => {
+                        let (access, renew) = tokens.access().await?;
+                        (Credentials::Bearer(access), renew)
+                    }
+                };
+                Ok(Connection {
+                    client: JmapClient::connect(&server, &creds).await?,
+                    renew_after,
+                })
             }
         };
 
@@ -240,6 +482,7 @@ impl AccountService {
         );
         let key = account.key.as_str().to_owned();
         let username = account.username.clone();
+        let auth_method = account.auth.clone();
         let wake = Arc::new(tokio::sync::Notify::new());
         let task = tokio::spawn(run_session(
             connect,
@@ -254,7 +497,8 @@ impl AccountService {
                 match event {
                     SessionEvent::Connected(engine) => {
                         // Session URLs and capabilities may change between connections.
-                        let fresh = engine.server().account(&username);
+                        let mut fresh = engine.server().account(&username);
+                        fresh.auth = auth_method.clone();
                         if let Ok(store) = db.lock() {
                             let _ = store.upsert_account(&fresh);
                         }
@@ -272,7 +516,11 @@ impl AccountService {
                     SessionEvent::AuthFailed(e) => {
                         *engine_slot.write().unwrap() = None;
                         set_status(ConnStatus::Stopped);
-                        events(AppEvent::AuthFailed { error: e.into() });
+                        let mut error: CommandError = e.into();
+                        if matches!(auth_method, AuthMethod::OAuth { .. }) {
+                            error.message = "your sign-in has expired; please sign in again".into();
+                        }
+                        events(AppEvent::AuthFailed { error });
                     }
                 }
             },
@@ -318,6 +566,20 @@ impl AccountService {
         let Some(account) = self.current().await? else {
             return Ok(());
         };
+        if let method @ AuthMethod::OAuth { .. } = &account.auth {
+            // Revoke the refresh token so it can't be used again (best effort:
+            // signing out must also work offline).
+            let (secrets, key) = (self.secrets.clone(), account.key.clone());
+            if let Ok(Ok(Some(refresh))) =
+                tokio::task::spawn_blocking(move || secrets.get(&key)).await
+            {
+                let _ = tokio::time::timeout(
+                    std::time::Duration::from_secs(5),
+                    oauth::revoke(method, &refresh),
+                )
+                .await;
+            }
+        }
         let (secrets, key) = (self.secrets.clone(), account.key.clone());
         tokio::task::spawn_blocking(move || secrets.delete(&key)).await??;
         let key = account.key.as_str().to_owned();

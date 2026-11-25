@@ -36,6 +36,28 @@ impl fmt::Debug for AccountKey {
     }
 }
 
+/// How an account signs in. The secret itself (password or OAuth refresh
+/// token) lives in the OS keyring, never here.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum AuthMethod {
+    /// Username + password (or app password); keyring holds the password.
+    #[default]
+    Basic,
+    /// OAuth 2.0 / OpenID Connect; keyring holds the refresh token.
+    #[serde(rename_all = "camelCase")]
+    OAuth {
+        issuer: String,
+        authorization_endpoint: String,
+        token_endpoint: String,
+        /// RFC 7009 endpoint, used to revoke the refresh token on sign-out.
+        #[serde(default)]
+        revocation_endpoint: Option<String>,
+        client_id: String,
+        scopes: Vec<String>,
+    },
+}
+
 /// A configured mail account. Holds no secrets; those live in the OS keyring.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -56,6 +78,9 @@ pub struct Account {
     pub download_url: String,
     /// Capabilities the server advertises, e.g. `urn:ietf:params:jmap:mail`.
     pub capabilities: Vec<String>,
+    /// Accounts stored before OAuth support default to password sign-in.
+    #[serde(default)]
+    pub auth: AuthMethod,
 }
 
 #[cfg(test)]

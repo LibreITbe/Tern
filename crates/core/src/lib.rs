@@ -9,7 +9,7 @@ mod search;
 mod secret;
 mod server_url;
 
-pub use account::{Account, AccountKey};
+pub use account::{Account, AccountKey, AuthMethod};
 pub use compose::{
     AddressError, ComposeContext, ComposeKind, Draft, DraftAttachment, Identity, is_valid_email,
     parse_addresses, prefixed_subject,

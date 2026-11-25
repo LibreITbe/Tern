@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Seed the test Stalwart (see docker-compose.yml) with:
 #   alice@tern.test / alice-test-pw   plain account with sample mail (see seed_mail.py)
-#   bob@tern.test   / bob-test-pw     TOTP 2FA enabled (secret JBSWY3DPEHPK3PXP)
+#   bob@tern.test   / bob-test-pw     TOTP 2FA enabled (secret JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP)
 #                                     plus an app password, printed as BOB_APP_PASSWORD=...
 # Uses Stalwart's management JMAP API (urn:stalwart:jmap), verified against v1.2.
 set -euo pipefail
@@ -29,7 +29,7 @@ created=$(jmap '{
         "roles": {"@type": "User"}, "permissions": {"@type": "Inherit"}},
       "bob": {"@type": "User", "name": "bob", "domainId": "#d",
         "credentials": {"0": {"@type": "Password", "secret": "bob-test-pw",
-          "otpUrl": "otpauth://totp/Tern:bob@tern.test?secret=JBSWY3DPEHPK3PXP&issuer=Tern"}},
+          "otpUrl": "otpauth://totp/Tern:bob@tern.test?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Tern"}},
         "roles": {"@type": "User"}, "permissions": {"@type": "Inherit"}}
     }}, "1"]
   ]}')
