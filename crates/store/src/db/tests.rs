@@ -192,6 +192,12 @@ fn thread_page_collapses_threads_newest_first() {
 
     assert_eq!(ids(&s.thread_page(A, "inbox", 1, 10).unwrap()), ["b1"]);
     assert_eq!(ids(&s.thread_page(A, "inbox", 0, 1).unwrap()), ["a2"]);
+
+    // One row per message instead.
+    let all = s.list_page(A, "inbox", 0, 10, false).unwrap();
+    assert_eq!(ids(&all), ["a2", "b1", "a1"]);
+    assert_eq!(s.cached_email_count(A, "inbox").unwrap(), 3);
+    assert_eq!(ids(&s.list_page(A, "inbox", 2, 10, false).unwrap()), ["a1"]);
 }
 
 #[test]
@@ -977,7 +983,7 @@ fn accounts_keep_their_order_and_colour_across_updates() {
 // --- unified views ------------------------------------------------------------
 
 fn unified_ids(s: &Store, view: crate::UnifiedView) -> Vec<(String, String)> {
-    s.unified_page(view, 0, 50)
+    s.unified_page(view, 0, 50, true)
         .unwrap()
         .into_iter()
         .map(|(acc, e)| (acc.chars().next().unwrap().to_string(), e.id))
@@ -1042,9 +1048,14 @@ fn all_inboxes_merge_accounts_by_date_one_row_per_conversation() {
         unified_ids(&s, crate::UnifiedView::Inboxes),
         [pair("b", "b2"), pair("a", "a2"), pair("b", "b1")]
     );
-    assert_eq!(s.unified_count(crate::UnifiedView::Inboxes).unwrap(), 3);
+    assert_eq!(
+        s.unified_count(crate::UnifiedView::Inboxes, true).unwrap(),
+        3
+    );
     // Paging.
-    let page = s.unified_page(crate::UnifiedView::Inboxes, 1, 1).unwrap();
+    let page = s
+        .unified_page(crate::UnifiedView::Inboxes, 1, 1, true)
+        .unwrap();
     assert_eq!(page[0].1.id, "a2");
     assert_eq!(page[0].1.thread_size, 1, "thread not cached in this test");
     assert_eq!(page[0].1.mailbox_ids, ["in"]);
@@ -1064,7 +1075,10 @@ fn unread_and_flagged_views() {
         unified_ids(&s, crate::UnifiedView::Flagged),
         [pair("b", "b2"), pair("a", "a3")]
     );
-    assert_eq!(s.unified_count(crate::UnifiedView::Flagged).unwrap(), 2);
+    assert_eq!(
+        s.unified_count(crate::UnifiedView::Flagged, true).unwrap(),
+        2
+    );
     let mut inboxes = s.inbox_ids().unwrap();
     inboxes.sort();
     assert_eq!(

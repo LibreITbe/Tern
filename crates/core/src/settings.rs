@@ -65,6 +65,10 @@ pub struct Settings {
     pub undo_send_secs: u32,
     /// What to do when a sender asks for a read receipt.
     pub read_receipts: ReceiptPolicy,
+    /// Lists show conversations (true) or every message on its own.
+    pub threaded: bool,
+    /// The agenda panel on the right of Mail.
+    pub agenda_panel: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -91,6 +95,8 @@ impl Default for Settings {
             unified_views: true,
             undo_send_secs: 10,
             read_receipts: ReceiptPolicy::Ask,
+            threaded: true,
+            agenda_panel: false,
         }
     }
 }

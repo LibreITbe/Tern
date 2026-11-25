@@ -41,10 +41,19 @@ pub async fn list_threads(
         None => false,
     };
     let id = mailbox_id.to_owned();
+    let threaded = crate::settings::get(svc)
+        .await
+        .map(|s| s.threaded)
+        .unwrap_or(true);
     with_db(svc.db(), move |s| {
-        let items = s.thread_page(&key, &id, position, limit)?;
-        let cached = s.cached_thread_count(&key, &id)?;
-        let server_total = s.mailbox(&key, &id)?.map(|m| m.total_threads).unwrap_or(0);
+        let items = s.list_page(&key, &id, position, limit, threaded)?;
+        let (cached, server_total) = if threaded {
+            let total = s.mailbox(&key, &id)?.map(|m| m.total_threads).unwrap_or(0);
+            (s.cached_thread_count(&key, &id)?, total)
+        } else {
+            let total = s.mailbox(&key, &id)?.map(|m| m.total_emails).unwrap_or(0);
+            (s.cached_email_count(&key, &id)?, total)
+        };
         Ok(ThreadPage {
             position,
             // Offline, only what's cached can be shown.

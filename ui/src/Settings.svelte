@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import {
     ACCENTS,
+    CALENDARS_CAPABILITY,
     allowedSenders,
     listIdentities,
     removeAllowedSender,
@@ -247,8 +248,25 @@
             </label>
           </div>
         {/if}
+        {#if accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY))}
+          <div class="row">
+            <span class="label">Side panel</span>
+            <label class="check">
+              <input type="checkbox" checked={p.agendaPanel} onchange={(e) => set({ agendaPanel: e.currentTarget.checked })} />
+              Show the coming week and your tasks next to your mail
+            </label>
+          </div>
+        {/if}
       {:else if tab === "reading"}
         <h3>Reading</h3>
+        <div class="row">
+          <div class="label" id="threaded-label">Show mail as</div>
+          <div class="segmented" role="radiogroup" aria-labelledby="threaded-label">
+            {#each [[true, "Conversations"], [false, "Separate messages"]] as [v, l] (String(v))}
+              <button role="radio" aria-checked={p.threaded === v} onclick={() => set({ threaded: v as boolean })}>{l}</button>
+            {/each}
+          </div>
+        </div>
         <div class="row">
           <div class="label">Mark as read</div>
           <div class="segmented" role="radiogroup" aria-label="Mark as read">

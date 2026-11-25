@@ -57,6 +57,7 @@ impl Store {
         view: UnifiedView,
         offset: u32,
         limit: u32,
+        threaded: bool,
     ) -> Result<Vec<(String, EmailSummary)>> {
         let sql = format!(
             "WITH src AS ({src}),
@@ -74,13 +75,13 @@ impl Store {
              FROM ranked r
              JOIN email e ON e.account = r.account AND e.id = r.email_id
              LEFT JOIN thread t ON t.account = r.account AND t.id = r.thread_id
-             WHERE r.rn = 1
+             WHERE r.rn = 1 OR ?3 = 0
              ORDER BY r.received_at DESC, r.account, r.email_id DESC
              LIMIT ?1 OFFSET ?2",
             src = view.source()
         );
         let mut stmt = self.conn.prepare_cached(&sql)?;
-        let rows = stmt.query_map(params![limit, offset], |r| {
+        let rows = stmt.query_map(params![limit, offset, threaded], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 RawSummary {
@@ -108,12 +109,16 @@ impl Store {
         Ok(out)
     }
 
-    /// Conversations in the view that are cached.
-    pub fn unified_count(&self, view: UnifiedView) -> Result<u32> {
-        let sql = format!(
-            "SELECT COUNT(*) FROM (SELECT DISTINCT account, thread_id FROM ({}))",
-            view.source()
-        );
+    /// Conversations (or emails) in the view that are cached.
+    pub fn unified_count(&self, view: UnifiedView, threaded: bool) -> Result<u32> {
+        let sql = if threaded {
+            format!(
+                "SELECT COUNT(*) FROM (SELECT DISTINCT account, thread_id FROM ({}))",
+                view.source()
+            )
+        } else {
+            format!("SELECT COUNT(*) FROM ({})", view.source())
+        };
         Ok(self.conn.query_row(&sql, [], |r| r.get(0))?)
     }
 

@@ -20,7 +20,7 @@
     total: number | null;
     loading: boolean;
     /** The open conversation. */
-    selected: { account: string; threadId: string } | null;
+    selected: { account: string; threadId: string; emailId?: string } | null;
     /** Mark rows with their account's colour (lists spanning accounts). */
     showAccount?: boolean;
     /** Sent, Drafts, Scheduled: show who it's to, not who it's from. */
@@ -30,7 +30,8 @@
   } = $props();
 
   const colors = $derived(Object.fromEntries(accounts.list.map((a) => [a.key, a.color])));
-  const isSelected = (e: Row) => !!selected && e.account === selected.account && e.threadId === selected.threadId;
+  const isSelected = (e: Row) =>
+    !!selected && e.account === selected.account && e.threadId === selected.threadId && (!selected.emailId || e.id === selected.emailId);
 
   let hasMore = $derived(total === null ? false : items.length < total);
   let sentinel = $state<HTMLElement | null>(null);
@@ -76,7 +77,7 @@
           <span class="top">
             {#if !e.seen}<span class="dot" aria-label="unread"></span>{/if}
             <span class="from">{senders(e)}</span>
-            {#if e.threadSize > 1}<span class="badge" aria-label="{e.threadSize} messages">{e.threadSize}</span>{/if}
+            {#if e.threadSize > 1 && prefs.value.threaded}<span class="badge" aria-label="{e.threadSize} messages">{e.threadSize}</span>{/if}
             <time>{shortDate(e.receivedAt)}</time>
           </span>
           <span class="mid">

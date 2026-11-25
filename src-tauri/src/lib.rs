@@ -644,8 +644,9 @@ async fn email_action(
     svc: State<'_, AccountService>,
     account: String,
     action: actions::Action,
+    email_ids: Option<Vec<String>>,
 ) -> CmdResult<()> {
-    actions::perform(&svc, &account, action).await
+    actions::perform(&svc, &account, action, email_ids).await
 }
 
 /// Number of actions not yet confirmed by the server.
@@ -766,6 +767,25 @@ async fn read_receipt(
     email_id: String,
 ) -> CmdResult<Option<tern_jmap::Receipt>> {
     receipts::read(&svc, &account, &email_id).await
+}
+
+#[tauri::command]
+async fn list_tasks(svc: State<'_, AccountService>) -> CmdResult<Vec<calendar::TaskRow>> {
+    calendar::tasks(&svc).await
+}
+
+#[tauri::command]
+async fn save_task(
+    svc: State<'_, AccountService>,
+    account: String,
+    task: tern_calendar::Task,
+) -> CmdResult<String> {
+    calendar::save_task(&svc, &account, task).await
+}
+
+#[tauri::command]
+async fn delete_task(svc: State<'_, AccountService>, account: String, id: String) -> CmdResult<()> {
+    calendar::delete_task(&svc, &account, &id).await
 }
 
 #[tauri::command]
@@ -1051,6 +1071,9 @@ pub fn run() {
             scheduled_send,
             answer_receipt,
             list_shares,
+            list_tasks,
+            save_task,
+            delete_task,
             share_folder,
             set_share,
             read_receipt,

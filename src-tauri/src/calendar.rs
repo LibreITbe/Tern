@@ -514,3 +514,98 @@ pub async fn due_reminders(svc: &AccountService, now: i64) -> Result<Vec<Reminde
     let _ = with_db(svc.db(), move |s| s.prune_fired_alerts(now - 30 * 86_400)).await;
     Ok(out)
 }
+
+// --- tasks ----------------------------------------------------------------------
+
+/// A task with the account it belongs to.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskRow {
+    pub account: String,
+    #[serde(flatten)]
+    pub task: tern_calendar::Task,
+}
+
+/// Every account's tasks, from the cache (works offline).
+pub async fn tasks(svc: &AccountService) -> Result<Vec<TaskRow>, CommandError> {
+    let mut out = Vec::new();
+    for info in svc.account_infos().await? {
+        let k = info.account.key.as_str().to_owned();
+        let k2 = k.clone();
+        let events = with_db(svc.db(), move |s| s.events(&k2)).await?;
+        out.extend(
+            events
+                .iter()
+                .filter(|e| tern_calendar::is_task(e))
+                .map(|e| TaskRow {
+                    account: k.clone(),
+                    task: tern_calendar::task_from_json(e),
+                }),
+        );
+    }
+    Ok(out)
+}
+
+/// Create (empty id) or change a task. Returns its id.
+pub async fn save_task(
+    svc: &AccountService,
+    account: &str,
+    task: tern_calendar::Task,
+) -> Result<String, CommandError> {
+    if task.title.trim().is_empty() {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            "give the task a name",
+        ));
+    }
+    let engine = svc.engine(account).ok_or_else(offline)?;
+    let k = key(svc, account).await?;
+    let (id, cached) = if task.id.is_empty() {
+        let calendar = if task.calendar_id.is_empty() {
+            let k2 = k.clone();
+            let cals = with_db(svc.db(), move |s| s.calendars(&k2)).await?;
+            cals.iter()
+                .find(|c| c["isDefault"] == true)
+                .or_else(|| cals.first())
+                .and_then(|c| c["id"].as_str().map(str::to_owned))
+                .ok_or_else(|| {
+                    CommandError::new(ErrorKind::InvalidInput, "there's no calendar for tasks")
+                })?
+        } else {
+            task.calendar_id.clone()
+        };
+        let mut card = tern_calendar::card_for_new_task(&task, &calendar);
+        let id = engine.server().create_event(card.clone(), false).await?;
+        card["id"] = json!(id);
+        (id, card)
+    } else {
+        let mut server = server_event(svc, account, &task.id).await?;
+        let patch = tern_calendar::task_patch(&server, &task);
+        if !patch.is_empty() {
+            engine
+                .server()
+                .update_event(&task.id, patch.clone(), false)
+                .await?;
+        }
+        for (k, v) in patch {
+            server[k] = v;
+        }
+        (task.id.clone(), server)
+    };
+    let _ = with_db(svc.db(), move |s| s.put_event(&k, &cached)).await;
+    svc.kick(account).await;
+    Ok(id)
+}
+
+pub async fn delete_task(
+    svc: &AccountService,
+    account: &str,
+    id: &str,
+) -> Result<(), CommandError> {
+    let engine = svc.engine(account).ok_or_else(offline)?;
+    engine.server().destroy_event(id, false).await?;
+    let (k, id) = (key(svc, account).await?, id.to_owned());
+    let _ = with_db(svc.db(), move |s| s.drop_event(&k, &id)).await;
+    svc.kick(account).await;
+    Ok(())
+}

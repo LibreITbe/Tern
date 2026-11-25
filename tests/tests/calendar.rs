@@ -261,3 +261,45 @@ async fn invitations_reach_bob_and_his_answer_comes_back() {
         purge_mail(&b, subject).await;
     }
 }
+
+#[tokio::test]
+#[ignore = "needs Stalwart: scripts/integration.sh"]
+async fn tasks_live_in_the_calendar_and_can_be_completed() {
+    let a = alice().await;
+    let calendar = a.calendars().await.unwrap()[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let task = tern_calendar::Task {
+        title: "Water the plants".into(),
+        due: Some("2026-12-01T09:00:00".into()),
+        time_zone: Some("Europe/Amsterdam".into()),
+        ..Default::default()
+    };
+    let id = a
+        .create_event(tern_calendar::card_for_new_task(&task, &calendar), false)
+        .await
+        .unwrap();
+    let all = a.all_events().await.unwrap().list;
+    let server = all.iter().find(|e| e["id"] == id.as_str()).unwrap().clone();
+    assert!(tern_calendar::is_task(&server));
+    assert!(
+        tern_calendar::occurrences(&server, 0, i64::MAX / 4).is_empty(),
+        "not shown as an event"
+    );
+    let mut read = tern_calendar::task_from_json(&server);
+    assert_eq!(
+        (read.title.as_str(), read.due.as_deref(), read.done),
+        ("Water the plants", Some("2026-12-01T09:00:00"), false)
+    );
+
+    read.done = true;
+    a.update_event(&id, tern_calendar::task_patch(&server, &read), false)
+        .await
+        .unwrap();
+    let after = a.all_events().await.unwrap().list;
+    let after = after.iter().find(|e| e["id"] == id.as_str()).unwrap();
+    assert!(tern_calendar::task_from_json(after).done);
+
+    a.destroy_event(&id, false).await.unwrap();
+}

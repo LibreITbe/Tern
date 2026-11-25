@@ -13,6 +13,7 @@ mod alerts;
 mod duration;
 mod expand;
 mod model;
+mod task;
 
 pub use alerts::{DueAlert, due_alerts};
 pub use duration::{format_duration, parse_duration};
@@ -21,3 +22,4 @@ pub use model::{
     Alert, Calendar, Event, Participant, ParticipationStatus, Recurrence, Role, calendar_from_json,
     card_for_new_event, event_from_json, event_patch, rsvp_patch,
 };
+pub use task::{Task, card_for_new_task, is_task, task_from_json, task_patch};

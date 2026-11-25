@@ -70,18 +70,24 @@ pub async fn list(
         .iter()
         .map(|(a, i)| (a.clone(), i.clone(), svc.engine(a).is_some()))
         .collect();
+    let threaded = crate::settings::get(svc)
+        .await
+        .map(|s| s.threaded)
+        .unwrap_or(true);
     with_db(svc.db(), move |s| {
-        let items = rows(s.unified_page(view, position, limit)?);
-        let cached = s.unified_count(view)?;
+        let items = rows(s.unified_page(view, position, limit, threaded)?);
+        let cached = s.unified_count(view, threaded)?;
         let total = if view == UnifiedView::Inboxes {
             // Connected accounts may have more on the server than is cached.
             let mut sum = 0;
             for (account, inbox, connected) in &online {
-                let here = s.cached_thread_count(account, inbox)?;
-                let server = s
-                    .mailbox(account, inbox)?
-                    .map(|m| m.total_threads)
-                    .unwrap_or(0);
+                let (here, server) = match s.mailbox(account, inbox)? {
+                    Some(m) if threaded => {
+                        (s.cached_thread_count(account, inbox)?, m.total_threads)
+                    }
+                    Some(m) => (s.cached_email_count(account, inbox)?, m.total_emails),
+                    None => (0, 0),
+                };
                 sum += if *connected { server.max(here) } else { here };
             }
             sum.max(cached)

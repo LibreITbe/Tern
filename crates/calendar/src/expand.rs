@@ -292,6 +292,9 @@ fn patched(base: &Value, patch: &Value, recurrence_id: &str) -> Value {
 /// Instances of `event` (server JSON) overlapping [from, to) (unix seconds),
 /// sorted by start.
 pub fn occurrences(event: &Value, from: i64, to: i64) -> Vec<Occurrence> {
+    if crate::is_task(event) {
+        return vec![]; // tasks are listed on their own, by due date
+    }
     let id = event["id"].as_str().unwrap_or_default();
     let Some(start) = event["start"].as_str().and_then(parse_local) else {
         return vec![];

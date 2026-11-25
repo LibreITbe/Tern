@@ -89,6 +89,25 @@ impl Store {
         Ok(())
     }
 
+    /// Update one cached event (or task) right after the server accepted a
+    /// change, so the UI needn't wait for the next sync (which confirms it).
+    /// Keeps the sync state: the change is fetched again like any other.
+    pub fn put_event(&mut self, account: &str, event: &Value) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        put(&tx, account, event)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Forget one cached event (destroyed on the server).
+    pub fn drop_event(&self, account: &str, id: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM event WHERE account = ?1 AND id = ?2",
+            params![account, id],
+        )?;
+        Ok(())
+    }
+
     /// All events (server JSON) of an account.
     pub fn events(&self, account: &str) -> Result<Vec<Value>> {
         let mut stmt = self

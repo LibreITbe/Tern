@@ -232,10 +232,13 @@ pub fn plan(
 }
 
 /// Apply the action locally (queued for the server) and start delivering it.
+/// `only`: act on these emails of the threads (single-message view), not the
+/// whole conversation.
 pub async fn perform(
     svc: &AccountService,
     account: &str,
     action: Action,
+    only: Option<Vec<String>>,
 ) -> Result<(), CommandError> {
     let acc = svc.require(account).await?;
     let shared = acc.shared_from.is_some();
@@ -249,8 +252,12 @@ pub async fn perform(
     let key = acc.key.as_str().to_owned();
     let queued = with_db(svc.db(), move |s| {
         let (threads, mailbox) = action.scope();
-        let in_thread = s.emails_for_threads(&key, threads, None)?;
-        let in_mailbox = s.emails_for_threads(&key, threads, Some(mailbox))?;
+        let keep = |list: Vec<EmailSummary>| match &only {
+            Some(ids) => list.into_iter().filter(|e| ids.contains(&e.id)).collect(),
+            None => list,
+        };
+        let in_thread = keep(s.emails_for_threads(&key, threads, None)?);
+        let in_mailbox = keep(s.emails_for_threads(&key, threads, Some(mailbox))?);
         // Someone else's mail has no Trash of ours: deleting there is for good.
         let role = if shared && matches!(action, Action::Delete { .. }) {
             Some("trash".to_owned())

@@ -269,8 +269,9 @@ export type Action =
   /** Until `until` (unix seconds): moves to Snoozed, back to the Inbox when due. */
   | { type: "snooze"; threadIds: string[]; mailboxId: string; until: number };
 
-export const emailAction = (account: string, action: Action): Promise<void> =>
-  invoke<void>("email_action", { account, action });
+/** `emailIds`: only these messages of the conversations (single-message view). */
+export const emailAction = (account: string, action: Action, emailIds?: string[]): Promise<void> =>
+  invoke<void>("email_action", { account, action, emailIds: emailIds ?? null });
 
 /** Actions not yet confirmed by the server. */
 /** Actions not yet confirmed by the server, per account key. */
@@ -428,6 +429,10 @@ export interface Settings {
   /** Seconds a sent message can still be undone (0 = off). */
   undoSendSecs: number;
   readReceipts: "ask" | "always" | "never";
+  /** Lists show conversations, or every message on its own. */
+  threaded: boolean;
+  /** The calendar & tasks panel on the right of Mail. */
+  agendaPanel: boolean;
 }
 
 export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706"];
@@ -762,6 +767,24 @@ export interface Invitation {
 }
 
 export const listCalendars = (): Promise<CalendarInfo[]> => invoke<CalendarInfo[]>("list_calendars");
+/** A task (kept in a calendar on the server). */
+export interface Task {
+  id: string;
+  calendarId: string;
+  title: string;
+  /** Local "YYYY-MM-DDTHH:MM:SS" (in timeZone, or floating). */
+  due: string | null;
+  timeZone: string | null;
+  done: boolean;
+  description: string;
+}
+export interface TaskRow extends Task {
+  account: string;
+}
+export const listTasks = (): Promise<TaskRow[]> => invoke<TaskRow[]>("list_tasks");
+export const saveTask = (account: string, task: Task): Promise<string> => invoke<string>("save_task", { account, task });
+export const deleteTask = (account: string, id: string): Promise<void> => invoke<void>("delete_task", { account, id });
+
 export const listOccurrences = (from: number, to: number): Promise<OccurrenceRow[]> =>
   invoke<OccurrenceRow[]>("list_occurrences", { from, to });
 export const getEvent = (account: string, id: string): Promise<CalendarEvent | null> =>

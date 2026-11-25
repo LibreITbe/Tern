@@ -449,6 +449,7 @@ async fn actions_apply_locally_and_queue_even_when_offline() {
             mailbox_id: "inbox".into(),
             seen: true,
         },
+        None,
     )
     .await
     .unwrap();

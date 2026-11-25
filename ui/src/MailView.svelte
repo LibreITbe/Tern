@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import {
+    CALENDARS_CAPABILITY,
     cancelSend,
     editServerDraft,
     type SendResult,
@@ -43,9 +44,17 @@
   import Reader, { type ReaderAction } from "./Reader.svelte";
   import Settings from "./Settings.svelte";
   import Sidebar, { type LocalDraft, type Place } from "./Sidebar.svelte";
-  import { prefs } from "./settings.svelte";
+  import { prefs, updatePrefs } from "./settings.svelte";
+  import AgendaPanel from "./AgendaPanel.svelte";
 
-  let { active = true, onNoAccounts }: { active?: boolean; onNoAccounts: () => void } = $props();
+  let {
+    active = true,
+    onNoAccounts,
+    onOpenCalendar = () => {},
+  }: { active?: boolean; onNoAccounts: () => void; onOpenCalendar?: () => void } = $props();
+
+  const hasCalendar = $derived(accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY)));
+  const showAgenda = $derived(hasCalendar && prefs.value.agendaPanel);
 
   const PAGE = 50;
 
@@ -53,8 +62,11 @@
   let items = $state<Row[]>([]);
   let total = $state<number | null>(null);
   let listLoading = $state(false);
-  /** The open conversation. */
-  let open = $state<{ account: string; threadId: string } | null>(null);
+  /** The open conversation; `emailId` when lists show single messages. */
+  let open = $state<{ account: string; threadId: string; emailId?: string } | null>(null);
+  /** Does this row match what's open (its conversation, or its message)? */
+  const isOpen = (x: Row) =>
+    !!open && x.account === open.account && x.threadId === open.threadId && (!open.emailId || x.id === open.emailId);
   let thread = $state<EmailView[] | null>(null);
   let threadLoading = $state(false);
   let threadError = $state<string | null>(null);
@@ -153,6 +165,19 @@
     void loadPage(0);
   }
 
+  // Switching between conversations and single messages reloads the list.
+  let lastThreaded = prefs.value.threaded;
+  $effect(() => {
+    const threaded = prefs.value.threaded;
+    if (threaded === lastThreaded) return;
+    lastThreaded = threaded;
+    untrack(() => {
+      open = null;
+      thread = null;
+      if (place && !search) void loadPage(0);
+    });
+  });
+
   // Responses for a place/thread the user already left are dropped.
   let listToken = 0;
   let threadToken = 0;
@@ -208,7 +233,7 @@
     return boxes.find((m) => m.role === "inbox") ?? boxes[0];
   }
 
-  const openRow = $derived(open ? items.find((x) => x.account === open!.account && x.threadId === open!.threadId) : undefined);
+  const openRow = $derived(open ? items.find(isOpen) : undefined);
 
   function runSearch(scope = search?.scope ?? (place?.kind === "unified" ? "all" : "folder")) {
     const query = searchText.trim();
@@ -232,7 +257,7 @@
   // --- conversations and actions ---------------------------------------------------
 
   async function selectThread(e: Row) {
-    open = { account: e.account, threadId: e.threadId };
+    open = { account: e.account, threadId: e.threadId, emailId: prefs.value.threaded ? undefined : e.id };
     thread = null;
     threadError = null;
     compose = null;
@@ -240,20 +265,22 @@
     const mb = actionMailbox(e);
     if (!e.seen && mb) {
       // Opening marks the conversation read (queued; works offline), per preference.
-      const mark = () => run(e.account, { type: "markRead", threadIds: [e.threadId], mailboxId: mb.id, seen: true });
+      const only = prefs.value.threaded ? undefined : [e.id];
+      const mark = () => run(e.account, { type: "markRead", threadIds: [e.threadId], mailboxId: mb.id, seen: true }, only);
       if (prefs.value.markRead === "immediately") mark();
       else if (prefs.value.markRead === "afterDelay")
         markReadTimer = setTimeout(
-          () => open?.account === e.account && open.threadId === e.threadId && mark(),
+          () => isOpen(e) && mark(),
           prefs.value.markReadDelay * 1000,
         );
     }
     await loadThread(e.account, e.threadId, true);
   }
 
-  async function run(account: string, action: Action) {
+  /** `only`: these emails rather than whole conversations (defaults to the open message in single-message view). */
+  async function run(account: string, action: Action, only: string[] | undefined = open?.emailId ? [open.emailId] : undefined) {
     try {
-      await emailAction(account, action);
+      await emailAction(account, action, only);
     } catch (err) {
       showToast(toCommandError(err).message);
     }
@@ -321,6 +348,8 @@
       return;
     }
     const base = { threadIds: [open.threadId], mailboxId: box.id };
+    // Captured now: `open` is cleared below when the message leaves the list.
+    const only = open.emailId ? [open.emailId] : undefined;
     const leaves =
       a.kind === "archive" ||
       a.kind === "delete" ||
@@ -330,23 +359,23 @@
     let next: Row | null = null;
     if (leaves) {
       // The conversation leaves this list: open the next one.
-      const i = items.findIndex((x) => x.account === account && x.threadId === open!.threadId);
+      const i = items.findIndex(isOpen);
       next = items[i + 1] ?? items[i - 1] ?? null;
       open = null;
       thread = null;
     }
-    if (a.kind === "archive") await run(account, { type: "archive", ...base });
-    else if (a.kind === "delete") await run(account, { type: "delete", ...base });
-    else if (a.kind === "move") await run(account, { type: "move", ...base, toMailboxId: a.to });
+    if (a.kind === "archive") await run(account, { type: "archive", ...base }, only);
+    else if (a.kind === "delete") await run(account, { type: "delete", ...base }, only);
+    else if (a.kind === "move") await run(account, { type: "move", ...base, toMailboxId: a.to }, only);
     else if (a.kind === "snooze") {
-      await run(account, { type: "snooze", ...base, until: a.until });
+      await run(account, { type: "snooze", ...base, until: a.until }, only);
       showToast(`Snoozed until ${whenFmt.format(new Date(a.until * 1000))}.`, false);
     }
     else if (a.kind === "unread") {
       clearTimeout(markReadTimer);
-      await run(account, { type: "markRead", ...base, seen: false });
-    } else if (a.kind === "read") await run(account, { type: "markRead", ...base, seen: true });
-    else if (a.kind === "flag") await run(account, { type: "flag", ...base, flagged: a.flagged });
+      await run(account, { type: "markRead", ...base, seen: false }, only);
+    } else if (a.kind === "read") await run(account, { type: "markRead", ...base, seen: true }, only);
+    else if (a.kind === "flag") await run(account, { type: "flag", ...base, flagged: a.flagged }, only);
     if (next) await selectThread(next);
   }
 
@@ -356,7 +385,9 @@
     try {
       const emails = await getThread(account, id);
       if (token === threadToken) {
-        thread = emails;
+        // Single-message view shows just that message.
+        const one = open?.emailId;
+        thread = one && emails.some((x) => x.id === one) ? emails.filter((x) => x.id === one) : emails;
         threadError = null;
       }
     } catch (err) {
@@ -482,9 +513,9 @@
 
   function moveSelection(step: number) {
     if (!items.length) return;
-    const i = items.findIndex((x) => open && x.account === open.account && x.threadId === open.threadId);
+    const i = items.findIndex(isOpen);
     const next = items[i < 0 ? 0 : Math.min(Math.max(i + step, 0), items.length - 1)];
-    if (next && !(open && next.account === open.account && next.threadId === open.threadId)) void selectThread(next);
+    if (next && !isOpen(next)) void selectThread(next);
   }
 
   function onKeydown(e: KeyboardEvent) {
@@ -538,7 +569,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="layout">
+<div class="layout" class:with-agenda={showAgenda}>
   <Sidebar
     {place}
     {unsynced}
@@ -592,6 +623,11 @@
         {/if}
       {:else}
         <h1>{title}</h1>
+      {/if}
+      {#if hasCalendar && !showAgenda}
+        <button class="ghost" aria-label="Show calendar and tasks" title="Show calendar and tasks" onclick={() => void updatePrefs({ agendaPanel: true })}>
+          <Icon name="calendar" size={17} />
+        </button>
       {/if}
       <button
         class="ghost"
@@ -677,6 +713,9 @@
       </div>
     {/if}
   </section>
+  {#if showAgenda}
+    <AgendaPanel {onOpenCalendar} onClose={() => void updatePrefs({ agendaPanel: false })} />
+  {/if}
 </div>
 
 {#if settingsOpen}
@@ -726,6 +765,9 @@
     grid-template-columns: minmax(12rem, 15.5rem) minmax(18rem, 26rem) 1fr;
     height: 100vh;
     background: var(--bg);
+  }
+  .layout.with-agenda {
+    grid-template-columns: minmax(12rem, 15.5rem) minmax(16rem, 24rem) 1fr minmax(14rem, 17rem);
   }
 
   .list-pane {

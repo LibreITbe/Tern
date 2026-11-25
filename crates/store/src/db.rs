@@ -680,6 +680,19 @@ impl Store {
         offset: u32,
         limit: u32,
     ) -> Result<Vec<EmailSummary>> {
+        self.list_page(account, mailbox_id, offset, limit, true)
+    }
+
+    /// A page of the mailbox newest first: one row per conversation
+    /// (`threaded`, its newest email here) or one per email.
+    pub fn list_page(
+        &self,
+        account: &str,
+        mailbox_id: &str,
+        offset: u32,
+        limit: u32,
+        threaded: bool,
+    ) -> Result<Vec<EmailSummary>> {
         let mut stmt = self.conn.prepare_cached(
             "WITH ranked AS (
                 SELECT email_id, thread_id, received_at,
@@ -695,11 +708,11 @@ impl Store {
              FROM ranked r
              JOIN email e ON e.account = ?1 AND e.id = r.email_id
              LEFT JOIN thread t ON t.account = ?1 AND t.id = r.thread_id
-             WHERE r.rn = 1
+             WHERE r.rn = 1 OR ?5 = 0
              ORDER BY r.received_at DESC, r.email_id DESC
              LIMIT ?3 OFFSET ?4",
         )?;
-        let rows = stmt.query_map(params![account, mailbox_id, limit, offset], |r| {
+        let rows = stmt.query_map(params![account, mailbox_id, limit, offset, threaded], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
@@ -782,6 +795,15 @@ impl Store {
     }
 
     /// Number of distinct threads cached for the mailbox.
+    /// Emails of the mailbox that are cached.
+    pub fn cached_email_count(&self, account: &str, mailbox_id: &str) -> Result<u32> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*) FROM email_mailbox WHERE account = ?1 AND mailbox_id = ?2",
+            params![account, mailbox_id],
+            |r| r.get(0),
+        )?)
+    }
+
     pub fn cached_thread_count(&self, account: &str, mailbox_id: &str) -> Result<u32> {
         Ok(self.conn.query_row(
             "SELECT COUNT(DISTINCT thread_id) FROM email_mailbox WHERE account = ?1 AND mailbox_id = ?2",

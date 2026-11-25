@@ -14,6 +14,8 @@ const defaults: Settings = {
   unifiedViews: true,
   undoSendSecs: 10,
   readReceipts: "ask",
+  threaded: true,
+  agendaPanel: false,
 };
 
 export const prefs = $state<{ value: Settings }>({ value: { ...defaults } });

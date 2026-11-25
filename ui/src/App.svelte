@@ -112,7 +112,12 @@
       {/if}
       <!-- Both stay mounted so switching keeps your place (and an open draft). -->
       <div class="module" class:hidden={module !== "mail"}>
-        <MailView bind:this={mail} active={module === "mail"} onNoAccounts={() => (view = { name: "login", notice: null })} />
+        <MailView
+          bind:this={mail}
+          active={module === "mail"}
+          onNoAccounts={() => (view = { name: "login", notice: null })}
+          onOpenCalendar={() => (module = "calendar")}
+        />
       </div>
       {#if hasCalendar}
         <div class="module" class:hidden={module !== "calendar"}>
