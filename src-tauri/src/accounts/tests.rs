@@ -35,7 +35,7 @@ fn new_service(
 }
 
 async fn fixture() -> Fixture {
-    let mock = MockServer::start().await;
+    let mock = MockServer::builder().start().await;
     let base = mock.uri();
     let session = json!({
         "capabilities": {
@@ -534,7 +534,7 @@ use wiremock::matchers::{body_string_contains, method};
 /// A mock OpenID provider + JMAP server in one; JMAP only accepts the bearer
 /// tokens it's told about.
 async fn oauth_server(valid_access: &[&str]) -> MockServer {
-    let mock = MockServer::start().await;
+    let mock = MockServer::builder().start().await;
     let base = mock.uri();
     Mock::given(path("/.well-known/openid-configuration"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({
