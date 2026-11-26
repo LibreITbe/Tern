@@ -153,7 +153,11 @@
   );
   const pendingTotal = $derived(Object.values(accounts.pending).reduce((a, b) => a + b, 0));
 
+  /** Ticks the "Sending in N seconds" countdown; any other toast stops it. */
+  let countdown: ReturnType<typeof setInterval> | undefined;
+
   function showToast(message: string, isError = true, action: { label: string; run: () => void } | null = null, ms = 8000) {
+    clearInterval(countdown);
     toast = message;
     toastIsError = isError;
     toastAction = action;
@@ -168,6 +172,7 @@
 
   /** Reopen a held or scheduled message as a draft. */
   async function unsend(account: string, emailId: string, threadId: string, submissionId: string | null) {
+    clearInterval(countdown);
     toast = null;
     toastAction = null;
     try {
@@ -419,7 +424,17 @@
     const left = sent.sendAt === null ? 0 : sent.sendAt * 1000 - Date.now();
     if (sent.sendAt === null) showToast(t("Message sent."), false);
     else if (left > 60_000) showToast(t("Scheduled for {when}.", { when: whenFmt().format(new Date(sent.sendAt * 1000)) }), false, undo, 10_000);
-    else showToast(t("Sending…"), false, undo, Math.max(left, 1000));
+    else {
+      // Count down the undo time (Settings › Writing › Undo send), then confirm.
+      const label = (secs: number) => tn("Sending in {n} second…", "Sending in {n} seconds…", secs);
+      showToast(label(Math.max(1, Math.ceil(left / 1000))), false, undo, left + 2000);
+      const tick = () => {
+        const secs = Math.ceil((sent.sendAt! * 1000 - Date.now()) / 1000);
+        if (secs > 0) toast = label(secs);
+        else showToast(t("Message sent."), false, null, 3000);
+      };
+      countdown = setInterval(tick, 250);
+    }
   }
 
   /** What an action applies to: a conversation, or one message of it (single-message view). */

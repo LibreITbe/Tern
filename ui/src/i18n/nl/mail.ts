@@ -142,4 +142,7 @@ export default {
   "Snooze…": "Uitstellen…",
   "Delete forever…": "Definitief verwijderen…",
   "This can't be undone.": "Dit kan niet ongedaan worden gemaakt.",
+  // MailView: undo-send countdown
+  "Sending in {n} second…": "Wordt verstuurd over {n} seconde…",
+  "Sending in {n} seconds…": "Wordt verstuurd over {n} seconden…",
 } satisfies Record<string, string>;
