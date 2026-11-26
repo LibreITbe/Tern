@@ -48,6 +48,10 @@
 
   function dragEnter(e: DragEvent) {
     if (!isMail(e)) return;
+    // WebKit only treats this as a drop target (copy cursor, not "not allowed")
+    // when dragenter is cancelled as well as dragover.
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
     dragDepth++;
     dragging = true;
   }
@@ -311,14 +315,14 @@
 <aside class="agenda" class:dragging aria-label={t("Calendar and tasks")} ondragenter={dragEnter} ondragleave={dragLeave} ondragover={dragOver}>
   {#if dragging}
     <div class="drop-zones">
-      <div class="zone" role="region" aria-label={t("Make a task")} ondragover={dragOver} ondrop={(e) => void drop(e, "task")}>
-        <Icon name="check" size={22} /><span>{t("Make a task")}</span>
-      </div>
       {#if onEventFrom}
-        <div class="zone" role="region" aria-label={t("Make an event")} ondragover={dragOver} ondrop={(e) => void drop(e, "event")}>
+        <div class="zone" role="region" aria-label={t("Make an event")} ondragenter={dragOver} ondragover={dragOver} ondrop={(e) => void drop(e, "event")}>
           <Icon name="calendar" size={22} /><span>{t("Make an event")}</span>
         </div>
       {/if}
+      <div class="zone" role="region" aria-label={t("Make a task")} ondragenter={dragOver} ondragover={dragOver} ondrop={(e) => void drop(e, "task")}>
+        <Icon name="check" size={22} /><span>{t("Make a task")}</span>
+      </div>
     </div>
   {/if}
   <header>
