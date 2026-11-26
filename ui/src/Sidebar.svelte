@@ -23,6 +23,7 @@
   import MailboxList from "./MailboxList.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import FolderDialog from "./FolderDialog.svelte";
+  import { exportFolder, openImport } from "./transfer.svelte";
   import {
     createMailbox,
     deleteMailbox,
@@ -227,6 +228,23 @@
           ),
       });
     }
+    // Import / export (online: the mail is read from or written to the server).
+    if (!account.sharedFrom) {
+      items.push({
+        label: t("Import into this folder…"),
+        icon: "upload",
+        disabled: !up,
+        title: up ? undefined : t("Connect to import or export mail"),
+        onSelect: () => openImport(account.key, m.id),
+      });
+    }
+    items.push({
+      label: t("Export folder as mbox…"),
+      icon: "download",
+      disabled: !up || m.totalEmails === 0,
+      title: up ? undefined : t("Connect to import or export mail"),
+      onSelect: () => void exportFolder(account.key, m.id),
+    });
     if (!m.role && rights.mayDelete) {
       const below = subtree(account.key, m.id);
       const subfolders = below.size - 1;

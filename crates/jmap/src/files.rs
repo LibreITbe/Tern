@@ -241,6 +241,83 @@ impl JmapClient {
             .map(|_| ())
     }
 
+    /// The folder `name` in `parent`, created when missing. Stalwart (v1.2,
+    /// verified) answers a clash with `alreadyExists` + `existingId`.
+    pub async fn ensure_folder(
+        &self,
+        parent: Option<&str>,
+        name: &str,
+    ) -> Result<String, JmapError> {
+        let r = self
+            .file_set_raw(json!({ "create": { "n": {
+                "@type": "Directory", "name": name, "parentId": parent,
+            } } }))
+            .await?;
+        match r {
+            Ok(v) => Ok(v["created"]["n"]["id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()),
+            Err(e) if e["type"] == "alreadyExists" && e["existingId"].is_string() => {
+                Ok(e["existingId"].as_str().unwrap_or_default().to_owned())
+            }
+            Err(e) => Err(set_error(&e)),
+        }
+    }
+
+    /// Write a small file: replaces the content of `existing` (or of a file
+    /// with that name already there), else creates it. Returns the node id.
+    /// Stalwart (v1.2, verified) replaces content with `FileNode/set update
+    /// {blobId}` (size recomputed, the server keeps its own copy under a new
+    /// blobId).
+    pub async fn put_file(
+        &self,
+        parent: Option<&str>,
+        name: &str,
+        existing: Option<&str>,
+        bytes: Vec<u8>,
+        media_type: &str,
+    ) -> Result<String, JmapError> {
+        let blob = self.upload(bytes, media_type).await?;
+        let blob = blob.as_str();
+        let replace = |id: String| async move {
+            self.file_set(json!({ "update": { id.as_str(): { "blobId": blob } } }))
+                .await
+                .map(|_| id)
+        };
+        if let Some(id) = existing {
+            match replace(id.to_owned()).await {
+                Ok(id) => return Ok(id),
+                // Gone meanwhile (deleted elsewhere): create it again.
+                Err(JmapError::Rejected(m)) if m.starts_with("notFound") => {}
+                Err(e) => return Err(e),
+            }
+        }
+        let r = self
+            .file_set_raw(json!({ "create": { "n": {
+                "@type": "File", "name": name, "parentId": parent,
+                "blobId": blob, "mediaType": media_type,
+            } } }))
+            .await?;
+        match r {
+            Ok(v) => Ok(v["created"]["n"]["id"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned()),
+            Err(e) if e["type"] == "alreadyExists" && e["existingId"].is_string() => {
+                replace(e["existingId"].as_str().unwrap_or_default().to_owned()).await
+            }
+            Err(e) => Err(set_error(&e)),
+        }
+    }
+
+    /// One node's server JSON (None: not found).
+    pub async fn file_node(&self, id: &str) -> Result<Option<Value>, JmapError> {
+        let args = json!({ "accountId": self.files_account(), "ids": [id] });
+        let r = self.raw_call(&USING, vec![("FileNode/get", args)]).await?;
+        Ok(r[0]["list"].as_array().and_then(|l| l.first()).cloned())
+    }
+
     /// Delete nodes (folders with everything in them when `recursive`).
     pub async fn destroy_file_nodes(
         &self,

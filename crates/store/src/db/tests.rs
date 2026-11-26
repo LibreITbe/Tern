@@ -883,6 +883,25 @@ fn settings_roundtrip_with_defaults() {
     assert_eq!(s.settings().unwrap(), custom);
 }
 
+#[test]
+fn settings_sync_meta_is_kept_apart_from_the_settings() {
+    let s = store();
+    assert_eq!(
+        s.settings_sync_meta().unwrap(),
+        tern_core::SyncMeta::default()
+    );
+    let meta = tern_core::SyncMeta {
+        device: "d1".into(),
+        updated: 42,
+        dirty: true,
+        account: Some("a@b".into()),
+        seen_blob: None,
+    };
+    s.save_settings_sync_meta(&meta).unwrap();
+    assert_eq!(s.settings_sync_meta().unwrap(), meta);
+    assert_eq!(s.settings().unwrap(), tern_core::Settings::default());
+}
+
 fn identity(id: &str, sig: &str) -> Identity {
     Identity {
         id: id.into(),
@@ -1665,4 +1684,59 @@ fn due_follow_ups_come_back_to_the_inbox_unread() {
     )
     .unwrap();
     assert!(!s.thread_page(A, "inbox", 0, 10).unwrap()[0].follow_up);
+}
+
+/// Undo after the server took the move: the inverse ops are queued and the
+/// counters come back exactly. Before that: the queued op is cancelled.
+#[test]
+fn undoing_a_move_restores_counters() {
+    let mut s = queue_store();
+    let archive = mailbox("arch", "Archive", Some("archive"));
+    let inbox = s.mailbox(A, "inbox").unwrap().unwrap();
+    let trash = s.mailbox(A, "trash").unwrap().unwrap();
+    s.replace_mailboxes(A, &[inbox, trash, archive], "m2")
+        .unwrap();
+    let before = |s: &Store| {
+        ["inbox", "arch"].map(|m| {
+            let m = s.mailbox(A, m).unwrap().unwrap();
+            (m.total_emails, m.unread_emails, m.total_threads)
+        })
+    };
+    let start = before(&s);
+    let op = EmailOp::Move {
+        email_ids: vec!["e1".into(), "e2".into()],
+        from: "inbox".into(),
+        to: MailboxTarget::Role {
+            role: "archive".into(),
+            name: "Archive".into(),
+        },
+    };
+    let id = s.enqueue(A, &op).unwrap();
+    assert_ne!(before(&s), start);
+    let queued = s.queued_op(A, id).unwrap().unwrap();
+    // The server confirmed it; undo queues the inverse.
+    s.complete_op(A, id).unwrap();
+    assert_eq!(s.queued_op(A, id).unwrap(), None);
+    let target = s.role_mailbox(A, "archive").unwrap();
+    assert_eq!(target.as_deref(), Some("arch"));
+    for inv in queued
+        .op
+        .inverse(&queued.snapshot, target.as_deref())
+        .unwrap()
+    {
+        s.enqueue(A, &inv).unwrap();
+    }
+    assert_eq!(before(&s), start);
+    assert_eq!(ids(&s.thread_page(A, "inbox", 0, 10).unwrap()), ["e2"]);
+    assert!(s.thread_page(A, "arch", 0, 10).unwrap().is_empty());
+
+    // Still queued: cancelling restores the cache and drops the op.
+    let start = before(&s);
+    let pending = s.pending_count(A).unwrap();
+    let id = s.enqueue(A, &op).unwrap();
+    assert!(s.cancel_op(A, id).unwrap());
+    assert!(!s.cancel_op(A, id).unwrap(), "already gone");
+    assert_eq!(before(&s), start);
+    assert_eq!(s.pending_count(A).unwrap(), pending);
+    assert_eq!(ids(&s.thread_page(A, "inbox", 0, 10).unwrap()), ["e2"]);
 }

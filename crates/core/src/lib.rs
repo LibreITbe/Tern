@@ -10,12 +10,14 @@ mod files;
 mod filters;
 mod later;
 mod mail;
+pub mod mbox;
 mod ops;
 mod search;
 mod secret;
 mod sender_check;
 mod server_url;
 mod settings;
+mod settings_sync;
 
 pub use account::{Account, AccountKey, AuthMethod};
 pub use attachments::{
@@ -37,7 +39,7 @@ pub use contact::{
 pub use files::{FileNode, check_file_name, numbered_name, parse_utc};
 pub use filters::{
     Action as FilterAction, Condition, Field, Filters, Op, Rule, SCREENER_FOLDER, SCRIPT_NAME,
-    Screener, SenderEntry, Vacation, filters_from_script, sender_entry, sieve_script,
+    Screener, SenderEntry, Vacation, filters_from_script, sender_entry, sender_rule, sieve_script,
     sieve_script_fitting, sieve_script_with, validate as validate_filters,
 };
 pub use later::{
@@ -54,6 +56,9 @@ pub use secret::Secret;
 pub use sender_check::{CheckResult, SenderCheck, SenderVerdict, sender_check};
 pub use server_url::{ServerUrl, ServerUrlError};
 pub use settings::{ACCENTS, Density, MarkRead, ReceiptPolicy, ReplyPosition, Settings, Theme};
+pub use settings_sync::{
+    SETTINGS_FILE, SETTINGS_FOLDER, SYNCED, SettingsFile, SyncMeta, SyncStep, sync_step,
+};
 
 /// Name of the application, used for keyring service names, data directories, etc.
 pub const APP_NAME: &str = "Tern";

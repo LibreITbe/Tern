@@ -71,6 +71,8 @@ pub enum AppEvent {
     AttachmentsChanged {
         account: String,
     },
+    /// Preferences were taken from another device (settings sync): reload them.
+    SettingsChanged,
 }
 
 /// Tell the UI what a sync changed and which actions failed.

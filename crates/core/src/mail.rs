@@ -151,6 +151,14 @@ pub struct EmailView {
     /// Sent mail that came back because nobody replied (`$followup`).
     #[serde(default)]
     pub follow_up: bool,
+    /// Links whose text names another site than they open, or that go to a
+    /// raw IP address or a lookalike name (marked in the body).
+    #[serde(default)]
+    pub link_warnings: u32,
+    /// Blob ids of attachments that can run code when opened (programs,
+    /// scripts, macro documents, "invoice.pdf.exe").
+    #[serde(default)]
+    pub risky_attachments: Vec<String>,
 }
 
 // --- Raw (unsanitized) email for the reader pipeline and the body cache ---

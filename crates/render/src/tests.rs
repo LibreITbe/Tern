@@ -310,3 +310,189 @@ fn knows_whether_a_message_brings_its_own_colours() {
     );
     assert!(!plain.own_colors);
 }
+
+// --- phishing hints -----------------------------------------------------------
+
+fn warnings(body: &str) -> (u32, String) {
+    let r = html(body);
+    (r.link_warnings, r.document)
+}
+
+#[test]
+fn link_text_naming_another_site_is_marked() {
+    for body in [
+        r#"<a href="https://evil.example/login">paypal.com/login</a>"#,
+        r#"<a href="https://evil.example/">https://bank.example</a>"#,
+        r#"<a href="http://evil.example">www.bank.example</a>"#,
+        // Userinfo trick: the real host is after the @.
+        r#"<a href="https://bank.example@evil.example/">https://bank.example/</a>"#,
+        // Same text, other country's registry.
+        r#"<a href="https://shop.example.co.uk/">example.com</a>"#,
+        r#"<a href="https://evil.example/"><b>bank.</b><i>example</i></a>"#,
+    ] {
+        let (n, doc) = warnings(body);
+        assert_eq!(n, 1, "{body}");
+        assert!(doc.contains("tern-link-warning"), "{doc}");
+        assert!(
+            doc.contains("evil.example</span>") || doc.contains("shop.example.co.uk</span>"),
+            "{doc}"
+        );
+    }
+}
+
+#[test]
+fn honest_links_are_not_marked() {
+    for body in [
+        // Same site, subdomains, tracking redirects on the same domain.
+        r#"<a href="https://www.bank.example/login">bank.example</a>"#,
+        r#"<a href="https://login.bank.example/">https://www.bank.example/account</a>"#,
+        r#"<a href="https://click.news.bank.example/t?u=https%3A%2F%2Fother.example">bank.example/offers</a>"#,
+        r#"<a href="https://mail.example.co.uk/">www.example.co.uk</a>"#,
+        // Ordinary words and file names are not addresses.
+        r#"<a href="https://evil.example/">Click here</a>"#,
+        r#"<a href="https://files.example/x">report.pdf</a>"#,
+        r#"<a href="https://evil.example/">e.g.</a>"#,
+        r#"<a href="https://evil.example/">version 1.5</a>"#,
+        // Addresses.
+        r#"<a href="mailto:help@bank.example">help@bank.example</a>"#,
+        r#"<a href="mailto:x@evil.example">bank.example</a>"#,
+        r#"<a href="https://evil.example/">support@bank.example</a>"#,
+        r#"<a href="https://bank.example/"><img src="cid:x" alt="paypal.com"></a>"#,
+    ] {
+        let (n, doc) = warnings(body);
+        assert_eq!(n, 0, "{body}: {doc}");
+    }
+    let plain = render(
+        &[BodyChunk::Text("See https://bank.example/x".into())],
+        &HashMap::new(),
+        &HashMap::new(),
+    );
+    assert_eq!(plain.link_warnings, 0);
+}
+
+#[test]
+fn ip_and_lookalike_hosts_are_marked() {
+    for (body, shown) in [
+        (
+            r#"<a href="http://192.168.10.5/login">Sign in</a>"#,
+            "192.168.10.5",
+        ),
+        (
+            r#"<a href="http://[2001:db8::1]/">here</a>"#,
+            "[2001:db8::1]",
+        ),
+        (
+            r#"<a href="https://xn--pypal-4ve.com/">paypal</a>"#,
+            "xn--pypal-4ve.com",
+        ),
+        (
+            r#"<a href="https://p&#1072;ypal.com/">PayPal</a>"#,
+            "p\u{430}ypal.com",
+        ),
+    ] {
+        let (n, doc) = warnings(body);
+        assert_eq!(n, 1, "{body}");
+        assert!(doc.contains(&format!("{shown}</span>")), "{doc}");
+    }
+    // Plain-text links too.
+    let plain = render(
+        &[BodyChunk::Text("Log in at http://10.0.0.1/bank now".into())],
+        &HashMap::new(),
+        &HashMap::new(),
+    );
+    assert_eq!(plain.link_warnings, 1);
+}
+
+#[test]
+fn link_markers_cannot_be_forged_into_markup() {
+    // The host comes from an attribute: it is escaped in the marker.
+    // (ammonia already drops such hrefs; the marker escapes regardless.)
+    let (doc, n) = crate::links::mark_links(
+        r#"<a href="https://a&quot;&gt;&lt;b&gt;x.example/">bank.example</a>"#,
+    );
+    assert_eq!(n, 1);
+    assert!(!doc.contains("<b>x"), "{doc}");
+    // Style blocks aren't scanned as markup.
+    let (n, _) = warnings(r#"<style>a[title="<a href='http://1.2.3.4/'>"]{}</style><p>hi</p>"#);
+    assert_eq!(n, 0);
+}
+
+#[test]
+fn registrable_domains() {
+    use crate::links::registrable_domain as r;
+    assert_eq!(r("mail.google.com"), "google.com");
+    assert_eq!(r("a.b.example.co.uk"), "example.co.uk");
+    assert_eq!(r("example.com.au"), "example.com.au");
+    assert_eq!(r("localhost"), "localhost");
+}
+
+#[test]
+fn risky_attachment_names() {
+    use crate::{RiskyAttachment::*, risky_attachment as risky};
+    for name in [
+        "setup.exe",
+        "Setup.EXE",
+        "x.msi",
+        "run.bat",
+        "a.cmd",
+        "s.scr",
+        "a.js",
+        "a.jse",
+        "a.vbs",
+        "a.vbe",
+        "a.wsf",
+        "a.ps1",
+        "a.jar",
+        "a.hta",
+        "a.lnk",
+        "disk.iso",
+        "disk.img",
+        "budget.xlsm",
+        "letter.docm",
+        "deck.pptm",
+        "tool.com",
+    ] {
+        assert_eq!(
+            risky(Some(name), "application/octet-stream"),
+            Some(RunsCode),
+            "{name}"
+        );
+    }
+    assert_eq!(
+        risky(Some("invoice.pdf.exe"), "application/pdf"),
+        Some(Disguised)
+    );
+    assert_eq!(risky(Some("photo.jpg .scr"), "image/jpeg"), Some(Disguised));
+    // Right-to-left override: shows as "invoiceexe.pdf".
+    assert_eq!(
+        risky(Some("invoice\u{202e}fdp.exe"), "application/pdf"),
+        Some(RunsCode)
+    );
+    assert_eq!(
+        risky(Some("run.exe. "), ""),
+        Some(RunsCode),
+        "trailing dots and spaces"
+    );
+    assert_eq!(
+        risky(
+            Some("data"),
+            "application/vnd.ms-excel.sheet.macroEnabled.12"
+        ),
+        Some(RunsCode)
+    );
+    assert_eq!(
+        risky(None, "application/x-msdownload; name=x"),
+        Some(RunsCode)
+    );
+    for name in [
+        "invoice.pdf",
+        "photo.jpg",
+        "report.docx",
+        "archive.zip",
+        "exe",
+        "notes.txt",
+        "my.exe.pdf",
+    ] {
+        assert_eq!(risky(Some(name), "application/pdf"), None, "{name}");
+    }
+}

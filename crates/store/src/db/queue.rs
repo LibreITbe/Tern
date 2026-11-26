@@ -147,6 +147,69 @@ impl Store {
         Ok(())
     }
 
+    /// One queued operation, if it is still waiting (not yet confirmed by
+    /// the server).
+    pub fn queued_op(&self, account: &str, id: i64) -> Result<Option<QueuedOp>> {
+        Ok(self.pending_ops(account)?.into_iter().find(|q| q.id == id))
+    }
+
+    /// Id of the cached mailbox with `role` (e.g. "archive"), if any.
+    pub fn role_mailbox(&self, account: &str, role: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id FROM mailbox WHERE account = ?1 AND role = ?2",
+                params![account, role],
+                |r| r.get(0),
+            )
+            .ok())
+    }
+
+    /// Take a queued operation back before it reaches the server (undo):
+    /// its emails return to their snapshot, counters included. Returns
+    /// false when it was no longer queued.
+    pub fn cancel_op(&mut self, account: &str, id: i64) -> Result<bool> {
+        let tx = self.conn.transaction()?;
+        let snapshot: Option<String> = tx
+            .query_row(
+                "SELECT snapshot FROM op_queue WHERE account = ?1 AND id = ?2",
+                params![account, id],
+                |r| r.get(0),
+            )
+            .ok();
+        let Some(snapshot) = snapshot else {
+            return Ok(false);
+        };
+        let snapshot: Vec<EmailSummary> = from_json(&snapshot)?;
+        for e in &snapshot {
+            for c in load_emails(&tx, account, std::slice::from_ref(&e.id))? {
+                for mb in &c.mailbox_ids {
+                    tx.execute(
+                        "DELETE FROM email_mailbox WHERE account = ?1 AND email_id = ?2 AND mailbox_id = ?3",
+                        params![account, c.id, mb],
+                    )?;
+                    bump(&tx, account, mb, -1, if c.seen { 0 } else { -1 })?;
+                    if !thread_in_mailbox(&tx, account, mb, &c.thread_id)? {
+                        bump_threads(&tx, account, mb, -1)?;
+                    }
+                }
+            }
+            for mb in &e.mailbox_ids {
+                if !thread_in_mailbox(&tx, account, mb, &e.thread_id)? {
+                    bump_threads(&tx, account, mb, 1)?;
+                }
+                bump(&tx, account, mb, 1, if e.seen { 0 } else { 1 })?;
+            }
+            upsert_email(&tx, account, e)?;
+        }
+        tx.execute(
+            "DELETE FROM op_queue WHERE account = ?1 AND id = ?2",
+            params![account, id],
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Remember a failed delivery attempt (network trouble); the op stays queued.
     pub fn note_attempt(&self, account: &str, id: i64, error: &str) -> Result<()> {
         self.conn.execute(

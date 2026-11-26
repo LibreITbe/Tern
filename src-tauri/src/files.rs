@@ -56,6 +56,12 @@ fn offline() -> CommandError {
     )
 }
 
+/// Tern's own folder (synced preferences, `settings_sync`) at the top level:
+/// not shown in Files or the folder pickers (other apps do show it).
+fn is_hidden(node: &FileNode) -> bool {
+    node.parent_id.is_none() && node.is_folder && node.name == tern_core::SETTINGS_FOLDER
+}
+
 async fn key(svc: &AccountService, account: &str) -> Result<String, CommandError> {
     Ok(svc.require(account).await?.key.as_str().to_owned())
 }
@@ -80,7 +86,10 @@ pub async fn list(
             Some(p) => s.file_path(&k, p)?,
             None => vec![],
         };
-        let items = s.file_children(&k, parent.as_deref())?;
+        let mut items = s.file_children(&k, parent.as_deref())?;
+        if parent.is_none() {
+            items.retain(|n| !is_hidden(n));
+        }
         Ok(FolderView { path, items })
     })
     .await?)
@@ -95,6 +104,9 @@ pub async fn folders(
         let mut out = Vec::new();
         for f in s.file_folders(&k)? {
             let path = s.file_path(&k, &f.id)?;
+            if path.first().is_some_and(is_hidden) {
+                continue;
+            }
             out.push(FolderChoice {
                 id: f.id,
                 path: path

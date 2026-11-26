@@ -36,6 +36,7 @@
   import { focusMode, setFocusMode } from "./focus.svelte";
   import { displayName, shortDate } from "./format";
   import { t } from "./i18n.svelte";
+  import { startTour } from "./tour.svelte";
   import type MailView from "./MailView.svelte";
   import type CalendarView from "./CalendarView.svelte";
 
@@ -173,6 +174,14 @@
       ];
       for (const [tab, label] of tabs) add(`settings-${tab}`, label, "settings", inMail(() => mail.openSettings(tab)));
       add("shortcuts", t("Keyboard shortcuts"), "keyboard", inMail(() => mail.showShortcuts()), "?");
+      add("tour", t("Show the welcome tour"), "book", inMail(() => startTour()));
+      const panes: [Settings["readingPane"], string][] = [
+        ["right", t("Reading pane: right")],
+        ["bottom", t("Reading pane: bottom")],
+        ["off", t("Reading pane: off")],
+      ];
+      for (const [readingPane, label] of panes)
+        if ((prefs.value.readingPane ?? "right") !== readingPane) add(`pane-${readingPane}`, label, "mail", inMail(() => updatePrefs({ readingPane })));
     }
     add("sync", t("Sync now"), "refresh", () => syncNow());
     return a;

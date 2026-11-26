@@ -26,6 +26,12 @@ const defaults: Settings = {
   notifyNewMail: true,
   closeToTray: false,
   splitInbox: true,
+  syncSettings: true,
+  syncAccount: null,
+  readingPane: "right",
+  readingSplit: 0,
+  auroraBackdrop: "",
+  tourSeen: false,
 };
 
 export const prefs = $state<{ value: Settings }>({ value: { ...defaults } });

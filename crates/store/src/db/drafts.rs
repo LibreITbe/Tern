@@ -94,6 +94,28 @@ impl Store {
         Ok(())
     }
 
+    /// This device's side of the preference sync (`tern_core::SyncMeta`).
+    pub fn settings_sync_meta(&self) -> Result<tern_core::SyncMeta> {
+        let value: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM setting WHERE key = 'settings_sync'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(value.and_then(|v| from_json(&v).ok()).unwrap_or_default())
+    }
+
+    pub fn save_settings_sync_meta(&self, meta: &tern_core::SyncMeta) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO setting (key, value) VALUES ('settings_sync', ?1)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [json(meta)],
+        )?;
+        Ok(())
+    }
+
     pub fn identities(&self, account: &str) -> Result<Vec<Identity>> {
         let mut stmt = self
             .conn

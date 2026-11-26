@@ -152,7 +152,9 @@ export type AppEvent =
   /** New Gravatar pictures were fetched. */
   | { type: "avatarsChanged" }
   /** The attachments view's cache of this account was refreshed. */
-  | { type: "attachmentsChanged"; account: string };
+  | { type: "attachmentsChanged"; account: string }
+  /** Preferences were taken from another device (settings sync): reload them. */
+  | { type: "settingsChanged" };
 
 export const connectionStatuses = (): Promise<Record<string, ConnStatus>> =>
   invoke<Record<string, ConnStatus>>("connection_statuses");
@@ -303,6 +305,10 @@ export interface EmailView {
   unsubscribe?: UnsubscribeMethod | null;
   /** Sent mail that came back because nobody replied ($followup). */
   followUp?: boolean;
+  /** Links whose text names another site than they open (or IP / lookalike hosts); marked in the body. */
+  linkWarnings?: number;
+  /** Blob ids of attachments that can run code when opened. */
+  riskyAttachments?: string[];
 }
 
 /** A read receipt someone sent back. */
@@ -383,8 +389,10 @@ export type Action =
   | { type: "followUpDone"; threadIds: string[]; mailboxId: string };
 
 /** `emailIds`: only these messages of the conversations (single-message view). */
-export const emailAction = (account: string, action: Action, emailIds?: string[]): Promise<void> =>
-  invoke<void>("email_action", { account, action, emailIds: emailIds ?? null });
+export const emailAction = (account: string, action: Action, emailIds?: string[]): Promise<number | null> =>
+  invoke<number | null>("email_action", { account, action, emailIds: emailIds ?? null });
+/** Take back an archive / delete / move / snooze (`token` from `emailAction`). */
+export const undoAction = (account: string, token: number): Promise<void> => invoke<void>("undo_action", { account, token });
 
 /** Actions not yet confirmed by the server. */
 /** Actions not yet confirmed by the server, per account key. */
@@ -613,6 +621,18 @@ export interface Settings {
   closeToTray: boolean;
   /** Inbox tabs: All / People / Newsletters / Notifications. */
   splitInbox: boolean;
+  /** Keep the preferences that aren't about this device in the server's Files (`.tern/settings.json`). */
+  syncSettings: boolean;
+  /** Account key whose Files hold them (null: the first own account with Files). */
+  syncAccount: string | null;
+  /** Where conversations open. */
+  readingPane: "right" | "bottom" | "off";
+  /** Reading pane at the bottom: the list's share of the height in % (0 = default). Per device. */
+  readingSplit: number;
+  /** Under Aurora's glows: nothing, the picture picked on this device, or a built-in gradient. */
+  auroraBackdrop: "" | "image" | "northern" | "sunset" | "deepSea";
+  /** The welcome tour was shown on this device. */
+  tourSeen: boolean;
 }
 
 export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706"];
@@ -625,6 +645,10 @@ export const allowedSenders = (account: string): Promise<string[]> =>
   invoke<string[]>("allowed_senders", { account });
 export const removeAllowedSender = (account: string, sender: string): Promise<void> =>
   invoke<void>("remove_allowed_sender", { account, sender });
+/** Aurora background picture (checked `data:` URL; null = none / cancelled). */
+export const pickBackdrop = (): Promise<string | null> => invoke<string | null>("pick_backdrop");
+export const backdropImage = (): Promise<string | null> => invoke<string | null>("backdrop_image");
+export const removeBackdrop = (): Promise<void> => invoke<void>("remove_backdrop");
 export const resetCache = (account: string): Promise<void> =>
   invoke<void>("reset_cache", { account });
 
@@ -844,6 +868,15 @@ export const screenedSenders = (account: string, mailboxId: string): Promise<Scr
 /** Let in (`allow`) or block a sender; their waiting mail moves to the Inbox / Trash. */
 export const screenSender = (account: string, address: string, allow: boolean): Promise<FilterState> =>
   invoke<FilterState>("screen_sender", { account, address, allow });
+/** "Always … mail from {address}": a filter rule (online only); optionally also for their mail already here. */
+export const ruleFromSender = (
+  account: string,
+  address: string,
+  name: string,
+  action: FilterAction,
+  applyExisting: boolean,
+): Promise<{ added: boolean; applied: number }> =>
+  invoke<{ added: boolean; applied: number }>("rule_from_sender", { account, address, name, action, applyExisting });
 
 // --- Files --------------------------------------------------------------------------
 

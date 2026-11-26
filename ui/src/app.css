@@ -143,12 +143,13 @@
   --aurora-2: #22d3ee;
   --aurora-3: #e879f9;
   --aurora-4: #34d399;
-  --canvas:
+  /* The glows alone (also drawn over a custom background, AuroraBackdrop.svelte). */
+  --aurora-glows:
     radial-gradient(42rem 30rem at 12% 8%, color-mix(in srgb, var(--aurora-1) 38%, transparent), transparent 70%),
     radial-gradient(38rem 26rem at 88% 4%, color-mix(in srgb, var(--aurora-3) 24%, transparent), transparent 70%),
     radial-gradient(46rem 32rem at 78% 96%, color-mix(in srgb, var(--aurora-2) 26%, transparent), transparent 70%),
-    radial-gradient(30rem 22rem at 30% 100%, color-mix(in srgb, var(--aurora-4) 16%, transparent), transparent 70%),
-    linear-gradient(160deg, #f4f2fb, #eaf4f8 55%, #f6eef7);
+    radial-gradient(30rem 22rem at 30% 100%, color-mix(in srgb, var(--aurora-4) 16%, transparent), transparent 70%);
+  --canvas: var(--aurora-glows), linear-gradient(160deg, #f4f2fb, #eaf4f8 55%, #f6eef7);
   --bg: transparent;
   --sidebar: transparent;
   --hover: color-mix(in srgb, var(--accent) 8%, transparent);
@@ -190,12 +191,12 @@
   --layer-edge: rgba(255, 255, 255, 0.8);
 }
 :root[data-style="aurora"][data-resolved-theme="dark"] {
-  --canvas:
+  --aurora-glows:
     radial-gradient(55rem 38rem at 5% 0%, color-mix(in srgb, var(--aurora-1) 85%, transparent), transparent 62%),
     radial-gradient(42rem 30rem at 95% -5%, color-mix(in srgb, var(--aurora-3) 55%, transparent), transparent 62%),
     radial-gradient(60rem 40rem at 85% 105%, color-mix(in srgb, var(--aurora-2) 55%, transparent), transparent 62%),
-    radial-gradient(40rem 28rem at 20% 105%, color-mix(in srgb, var(--aurora-4) 35%, transparent), transparent 62%),
-    linear-gradient(165deg, #0b0a1c, #0a0d1d 50%, #071016);
+    radial-gradient(40rem 28rem at 20% 105%, color-mix(in srgb, var(--aurora-4) 35%, transparent), transparent 62%);
+  --canvas: var(--aurora-glows), linear-gradient(165deg, #0b0a1c, #0a0d1d 50%, #071016);
   --fg: #eef0f7;
   --muted: #a3a9ba;
   --faint: #8a91a3;

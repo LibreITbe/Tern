@@ -8,10 +8,12 @@
 //! - snooze: the thread's emails in this mailbox get a `$snoozed-<time>` keyword
 //!   and move to Snoozed; any online Tern moves them back to the Inbox when due
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Deserialize;
-use tern_core::{EmailOp, EmailSummary, MailboxTarget};
+use tern_core::{EmailOp, EmailSummary, MailboxTarget, QueuedOp};
 use tern_sync::with_db;
 
 use crate::accounts::{AccountService, AppEvent};
@@ -246,15 +248,162 @@ pub fn plan(
     }
 }
 
+/// Actions that can be taken back with Undo (they move mail out of sight).
+/// Deleting from Trash is permanent (and confirmed), so it never is.
+fn undoable(action: &Action, ops: &[EmailOp]) -> bool {
+    matches!(
+        action,
+        Action::Archive { .. }
+            | Action::Delete { .. }
+            | Action::Move { .. }
+            | Action::Snooze { .. }
+    ) && !ops.is_empty()
+        && !ops.iter().any(|op| matches!(op, EmailOp::Destroy { .. }))
+}
+
+/// One step of undoing an action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UndoStep {
+    /// Queue this (compensating) operation.
+    Enqueue(EmailOp),
+    /// Take the still-queued operation back (only when its target mailbox
+    /// isn't known yet, e.g. the first archive before Archive exists).
+    Cancel(i64),
+}
+
+/// How to undo the queued operations of one action (applied in order):
+/// last operation first, each one compensated by its inverse so the server
+/// sees "do, then undo" even if the original is on its way right now.
+/// `target`: the cached mailbox id a move target resolves to; `queued`:
+/// whether the operation is still waiting in the queue.
+pub fn undo_plan(
+    steps: &[QueuedOp],
+    target: impl Fn(&MailboxTarget) -> Option<String>,
+    queued: impl Fn(i64) -> bool,
+) -> Option<Vec<UndoStep>> {
+    let mut out = Vec::new();
+    for step in steps.iter().rev() {
+        let to = match &step.op {
+            EmailOp::Move { to, .. } => target(to),
+            _ => None,
+        };
+        match step.op.inverse(&step.snapshot, to.as_deref()) {
+            Some(ops) => out.extend(ops.into_iter().map(UndoStep::Enqueue)),
+            None if matches!(step.op, EmailOp::Move { .. }) && queued(step.id) => {
+                out.push(UndoStep::Cancel(step.id))
+            }
+            None => return None,
+        }
+    }
+    Some(out)
+}
+
+struct Undo {
+    token: u64,
+    account: String,
+    steps: Vec<QueuedOp>,
+}
+
+/// Recent undoable actions (the UI offers Undo for a few seconds).
+static UNDO: Mutex<VecDeque<Undo>> = Mutex::new(VecDeque::new());
+static NEXT_UNDO: AtomicU64 = AtomicU64::new(1);
+const KEEP_UNDO: usize = 20;
+
+fn remember_undo(account: &str, steps: Vec<QueuedOp>) -> u64 {
+    let token = NEXT_UNDO.fetch_add(1, Ordering::Relaxed);
+    let mut list = UNDO.lock().unwrap_or_else(|e| e.into_inner());
+    list.push_back(Undo {
+        token,
+        account: account.to_owned(),
+        steps,
+    });
+    while list.len() > KEEP_UNDO {
+        list.pop_front();
+    }
+    token
+}
+
+/// Revert an action `perform` returned `token` for: queue the inverse
+/// operations (offline-capable, like the action itself).
+pub async fn undo(svc: &AccountService, account: &str, token: u64) -> Result<(), CommandError> {
+    let entry = {
+        let mut list = UNDO.lock().unwrap_or_else(|e| e.into_inner());
+        list.iter()
+            .position(|u| u.token == token && u.account == account)
+            .and_then(|i| list.remove(i))
+    };
+    let failed = || {
+        CommandError::new(
+            crate::error::ErrorKind::InvalidInput,
+            "couldn't undo: it's too late",
+        )
+    };
+    let entry = entry.ok_or_else(failed)?;
+    let key = svc.require(account).await?.key.as_str().to_owned();
+    let steps = entry.steps;
+    let done = with_db(svc.db(), move |s| {
+        let mut queued = HashSet::new();
+        let mut targets = std::collections::HashMap::new();
+        for step in &steps {
+            if s.queued_op(&key, step.id)?.is_some() {
+                queued.insert(step.id);
+            }
+            if let EmailOp::Move { to, .. } = &step.op {
+                let id = match to {
+                    MailboxTarget::Id { id } => Some(id.clone()),
+                    MailboxTarget::Role { role, .. } => s.role_mailbox(&key, role)?,
+                };
+                targets.insert(step.id, id);
+            }
+        }
+        let by_target = |t: &MailboxTarget| {
+            steps
+                .iter()
+                .find(|q| matches!(&q.op, EmailOp::Move { to, .. } if to == t))
+                .and_then(|q| targets.get(&q.id).cloned().flatten())
+        };
+        let Some(plan) = undo_plan(&steps, by_target, |id| queued.contains(&id)) else {
+            return Ok(false);
+        };
+        for step in plan {
+            match step {
+                UndoStep::Enqueue(op) => {
+                    s.enqueue(&key, &op)?;
+                }
+                UndoStep::Cancel(id) => {
+                    s.cancel_op(&key, id)?;
+                }
+            }
+        }
+        Ok(true)
+    })
+    .await?;
+    if !done {
+        return Err(failed());
+    }
+    svc.emit(AppEvent::Synced {
+        account: account.to_owned(),
+        mailboxes: true,
+        emails: true,
+        threads: false,
+        contacts: false,
+        files: false,
+        calendars: false,
+        identities: false,
+    });
+    svc.kick(account).await;
+    Ok(())
+}
+
 /// Apply the action locally (queued for the server) and start delivering it.
 /// `only`: act on these emails of the threads (single-message view), not the
-/// whole conversation.
+/// whole conversation. Returns a token for [`undo`] when it can be undone.
 pub async fn perform(
     svc: &AccountService,
     account: &str,
     action: Action,
     only: Option<Vec<String>>,
-) -> Result<(), CommandError> {
+) -> Result<Option<u64>, CommandError> {
     let acc = svc.require(account).await?;
     let shared = acc.shared_from.is_some();
     if shared && matches!(action, Action::Archive { .. } | Action::Snooze { .. }) {
@@ -280,12 +429,18 @@ pub async fn perform(
             s.mailbox(&key, mailbox)?.and_then(|m| m.role)
         };
         let ops = plan_all(&action, &in_thread, &in_mailbox, role.as_deref());
+        let mut steps = Vec::new();
         for op in &ops {
-            s.enqueue(&key, op)?;
+            let id = s.enqueue(&key, op)?;
+            if let Some(q) = s.queued_op(&key, id)? {
+                steps.push(q);
+            }
         }
-        Ok(!ops.is_empty())
+        let undo = (undoable(&action, &ops) && steps.len() == ops.len()).then_some(steps);
+        Ok((!ops.is_empty(), undo))
     })
     .await?;
+    let (queued, undo) = queued;
     if queued {
         svc.emit(AppEvent::Synced {
             account: account.to_owned(),
@@ -299,7 +454,7 @@ pub async fn perform(
         });
         svc.kick(account).await;
     }
-    Ok(())
+    Ok(undo.map(|steps| remember_undo(account, steps)))
 }
 
 #[cfg(test)]
@@ -515,5 +670,105 @@ mod tests {
                 value: false,
             })
         );
+    }
+
+    fn queued(id: i64, op: EmailOp, snapshot: Vec<EmailSummary>) -> QueuedOp {
+        QueuedOp {
+            id,
+            op,
+            snapshot,
+            attempts: 0,
+        }
+    }
+
+    fn in_boxes(mut e: EmailSummary, boxes: &[&str]) -> EmailSummary {
+        e.mailbox_ids = boxes.iter().map(|b| b.to_string()).collect();
+        e
+    }
+
+    #[test]
+    fn undoing_a_thread_archive_puts_each_email_back() {
+        // t1: a2 in the inbox and labelled "work"; b1 in the inbox and already archived.
+        let a2 = in_boxes(email("a2", "t1", false, false), &["inbox", "work"]);
+        let b1 = in_boxes(email("b1", "t2", true, false), &["inbox", "arch"]);
+        let archive = Action::Archive {
+            thread_ids: threads(),
+            mailbox_id: "inbox".into(),
+        };
+        let ops = plan_all(&archive, &[], &[a2.clone(), b1.clone()], Some("inbox"));
+        assert!(undoable(&archive, &ops));
+        let steps = vec![queued(7, ops[0].clone(), vec![a2, b1])];
+        let plan = undo_plan(&steps, |_| Some("arch".into()), |_| false).unwrap();
+        assert_eq!(
+            plan,
+            vec![
+                UndoStep::Enqueue(EmailOp::Move {
+                    email_ids: vec!["a2".into()],
+                    from: "arch".into(),
+                    to: MailboxTarget::Id { id: "inbox".into() },
+                }),
+                UndoStep::Enqueue(EmailOp::Move {
+                    email_ids: vec!["b1".into()],
+                    from: "inbox".into(),
+                    to: MailboxTarget::Id { id: "inbox".into() },
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn undoing_a_snooze_moves_back_then_clears_the_time() {
+        let (t, m) = data();
+        let snooze = Action::Snooze {
+            thread_ids: threads(),
+            mailbox_id: "inbox".into(),
+            until: 1_800_000_000,
+        };
+        let ops = plan_all(&snooze, &t, &m, Some("inbox"));
+        let steps = vec![
+            queued(1, ops[0].clone(), m.clone()),
+            queued(2, ops[1].clone(), m.clone()),
+        ];
+        let plan = undo_plan(&steps, |_| Some("snz".into()), |_| false).unwrap();
+        assert_eq!(
+            plan,
+            vec![
+                UndoStep::Enqueue(EmailOp::Move {
+                    email_ids: vec!["a2".into(), "b1".into()],
+                    from: "snz".into(),
+                    to: MailboxTarget::Id { id: "inbox".into() },
+                }),
+                UndoStep::Enqueue(EmailOp::SetKeyword {
+                    email_ids: vec!["a2".into(), "b1".into()],
+                    keyword: "$snoozed-1800000000".into(),
+                    value: false,
+                }),
+            ]
+        );
+        // Snoozed doesn't exist yet: the queued move is taken back instead.
+        let plan = undo_plan(&steps, |_| None, |id| id == 2).unwrap();
+        assert_eq!(plan[0], UndoStep::Cancel(2));
+        // ... and if it already went out, there is nothing safe to do.
+        assert_eq!(undo_plan(&steps, |_| None, |_| false), None);
+    }
+
+    #[test]
+    fn permanent_delete_and_flags_offer_no_undo() {
+        let (t, m) = data();
+        let delete = Action::Delete {
+            thread_ids: threads(),
+            mailbox_id: "trash".into(),
+        };
+        assert!(!undoable(
+            &delete,
+            &plan_all(&delete, &t, &m, Some("trash"))
+        ));
+        assert!(undoable(&delete, &plan_all(&delete, &t, &m, Some("inbox"))));
+        let flag = Action::Flag {
+            thread_ids: threads(),
+            mailbox_id: "inbox".into(),
+            flagged: true,
+        };
+        assert!(!undoable(&flag, &plan_all(&flag, &t, &m, None)));
     }
 }

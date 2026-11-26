@@ -121,6 +121,52 @@ impl Filters {
     }
 }
 
+impl Filters {
+    /// Add `rule` at the end unless an enabled rule with the same conditions
+    /// and actions is already there. Returns whether it was added.
+    pub fn add_rule_once(&mut self, rule: Rule) -> bool {
+        let same = self.rules.iter().any(|r| {
+            r.enabled
+                && r.any == rule.any
+                && r.conditions == rule.conditions
+                && r.actions == rule.actions
+        });
+        if !same {
+            self.rules.push(rule);
+        }
+        !same
+    }
+}
+
+/// "Always … mail from `address`" (from the reader or the message list):
+/// one rule matching the sender's address exactly (not the display name).
+/// `None` unless `address` is one address and `action` is a move, mark read
+/// or delete.
+pub fn sender_rule(name: &str, address: &str, action: Action) -> Option<Rule> {
+    let address = address.trim().to_lowercase();
+    let one = crate::parse_addresses(&address).ok()?;
+    if one.len() != 1 || !address.contains('@') {
+        return None;
+    }
+    if !matches!(
+        action,
+        Action::Move { .. } | Action::MarkRead | Action::Delete
+    ) {
+        return None;
+    }
+    Some(Rule {
+        name: name.trim().to_owned(),
+        enabled: true,
+        any: false,
+        conditions: vec![Condition {
+            field: Field::From,
+            op: Op::Is,
+            value: address,
+        }],
+        actions: vec![action],
+    })
+}
+
 impl Rule {
     /// A rule does something only with a condition and an action.
     pub fn is_complete(&self) -> bool {

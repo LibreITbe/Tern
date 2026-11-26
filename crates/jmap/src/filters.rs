@@ -269,4 +269,65 @@ impl JmapClient {
         }
         Ok(filters.clone())
     }
+
+    /// Ids of the emails from exactly `address` (the From address, not a
+    /// display name or a longer address containing it), optionally only in
+    /// `mailbox` and / or only unread. For "also apply to existing mail" when
+    /// a rule is made from a message; at most `MAX` emails.
+    pub async fn emails_from(
+        &self,
+        address: &str,
+        mailbox: Option<&str>,
+        unread_only: bool,
+    ) -> Result<Vec<String>, JmapError> {
+        const PAGE: usize = 250;
+        const MAX: usize = 2000;
+        let address = address.trim().to_lowercase();
+        let mut filter = json!({ "from": address });
+        if let Some(m) = mailbox {
+            filter["inMailbox"] = json!(m);
+        }
+        if unread_only {
+            filter["notKeyword"] = json!("$seen");
+        }
+        let mut out = Vec::new();
+        let mut position = 0;
+        loop {
+            let r = self
+                .raw_call(
+                    &[CORE, MAIL],
+                    vec![
+                        (
+                            "Email/query",
+                            json!({"accountId": self.mail_account_id, "filter": filter,
+                                   "sort": [{"property": "receivedAt", "isAscending": false}],
+                                   "position": position, "limit": PAGE}),
+                        ),
+                        (
+                            "Email/get",
+                            json!({"accountId": self.mail_account_id,
+                                   "#ids": {"resultOf": "c0", "name": "Email/query", "path": "/ids"},
+                                   "properties": ["from"]}),
+                        ),
+                    ],
+                )
+                .await?;
+            let found = r[0]["ids"].as_array().map_or(0, Vec::len);
+            for e in r[1]["list"].as_array().into_iter().flatten() {
+                // The query matches text in the header: keep exact senders only.
+                let exact = e["from"].as_array().into_iter().flatten().any(|f| {
+                    f["email"]
+                        .as_str()
+                        .is_some_and(|a| a.trim().eq_ignore_ascii_case(&address))
+                });
+                if exact && let Some(id) = e["id"].as_str() {
+                    out.push(id.to_owned());
+                }
+            }
+            position += found;
+            if found < PAGE || position >= MAX {
+                return Ok(out);
+            }
+        }
+    }
 }

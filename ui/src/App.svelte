@@ -10,12 +10,16 @@
   import Icon from "./Icon.svelte";
   import Login from "./Login.svelte";
   import MailView from "./MailView.svelte";
+  import TransferPanel from "./TransferPanel.svelte";
   import CommandPalette from "./CommandPalette.svelte";
   import { focusMode } from "./focus.svelte";
   import StandaloneComposer from "./StandaloneComposer.svelte";
   import StandaloneReader from "./StandaloneReader.svelte";
   import { forgetPeople, refreshGravatars } from "./people.svelte";
   import { t } from "./i18n.svelte";
+  import AuroraBackdrop from "./AuroraBackdrop.svelte";
+  import WelcomeTour from "./WelcomeTour.svelte";
+  import { tour } from "./tour.svelte";
 
   type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
   type Module = "mail" | "calendar" | "contacts" | "files";
@@ -72,6 +76,8 @@
   const unlisten = onAppEvent((e) => {
     if (e.type === "synced" && e.contacts) forgetPeople();
     else if (e.type === "avatarsChanged") refreshGravatars();
+    // Preferences taken from another device (settings sync).
+    else if (e.type === "settingsChanged") void loadPrefs();
   });
   // "New message" in the tray menu (main window only).
   const unlistenCompose = extra
@@ -122,6 +128,22 @@
     const selection = window.getSelection();
     if (editable || (selection && !selection.isCollapsed && selection.toString().trim())) return;
     e.preventDefault();
+  }
+
+  // The welcome tour: once per device, after the first sign-in (shortly, so the
+  // mail view has drawn what it points at). Always in Mail.
+  let tourOffered = false;
+  $effect(() => {
+    if (extra || tourOffered || view.name !== "main" || prefs.value.tourSeen || !accounts.list.length) return;
+    tourOffered = true;
+    setTimeout(() => (tour.open = true), 800);
+  });
+  $effect(() => {
+    if (tour.open) module = "mail";
+  });
+  function closeTour() {
+    tour.open = false;
+    if (!prefs.value.tourSeen) void updatePrefs({ tourSeen: true });
   }
 
   // Extra windows don't start the accounts (the main window did); they pick up
@@ -220,6 +242,16 @@
     </div>
   {/if}
 </main>
+
+<AuroraBackdrop />
+
+{#if tour.open && view.name === "main" && !extra && !paletteOpen}
+  <WelcomeTour onClose={closeTour} />
+{/if}
+
+{#if view.name === "main" && !extra}
+  <TransferPanel />
+{/if}
 
 {#if paletteOpen && view.name === "main" && !extra}
   <CommandPalette {mail} {calendar} {module} modules={paletteModules} onModule={(m) => (module = m)} onClose={() => (paletteOpen = false)} />

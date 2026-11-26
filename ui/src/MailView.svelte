@@ -3,6 +3,7 @@
   import { flattenMailboxes, mailboxName, type MailboxNode } from "./mailboxTree";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import FolderDialog from "./FolderDialog.svelte";
+  import SenderRuleDialog, { type SenderRuleKind } from "./SenderRuleDialog.svelte";
   import WhenMenu from "./WhenMenu.svelte";
   import { onDestroy, untrack } from "svelte";
   import {
@@ -11,6 +12,7 @@
     editServerDraft,
     type SendResult,
     emailAction,
+    undoAction,
     getThread,
     listDrafts,
     listThreads,
@@ -106,6 +108,49 @@
     if (!step) return;
     e.preventDefault();
     void updatePrefs({ sidebarWidth: clampWidth(currentSidebarWidth() + step) });
+  }
+
+  // Reading pane: right of the list (default), below it (split saved per
+  // device), or off (the list is full width; a conversation replaces it).
+  const readingPane = $derived(prefs.value.readingPane ?? "right");
+  const paneOff = $derived(readingPane === "off");
+  let dragSplit = $state<number | null>(null);
+  const readingSplit = $derived(dragSplit ?? prefs.value.readingSplit);
+  let sheetEl = $state<HTMLElement | null>(null);
+  const clampSplit = (p: number) => Math.round(Math.min(80, Math.max(20, p)));
+  /** The box the list and reader share (the sheet in Aurora, else the layout). */
+  function splitBox(): DOMRect | null {
+    const el = sheetEl && getComputedStyle(sheetEl).display !== "contents" ? sheetEl : layoutEl;
+    return el?.getBoundingClientRect() ?? null;
+  }
+  function splitStart(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    dragSplit = readingSplit || 42;
+  }
+  function splitMove(e: PointerEvent) {
+    const box = splitBox();
+    if (dragSplit === null || !box || !box.height) return;
+    dragSplit = clampSplit(((e.clientY - box.top) / box.height) * 100);
+  }
+  function splitEnd() {
+    if (dragSplit === null) return;
+    const p = dragSplit;
+    void updatePrefs({ readingSplit: p }).finally(() => (dragSplit = null));
+  }
+  function splitKey(e: KeyboardEvent) {
+    const step = e.key === "ArrowUp" ? -4 : e.key === "ArrowDown" ? 4 : 0;
+    if (e.key === "Home") void updatePrefs({ readingSplit: 0 });
+    if (!step) return;
+    e.preventDefault();
+    void updatePrefs({ readingSplit: clampSplit((readingSplit || 42) + step) });
+  }
+  /** Reading pane off: back from the conversation to the list (Esc). */
+  function backToList() {
+    open = null;
+    thread = null;
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('.list-pane [tabindex="0"]')?.focus());
   }
 
   const PAGE = 50;
@@ -218,6 +263,7 @@
 
   function showToast(message: string, isError = true, action: { label: string; run: () => void } | null = null, ms = 8000) {
     clearInterval(countdown);
+    pendingUndo = null;
     toast = message;
     toastIsError = isError;
     toastAction = action;
@@ -396,13 +442,36 @@
     await loadThread(e.account, e.threadId, true);
   }
 
-  /** `only`: these emails rather than whole conversations (defaults to the open message in single-message view). */
+  /** `only`: these emails rather than whole conversations (defaults to the open message in single-message view).
+   *  Resolves to an undo token for archive / delete / move / snooze. */
   async function run(account: string, action: Action, only: string[] | undefined = open?.emailId ? [open.emailId] : undefined) {
     try {
-      await emailAction(account, action, only);
+      return await emailAction(account, action, only);
     } catch (err) {
       showToast(toCommandError(err).message);
+      return null;
     }
+  }
+
+  /** The Undo of the toast on screen (Ctrl+Z runs it). */
+  let pendingUndo: (() => void) | null = null;
+
+  /** "Archived · Undo" for a few seconds. */
+  function offerUndo(account: string, token: number | null, message: string) {
+    if (token === null) return;
+    const undo = async () => {
+      pendingUndo = null;
+      toast = null;
+      toastAction = null;
+      try {
+        await undoAction(account, token);
+        showToast(t("Undone."), false, null, 3000);
+      } catch (e) {
+        showToast(toCommandError(e).message);
+      }
+    };
+    showToast(message, false, { label: t("Undo"), run: () => void undo() }, 6000);
+    pendingUndo = () => void undo();
   }
 
   /** Account for a new blank message: the preferred address's, else the one shown. */
@@ -633,12 +702,17 @@
       open = null;
       thread = null;
     }
-    if (a.kind === "archive") await run(account, { type: "archive", ...base }, only);
-    else if (a.kind === "delete") await run(account, { type: "delete", ...base }, only);
-    else if (a.kind === "move") await run(account, { type: "move", ...base, toMailboxId: a.to }, only);
-    else if (a.kind === "snooze") {
-      await run(account, { type: "snooze", ...base, until: a.until }, only);
-      showToast(t("Snoozed until {when}.", { when: whenFmt().format(new Date(a.until * 1000)) }), false);
+    if (a.kind === "archive") offerUndo(account, await run(account, { type: "archive", ...base }, only), t("Archived."));
+    else if (a.kind === "delete") offerUndo(account, await run(account, { type: "delete", ...base }, only), t("Moved to Trash."));
+    else if (a.kind === "move") {
+      const to = mailboxOf(account, a.to);
+      const token = await run(account, { type: "move", ...base, toMailboxId: a.to }, only);
+      offerUndo(account, token, to ? t("Moved to {folder}.", { folder: mailboxName(to) }) : t("Moved."));
+    } else if (a.kind === "snooze") {
+      const token = await run(account, { type: "snooze", ...base, until: a.until }, only);
+      const message = t("Snoozed until {when}.", { when: whenFmt().format(new Date(a.until * 1000)) });
+      if (token === null) showToast(message, false);
+      else offerUndo(account, token, message);
     }
     else if (a.kind === "unread") {
       if (isOpenTarget) clearTimeout(markReadTimer);
@@ -655,6 +729,19 @@
   let snoozeFor = $state<{ target: Target; row: Row } | null>(null);
   let moveFor = $state<{ target: Target; row: Row; mailboxes: MailboxNode[] } | null>(null);
   let confirmFor = $state<{ title: string; message: string; action: string; onSubmit: () => Promise<void> } | null>(null);
+  /** "Always … mail from {sender}" being set up. */
+  let ruleFor = $state<{ account: string; sender: string; kind: SenderRuleKind } | null>(null);
+
+  function senderRuleDone(account: string, message: string) {
+    showToast(message, false, {
+      label: t("Open filters"),
+      run: () => {
+        toast = null;
+        settingsAt = { tab: "rules", account };
+        settingsOpen = true;
+      },
+    });
+  }
 
   function openRowMenu(row: Row, x: number, y: number) {
     const target: Target = { account: row.account, threadId: row.threadId, emailId: prefs.value.threaded ? undefined : row.id };
@@ -713,6 +800,15 @@
             }),
         });
       } else items.push({ label: t("Delete"), icon: "trash", danger: true, onSelect: go({ kind: "delete" }) });
+    }
+    const sender = row.from[0]?.email;
+    if (sender && !shared && !inDrafts && !inScheduled && role !== "sent") {
+      const rule = (kind: SenderRuleKind) => () => (ruleFor = { account: row.account, sender, kind });
+      items.push(
+        { label: t("Always move mail from {sender} to…", { sender }), icon: "filter", onSelect: rule("move") },
+        { label: t("Always mark mail from {sender} as read", { sender }), icon: "filter", onSelect: rule("markRead") },
+        { label: t("Always delete mail from {sender}", { sender }), icon: "filter", onSelect: rule("delete") },
+      );
     }
     rowMenu = { x, y, row, items };
   }
@@ -872,7 +968,14 @@
   function onKeydown(e: KeyboardEvent) {
     if (e.key === "Escape") {
       if (shortcutsOpen) shortcutsOpen = false;
+      else if (paneOff && open && !compose && active && !e.defaultPrevented && !settingsOpen && !signIn && !snoozeFor && !moveFor && !confirmFor && !rowMenu) backToList();
       else if (focusMode.on && active && !e.defaultPrevented && !settingsOpen && !signIn && !snoozeFor && !moveFor && !confirmFor && !rowMenu) setFocusMode(false);
+      return;
+    }
+    // Ctrl+Z: the Undo of the toast on screen (not while typing: that's the text's undo).
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "z" && pendingUndo && toast && active && !typing(e.target)) {
+      e.preventDefault();
+      pendingUndo();
       return;
     }
     if (!active || settingsOpen || signIn || snoozeFor || moveFor || confirmFor || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
@@ -930,7 +1033,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="layout" class:with-agenda={showAgenda} class:focus={focusMode.on} class:focus-reading={focusMode.on && (!!compose || !!open)} class:leaving-focus={leavingFocus} class:resizing={dragWidth !== null} bind:this={layoutEl} style:--sidebar-w={sidebarWidth ? `${sidebarWidth}px` : null}>
+<div class="layout" class:with-agenda={showAgenda} class:focus={focusMode.on} class:focus-reading={focusMode.on && (!!compose || !!open)} class:leaving-focus={leavingFocus} class:resizing={dragWidth !== null} class:pane-bottom={readingPane === "bottom"} class:pane-off={paneOff} class:pane-off-reading={paneOff && (!!compose || !!open)} class:splitting={dragSplit !== null} bind:this={layoutEl} style:--sidebar-w={sidebarWidth ? `${sidebarWidth}px` : null} style:--list-h={readingSplit ? `${readingSplit}%` : null}>
   <Sidebar
     {place}
     {unsynced}
@@ -963,7 +1066,7 @@
   ></div>
 
   <!-- One surface in looks that join the panes (Aurora); `display: contents` elsewhere. -->
-  <div class="sheet">
+  <div class="sheet" bind:this={sheetEl}>
   {#if place?.kind === "attachments" && !compose}
     <AttachmentsView onOpenConversation={openAttachment} />
   {:else}
@@ -1070,7 +1173,34 @@
     </div>
   </section>
 
+  {#if readingPane === "bottom"}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div
+      class="split"
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label={t("Height of the message list")}
+      aria-valuemin={20}
+      aria-valuemax={80}
+      aria-valuenow={readingSplit || 42}
+      title={t("Drag to resize, double-click to reset")}
+      tabindex="0"
+      onpointerdown={splitStart}
+      onpointermove={splitMove}
+      onpointerup={splitEnd}
+      onpointercancel={splitEnd}
+      ondblclick={() => void updatePrefs({ readingSplit: 0 })}
+      onkeydown={splitKey}
+    ></div>
+  {/if}
   <section class="reader-pane">
+    {#if paneOff && open && !compose}
+      <div class="back-bar">
+        <button class="ghost" onclick={backToList} title={t("Back to the list") + " (Esc)"}>
+          <Icon name="left" size={16} /><span>{title ? t("Back to {folder}", { folder: title }) : t("Back to the list")}</span>
+        </button>
+      </div>
+    {/if}
     {#if compose}
       {#key compose.account + compose.draft.id}
         <Composer
@@ -1094,6 +1224,7 @@
           onRemoteAllowed={() => open && loadThread(open.account, open.threadId, false)}
           onAction={onReaderAction}
           onPopOut={popOutOpen}
+          onSenderRule={(kind, sender) => open && (ruleFor = { account: open.account, sender, kind })}
         />
       {/key}
     {:else if threadLoading}
@@ -1164,6 +1295,18 @@
       <button class="secondary cancel" onclick={() => (moveFor = null)}>{t("Cancel")}</button>
     </div>
   </div>
+{/if}
+
+{#if ruleFor}
+  {@const r = ruleFor}
+  <SenderRuleDialog
+    account={r.account}
+    sender={r.sender}
+    kind={r.kind}
+    mailboxes={accounts.mailboxes[r.account] ?? []}
+    onDone={(message) => senderRuleDone(r.account, message)}
+    onClose={() => (ruleFor = null)}
+  />
 {/if}
 
 {#if confirmFor}
@@ -1306,6 +1449,197 @@
       transform: none;
     }
   }
+  /* Reading pane below the list: list | reader stacked in one column. */
+  .layout {
+    --list-h: 42%;
+  }
+  .layout.pane-bottom {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    grid-template-rows: var(--list-h) minmax(0, 1fr);
+    grid-template-areas: "side list" "side reader";
+  }
+  .layout.pane-bottom.with-agenda {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr) minmax(14rem, 17rem);
+    grid-template-areas: "side list agenda" "side reader agenda";
+  }
+  .layout.pane-bottom.focus {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "list" "reader";
+  }
+  .layout.pane-bottom.focus-reading {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "reader";
+  }
+  .layout.pane-bottom > :global(.sidebar),
+  .layout.pane-off > :global(.sidebar) {
+    grid-area: side;
+  }
+  .layout.pane-bottom .list-pane {
+    grid-area: list;
+  }
+  .layout.pane-bottom .reader-pane {
+    grid-area: reader;
+    margin-top: 0;
+    margin-left: var(--pane-gap);
+  }
+  .layout.pane-bottom :global(.agenda),
+  .layout.pane-off :global(.agenda) {
+    grid-area: agenda;
+  }
+  .layout.pane-bottom .sheet > :global(.attachments-view) {
+    grid-column: list;
+    grid-row: list-start / reader-end;
+  }
+  .layout.pane-bottom.focus-reading .split {
+    display: none;
+  }
+  .split {
+    grid-area: reader;
+    align-self: start;
+    position: relative;
+    z-index: 5;
+    height: 0.6rem;
+    margin-top: calc(-0.3rem - var(--pane-gap) / 2);
+    cursor: row-resize;
+    touch-action: none;
+  }
+  .split::after {
+    content: "";
+    position: absolute;
+    left: 1rem;
+    right: 1rem;
+    top: calc(0.3rem - 1px);
+    height: 2px;
+    border-radius: 2px;
+    background: transparent;
+    transition: background 0.15s var(--ease);
+  }
+  .split:hover::after,
+  .split:focus-visible::after,
+  .layout.splitting .split::after {
+    background: var(--accent);
+  }
+  .split:focus-visible {
+    outline: none;
+  }
+  .layout.splitting {
+    cursor: row-resize;
+    user-select: none;
+  }
+  :global([data-style="classic"]) .layout.pane-bottom .list-pane {
+    margin: 0.5rem 0.5rem 0 0.5rem;
+    border-right: 1px solid var(--pane-border);
+    border-bottom: 0;
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+  :global([data-style="classic"]) .layout.pane-bottom .reader-pane {
+    margin: 0 0.5rem 0.5rem 0.5rem;
+    border-radius: 0 0 var(--radius) var(--radius);
+  }
+  :global([data-style="minimal"]) .layout.pane-bottom .reader-pane {
+    margin: 0;
+    border-top: 1px solid var(--border);
+  }
+  :global([data-style="minimal"]) .layout.pane-off .reader-pane {
+    margin: 0;
+  }
+
+  /* Reading pane off: the list takes the width; a conversation replaces it. */
+  .layout.pane-off {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+    grid-template-areas: "side main";
+  }
+  .layout.pane-off.with-agenda {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr) minmax(14rem, 17rem);
+    grid-template-areas: "side main agenda";
+  }
+  .layout.pane-off.focus {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "main";
+  }
+  .layout.pane-off .list-pane,
+  .layout.pane-off .reader-pane,
+  .layout.pane-off .sheet > :global(.attachments-view) {
+    grid-area: main;
+  }
+  .layout.pane-off .reader-pane {
+    display: flex;
+    flex-direction: column;
+    margin-left: var(--pane-gap);
+  }
+  .layout.pane-off .reader-pane > :global(:not(.back-bar)) {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+  }
+  .layout.pane-off:not(.pane-off-reading) .reader-pane,
+  .layout.pane-off-reading .list-pane {
+    display: none;
+  }
+  :global([data-style="classic"]) .layout.pane-off .list-pane,
+  :global([data-style="classic"]) .layout.pane-off .reader-pane {
+    margin: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+  .back-bar {
+    flex: none;
+    display: flex;
+    padding: 0.4rem 0.6rem 0;
+  }
+  .back-bar button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-weight: 600;
+  }
+
+  /* Aurora: in these layouts the sheet has its own rows/areas (no subgrid). */
+  :global([data-style="aurora"]) .layout.pane-bottom > .sheet,
+  :global([data-style="aurora"]) .layout.pane-off > .sheet {
+    grid-row: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :global([data-style="aurora"]) .layout.pane-bottom.with-agenda > .sheet,
+  :global([data-style="aurora"]) .layout.pane-off.with-agenda > .sheet {
+    grid-template-columns: minmax(0, 1fr) minmax(14rem, 17rem);
+  }
+  :global([data-style="aurora"]) .layout.pane-bottom > .sheet {
+    grid-template-rows: var(--list-h) minmax(0, 1fr);
+    grid-template-areas: "list" "reader";
+  }
+  :global([data-style="aurora"]) .layout.pane-bottom.with-agenda > .sheet {
+    grid-template-areas: "list agenda" "reader agenda";
+  }
+  :global([data-style="aurora"]) .layout.pane-bottom.focus-reading > .sheet {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "reader";
+  }
+  :global([data-style="aurora"]) .layout.pane-off > .sheet {
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-areas: "main";
+  }
+  :global([data-style="aurora"]) .layout.pane-off.with-agenda > .sheet {
+    grid-template-areas: "main agenda";
+  }
+  :global([data-style="aurora"]) .layout.pane-bottom .reader-pane {
+    margin: 0;
+    border-left: 0;
+    border-top: 1px solid;
+    border-image: linear-gradient(90deg, transparent, var(--divider) 12%, var(--divider) 88%, transparent) 1;
+  }
+  :global([data-style="aurora"]) .layout.pane-off .reader-pane {
+    margin: 0;
+    border-left: 0;
+    border-image: none;
+  }
+  :global([data-style="aurora"]) .layout.pane-bottom .split {
+    margin-top: -0.3rem;
+  }
+  :global([data-style="aurora"]) .layout.pane-bottom.focus-reading .reader-pane {
+    border-top: 0;
+  }
+
   /* Switching conversations: the new one fades in (no animation with reduced motion, see app.css). */
   .reader-pane > :global(*) {
     animation: swap-in 0.14s var(--ease);

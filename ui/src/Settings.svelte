@@ -25,8 +25,12 @@
   import { prefs, updatePrefs } from "./settings.svelte";
   import { refreshGravatars } from "./people.svelte";
   import { t } from "./i18n.svelte";
+  import { FILES_CAPABILITY } from "./api";
+  import { backdrop, chooseBackdropImage, loadBackdrop, removeBackdropImage } from "./backdrop.svelte";
+  import { startTour } from "./tour.svelte";
+  import { openImport } from "./transfer.svelte";
 
-  type Tab = "appearance" | "reading" | "writing" | "vacation" | "rules" | "sharing" | "accounts";
+  type Tab = "appearance" | "reading" | "writing" | "vacation" | "rules" | "sharing" | "accounts" | "help";
 
   let {
     initialTab = "appearance",
@@ -72,7 +76,30 @@
     ["rules", "Filters", "filter"],
     ["sharing", "Sharing", "contacts"],
     ["accounts", accounts.list.length > 1 ? "Accounts" : "Account", "user"],
+    ["help", "Help", "book"],
   ];
+
+  /** Own accounts with Files: where synced preferences can be kept. */
+  const syncCandidates = $derived(accounts.list.filter((a) => !a.sharedFrom && a.capabilities.includes(FILES_CAPABILITY)));
+  const syncHolder = $derived(syncCandidates.find((a) => a.key === p.syncAccount) ?? syncCandidates[0]);
+
+  $effect(() => {
+    if ((p.style || "glass") === "aurora") void loadBackdrop();
+  });
+  async function pickPicture() {
+    try {
+      await chooseBackdropImage();
+    } catch (e) {
+      error = toCommandError(e).message;
+    }
+  }
+  async function removePicture() {
+    try {
+      await removeBackdropImage();
+    } catch (e) {
+      error = toCommandError(e).message;
+    }
+  }
 
   const p = $derived(prefs.value);
   const sigCurrent = $derived(identities.find((i) => i.value === sigIdentity));
@@ -261,6 +288,28 @@
             {/each}
           </div>
         </div>
+        {#if (p.style || "glass") === "aurora"}
+          <div class="row">
+            <div class="label" id="backdrop-label">{t("Background")}</div>
+            <div class="backdrop-choice">
+              <div class="segmented" role="radiogroup" aria-labelledby="backdrop-label">
+                {#each [["", "Glows only"], ["northern", "Northern lights"], ["sunset", "Sunset"], ["deepSea", "Deep sea"]] as [v, l] (v)}
+                  <button role="radio" aria-checked={(p.auroraBackdrop || "") === v} onclick={() => set({ auroraBackdrop: v as typeof p.auroraBackdrop })}>{t(l)}</button>
+                {/each}
+                {#if backdrop.url}
+                  <button role="radio" aria-checked={p.auroraBackdrop === "image"} onclick={() => set({ auroraBackdrop: "image" })}>{t("Your picture")}</button>
+                {/if}
+              </div>
+              <div class="backdrop-actions">
+                <button class="secondary small" onclick={pickPicture}>{t("Background image…")}</button>
+                {#if backdrop.url}
+                  <button class="ghost small" onclick={removePicture}>{t("Remove")}</button>
+                {/if}
+              </div>
+            </div>
+          </div>
+          <p class="hint">{t("Only on this device: backgrounds aren't synced. A picture (PNG, JPEG, GIF, WebP or BMP, at most 10 MB) is shown blurred and dimmed so text stays readable.")}</p>
+        {/if}
         <div class="row">
           <div class="label">{t("Theme")}</div>
           <div class="segmented" role="radiogroup" aria-label={t("Theme")}>
@@ -306,6 +355,15 @@
             {/each}
           </div>
         </div>
+        <div class="row">
+          <div class="label" id="pane-label">{t("Reading pane")}</div>
+          <div class="segmented" role="radiogroup" aria-labelledby="pane-label">
+            {#each [["right", "Right"], ["bottom", "Bottom"], ["off", "Off"]] as [v, l] (v)}
+              <button role="radio" aria-checked={(p.readingPane ?? "right") === v} onclick={() => set({ readingPane: v as typeof p.readingPane })}>{t(l)}</button>
+            {/each}
+          </div>
+        </div>
+        <p class="hint">{t("Bottom: drag the line between the list and the message to resize. Off: the list takes the whole width and a conversation opens in its place (Esc goes back).")}</p>
         <div class="row">
           <span class="label">{t("Messages in the dark theme")}</span>
           <label class="check">
@@ -534,8 +592,39 @@
       {:else if tab === "sharing"}
         <h3>{t("Sharing")}</h3>
         <SharingPane />
+      {:else if tab === "help"}
+        <h3>{t("Help")}</h3>
+        <div class="row">
+          <span class="label">{t("Welcome tour")}</span>
+          <div>
+            <button class="secondary" onclick={() => (onClose(), startTour())}>{t("Show the tour again")}</button>
+          </div>
+        </div>
+        <p class="hint">{t("Press Ctrl+K for the command palette and ? for all keyboard shortcuts.")}</p>
       {:else}
         <h3>{several ? t("Accounts") : t("Account")}</h3>
+        {#if syncCandidates.length}
+          <div class="row">
+            <span class="label">{t("Settings on all devices")}</span>
+            <label class="check">
+              <input type="checkbox" checked={p.syncSettings} onchange={(e) => set({ syncSettings: e.currentTarget.checked })} />
+              {t("Use the same settings on every computer where you use Tern")}
+            </label>
+          </div>
+          {#if p.syncSettings && syncCandidates.length > 1}
+            <div class="row">
+              <label class="label" for="sync-account">{t("Kept in")}</label>
+              <select id="sync-account" value={syncHolder?.key} onchange={(e) => set({ syncAccount: e.currentTarget.value })}>
+                {#each syncCandidates as a (a.key)}
+                  <option value={a.key}>{accountLabel(a)}</option>
+                {/each}
+              </select>
+            </div>
+          {/if}
+          <p class="hint">
+            {t("Look, theme, reading and writing preferences are kept in a small file in the Files of {account} (folder .tern). Other apps that show your files can see that folder; Tern hides it. Things about this computer (sidebar width, background picture, closing to the tray) stay here.", { account: syncHolder ? accountLabel(syncHolder) : "" })}
+          </p>
+        {/if}
         {#each accounts.list as a, i (a.key)}
           {@const [statusText, statusClass] = statusLabel(a.key)}
           <div class="account-card" style:--acc={a.color}>
@@ -605,6 +694,16 @@
                 <button class="danger" onclick={() => remove(a.key)}>{t("Remove")}</button>
                 <button class="secondary" onclick={() => (confirm = null)}>{t("Cancel")}</button>
               {:else}
+                {#if !a.sharedFrom}
+                  <button
+                    class="secondary"
+                    disabled={accounts.statuses[a.key]?.state !== "online"}
+                    title={accounts.statuses[a.key]?.state === "online"
+                      ? t("From Thunderbird and other mail programs: mbox and .eml files")
+                      : t("Connect to import or export mail")}
+                    onclick={() => openImport(a.key, null)}><Icon name="upload" size={16} />{t("Import mail…")}</button
+                  >
+                {/if}
                 <button
                   class="secondary"
                   title={t("Keeps drafts and changes waiting to sync")}
@@ -807,6 +906,18 @@
   .content :global(input[type="checkbox"]:disabled) {
     opacity: 0.45;
     cursor: default;
+  }
+  .backdrop-choice {
+    display: grid;
+    gap: 0.5rem;
+    justify-items: start;
+  }
+  .backdrop-choice .segmented {
+    flex-wrap: wrap;
+  }
+  .backdrop-actions {
+    display: flex;
+    gap: 0.5rem;
   }
   .row .segmented {
     justify-self: start;

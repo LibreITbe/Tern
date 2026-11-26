@@ -431,3 +431,53 @@ fn known_people_are_trimmed_to_fit() {
     // The most relevant (first) ones stay.
     assert!(fits.contains("person0@example.com") && !fits.contains("person1999@"));
 }
+
+#[test]
+fn a_rule_from_a_message_matches_the_sender_address() {
+    let rule = sender_rule(
+        "Mail from Bob",
+        " Bob@Example.com ",
+        Action::Move {
+            mailbox_id: "m7".into(),
+            mailbox_name: "Bob".into(),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        rule.conditions,
+        vec![cond(Field::From, Op::Is, "bob@example.com")]
+    );
+    let mut f = Filters::default();
+    assert!(f.add_rule_once(rule.clone()));
+    assert!(!f.add_rule_once(rule.clone()), "not twice");
+    assert_eq!(f.rules.len(), 1);
+    let s = sieve_script(&f, &[]);
+    assert!(
+        s.contains("# Mail from Bob\nif address :all :is \"from\" \"bob@example.com\" {\n    fileinto :mailboxid \"m7\" \"Bob\";\n}"),
+        "{s}"
+    );
+
+    let read = sender_rule("r", "bob@example.com", Action::MarkRead).unwrap();
+    let delete = sender_rule("d", "bob@example.com", Action::Delete).unwrap();
+    assert!(f.add_rule_once(read) && f.add_rule_once(delete));
+    let s = sieve_script(&f, &[]);
+    assert!(
+        s.contains(
+            "if address :all :is \"from\" \"bob@example.com\" {\n    addflag \"\\\\Seen\";\n}"
+        ),
+        "{s}"
+    );
+    assert!(
+        s.contains("fileinto :specialuse \"\\\\Trash\" \"Trash\";"),
+        "{s}"
+    );
+    validate(&f).unwrap();
+
+    // Only one plain address, and only these actions.
+    assert_eq!(
+        sender_rule("x", "a@b.example, c@d.example", Action::MarkRead),
+        None
+    );
+    assert_eq!(sender_rule("x", "@b.example", Action::MarkRead), None);
+    assert_eq!(sender_rule("x", "bob@example.com", Action::Stop), None);
+}

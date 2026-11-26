@@ -4,6 +4,7 @@
 mod accounts;
 mod actions;
 mod attachments;
+mod backdrop;
 mod calendar;
 mod compose;
 mod contacts;
@@ -15,13 +16,16 @@ mod gravatar;
 mod logo;
 mod mail;
 mod notify;
+mod print;
 mod receipts;
 mod remote;
 mod search;
 mod settings;
+mod settings_sync;
 mod sharing;
 mod split;
 mod templates;
+mod transfer;
 mod unified;
 mod unsubscribe;
 mod webmenu;
@@ -255,9 +259,27 @@ async fn save_settings(
     svc: State<'_, AccountService>,
     settings: tern_core::Settings,
 ) -> CmdResult<tern_core::Settings> {
+    let before = settings::get(&svc).await?;
     let saved = settings::save(&svc, settings).await?;
     notify::apply_settings(&app, &saved);
+    settings_sync::local_changed(&app, &before, &saved).await;
     Ok(saved)
+}
+
+/// Aurora background picture: pick (file dialog in Rust), get, remove.
+#[tauri::command]
+async fn pick_backdrop(app: AppHandle) -> CmdResult<Option<String>> {
+    backdrop::pick(app).await
+}
+
+#[tauri::command]
+async fn backdrop_image(app: AppHandle) -> CmdResult<Option<String>> {
+    backdrop::get(app).await
+}
+
+#[tauri::command]
+async fn remove_backdrop(app: AppHandle) -> CmdResult<()> {
+    backdrop::remove(app).await
 }
 
 /// Save an identity's signature (synced to the server's Identity).
@@ -348,6 +370,20 @@ async fn screen_sender(
     allow: bool,
 ) -> CmdResult<tern_jmap::FilterState> {
     filters::screen_sender(&svc, &account, address, allow).await
+}
+
+/// "Always move / mark read / delete mail from {address}": adds a filter rule
+/// (online only); `apply_existing` also acts on their mail already here.
+#[tauri::command]
+async fn rule_from_sender(
+    svc: State<'_, AccountService>,
+    account: String,
+    address: String,
+    name: String,
+    action: tern_core::FilterAction,
+    apply_existing: bool,
+) -> CmdResult<filters::SenderRuleResult> {
+    filters::rule_from_sender(&svc, &account, address, name, action, apply_existing).await
 }
 
 // --- calendar ------------------------------------------------------------------
@@ -813,8 +849,14 @@ async fn email_action(
     account: String,
     action: actions::Action,
     email_ids: Option<Vec<String>>,
-) -> CmdResult<()> {
+) -> CmdResult<Option<u64>> {
     actions::perform(&svc, &account, action, email_ids).await
+}
+
+/// Undo an archive / delete / move / snooze (`token` from `email_action`).
+#[tauri::command]
+async fn undo_action(svc: State<'_, AccountService>, account: String, token: u64) -> CmdResult<()> {
+    actions::undo(&svc, &account, token).await
 }
 
 /// Sync every account now (instead of waiting for push or the periodic sync).
@@ -1193,6 +1235,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .manage(print::PrintDocs::default())
+        .manage(transfer::Transfers::default())
+        .register_uri_scheme_protocol(print::SCHEME, print::protocol)
         .setup(|app| {
             let store = Store::open(&app.path().app_data_dir()?.join("tern.db"))?;
             let db = Arc::new(Mutex::new(store));
@@ -1221,8 +1266,16 @@ pub fn run() {
                 {
                     wake.poke(Some(account.clone()));
                 }
+                // Preferences on the server may have changed (settings sync).
+                if let Some(account) = settings_sync::wants_check(&event) {
+                    let app = handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        settings_sync::check(&app, &account).await;
+                    });
+                }
                 let _ = handle.emit("tern-event", event);
             });
+            app.manage(settings_sync::SettingsSync::default());
             app.manage(AccountService::new(db, Arc::new(KeyringStore), events));
             run_reminders(app.handle().clone());
             run_shared_discovery(app.handle().clone());
@@ -1279,12 +1332,16 @@ pub fn run() {
             get_thread,
             allow_remote_content,
             email_action,
+            undo_action,
             pending_actions,
             sync_now,
             search_mail,
             list_unified,
             search_all,
             get_settings,
+            pick_backdrop,
+            backdrop_image,
+            remove_backdrop,
             save_settings,
             set_signature,
             allowed_senders,
@@ -1318,6 +1375,7 @@ pub fn run() {
             save_filters,
             screened_senders,
             screen_sender,
+            rule_from_sender,
             list_address_books,
             list_contacts,
             get_contact,
@@ -1366,7 +1424,12 @@ pub fn run() {
             windows::claim_draft,
             windows::release_draft,
             windows::close_window,
-            windows::set_window_title
+            windows::set_window_title,
+            print::print_messages,
+            transfer::import_mail,
+            transfer::export_mailbox,
+            transfer::save_email_eml,
+            transfer::cancel_transfer
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tern");

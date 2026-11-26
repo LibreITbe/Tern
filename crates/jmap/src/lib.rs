@@ -20,6 +20,7 @@ mod raw;
 mod server;
 mod sharing;
 mod templates;
+mod transfer;
 
 use std::time::Duration;
 
@@ -39,6 +40,7 @@ pub use server::{
 pub use sharing::{Access, Share, ShareKind};
 pub use templates::TEMPLATES_FOLDER;
 pub use tern_core::{BodyPart, FullEmail, InlinePart};
+pub use transfer::{ExportEmail, ImportItem, Imported, Upload};
 
 /// Capability a server must offer for Tern to be useful.
 pub const CAP_MAIL: &str = "urn:ietf:params:jmap:mail";

@@ -21,12 +21,17 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
 
+mod attachments;
 mod compose;
+mod links;
+mod print;
+pub use attachments::{RiskyAttachment, risky_attachment};
 pub use compose::{
     InlinePart, MAX_INLINE_IMAGE, decode_data_image, extract_inline_images, html_to_text,
     quote_body, remote_image_urls, sanitize_compose, sanitize_compose_keeping, sanitize_paste,
     sanitize_signature,
 };
+pub use print::{PrintLabels, PrintMessage, print_document};
 
 /// CSP for the rendered document. Matches the rule in CLAUDE.md.
 pub const MAIL_CSP: &str = "default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'";
@@ -61,6 +66,10 @@ pub struct Rendered {
     /// The message sets colours or backgrounds of its own (designed mail): it
     /// is shown as designed, on white. Without, a dark theme may restyle it.
     pub own_colors: bool,
+    /// Links marked as suspicious: their text names another site than the
+    /// one they open, or they go to a raw IP address or a lookalike
+    /// (internationalized) name. Each has a marker after it in the document.
+    pub link_warnings: u32,
 }
 
 /// Does a style value set a colour or background?
@@ -209,8 +218,10 @@ pub fn render(
     }
 
     let used_cids = used.lock().unwrap().clone();
+    let (body, link_warnings) = links::mark_links(&body);
     Rendered {
         document: wrap_document(&body),
+        link_warnings,
         remote_blocked: blocked.load(Ordering::Relaxed),
         used_cids,
         own_colors: own_colors.load(Ordering::Relaxed),
@@ -448,7 +459,7 @@ fn find_url_start(s: &str) -> Option<usize> {
     }
 }
 
-fn escape_into(out: &mut String, s: &str) {
+pub(crate) fn escape_into(out: &mut String, s: &str) {
     for c in s.chars() {
         match c {
             '&' => out.push_str("&amp;"),

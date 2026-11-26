@@ -90,6 +90,23 @@ pub struct Settings {
     pub notify_new_mail: bool,
     /// Closing the main window hides it to the tray instead of quitting.
     pub close_to_tray: bool,
+    /// Keep the preferences that aren't about this device in a file on the
+    /// user's own server (Files, `.tern/settings.json`); see `settings_sync`.
+    pub sync_settings: bool,
+    /// The account whose Files hold the synced preferences (account key;
+    /// None: the first own account with Files).
+    pub sync_account: Option<String>,
+    /// Where conversations open: "right" of the list, "bottom" (below it) or
+    /// "off" (the list takes the whole width; a conversation replaces it).
+    pub reading_pane: String,
+    /// Reading pane at the bottom: the list's share of the height in percent
+    /// (0 = default; else 20–80). Per device.
+    pub reading_split: u8,
+    /// Under the Aurora look's glows: "" (nothing), "image" (a picture picked
+    /// on this device), or a built-in gradient: "northern", "sunset", "deepSea".
+    pub aurora_backdrop: String,
+    /// The welcome tour was shown (or skipped) on this device.
+    pub tour_seen: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -127,6 +144,12 @@ impl Default for Settings {
             split_inbox: true,
             notify_new_mail: true,
             close_to_tray: false,
+            sync_settings: true,
+            sync_account: None,
+            reading_pane: "right".into(),
+            reading_split: 0,
+            aurora_backdrop: String::new(),
+            tour_seen: false,
         }
     }
 }
@@ -146,6 +169,18 @@ impl Settings {
             "aurora" | "glass" | "classic" | "minimal"
         ) {
             self.style = "glass".into();
+        }
+        if !matches!(self.reading_pane.as_str(), "right" | "bottom" | "off") {
+            self.reading_pane = "right".into();
+        }
+        if self.reading_split != 0 {
+            self.reading_split = self.reading_split.clamp(20, 80);
+        }
+        if !matches!(
+            self.aurora_backdrop.as_str(),
+            "" | "image" | "northern" | "sunset" | "deepSea"
+        ) {
+            self.aurora_backdrop = String::new();
         }
         if !matches!(self.language.as_str(), "system" | "en" | "nl") {
             self.language = "system".into();
@@ -176,6 +211,42 @@ mod tests {
             "new-mail notifications are on by default"
         );
         assert!(!s.close_to_tray, "closing the window quits by default");
+        assert!(s.sync_settings, "settings sync is on by default");
+        assert_eq!(s.reading_pane, "right");
+        assert!(!s.tour_seen);
+    }
+
+    #[test]
+    fn layout_and_backdrop_are_checked() {
+        let s = Settings {
+            reading_pane: "left".into(),
+            reading_split: 95,
+            aurora_backdrop: "url(x)".into(),
+            ..Settings::default()
+        }
+        .normalized();
+        assert_eq!(
+            (
+                s.reading_pane.as_str(),
+                s.reading_split,
+                s.aurora_backdrop.as_str()
+            ),
+            ("right", 80, "")
+        );
+        let s = Settings {
+            reading_pane: "off".into(),
+            aurora_backdrop: "deepSea".into(),
+            ..Settings::default()
+        }
+        .normalized();
+        assert_eq!(
+            (
+                s.reading_pane.as_str(),
+                s.reading_split,
+                s.aurora_backdrop.as_str()
+            ),
+            ("off", 0, "deepSea")
+        );
     }
 
     #[test]

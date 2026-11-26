@@ -140,3 +140,109 @@ pub async fn screen_sender(
     }
     Ok(saved)
 }
+
+/// What "Always … mail from {sender}" did.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SenderRuleResult {
+    /// The rule was new (an identical one already existed otherwise).
+    pub added: bool,
+    /// Existing emails moved / marked ("also apply to existing mail").
+    pub applied: u32,
+}
+
+/// Make a filter rule from a message: mail from `address` is moved to a
+/// folder, marked read or deleted (saved with the other filters; online
+/// only). With `apply_existing`, the sender's mail already in the Inbox is
+/// moved / deleted, or all their unread mail marked read (found on the
+/// server, queued like any action).
+pub async fn rule_from_sender(
+    svc: &AccountService,
+    account: &str,
+    address: String,
+    name: String,
+    action: tern_core::FilterAction,
+    apply_existing: bool,
+) -> Result<SenderRuleResult, CommandError> {
+    use tern_core::FilterAction;
+    let acc = svc.require(account).await?;
+    if acc.shared_from.is_some() {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            "that isn't possible in a shared folder",
+        ));
+    }
+    let rule = tern_core::sender_rule(&name, &address, action.clone()).ok_or_else(|| {
+        CommandError::new(
+            ErrorKind::InvalidInput,
+            format!("not a valid email address: {address}"),
+        )
+    })?;
+    let address = rule.conditions[0].value.clone();
+    let mut filters = load(svc, account).await?.filters;
+    let added = filters.add_rule_once(rule);
+    if added {
+        save(svc, account, filters).await?;
+    }
+    if !apply_existing {
+        return Ok(SenderRuleResult { added, applied: 0 });
+    }
+    let key = acc.key.as_str().to_owned();
+    let engine = svc.engine(account).ok_or_else(offline)?;
+    let k = key.clone();
+    let inbox = with_db(svc.db(), move |s| s.role_mailbox(&k, "inbox"))
+        .await?
+        .ok_or_else(|| CommandError::new(ErrorKind::InvalidInput, "this account has no Inbox"))?;
+    let read = matches!(action, FilterAction::MarkRead);
+    let ids = engine
+        .server()
+        .emails_from(&address, (!read).then_some(inbox.as_str()), read)
+        .await?;
+    let applied = ids.len() as u32;
+    if ids.is_empty() {
+        return Ok(SenderRuleResult { added, applied });
+    }
+    with_db(svc.db(), move |s| {
+        // Within the server's objects-per-request limit.
+        for chunk in ids.chunks(250) {
+            let email_ids = chunk.to_vec();
+            let op = match &action {
+                FilterAction::MarkRead => EmailOp::SetKeyword {
+                    email_ids,
+                    keyword: "$seen".into(),
+                    value: true,
+                },
+                FilterAction::Move { mailbox_id, .. } => EmailOp::Move {
+                    email_ids,
+                    from: inbox.clone(),
+                    to: MailboxTarget::Id {
+                        id: mailbox_id.clone(),
+                    },
+                },
+                _ => EmailOp::Move {
+                    email_ids,
+                    from: inbox.clone(),
+                    to: MailboxTarget::Role {
+                        role: "trash".into(),
+                        name: "Trash".into(),
+                    },
+                },
+            };
+            s.enqueue(&key, &op)?;
+        }
+        Ok(())
+    })
+    .await?;
+    svc.emit(AppEvent::Synced {
+        account: account.to_owned(),
+        mailboxes: true,
+        emails: true,
+        threads: false,
+        contacts: false,
+        files: false,
+        calendars: false,
+        identities: false,
+    });
+    svc.kick(account).await;
+    Ok(SenderRuleResult { added, applied })
+}

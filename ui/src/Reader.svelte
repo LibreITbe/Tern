@@ -46,6 +46,10 @@
   import { accounts } from "./accounts.svelte";
   import { lookUp, people } from "./people.svelte";
   import FolderPicker from "./FolderPicker.svelte";
+  import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import MoreMenu from "./MoreMenu.svelte";
+  import { printMessages, saveEml } from "./transfer.svelte";
+  import type { SenderRuleKind } from "./SenderRuleDialog.svelte";
   import { dateFormat, t, tn } from "./i18n.svelte";
 
   /** A translated sentence split around one placeholder (shown emphasized between the parts). */
@@ -62,6 +66,7 @@
     onRemoteAllowed,
     onAction,
     onPopOut,
+    onSenderRule,
   }: {
     /** The account the conversation belongs to. */
     account: string;
@@ -72,6 +77,8 @@
     onAction: (a: ReaderAction) => void;
     /** Show this conversation in a window of its own; no button when absent. */
     onPopOut?: () => void;
+    /** "Always move / mark read / delete mail from {sender}" (no button when absent). */
+    onSenderRule?: (kind: SenderRuleKind, sender: string) => void;
   } = $props();
 
   let flagged = $derived(emails.some((e) => e.flagged));
@@ -432,7 +439,44 @@
     }
   }
 
+  // Rules from a message: a menu next to the sender.
+  let ruleMenu = $state<{ x: number; y: number; items: MenuItem[] } | null>(null);
+  function openRuleMenu(e: MouseEvent, sender: string) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const go = (kind: SenderRuleKind) => () => onSenderRule?.(kind, sender);
+    ruleMenu = {
+      x: r.left,
+      y: r.bottom + 4,
+      items: [
+        { label: t("Always move mail from {sender} to…", { sender }), icon: "move", onSelect: go("move") },
+        { label: t("Always mark mail from {sender} as read", { sender }), icon: "check", onSelect: go("markRead") },
+        { label: t("Always delete mail from {sender}", { sender }), icon: "trash", danger: true, onSelect: go("delete") },
+      ],
+    };
+  }
+
+  // The same choices in the toolbar's "…" menu.
+  const ruleSender = $derived(onSenderRule && !shared && !inDrafts && !inScheduled ? (open?.from[0]?.email ?? null) : null);
+  const ruleItems = $derived<MenuItem[]>(
+    ruleSender
+      ? [
+          { label: t("Always move mail from {sender} to…", { sender: ruleSender }), icon: "filter", onSelect: () => onSenderRule?.("move", ruleSender) },
+          { label: t("Always mark mail from {sender} as read", { sender: ruleSender }), icon: "filter", onSelect: () => onSenderRule?.("markRead", ruleSender) },
+          { label: t("Always delete mail from {sender}", { sender: ruleSender }), icon: "filter", onSelect: () => onSenderRule?.("delete", ruleSender) },
+        ]
+      : [],
+  );
+
+  /** Programs, scripts and macro documents: saving them is confirmed first. */
+  let riskySave = $state<Attachment | null>(null);
+  const isRisky = (a: Attachment) => !!open?.riskyAttachments?.includes(a.blobId);
+
   async function save(a: Attachment) {
+    if (isRisky(a) && riskySave?.blobId !== a.blobId) {
+      riskySave = a;
+      return;
+    }
+    riskySave = null;
     notice = null;
     try {
       const path = await saveAttachment(account, a.blobId, a.name);
@@ -441,7 +485,55 @@
       notice = toCommandError(e).message;
     }
   }
+
+  // --- More actions (MoreMenu in the toolbar): print, save as .eml ---------------
+  let readerEl = $state<HTMLElement>();
+
+  async function print(only: EmailView | null) {
+    const list = only ? [only] : shown;
+    if (!list.length) return;
+    notice = null;
+    try {
+      await printMessages({
+        account,
+        threadId: list[0].threadId,
+        emailIds: list.map((e) => e.id),
+        labels: { from: t("From"), to: t("To"), cc: t("Cc"), date: t("Date") },
+        dates: Object.fromEntries(list.map((e) => [e.id, longDate(e.sentAt ?? e.receivedAt)])),
+      });
+    } catch (e) {
+      notice = toCommandError(e).message;
+    }
+  }
+
+  async function saveAsEml(e: EmailView) {
+    notice = null;
+    try {
+      const name = await saveEml(account, e.id);
+      if (name) notice = t("Saved to {path}", { path: name });
+    } catch (err) {
+      notice = toCommandError(err).message;
+    }
+  }
+
+  const moreItems = $derived<MenuItem[]>([
+    ...(open ? [{ label: t("Print…"), icon: "print", onSelect: () => void print(open) }] : []),
+    ...(shown.length > 1
+      ? [{ label: t("Print conversation…") + " (Ctrl+Shift+P)", icon: "print", onSelect: () => void print(null) }]
+      : []),
+    ...(open ? [{ label: t("Save as .eml…"), icon: "download", onSelect: () => void saveAsEml(open) }] : []),
+  ]);
+
+  /** Ctrl+Shift+P prints the conversation (Ctrl+P is the command palette). */
+  function onPrintKey(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "p") return;
+    if (!readerEl || readerEl.offsetParent === null || document.querySelector('[aria-modal="true"]')) return;
+    e.preventDefault();
+    void print(shown.length > 1 ? null : open);
+  }
 </script>
+
+<svelte:window onkeydown={onPrintKey} />
 
 {#snippet collapsed(e: EmailView)}
   <button class="collapsed" onclick={() => (openId = e.id)}>
@@ -464,7 +556,7 @@
   />
 {/if}
 
-<article class="reader">
+<article class="reader" bind:this={readerEl}>
   <div class="toolbar" role="toolbar" aria-label={t("Conversation actions")}>
     {#if inDrafts && open}
       <button class="small" onclick={() => onAction({ kind: "editDraft", emailId: open!.id })}>
@@ -536,6 +628,7 @@
         <Icon name="popOut" />
       </button>
     {/if}
+    <MoreMenu items={[...moreItems, ...ruleItems]} />
   </div>
 
   <div class="scroll">
@@ -584,6 +677,18 @@
                 </button>
               {:else if senderContact}
                 <span class="in-contacts" title={t("In your contacts as {name}", { name: senderContact.name })}><Icon name="contacts" size={14} /></span>
+              {/if}
+              {#if onSenderRule && open.from[0]?.email && !shared && !inDrafts && !inScheduled}
+                {@const sender = open.from[0].email}
+                <button
+                  class="ghost add-contact"
+                  title={t("Rules for mail from {sender}", { sender })}
+                  aria-label={t("Rules for mail from {sender}", { sender })}
+                  aria-haspopup="menu"
+                  onclick={(e) => openRuleMenu(e, sender)}
+                >
+                  <Icon name="filter" size={15} />
+                </button>
               {/if}
             </div>
             <div class="recipients">
@@ -677,8 +782,17 @@
         {@const [b1, b2] = around(t("Be careful: this message says it's from {domain}, but that domain didn't confirm it. It may be forged; don't trust its links or requests."), "{domain}")}
           <div class="banner danger" role="alert">
             <Icon name="shieldAlert" size={18} />
-            <span>{b1}<strong>{open.senderCheck.fromDomain ?? t("this sender")}</strong>{b2}</span>
+            <span>{b1}<strong>{open.senderCheck.fromDomain ?? t("this sender")}</strong>{b2}
+              {#if open.linkWarnings}<br />{t("It also has links that don't go where they say (marked in the message).")}{/if}</span>
             <button class="ghost small" onclick={() => (showCheck = true)}>{t("Details")}</button>
+          </div>
+        {:else if open.linkWarnings}
+          <div class="banner warning" role="alert">
+            <Icon name="shieldAlert" size={18} />
+            <span>
+              <strong>{t("This message has links that don't go where they say.")}</strong>
+              {t("They're marked with the site they really open. Don't enter passwords or payment details there.")}
+            </span>
           </div>
         {/if}
         {#if showCheck && open.senderCheck}
@@ -771,9 +885,10 @@
           <ul class="attachments" aria-label={t("Attachments")}>
             {#each open.attachments as a (a.blobId)}
               <li>
-                <button class="secondary" onclick={() => save(a)} title={t("Save {name}…", { name: a.name ?? t("attachment") })}>
-                  <Icon name="paperclip" size={15} />
+                <button class="secondary" class:risky={isRisky(a)} onclick={() => save(a)} title={t("Save {name}…", { name: a.name ?? t("attachment") })}>
+                  <Icon name={isRisky(a) ? "shieldAlert" : "paperclip"} size={15} />
                   {a.name ?? t("attachment")} <span class="size">{fileSize(a.size)}</span>
+                  {#if isRisky(a)}<span class="risk-chip">{t("Can run programs")}</span>{/if}
                 </button>
                 {#if filesHere}
                   <button class="ghost to-files" title={t("Save to Files")} aria-label={t("Save {name} to Files", { name: a.name ?? t("attachment") })} onclick={() => (savingToFiles = a)}>
@@ -783,6 +898,15 @@
               </li>
             {/each}
           </ul>
+        {/if}
+        {#if riskySave}
+          {@const name = riskySave.name ?? t("attachment")}
+          <div class="banner danger" role="alert">
+            <Icon name="shieldAlert" size={18} />
+            <span>{t("{name} can run programs on your computer. Only save it if you were expecting it from this sender.", { name })}</span>
+            <button class="small danger" onclick={() => riskySave && save(riskySave)}>{t("Save anyway")}</button>
+            <button class="small secondary" onclick={() => (riskySave = null)}>{t("Cancel")}</button>
+          </div>
         {/if}
         {#if notice}<p class="notice" role="status">{notice}</p>{/if}
 
@@ -794,6 +918,10 @@
     </div>
   </div>
 </article>
+
+{#if ruleMenu}
+  <ContextMenu x={ruleMenu.x} y={ruleMenu.y} items={ruleMenu.items} label={t("Rules")} onClose={() => (ruleMenu = null)} />
+{/if}
 
 {#if savingToFiles}
   <FolderPicker
@@ -1046,6 +1174,34 @@
   .banner.danger :global(svg) {
     flex-shrink: 0;
     color: var(--danger);
+  }
+  /* Suspicious links: amber, the text keeps the normal colour (contrast). */
+  .banner.warning {
+    --amber: #d97706;
+    border: 1px solid color-mix(in srgb, var(--amber) 50%, var(--border));
+    background: color-mix(in srgb, var(--amber) 12%, var(--surface));
+    color: var(--fg);
+  }
+  .banner.warning :global(svg) {
+    flex-shrink: 0;
+    color: var(--amber);
+  }
+  .attachments button.risky {
+    border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+  }
+  .attachments button.risky :global(svg) {
+    color: var(--danger);
+  }
+  .risk-chip {
+    margin-left: 0.2rem;
+    padding: 0 0.45rem;
+    border-radius: 999px;
+    background-color: var(--danger);
+    /* Light text on the light theme's red, dark text on the dark theme's (AA both ways). */
+    color: var(--surface);
+    font-size: 0.75em;
+    font-weight: 600;
+    line-height: 1.6;
   }
   .checks {
     margin: 0 1.1rem 0.8rem;
