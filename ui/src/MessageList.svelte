@@ -307,19 +307,20 @@
   .list > li {
     position: relative;
   }
-  /* Hover bar: floats over the right of the row (time and icons), on the row's own surface. */
+  /* Hover bar: in the row's top right corner, over the date (not the subject or
+     preview); a solid surface so it stays readable on translucent looks. */
   .quick {
     position: absolute;
-    top: 50%;
-    right: 0.5rem;
+    top: 0.3rem;
+    right: 0.45rem;
+    z-index: 1;
     display: flex;
-    gap: 0.1rem;
-    padding: 0.15rem;
+    gap: 0;
+    padding: 0.1rem;
     border: 1px solid var(--border);
     border-radius: 999px;
-    background-color: var(--float-bg, var(--surface));
+    background-color: var(--surface);
     box-shadow: var(--shadow);
-    transform: translateY(-50%);
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.12s var(--ease);
@@ -334,8 +335,8 @@
   .quick button {
     display: grid;
     place-items: center;
-    width: 1.8rem;
-    height: 1.8rem;
+    width: 1.65rem;
+    height: 1.65rem;
     padding: 0;
     border-radius: 50%;
     background: transparent;
