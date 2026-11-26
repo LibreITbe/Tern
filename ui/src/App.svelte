@@ -393,23 +393,46 @@
     border-radius: 23%;
     box-shadow: 0 4px 12px -3px rgba(79, 70, 229, 0.55);
   }
+  /* Connection badge on the mark: a lit dot (online), a half ring (connecting),
+     a hollow ring (offline), red with "!" (sign in again). Static: no animation. */
   .conn {
     position: absolute;
-    right: -3px;
-    bottom: -3px;
-    width: 0.7rem;
-    height: 0.7rem;
+    right: -4px;
+    bottom: -4px;
+    display: grid;
+    place-items: center;
+    width: 0.72rem;
+    height: 0.72rem;
+    box-sizing: border-box;
     border-radius: 50%;
-    background: #f59e0b;
-    box-shadow: 0 0 0 2px var(--surface);
+    box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--surface) 75%, transparent);
   }
   .conn.online {
-    background: var(--ok);
+    background: radial-gradient(circle at 35% 30%, #a7f3d0, #22c55e 45%, #15803d);
+    box-shadow:
+      0 0 0 1.5px color-mix(in srgb, var(--surface) 75%, transparent),
+      0 0 10px 2px color-mix(in srgb, #22c55e 55%, transparent);
+  }
+  .conn.connecting {
+    background:
+      radial-gradient(circle, var(--surface) 42%, transparent 44%),
+      conic-gradient(#f59e0b 0 62%, color-mix(in srgb, #f59e0b 25%, transparent) 62% 100%);
   }
   .conn.offline {
-    background: var(--faint);
+    border: 2px solid var(--faint);
+    background: var(--surface);
   }
   .conn.attention {
-    background: var(--danger);
+    background: radial-gradient(circle at 35% 30%, #fecaca, #ef4444 45%, #b91c1c);
+    box-shadow:
+      0 0 0 1.5px color-mix(in srgb, var(--surface) 75%, transparent),
+      0 0 10px 2px color-mix(in srgb, #ef4444 50%, transparent);
+  }
+  .conn.attention::after {
+    content: "!";
+    color: #fff;
+    font-size: 0.55rem;
+    font-weight: 900;
+    line-height: 1;
   }
 </style>
