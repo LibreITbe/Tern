@@ -19,7 +19,10 @@ tern-calendar = { path = "crates/calendar" }
 tern-pgp = { path = "crates/pgp" }
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# Denied everywhere; the only exception is the Windows WebView2 COM call in
+# src-tauri/src/webmenu.rs (explicit #[allow] with a SAFETY note). Not `forbid`,
+# because forbid can't be lifted even for that one function.
+unsafe_code = "deny"
 
 [workspace.lints.clippy]
 dbg_macro = "warn"

@@ -75,7 +75,12 @@ const KEEP: &[&str] = &[
     "spellCheck",
 ];
 
+// The one place Tern allows `unsafe`: WebView2 is a COM API and every call into it
+// is `unsafe` in the bindings. SAFETY: all interfaces come from the live webview
+// (controller → CoreWebView2 → ICoreWebView2_11 via `cast`), are used on the
+// thread that delivered them, and out-parameters are valid locals.
 #[cfg(windows)]
+#[allow(unsafe_code)]
 fn install(webview: tauri::webview::PlatformWebview) {
     use ::windows::core::{Interface, PWSTR};
     use webview2_com::ContextMenuRequestedEventHandler;
