@@ -38,6 +38,7 @@
     toCommandError,
     type Attachment,
     type EmailView,
+    type Address,
     type Mailbox,
   } from "./api";
   import Avatar from "./Avatar.svelte";
@@ -72,6 +73,7 @@
     onAction,
     labels = [],
     onLabels,
+    onPerson,
     onPopOut,
     onSenderRule,
   }: {
@@ -86,6 +88,8 @@
     labels?: string[];
     /** Open the label picker at a point. */
     onLabels?: (x: number, y: number) => void;
+    /** Open the person card of a sender. */
+    onPerson?: (who: Address) => void;
     /** Show this conversation in a window of its own; no button when absent. */
     onPopOut?: () => void;
     /** "Always move / mark read / delete mail from {sender}" (no button when absent). */
@@ -697,10 +701,20 @@
     {:else if open}
       <section class="message" aria-label={t("Message from {name}", { name: open.from.map(displayName).join(", ") })}>
         <header>
-          <Avatar address={open.from[0]} size={40} />
+          {#if onPerson && open.from[0]}
+            {@const sender = open.from[0]}
+            <button class="person-ava" aria-label={t("About {name}", { name: displayName(sender) })} onclick={() => onPerson(sender)}><Avatar address={sender} size={40} /></button>
+          {:else}
+            <Avatar address={open.from[0]} size={40} />
+          {/if}
           <div class="meta">
             <div class="from">
-              <strong>{open.from[0] ? displayName(open.from[0]) : t("(no sender)")}</strong>
+              {#if onPerson && open.from[0]}
+                {@const sender = open.from[0]}
+                <button class="person-name" title={t("About {name}", { name: displayName(sender) })} onclick={() => onPerson(sender)}>{displayName(sender)}</button>
+              {:else}
+                <strong>{open.from[0] ? displayName(open.from[0]) : t("(no sender)")}</strong>
+              {/if}
               {#if open.from[0]?.name}<span class="addr" title={open.from[0].email}>{open.from[0].email}</span>{/if}
               {#if open.senderCheck}
                 {@const c = open.senderCheck}
@@ -1483,5 +1497,22 @@
   .spam-rules span {
     color: var(--muted);
     font-variant-numeric: tabular-nums;
+  }
+  .person-name {
+    padding: 0;
+    background: none;
+    color: var(--fg);
+    font-weight: 700;
+    font-size: inherit;
+    text-align: left;
+  }
+  .person-name:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .person-ava {
+    padding: 0;
+    border-radius: 50%;
+    background: none;
   }
 </style>

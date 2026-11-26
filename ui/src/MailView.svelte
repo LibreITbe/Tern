@@ -61,6 +61,7 @@
   import Login from "./Login.svelte";
   import MessageList, { type QuickAction } from "./MessageList.svelte";
   import LabelMenu from "./LabelMenu.svelte";
+  import PersonCard from "./PersonCard.svelte";
   import { REPLY_LATER, isReplyLater } from "./labels.svelte";
   import { isVip, lastDelivery, nextDelivery, rowIsVip, toggleVip } from "./vip.svelte";
   import { displayName } from "./format";
@@ -836,6 +837,8 @@
 
   // --- labels, quick actions, swipe -------------------------------------------------
 
+  /** The person card shown (a sender clicked in the reader). */
+  let personFor = $state<Address | null>(null);
   let labelMenu = $state<{ x: number; y: number; target: Target; row: Row | undefined; active: string[] } | null>(null);
 
   function rowTarget(row: Row): Target {
@@ -1435,6 +1438,7 @@
           onAction={onReaderAction}
           onPopOut={popOutOpen}
           labels={openRow?.labels ?? []}
+          onPerson={(who) => (personFor = who)}
           onLabels={(x, y) => open && (labelMenu = { x, y, target: { account: open.account, threadId: open.threadId, emailId: open.emailId }, row: openRow, active: openRow?.labels ?? [] })}
           onSenderRule={(kind, sender) => open && (ruleFor = { account: open.account, sender, kind })}
         />
@@ -1459,6 +1463,15 @@
   </div>
 </div>
 
+{#if personFor}
+  <PersonCard
+    person={personFor}
+    onClose={() => (personFor = null)}
+    onOpen={(row) => void openMessage(row)}
+    onWrite={writeTo}
+    onSearch={(q, name) => searchFor(q, name)}
+  />
+{/if}
 {#if labelMenu}
   {@const lm = labelMenu}
   <LabelMenu

@@ -217,4 +217,12 @@ export default {
   "Spam filter": "Spamfilter",
   "Marked as spam": "Als spam gemarkeerd",
   "score {score}": "score {score}",
+  // Person card
+  "About {name}": "Over {name}",
+  Write: "Schrijven",
+  "Mark as VIP": "Als VIP markeren",
+  "All mail": "Alle mail",
+  "Upcoming together": "Binnenkort samen",
+  "Recent mail": "Recente mail",
+  "No mail from them yet.": "Nog geen mail van deze persoon.",
 } satisfies Record<string, string>;
