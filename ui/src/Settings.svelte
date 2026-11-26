@@ -25,6 +25,7 @@
   import EncryptionPane from "./EncryptionPane.svelte";
   import ServerHealth from "./ServerHealth.svelte";
   import UpdatePanel from "./UpdatePanel.svelte";
+  import DesktopIntegration from "./DesktopIntegration.svelte";
   import DefaultMailApp from "./DefaultMailApp.svelte";
   import { prefs, updatePrefs } from "./prefs.svelte";
   import { refreshGravatars } from "./people.svelte";
@@ -617,6 +618,7 @@
           </div>
         </div>
         <p class="hint">{t("Press Ctrl+K for the command palette and ? for all keyboard shortcuts.")}</p>
+        <DesktopIntegration />
         <UpdatePanel />
       {:else}
         <h3>{several ? t("Accounts") : t("Account")}</h3>

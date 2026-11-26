@@ -103,6 +103,14 @@ export function translateMessage(m: string): string {
 
 export const appInfo = (): Promise<AppInfo> => invoke<AppInfo>("app_info");
 
+/** Linux AppImage desktop integration (applications menu, window icon, mail links). */
+export interface IntegrationStatus {
+  appimage: boolean;
+  integrated: boolean;
+}
+export const desktopIntegration = (): Promise<IntegrationStatus> => invoke<IntegrationStatus>("desktop_integration");
+export const integrateDesktop = (add: boolean): Promise<IntegrationStatus> => invoke<IntegrationStatus>("integrate_desktop", { add });
+
 /** An account as listed in the sidebar: its data plus its colour. */
 export interface AccountInfo extends Account {
   color: string;

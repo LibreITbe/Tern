@@ -145,4 +145,9 @@ export default {
   // MailView: undo-send countdown
   "Sending in {n} second…": "Wordt verstuurd over {n} seconde…",
   "Sending in {n} seconds…": "Wordt verstuurd over {n} seconden…",
+  // MailView: AppImage menu integration offer
+  "Add Tern to your applications menu? Then the window shows Tern's icon and Tern can open mail links.":
+    "Tern aan je programmamenu toevoegen? Dan toont het venster het pictogram van Tern en kan Tern mail-links openen.",
+  "Tern is now in your applications menu.": "Tern staat nu in je programmamenu.",
+  Add: "Toevoegen",
 } satisfies Record<string, string>;

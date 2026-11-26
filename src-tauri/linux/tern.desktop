@@ -8,7 +8,7 @@ Comment={{comment}}
 {{/if}}
 Keywords=mail;email;e-mail;jmap;stalwart;calendar;contacts;
 Exec={{exec}} %u
-StartupWMClass={{exec}}
+StartupWMClass=Tern
 Icon={{icon}}
 Terminal=false
 Categories=Network;Email;

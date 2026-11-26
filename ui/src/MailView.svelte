@@ -7,6 +7,8 @@
   import WhenMenu from "./WhenMenu.svelte";
   import { onDestroy, untrack } from "svelte";
   import {
+    desktopIntegration,
+    integrateDesktop,
     CALENDARS_CAPABILITY,
     cancelSend,
     editServerDraft,
@@ -278,6 +280,33 @@
   }
 
   const whenFmt = () => dateFormat({ weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+
+  // AppImage (Linux): offer once to add Tern to the applications menu (icon on the
+  // window, menu entry, mail links). Settings › Help can do it any time.
+  const APPIMAGE_ASKED = "tern.appimageAsked";
+  setTimeout(() => {
+    if (localStorage.getItem(APPIMAGE_ASKED)) return;
+    void desktopIntegration()
+      .then((s) => {
+        if (!s.appimage || s.integrated) return;
+        localStorage.setItem(APPIMAGE_ASKED, "1");
+        showToast(
+          t("Add Tern to your applications menu? Then the window shows Tern's icon and Tern can open mail links."),
+          false,
+          {
+            label: t("Add"),
+            run: () => {
+              toast = null;
+              integrateDesktop(true)
+                .then(() => showToast(t("Tern is now in your applications menu."), false))
+                .catch((e) => showToast(toCommandError(e).message));
+            },
+          },
+          20_000,
+        );
+      })
+      .catch(() => {});
+  }, 4000);
 
   /** Reopen a held or scheduled message as a draft. */
   async function unsend(account: string, emailId: string, threadId: string, submissionId: string | null) {

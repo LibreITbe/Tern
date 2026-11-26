@@ -177,7 +177,7 @@ mod platform {
     /// Tern's installed desktop file: one that handles mailto and starts
     /// this very program (so a development build never claims the links).
     pub(super) fn installed_desktop_file() -> Option<String> {
-        let me = std::env::current_exe().ok()?.canonicalize().ok()?;
+        let me = crate::desktop_integration::running_program()?;
         for dir in application_dirs() {
             for name in NAMES {
                 let Ok(text) = std::fs::read_to_string(dir.join(name)) else {

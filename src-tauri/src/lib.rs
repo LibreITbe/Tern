@@ -2,6 +2,11 @@
 //! commands and events. The UI never talks to the mail server directly.
 
 mod accounts;
+mod desktop_integration;
+// Single-instance is registered in release builds only (see `run`); keep the
+// crate linked in debug builds too.
+#[cfg(debug_assertions)]
+use tauri_plugin_single_instance as _;
 mod actions;
 mod attachments;
 mod backdrop;
@@ -61,6 +66,22 @@ type CmdResult<T> = Result<T, CommandError>;
 pub struct AppInfo {
     name: &'static str,
     version: &'static str,
+}
+
+/// AppImage desktop integration (Linux): status, add to / remove from the menu.
+#[tauri::command]
+fn desktop_integration() -> desktop_integration::IntegrationStatus {
+    desktop_integration::status()
+}
+
+#[tauri::command]
+fn integrate_desktop(add: bool) -> CmdResult<desktop_integration::IntegrationStatus> {
+    let result = if add {
+        desktop_integration::integrate()
+    } else {
+        desktop_integration::remove()
+    };
+    result.map_err(|e| CommandError::new(ErrorKind::Internal, format!("desktop integration: {e}")))
 }
 
 /// Basic info about the app; also serves as a smoke test of the command bridge.
@@ -1378,6 +1399,11 @@ fn open_external(url: &Url) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Linux: the window's Wayland app id / X11 WM_CLASS is the program name. Make it
+    // "Tern" so the desktop shell finds Tern.desktop (the bundler names it after the
+    // product) and shows Tern's icon instead of a generic one.
+    #[cfg(target_os = "linux")]
+    webkit2gtk::glib::set_prgname(Some("Tern"));
     let builder = tauri::Builder::default();
     // First, so a second launch hands over its arguments (a mailto: link) before
     // anything else starts. Release builds only: the lock is per app identifier,
@@ -1397,6 +1423,8 @@ pub fn run() {
         .manage(transfer::Transfers::default())
         .register_uri_scheme_protocol(print::SCHEME, print::protocol)
         .setup(|app| {
+            // An integrated AppImage that was moved: point the menu entry at it again.
+            desktop_integration::keep_current();
             let store = Store::open(&app.path().app_data_dir()?.join("tern.db"))?;
             let db = Arc::new(Mutex::new(store));
             let legacy = AccountsFile::new(app.path().app_config_dir()?.join("accounts.json"));
@@ -1496,6 +1524,8 @@ pub fn run() {
             pgp::commands::pgp_enable_at_rest,
             pgp::commands::pgp_disable_at_rest,
             app_info,
+            desktop_integration,
+            integrate_desktop,
             create_mailbox,
             rename_mailbox,
             delete_mailbox,

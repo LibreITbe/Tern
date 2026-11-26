@@ -242,4 +242,12 @@ export default {
   "Keep running in the tray when the window is closed": "Blijf actief in het systeemvak als het venster wordt gesloten",
   "Quit Tern from its tray icon. Without a tray icon on this system, closing the window still quits.":
     "Sluit Tern af via het pictogram in het systeemvak. Zonder systeemvakpictogram sluit het venster Tern nog steeds af.",
+  // Settings › Help: AppImage desktop integration
+  "Applications menu": "Programmamenu",
+  "Add Tern to the applications menu": "Tern aan het programmamenu toevoegen",
+  "Remove from the applications menu": "Uit het programmamenu verwijderen",
+  "Tern is in your applications menu, with its icon. If you move the AppImage file, Tern updates the menu entry when it starts.":
+    "Tern staat in je programmamenu, met zijn pictogram. Verplaats je het AppImage-bestand, dan werkt Tern het menu-item bij bij het starten.",
+  "Tern runs as an AppImage, which installs nothing. Adding it puts Tern in your applications menu, shows its icon on the window and lets it open mail links.":
+    "Tern draait als AppImage, die niets installeert. Toevoegen zet Tern in je programmamenu, toont zijn pictogram op het venster en laat Tern mail-links openen.",
 } satisfies Record<string, string>;
