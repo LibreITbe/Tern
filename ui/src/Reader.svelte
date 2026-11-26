@@ -122,18 +122,56 @@
   // fall back to the default one instead of showing nothing.
   const open = $derived(shown.find((e) => e.id === openId) ?? shown.find((e) => e.id === initialOpen(shown)) ?? null);
 
-  /** Reply depth per message: its parent is the last of its References in this conversation. */
-  const depth = $derived.by(() => {
+  /** Reply tree: a message's parent is the last of its References in this conversation;
+   *  `parent` only holds the indented (branching) links that get a connector. */
+  const tree = $derived.by(() => {
     const byMessageId = new Map(shown.filter((e) => e.messageId).map((e) => [e.messageId!, e.id]));
-    const out = new Map<string, number>();
+    const parentOf = new Map<string, string>();
+    const answers = new Map<string, number>();
     for (const e of shown) {
-      const parent = [...e.references].reverse().map((r) => byMessageId.get(r)).find((id) => id && id !== e.id);
-      out.set(e.id, parent !== undefined ? Math.min((out.get(parent) ?? 0) + 1, 4) : 0);
+      const p = [...e.references].reverse().map((r) => byMessageId.get(r)).find((id) => id && id !== e.id);
+      if (!p) continue;
+      parentOf.set(e.id, p);
+      answers.set(p, (answers.get(p) ?? 0) + 1);
+    }
+    // A plain back-and-forth (each reply right above the message it answers)
+    // stays one straight column. A reply is indented (with a connector) when its message
+    // has several answers or isn't directly below it.
+    const depth = new Map<string, number>();
+    const parent = new Map<string, string>();
+    for (const [i, e] of shown.entries()) {
+      const p = parentOf.get(e.id);
+      const base = p ? (depth.get(p) ?? 0) : 0;
+      const adjacent = p !== undefined && shown[i - 1]?.id === p;
+      if (p && ((answers.get(p) ?? 0) > 1 || !adjacent)) {
+        parent.set(e.id, p);
+        depth.set(e.id, Math.min(base + 1, MAX_DEPTH));
+      } else depth.set(e.id, base);
+    }
+    return { depth, parent };
+  });
+  const MAX_DEPTH = 4;
+  /** Newest first. */
+  const ordered = $derived([...shown].reverse());
+  /** Per message: connector levels that pass by it (a reply above, its parent below). */
+  const passing = $derived.by(() => {
+    const index = new Map(ordered.map((e, i) => [e.id, i]));
+    const out = new Map<string, number[]>();
+    for (const [child, p] of tree.parent) {
+      const [from, to] = [index.get(child), index.get(p)];
+      if (from === undefined || to === undefined || to <= from) continue;
+      const level = (tree.depth.get(child) ?? 1) - 1;
+      for (let i = from + 1; i < to; i++) {
+        const id = ordered[i].id;
+        const list = out.get(id) ?? [];
+        if (!list.includes(level)) list.push(level);
+        out.set(id, list);
+      }
     }
     return out;
   });
-  /** Newest first. */
-  const ordered = $derived([...shown].reverse());
+  /** A reply whose parent is further down: its connector runs on below it. */
+  const hasParentBelow = (id: string) => tree.parent.has(id) && ordered.findIndex((e) => e.id === tree.parent.get(id)) > ordered.findIndex((e) => e.id === id);
 
   // "Add to contacts" for the sender of the open message.
   const sender = $derived(open?.from[0]);
@@ -434,7 +472,10 @@
 
     <div class="thread">
     {#each ordered as e (e.id)}
-      <div class="item" class:child={(depth.get(e.id) ?? 0) > 0} style:--depth={depth.get(e.id) ?? 0}>
+      {@const d = tree.depth.get(e.id) ?? 0}
+      <div class="item" class:open-item={e.id === open?.id} style:--depth={d}>
+        {#each passing.get(e.id) ?? [] as level (level)}<span class="guide" style:--level={level} aria-hidden="true"></span>{/each}
+        {#if d > 0 && hasParentBelow(e.id)}<span class="elbow" aria-hidden="true"></span>{/if}
     {#if e.id !== open?.id}
       {@render collapsed(e)}
     {:else if open}
@@ -701,11 +742,15 @@
     line-height: 1.25;
     overflow-wrap: anywhere;
   }
-  /* Newest first; replies indented under what they answer. */
+  /* Newest first. A reply is indented one step further than the message it
+     answers and hooks into a line that runs down to it (the reply tree). */
   .thread {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.4rem;
+    --step: 1.6rem;
+    --gap: 0.45rem;
+    --line: color-mix(in srgb, var(--accent) 45%, var(--border));
+    display: flex;
+    flex-direction: column;
+    gap: var(--gap);
     flex: 1 0 auto;
   }
   .item {
@@ -713,17 +758,39 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    margin-left: calc(var(--depth) * 1.25rem);
+    padding-left: calc(var(--depth) * var(--step));
   }
-  /* A reply: a line in the gutter marks how deep it sits in the conversation. */
-  .item.child::before {
-    content: "";
+  /* The connector of a reply further up, passing by on its way to its parent. */
+  .guide {
     position: absolute;
-    left: -0.75rem;
-    top: 0.3rem;
-    bottom: 0.3rem;
-    border-left: 2px solid color-mix(in srgb, var(--accent) 35%, var(--border));
-    border-radius: 2px;
+    top: calc(-1 * var(--gap));
+    bottom: calc(-1 * var(--gap));
+    left: calc(var(--level) * var(--step) + 0.7rem);
+    border-left: 2px solid var(--line);
+  }
+  /* This reply's own hook: from its sender row down towards its parent. */
+  .elbow {
+    position: absolute;
+    top: 1.35rem;
+    bottom: calc(-1 * var(--gap));
+    left: calc((var(--depth) - 1) * var(--step) + 0.7rem);
+    width: calc(var(--step) - 0.7rem);
+    border-top: 2px solid var(--line);
+    border-left: 2px solid var(--line);
+    border-top-left-radius: 0.7rem;
+  }
+  .item.open-item .elbow {
+    top: 2.3rem;
+  }
+  /* The open message fills the visible height: its body scrolls inside. */
+  .scroll {
+    container-type: size;
+  }
+  .item.open-item {
+    flex: 1 0 auto;
+  }
+  .item.open-item .message {
+    min-height: max(24rem, calc(100cqh - 5rem));
   }
   .draft-note {
     display: flex;
@@ -739,6 +806,7 @@
     flex: 1;
   }
   .collapsed {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 0.7rem;
@@ -980,5 +1048,37 @@
   .pill {
     border-radius: 999px;
     padding: 0.4rem 0.95rem;
+  }
+  /* Narrow reader (e.g. next to the side panel): tighter tree, simpler rows. */
+  @container (max-width: 30rem) {
+    .thread {
+      --step: 1rem;
+    }
+    .guide,
+    .elbow {
+      margin-left: -0.35rem;
+    }
+    .elbow {
+      width: calc(var(--step) - 0.35rem);
+    }
+    .snippet {
+      display: none;
+    }
+    .who {
+      flex: 1;
+      max-width: none;
+    }
+    header {
+      flex-wrap: wrap;
+    }
+    header time {
+      order: 3;
+      flex-basis: 100%;
+      max-width: none;
+      text-align: left;
+    }
+    .addr {
+      display: none;
+    }
   }
 </style>

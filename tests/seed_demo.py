@@ -380,6 +380,31 @@ add(mail(addr(WORK[5]), addr(ME), "Please confirm you received the NDA", at,
 at = NOW - timedelta(minutes=12)
 add(mail(addr(PEOPLE[1]), addr(ME), "Can you review my PR before 3pm?", at, "It's the one fixing the paging cursor. Should be quick.\n\nCarol\n"), ["inbox"], ["$flagged"], at)
 
+
+# A conversation that branches (several answers to one message): the reader's reply tree.
+def branching_thread():
+    root_at = NOW - timedelta(hours=26)
+    root = mail(addr(PEOPLE[1]), addr(ME), "Team offsite: venue options", root_at,
+                "Hi all,\n\nthree options for the offsite: Utrecht, Zwolle or a boat on the IJ. Preferences?\n\nCarol\n",
+                cc=[addr(PEOPLE[2]), addr(PEOPLE[9]), addr(PEOPLE[10])])
+    out = [(root, ["inbox"], ["$seen"], root_at)]
+
+    def answer(to_msg, chain, who, text, hours, folder="inbox", seen=True):
+        at = root_at + timedelta(hours=hours)
+        m = mail(addr(who), addr(ME) if who != ME else addr(PEOPLE[1]), "Re: Team offsite: venue options", at,
+                 f"{text}\n\n{who[0].split()[0]}\n", reply_to=chain + [to_msg["Message-ID"]])
+        out.append((m, ["sent"] if who == ME else [folder], ["$seen"] if seen or who == ME else [], at))
+        return m, chain + [to_msg["Message-ID"]]
+
+    dave, c1 = answer(root, [], PEOPLE[2], "Utrecht, easy by train for everyone.", 1)
+    kim, c2 = answer(root, [], PEOPLE[9], "The boat sounds amazing!", 2)
+    mine, c3 = answer(root, [], ME, "Zwolle has that nice venue by the river.", 3)
+    lars, c4 = answer(kim, c2, PEOPLE[10], "A boat in February? It'll be freezing.", 5)
+    answer(lars, c4, PEOPLE[9], "Heated cabin, I checked :)", 6, seen=False)
+    answer(dave, c1, PEOPLE[1], "Utrecht it is unless someone objects by Friday.", 8, seen=False)
+    return out
+
+messages.extend(branching_thread())
 messages.sort(key=lambda x: x[3])
 print(f"importing {len(messages)} messages…", file=sys.stderr)
 batch = {}
