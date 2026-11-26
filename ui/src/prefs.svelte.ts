@@ -25,6 +25,8 @@ const defaults: Settings = {
   gravatar: false,
   notifyNewMail: true,
   closeToTray: false,
+  // Rust decides the real default per platform (loaded before the UI mounts).
+  titleBar: navigator.userAgent.includes("Windows") ? "integrated" : "system",
   splitInbox: true,
   syncSettings: true,
   syncAccount: null,
@@ -50,6 +52,7 @@ function apply(s: Settings) {
   theme.dark = root.dataset.resolvedTheme === "dark";
   root.dataset.density = s.density;
   root.dataset.style = s.style || "glass";
+  root.dataset.titlebar = s.titleBar === "integrated" ? "integrated" : "system";
   root.style.setProperty("--accent", s.accent);
   root.style.setProperty("--text-scale", String((s.textScale || 100) / 100));
   setLanguage(s.language);

@@ -427,7 +427,7 @@
   .layout {
     display: grid;
     grid-template-columns: minmax(11rem, 14rem) 1fr minmax(16rem, 22rem);
-    height: 100vh;
+    height: var(--app-h, 100vh);
     background: var(--bg);
   }
   .layout.single {

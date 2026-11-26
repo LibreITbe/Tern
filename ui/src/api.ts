@@ -108,6 +108,16 @@ export interface IntegrationStatus {
   appimage: boolean;
   integrated: boolean;
 }
+/** Integrated title bar: window actions (Rust; the webview has no window permissions). */
+export type WindowButton = "minimize" | "maximize" | "close";
+export const windowMinimize = (): Promise<void> => invoke<void>("window_minimize");
+export const windowToggleMaximize = (): Promise<void> => invoke<void>("window_toggle_maximize");
+export const windowClose = (): Promise<void> => invoke<void>("window_close");
+export const windowDrag = (): Promise<void> => invoke<void>("window_drag");
+export const windowMaximized = (): Promise<boolean> => invoke<boolean>("window_maximized");
+export const titleBarLayout = (): Promise<{ left: WindowButton[]; right: WindowButton[] }> =>
+  invoke<{ left: WindowButton[]; right: WindowButton[] }>("title_bar_layout");
+
 export const desktopIntegration = (): Promise<IntegrationStatus> => invoke<IntegrationStatus>("desktop_integration");
 export const integrateDesktop = (add: boolean): Promise<IntegrationStatus> => invoke<IntegrationStatus>("integrate_desktop", { add });
 
@@ -633,6 +643,7 @@ export interface Settings {
   notifyNewMail: boolean;
   /** Closing the main window hides it to the tray instead of quitting. */
   closeToTray: boolean;
+  titleBar: "integrated" | "system";
   /** Inbox tabs: All / People / Newsletters / Notifications. */
   splitInbox: boolean;
   /** Keep the preferences that aren't about this device in the server's Files (`.tern/settings.json`). */

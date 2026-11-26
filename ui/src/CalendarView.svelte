@@ -923,7 +923,7 @@
   .layout {
     display: grid;
     grid-template-columns: minmax(13rem, 15rem) 1fr;
-    height: 100vh;
+    height: var(--app-h, 100vh);
     background: var(--bg);
   }
   .side {

@@ -925,7 +925,7 @@
   .layout {
     display: grid;
     grid-template-columns: minmax(12rem, 15rem) minmax(16rem, 22rem) 1fr;
-    height: 100vh;
+    height: var(--app-h, 100vh);
     background: var(--bg);
   }
   .books {

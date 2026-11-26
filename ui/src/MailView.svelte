@@ -1417,7 +1417,7 @@
     position: relative;
     display: grid;
     grid-template-columns: var(--sidebar-w) minmax(18rem, 26rem) 1fr;
-    height: 100vh;
+    height: var(--app-h, 100vh);
     background: var(--bg);
   }
   .layout.with-agenda {

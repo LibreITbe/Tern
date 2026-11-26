@@ -1,0 +1,127 @@
+<script lang="ts">
+  // The integrated title bar (Settings › Appearance › Title bar): a thin strip at
+  // the top of every app window with its own window buttons; pressing on the
+  // strip moves the window, a double press maximises. Window actions go through
+  // Rust commands (the webview has no window permissions).
+  import { onMount } from "svelte";
+  import { titleBarLayout, windowClose, windowDrag, windowMaximized, windowMinimize, windowToggleMaximize, type WindowButton } from "./api";
+  import { t } from "./i18n.svelte";
+
+  const windows = navigator.userAgent.includes("Windows");
+  let left = $state<WindowButton[]>([]);
+  let right = $state<WindowButton[]>(["minimize", "maximize", "close"]);
+  let maximized = $state(false);
+
+  const refresh = () => void windowMaximized().then((m) => (maximized = m)).catch(() => {});
+
+  onMount(() => {
+    titleBarLayout()
+      .then((l) => ((left = l.left), (right = l.right)))
+      .catch(() => {});
+    refresh();
+    addEventListener("resize", refresh);
+    return () => removeEventListener("resize", refresh);
+  });
+
+  function press(e: PointerEvent) {
+    if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
+    e.preventDefault();
+    if (e.detail === 2) void windowToggleMaximize();
+    else void windowDrag();
+  }
+
+  const label = (b: WindowButton) =>
+    b === "minimize" ? t("Minimise") : b === "close" ? t("Close") : maximized ? t("Restore") : t("Maximise");
+  const run = (b: WindowButton) => (b === "minimize" ? windowMinimize() : b === "close" ? windowClose() : windowToggleMaximize());
+</script>
+
+{#snippet buttons(list: WindowButton[])}
+  {#each list as b (b)}
+    <button class="wb {b}" aria-label={label(b)} title={label(b)} onclick={() => void run(b)}>
+      <svg viewBox="0 0 10 10" aria-hidden="true">
+        {#if b === "minimize"}
+          <path d="M1 5.5h8" />
+        {:else if b === "close"}
+          <path d="M1.5 1.5l7 7M8.5 1.5l-7 7" />
+        {:else if maximized}
+          <path d="M1.5 3.5h5v5h-5z M3.5 3.5v-2h5v5h-2" />
+        {:else}
+          <path d="M1.5 1.5h7v7h-7z" />
+        {/if}
+      </svg>
+    </button>
+  {/each}
+{/snippet}
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<header class="titlebar" class:win={windows} onpointerdown={press}>
+  <div class="side">{@render buttons(left)}</div>
+  <div class="side">{@render buttons(right)}</div>
+</header>
+
+<style>
+  .titlebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: var(--titlebar-h);
+    padding: 0 0.35rem;
+    user-select: none;
+    -webkit-user-select: none;
+    color: var(--muted);
+  }
+  .side {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+  /* Linux: round buttons like the desktop's (GNOME/KDE). */
+  .wb {
+    display: grid;
+    place-items: center;
+    width: 1.55rem;
+    height: 1.55rem;
+    padding: 0;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--fg) 9%, transparent);
+    color: var(--fg);
+  }
+  .wb:hover {
+    background: color-mix(in srgb, var(--fg) 16%, transparent);
+  }
+  .wb svg {
+    width: 0.6rem;
+    height: 0.6rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.2;
+    stroke-linecap: round;
+  }
+  /* Windows: flat caption buttons across the full strip height, red close. */
+  .win {
+    padding: 0;
+  }
+  .win .side {
+    gap: 0;
+    align-self: stretch;
+  }
+  .win .wb {
+    width: 2.9rem;
+    height: 100%;
+    border-radius: 0;
+    background: transparent;
+  }
+  .win .wb:hover {
+    background: color-mix(in srgb, var(--fg) 10%, transparent);
+  }
+  .win .wb.close:hover {
+    background: #c42b1c;
+    color: #fff;
+  }
+  .win .wb svg {
+    width: 0.65rem;
+    height: 0.65rem;
+    stroke-width: 1;
+    stroke-linecap: butt;
+  }
+</style>

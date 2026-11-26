@@ -76,7 +76,7 @@ pub struct SyncMeta {
 #[derive(Debug, Clone, PartialEq)]
 pub enum SyncStep {
     /// Take these preferences (the server's file is newer).
-    Apply(Settings),
+    Apply(Box<Settings>),
     /// Upload ours (no file yet, or ours is newer and not uploaded).
     Upload,
     /// In step already (or our own write coming back).
@@ -153,7 +153,7 @@ pub fn sync_step(local: &Settings, meta: &SyncMeta, remote: Option<&SettingsFile
         return if next == *local {
             SyncStep::Nothing
         } else {
-            SyncStep::Apply(next)
+            SyncStep::Apply(Box::new(next))
         };
     }
     if meta.dirty || remote.settings != local.synced_part() {
@@ -243,7 +243,7 @@ mod tests {
         // A new device (never synced) takes the server's preferences.
         assert_eq!(
             sync_step(&local, &meta("me", 0, false), Some(&file)),
-            SyncStep::Apply(theirs.clone())
+            SyncStep::Apply(Box::new(theirs.clone()))
         );
         // Ours changed later: ours wins and is uploaded.
         assert_eq!(

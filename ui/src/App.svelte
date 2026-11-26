@@ -18,6 +18,7 @@
   import { forgetPeople, refreshGravatars } from "./people.svelte";
   import { t } from "./i18n.svelte";
   import AuroraBackdrop from "./AuroraBackdrop.svelte";
+  import TitleBar from "./TitleBar.svelte";
   import WelcomeTour from "./WelcomeTour.svelte";
   import { tour } from "./tour.svelte";
   import UpdateBanner from "./UpdateBanner.svelte";
@@ -169,6 +170,9 @@
 
 <svelte:window onkeydown={onKeydown} oncontextmenu={onContextMenu} onfocus={() => extra && void loadPrefs()} />
 
+{#if prefs.value.titleBar === "integrated"}
+  <TitleBar />
+{/if}
 <main class:full={view.name === "main" || !!extra}>
   {#if extra && param("account")}
     {#if extra.kind === "compose"}
@@ -278,7 +282,7 @@
   main {
     display: grid;
     place-items: center;
-    height: 100vh;
+    height: var(--app-h, 100vh);
     overflow: auto;
     padding: 2rem;
     box-sizing: border-box;
@@ -302,7 +306,7 @@
   .shell {
     display: grid;
     grid-template-columns: 1fr;
-    height: 100vh;
+    height: var(--app-h, 100vh);
   }
   .shell.with-rail {
     grid-template-columns: 5.2rem 1fr;

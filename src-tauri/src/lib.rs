@@ -3,6 +3,7 @@
 
 mod accounts;
 mod desktop_integration;
+mod titlebar;
 // Single-instance is registered in release builds only (see `run`); keep the
 // crate linked in debug builds too.
 #[cfg(debug_assertions)]
@@ -289,6 +290,7 @@ async fn save_settings(
     let before = settings::get(&svc).await?;
     let saved = settings::save(&svc, settings).await?;
     notify::apply_settings(&app, &saved);
+    titlebar::apply(&app, &saved);
     settings_sync::local_changed(&app, &before, &saved).await;
     Ok(saved)
 }
@@ -1474,8 +1476,10 @@ pub fn run() {
             updates::run(app.handle().clone());
 
             // Built here rather than in tauri.conf.json so we can police navigation.
+            app.manage(titlebar::TitleBar::new(&prefs));
             let main = windows::secure_window(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Tern")
+                .decorations(!titlebar::integrated(app.handle()))
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(720.0, 480.0)
                 .build()?;
@@ -1526,6 +1530,12 @@ pub fn run() {
             app_info,
             desktop_integration,
             integrate_desktop,
+            titlebar::window_minimize,
+            titlebar::window_toggle_maximize,
+            titlebar::window_close,
+            titlebar::window_drag,
+            titlebar::window_maximized,
+            titlebar::title_bar_layout,
             create_mailbox,
             rename_mailbox,
             delete_mailbox,

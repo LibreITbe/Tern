@@ -375,6 +375,15 @@
         </div>
         <p class="hint">{t("Bottom: drag the line between the list and the message to resize. Off: the list takes the whole width and a conversation opens in its place (Esc goes back).")}</p>
         <div class="row">
+          <div class="label" id="titlebar-label">{t("Title bar")}</div>
+          <div class="segmented" role="radiogroup" aria-labelledby="titlebar-label">
+            {#each [["integrated", "Integrated"], ["system", "System"]] as [v, l] (v)}
+              <button role="radio" aria-checked={p.titleBar === v} onclick={() => set({ titleBar: v as typeof p.titleBar })}>{t(l)}</button>
+            {/each}
+          </div>
+        </div>
+        <p class="hint">{t("Integrated: Tern draws the window buttons in its own top strip, without the system's title bar. Only on this device.")}</p>
+        <div class="row">
           <span class="label">{t("Messages in the dark theme")}</span>
           <label class="check">
             <input type="checkbox" checked={p.darkMessages} onchange={(e) => set({ darkMessages: e.currentTarget.checked })} />

@@ -252,4 +252,13 @@ export default {
     "Tern draait als AppImage, die niets installeert. Toevoegen zet Tern in je programmamenu, toont zijn pictogram op het venster en laat Tern mail-links openen.",
   Business: "Zakelijk",
   "Ink side column, one crisp work sheet": "Donkere zijkolom, één strak werkblad",
+  // Settings › Appearance: title bar
+  "Title bar": "Titelbalk",
+  Integrated: "Geïntegreerd",
+  "Integrated: Tern draws the window buttons in its own top strip, without the system's title bar. Only on this device.":
+    "Geïntegreerd: Tern tekent de vensterknoppen in een eigen strook bovenaan, zonder de titelbalk van het systeem. Alleen op dit apparaat.",
+  // Title bar buttons
+  Minimise: "Minimaliseren",
+  Maximise: "Maximaliseren",
+  Restore: "Herstellen",
 } satisfies Record<string, string>;

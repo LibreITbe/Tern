@@ -306,6 +306,7 @@ pub async fn check(app: &AppHandle, key: &str) {
     };
     match sync_step(&prefs, &meta, Some(&remote)) {
         SyncStep::Apply(next) => {
+            let next = *next;
             meta.updated = remote.updated;
             meta.dirty = false;
             let stored = next.clone();

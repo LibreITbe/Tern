@@ -43,6 +43,16 @@ pub const ACCENTS: [&str; 7] = [
     "#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706", "#475569",
 ];
 
+/// The title bar a new device starts with: Windows apps commonly draw their own;
+/// on Linux the desktop's own fits best unless the user chooses otherwise.
+pub fn default_title_bar() -> &'static str {
+    if cfg!(windows) {
+        "integrated"
+    } else {
+        "system"
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -90,6 +100,10 @@ pub struct Settings {
     pub notify_new_mail: bool,
     /// Closing the main window hides it to the tray instead of quitting.
     pub close_to_tray: bool,
+    /// "integrated" (the app draws the title bar: window buttons and drag area in
+    /// its own top strip) or "system" (the desktop's title bar). Per device; the
+    /// default is integrated on Windows, the system's on Linux.
+    pub title_bar: String,
     /// Keep the preferences that aren't about this device in a file on the
     /// user's own server (Files, `.tern/settings.json`); see `settings_sync`.
     pub sync_settings: bool,
@@ -147,6 +161,7 @@ impl Default for Settings {
             split_inbox: true,
             notify_new_mail: true,
             close_to_tray: false,
+            title_bar: default_title_bar().into(),
             sync_settings: true,
             sync_account: None,
             reading_pane: "right".into(),
@@ -161,6 +176,9 @@ impl Default for Settings {
 impl Settings {
     /// Clamp values from storage or the UI into their valid ranges.
     pub fn normalized(mut self) -> Self {
+        if !matches!(self.title_bar.as_str(), "integrated" | "system") {
+            self.title_bar = default_title_bar().into();
+        }
         self.preview_lines = self.preview_lines.min(2);
         self.mark_read_delay = self.mark_read_delay.clamp(1, 30);
         self.undo_send_secs = self.undo_send_secs.min(30);
@@ -215,6 +233,13 @@ mod tests {
             "new-mail notifications are on by default"
         );
         assert!(!s.close_to_tray, "closing the window quits by default");
+        assert_eq!(s.title_bar, default_title_bar());
+        let odd = Settings {
+            title_bar: "fancy".into(),
+            ..Settings::default()
+        }
+        .normalized();
+        assert_eq!(odd.title_bar, default_title_bar());
         assert!(s.sync_settings, "settings sync is on by default");
         assert_eq!(s.reading_pane, "right");
         assert!(!s.tour_seen);

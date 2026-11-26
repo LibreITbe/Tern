@@ -21,7 +21,7 @@ use crate::error::{CommandError, ErrorKind};
 use crate::{is_app_url, open_external};
 
 /// Labels of the extra windows (matched by the capability's `view-*`).
-const PREFIX: &str = "view-";
+pub(crate) const PREFIX: &str = "view-";
 
 /// A window with the app's navigation rules: only app pages load inside it;
 /// links that ask for a new window go to the system opener, never a window.
@@ -195,6 +195,7 @@ pub async fn open_window(
     let url = WebviewUrl::App(format!("index.html#{fragment}").into());
     let window = secure_window(&app, &label, url)
         .title(window_title(&request))
+        .decorations(!crate::titlebar::integrated(&app))
         .inner_size(w, h)
         .min_inner_size(480.0, 400.0)
         .build()
