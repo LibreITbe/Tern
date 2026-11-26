@@ -97,7 +97,7 @@ impl EmailOp {
                     "$flagged" => Some(e.flagged),
                     "$answered" => Some(e.answered),
                     crate::FOLLOW_UP => Some(e.follow_up),
-                    k if crate::is_label_keyword(k) => {
+                    k if crate::is_cached_keyword(k) => {
                         Some(e.labels.iter().any(|l| l.eq_ignore_ascii_case(k)))
                     }
                     _ => None,

@@ -423,7 +423,7 @@ fn apply_locally(
     emails: &[EmailSummary],
 ) -> Result<()> {
     match op {
-        EmailOp::SetKeyword { keyword, value, .. } if tern_core::is_label_keyword(keyword) => {
+        EmailOp::SetKeyword { keyword, value, .. } if tern_core::is_cached_keyword(keyword) => {
             let keyword = keyword.to_ascii_lowercase();
             for e in emails {
                 let mut labels = e.labels.clone();

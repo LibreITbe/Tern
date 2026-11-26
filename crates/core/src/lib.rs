@@ -49,7 +49,8 @@ pub use filters::{
     sieve_script_fitting, sieve_script_with, validate as validate_filters,
 };
 pub use labels::{
-    LabelDef, default_labels, is_label_keyword, keyword_for, normalize_labels, resolve_label,
+    LabelDef, REPLY_LATER, default_labels, is_cached_keyword, is_label_keyword, keyword_for,
+    normalize_labels, resolve_label,
 };
 pub use later::{
     FOLLOW_UP, FOLLOW_UP_PREFIX, SNOOZE_PREFIX, follow_up_due, follow_up_keyword, format_utc,

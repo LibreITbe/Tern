@@ -167,4 +167,9 @@ export default {
   "Not spam": "Geen spam",
   "Report spam": "Spam melden",
   "Quick actions": "Snelle acties",
+  // Reply later
+  "Reply later": "Later beantwoorden",
+  "Reply later (h)": "Later beantwoorden (h)",
+  "Remove from Reply later": "Uit Later beantwoorden halen",
+  "Remove from Reply later (h)": "Uit Later beantwoorden halen (h)",
 } satisfies Record<string, string>;

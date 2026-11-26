@@ -15,7 +15,7 @@
 </script>
 
 <script lang="ts">
-  import { labelDef, labelName } from "./labels.svelte";
+  import { REPLY_LATER, isReplyLater, labelDef, labelName, shownLabels } from "./labels.svelte";
   import {
     addToContacts,
     answerInvitation,
@@ -640,6 +640,15 @@
       onclick={() => onAction({ kind: "flag", flagged: !flagged })}><Icon name="star" filled={flagged} /></button
     >
     {#if onLabels && !inDrafts && !inScheduled}
+      {@const later = isReplyLater(labels)}
+      <button
+        class="ghost"
+        class:flagged={later}
+        aria-pressed={later}
+        title={later ? t("Remove from Reply later (h)") : t("Reply later (h)")}
+        aria-label={t("Reply later")}
+        onclick={() => onAction({ kind: "label", keyword: REPLY_LATER, value: !later })}><Icon name="clock" /></button
+      >
       <button
         class="ghost"
         title={t("Labels (l)")}
@@ -660,9 +669,9 @@
 
   <div class="scroll">
     <h2>{emails[0]?.subject || t("(no subject)")}</h2>
-    {#if labels.length}
+    {#if shownLabels(labels).length}
       <div class="labels">
-        {#each labels as k (k)}
+        {#each shownLabels(labels) as k (k)}
           {@const d = labelDef(k)}
           <span class="label-chip" style:--lc={d.color}>{labelName(d)}</span>
         {/each}

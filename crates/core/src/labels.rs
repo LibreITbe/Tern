@@ -46,6 +46,15 @@ pub fn is_label_keyword(keyword: &str) -> bool {
     }
 }
 
+/// "Reply later": a conversation waiting for an answer (Tern's own keyword; cached
+/// and filtered like labels, but not shown as one).
+pub const REPLY_LATER: &str = "$replylater";
+
+/// Keywords the cache keeps in `email.labels`: labels plus [`REPLY_LATER`].
+pub fn is_cached_keyword(keyword: &str) -> bool {
+    is_label_keyword(keyword) || keyword.eq_ignore_ascii_case(REPLY_LATER)
+}
+
 /// JMAP keywords: 1–255 ASCII characters %x21–%x7E without `( ) { ] % * " \`.
 fn valid_keyword(k: &str) -> bool {
     k.len() <= 255
@@ -79,6 +88,9 @@ pub fn keyword_for(name: &str) -> String {
 /// `label:Work` → the keyword: a known label by name or keyword, else the name
 /// as a keyword.
 pub fn resolve_label(defs: &[LabelDef], name: &str) -> String {
+    if name.eq_ignore_ascii_case(REPLY_LATER) {
+        return REPLY_LATER.to_owned();
+    }
     defs.iter()
         .find(|d| d.name.eq_ignore_ascii_case(name) || d.keyword.eq_ignore_ascii_case(name))
         .map(|d| d.keyword.clone())
@@ -136,6 +148,17 @@ mod tests {
         assert_eq!(keyword_for("  "), "label");
         assert_eq!(keyword_for("Café"), "caf");
         assert!(is_label_keyword(&keyword_for("Ünïcode *stuff*")));
+    }
+
+    #[test]
+    fn reply_later_is_cached_but_no_label() {
+        assert!(
+            is_cached_keyword("$replylater")
+                && is_cached_keyword("$label1")
+                && is_cached_keyword("work")
+        );
+        assert!(!is_label_keyword("$replylater") && !is_cached_keyword("$seen"));
+        assert_eq!(resolve_label(&default_labels(), "$ReplyLater"), REPLY_LATER);
     }
 
     #[test]

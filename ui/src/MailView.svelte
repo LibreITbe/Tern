@@ -61,6 +61,7 @@
   import Login from "./Login.svelte";
   import MessageList, { type QuickAction } from "./MessageList.svelte";
   import LabelMenu from "./LabelMenu.svelte";
+  import { REPLY_LATER, isReplyLater } from "./labels.svelte";
   import { displayName } from "./format";
   import Reader, { type ReaderAction } from "./Reader.svelte";
   import Settings from "./Settings.svelte";
@@ -842,6 +843,8 @@
       { icon: "star", label: row.flagged ? t("Unflag") : t("Flag"), run: go({ kind: "flag", flagged: !row.flagged }) },
     );
     if (!shared) out.push({ icon: "snooze", label: t("Snooze…"), run: () => (snoozeFor = { target: rowTarget(row), row }) });
+    const later = isReplyLater(row.labels);
+    out.push({ icon: "clock", label: later ? t("Remove from Reply later") : t("Reply later"), run: go({ kind: "label", keyword: REPLY_LATER, value: !later }) });
     return out;
   }
 
@@ -1082,6 +1085,7 @@
     ["#  or  Delete", "Delete"],
     ["s", "Flag / unflag"],
     ["l", "Labels"],
+    ["h", "Reply later"],
     ["u", "Mark unread"],
     ["/", "Search"],
     ["Ctrl+Enter", "Send (while writing)"],
@@ -1143,6 +1147,7 @@
       s: () => thread && onReaderAction({ kind: "flag", flagged: !flagged }),
       u: () => thread && onReaderAction({ kind: "unread" }),
       b: () => thread && reader?.snooze(),
+      h: () => thread && onReaderAction({ kind: "label", keyword: REPLY_LATER, value: !isReplyLater(openRow?.labels) }),
       l: () => {
         if (!thread || !open) return;
         // Under the reader's label button when it is there, else the middle of the window.

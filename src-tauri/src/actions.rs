@@ -302,7 +302,7 @@ pub fn plan(
         } => {
             let k = k.to_ascii_lowercase();
             let has = |e: &EmailSummary| e.labels.contains(&k);
-            tern_core::is_label_keyword(&k)
+            tern_core::is_cached_keyword(&k)
                 .then(|| {
                     keyword(
                         &k,

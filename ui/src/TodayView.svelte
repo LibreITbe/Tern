@@ -10,7 +10,7 @@
   import { displayName, shortDate } from "./format";
   import Icon from "./Icon.svelte";
   import { dateFormat, t, tn } from "./i18n.svelte";
-  import { labelDef, labelName } from "./labels.svelte";
+  import { labelDef, labelName, shownLabels } from "./labels.svelte";
 
   let { onOpen, onPlace }: { onOpen: (row: Row) => void; onPlace: (view: "unread" | "flagged") => void } = $props();
 
@@ -79,7 +79,7 @@
       </span>
       <span class="subject">
         {r.subject || t("(no subject)")}
-        {#each r.labels ?? [] as k (k)}
+        {#each shownLabels(r.labels) as k (k)}
           {@const d = labelDef(k)}
           <span class="chip" style:--lc={d.color}>{labelName(d)}</span>
         {/each}

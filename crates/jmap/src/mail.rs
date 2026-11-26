@@ -218,7 +218,7 @@ pub(crate) fn convert_summary(e: &Email, thread_size: u32) -> EmailSummary {
             let mut l: Vec<String> = e
                 .keywords()
                 .iter()
-                .filter(|k| tern_core::is_label_keyword(k))
+                .filter(|k| tern_core::is_cached_keyword(k))
                 .map(|k| k.to_ascii_lowercase())
                 .collect();
             l.sort();

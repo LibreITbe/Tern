@@ -15,7 +15,7 @@
   import { t, tn } from "./i18n.svelte";
   import { cubicInOut, cubicOut } from "svelte/easing";
   import { reducedMotion } from "./focus.svelte";
-  import { labelDef, labelName } from "./labels.svelte";
+  import { labelDef, labelName, shownLabels } from "./labels.svelte";
   import InboxZero from "./InboxZero.svelte";
   import { mailDrag, startMailDrag } from "./maildrag.svelte";
 
@@ -250,7 +250,7 @@
           <span class="mid">
             <span class="subject">{e.subject || t("(no subject)")}</span>
             {#if e.followUp}<span class="follow-up" title={t("Nobody has replied yet")}>{t("Follow up")}</span>{/if}
-            {#each e.labels ?? [] as k (k)}
+            {#each shownLabels(e.labels) as k (k)}
               {@const d = labelDef(k)}
               <span class="label-chip" style:--lc={d.color} title={labelName(d)}>{labelName(d)}</span>
             {/each}

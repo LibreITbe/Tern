@@ -33,5 +33,15 @@ export function keywordFor(name: string): string {
   return k || "label";
 }
 
+/** Tern's "Reply later" keyword (cached like labels, never shown as a chip). */
+export const REPLY_LATER = "$replylater";
+
+/** The keywords of a row that show as label chips. */
+export function shownLabels(keywords: string[] | undefined): string[] {
+  return (keywords ?? []).filter((k) => !k.startsWith("$") || /^\$label[1-5]$/i.test(k));
+}
+
+export const isReplyLater = (keywords: string[] | undefined) => (keywords ?? []).includes(REPLY_LATER);
+
 /** Colours offered for new labels. */
 export const LABEL_COLORS = ["#e5484d", "#f59e0b", "#16a34a", "#0d9488", "#2563eb", "#4f46e5", "#9333ea", "#db2777", "#64748b"];

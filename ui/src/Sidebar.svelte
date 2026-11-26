@@ -415,6 +415,14 @@
           <span class="name">{t("Today")}</span>
         </button>
       </li>
+      {#if onSearch}
+        <li>
+          <button class:selected={searchTitle === t("Reply later")} onclick={() => onSearch("label:$replylater", t("Reply later"))}>
+            <Icon name="clock" size={17} />
+            <span class="name">{t("Reply later")}</span>
+          </button>
+        </li>
+      {/if}
       <li>
         <button class:selected={place?.kind === "attachments"} aria-current={place?.kind === "attachments" ? "true" : undefined} onclick={() => onPlace({ kind: "attachments" })}>
           <Icon name="paperclip" size={17} />
