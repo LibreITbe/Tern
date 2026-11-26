@@ -246,7 +246,15 @@
 
 <aside class="agenda" aria-label={t("Calendar and tasks")}>
   <header>
-    <h2>{dayTitle(now)}</h2>
+    <!-- Today as a date block: big day number, weekday and month/year beside it
+         (the full sentence wrapped at random places in the narrow panel). -->
+    <h2 class="today" aria-label={dayTitle(now)} title={dayTitle(now)}>
+      <span class="day-num" aria-hidden="true">{now.getDate()}</span>
+      <span class="day-words" aria-hidden="true">
+        <span class="weekday">{dateFormat({ weekday: "long" }).format(now)}</span>
+        <span class="month">{dateFormat({ month: "long", year: "numeric" }).format(now)}</span>
+      </span>
+    </h2>
     <button class="ghost" aria-label={t("Open the calendar")}
       title={t("Open the calendar ({key})", { key: "Ctrl+2" })} onclick={onOpenCalendar}><Icon name="calendar" size={17} /></button>
     <button class="ghost" aria-label={t("Hide this panel")} title={t("Hide this panel")} onclick={onClose}><Icon name="close" size={16} /></button>
@@ -412,6 +420,43 @@
     flex: 1;
     margin: 0;
     font-size: 1rem;
+  }
+  .today {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+  }
+  .day-num {
+    flex-shrink: 0;
+    font-size: 2rem;
+    font-weight: 750;
+    line-height: 1;
+    letter-spacing: -0.03em;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+  :global([data-resolved-theme="dark"]) .day-num {
+    color: color-mix(in srgb, var(--accent) 60%, white);
+  }
+  .day-words {
+    display: grid;
+    min-width: 0;
+    line-height: 1.2;
+  }
+  .day-words > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .weekday {
+    font-weight: 700;
+    text-transform: capitalize;
+  }
+  .month {
+    color: var(--muted);
+    font-size: 0.82em;
+    font-weight: 500;
   }
   h3 {
     margin: 0 0 0.4rem;
