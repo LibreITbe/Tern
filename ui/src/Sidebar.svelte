@@ -1,6 +1,5 @@
 <script lang="ts" module>
   import type { Draft, UnifiedView } from "./api";
-  import TernMark from "./TernMark.svelte";
   import { translateMessage } from "./api";
 
   /** What the message list shows. */
@@ -21,7 +20,7 @@
 </script>
 
 <script lang="ts">
-  import { accountLabel, accounts, inboxOf } from "./accounts.svelte";
+  import { accountLabel, accounts, inboxOf, statusTitle } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
   import MailboxList from "./MailboxList.svelte";
@@ -172,13 +171,6 @@
   const unreadInboxes = $derived(
     accounts.list.reduce((n, a) => n + (inboxOf(a.key)?.role === "inbox" ? (inboxOf(a.key)?.unreadEmails ?? 0) : 0), 0),
   );
-  const overall = $derived.by(() => {
-    const states = accounts.list.map((a) => accounts.statuses[a.key]?.state ?? "connecting");
-    if (Object.keys(accounts.authFailed).length) return "attention";
-    if (states.every((s) => s === "online")) return "online";
-    if (states.some((s) => s === "connecting")) return "connecting";
-    return "offline";
-  });
   const first = $derived(accounts.list[0]);
 
   const UNIFIED: [UnifiedView, string, string][] = [
@@ -186,15 +178,6 @@
     ["unread", "Unread", "mail"],
     ["flagged", "Flagged", "star"],
   ];
-
-  function statusTitle(key: string): string {
-    if (accounts.authFailed[key]) return translateMessage(accounts.authFailed[key].message);
-    const s = accounts.statuses[key];
-    if (!s || s.state === "connecting") return t("Connecting…");
-    if (s.state === "offline") return t("Offline: {reason}", { reason: translateMessage(s.message) });
-    if (s.state === "stopped") return t("Not connected");
-    return t("Connected");
-  }
 
   // --- Folder management (context menu on folders and account headers) -------
 
@@ -381,19 +364,6 @@
 </script>
 
 <aside class="sidebar">
-  <div class="brand">
-    <span class="brand-mark">
-      <TernMark tile size={32} />
-      <!-- Connection status as a small badge on the mark's corner. -->
-      <span
-        class="conn {overall}"
-        role="img"
-        aria-label={several ? t("Connection (see each account below)") : first ? statusTitle(first.key) : ""}
-        title={several ? t("Connection (see each account below)") : first ? statusTitle(first.key) : ""}
-      ></span>
-    </span>
-    <span class="word">Tern</span>
-  </div>
   <button class="new" onclick={onCompose} title={t("New message") + " (c)"}><Icon name="compose" size={17} />{t("New message")}</button>
 
   <div class="folders">
@@ -700,53 +670,17 @@
     overflow: hidden;
     background: var(--sidebar);
   }
-  /* Mark and word on the same left edge as "New message" (its 0.75rem margin). */
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    padding: 1rem 0.75rem 0.85rem;
-  }
-  .word {
-    font-size: 1.15rem;
-    font-weight: 750;
-    letter-spacing: -0.02em;
-    /* Without descender room the word centres optically on the tile. */
-    line-height: 1;
-    padding-top: 1px;
-  }
-  /* The app's mark (not `.logo`: that's the account/server logo below). */
-  .brand-mark {
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: 2rem;
-    height: 2rem;
-    flex-shrink: 0;
-    border-radius: 23%;
-    box-shadow: 0 4px 12px -3px rgba(79, 70, 229, 0.55);
-  }
-  .conn {
-    position: absolute;
-    right: -3px;
-    bottom: -3px;
-    width: 0.62rem;
-    height: 0.62rem;
-    border-radius: 50%;
-    background: #f59e0b;
-    box-shadow: 0 0 0 2px var(--surface);
-  }
-  .conn.online {
-    background: var(--ok);
-  }
-  .conn.offline {
-    background: var(--faint);
-  }
-  .conn.attention {
-    background: var(--danger);
-  }
+
+
+
+
+
+
+
+
+
   .new {
-    margin: 0.2rem 0.75rem 0.8rem;
+    margin: 0.9rem 0.75rem 0.8rem;
     padding: 0.65rem 1rem;
     border-radius: var(--radius);
     box-shadow: var(--primary-glow);

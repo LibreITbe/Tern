@@ -9,6 +9,7 @@ import {
   getFilters,
   getQuota,
   pendingActions,
+  translateMessage,
   type AccountInfo,
   type Quota,
   type Vacation,
@@ -17,6 +18,7 @@ import {
   type ConnStatus,
   type Mailbox,
 } from "./api";
+import { t } from "./i18n.svelte";
 
 export const accounts = $state<{
   list: AccountInfo[];
@@ -128,4 +130,29 @@ export function mailboxOf(key: string, id: string | null | undefined): Mailbox |
 export function inboxOf(key: string): Mailbox | undefined {
   const boxes = accounts.mailboxes[key] ?? [];
   return boxes.find((m) => m.role === "inbox") ?? boxes[0];
+}
+
+/** All accounts' connection at a glance (the badge on the app mark in the rail). */
+export function overallState(): "online" | "connecting" | "offline" | "attention" {
+  const states = accounts.list.map((a) => accounts.statuses[a.key]?.state ?? "connecting");
+  if (Object.keys(accounts.authFailed).length) return "attention";
+  if (states.every((s) => s === "online")) return "online";
+  if (states.some((s) => s === "connecting")) return "connecting";
+  return "offline";
+}
+
+/** One account's connection, in words. */
+export function statusTitle(key: string): string {
+  if (accounts.authFailed[key]) return translateMessage(accounts.authFailed[key].message);
+  const s = accounts.statuses[key];
+  if (!s || s.state === "connecting") return t("Connecting…");
+  if (s.state === "offline") return t("Offline: {reason}", { reason: translateMessage(s.message) });
+  if (s.state === "stopped") return t("Not connected");
+  return t("Connected");
+}
+
+/** Every account's connection, one line each (the rail badge's tooltip). */
+export function overallTitle(): string {
+  if (accounts.list.length === 1) return statusTitle(accounts.list[0].key);
+  return accounts.list.map((a) => `${accountLabel(a)}: ${statusTitle(a.key)}`).join("\n");
 }

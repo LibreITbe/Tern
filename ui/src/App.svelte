@@ -3,7 +3,7 @@
   import { onDestroy } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { CALENDARS_CAPABILITY, CONTACTS_CAPABILITY, FILES_CAPABILITY, onAppEvent, startAccounts, toCommandError, windowParams, type Address, type ComposeKind } from "./api";
-  import { accounts, refreshAccounts } from "./accounts.svelte";
+  import { accounts, refreshAccounts, overallState, overallTitle } from "./accounts.svelte";
   import CalendarView from "./CalendarView.svelte";
   import ContactsView from "./ContactsView.svelte";
   import FilesView from "./FilesView.svelte";
@@ -20,6 +20,7 @@
   import AuroraBackdrop from "./AuroraBackdrop.svelte";
   import TitleBar from "./TitleBar.svelte";
   import StatsView from "./StatsView.svelte";
+  import TernMark from "./TernMark.svelte";
   import WelcomeTour from "./WelcomeTour.svelte";
   import { tour } from "./tour.svelte";
   import UpdateBanner from "./UpdateBanner.svelte";
@@ -203,6 +204,11 @@
     <div class="shell" class:with-rail={railShown}>
       {#if railShown}
         <nav class="rail" aria-label={t("Apps")}>
+          <!-- The app's mark, with all accounts' connection as a badge (details on hover). -->
+          <span class="rail-logo" role="img" aria-label={"Tern · " + overallTitle()} title={overallTitle()}>
+            <TernMark tile size={36} />
+            <span class="conn {overallState()}"></span>
+          </span>
           <button class:active={module === "mail"} aria-current={module === "mail" ? "page" : undefined} title={t("Mail") + " (Ctrl+1)"} onclick={() => (module = "mail")}>
             <Icon name="mail" size={20} /><span>{t("Mail")}</span>
           </button>
@@ -378,5 +384,32 @@
     background: var(--nav-selected-bg);
     color: var(--nav-selected-fg);
     box-shadow: var(--nav-selected-shadow);
+  }
+  .rail-logo {
+    position: relative;
+    display: grid;
+    place-items: center;
+    margin: 0.15rem 0 0.6rem;
+    border-radius: 23%;
+    box-shadow: 0 4px 12px -3px rgba(79, 70, 229, 0.55);
+  }
+  .conn {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    width: 0.7rem;
+    height: 0.7rem;
+    border-radius: 50%;
+    background: #f59e0b;
+    box-shadow: 0 0 0 2px var(--surface);
+  }
+  .conn.online {
+    background: var(--ok);
+  }
+  .conn.offline {
+    background: var(--faint);
+  }
+  .conn.attention {
+    background: var(--danger);
   }
 </style>
