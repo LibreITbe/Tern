@@ -1864,3 +1864,19 @@ fn labels_apply_locally_are_searchable_and_roll_back() {
     let (rows, _) = s.search(A, &q, None, 0, 50).unwrap();
     assert!(rows.is_empty());
 }
+
+#[test]
+fn mail_stats_reads_inbox_and_sent_from_the_cache() {
+    let s = queue_store();
+    let stats = s.mail_stats(&[A.to_owned()], &[0], 100).unwrap();
+    assert_eq!(stats.weeks[0].received, 2);
+    assert_eq!(stats.weeks[0].sent, 0);
+    assert_eq!(stats.since, Some(10));
+    assert_eq!(stats.hours.iter().sum::<u32>(), 2, "local hour of both");
+    assert!(
+        stats
+            .top_senders
+            .iter()
+            .all(|t| t.email == t.email.to_lowercase())
+    );
+}

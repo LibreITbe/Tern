@@ -1211,6 +1211,7 @@ mod pgp;
 mod screener;
 mod search;
 mod split;
+mod stats;
 mod unified;
 pub use avatars::{CachedAvatar, GRAVATAR_MAX_AGE_SECS};
 pub use contacts::{PendingContact, Suggestion};
@@ -1219,6 +1220,7 @@ pub use pgp::{KeyOffer, PgpKeyRow, PgpOwnKey, PgpPrefs};
 pub use screener::ScreenedSender;
 pub use search::fts_match;
 pub use split::{CategoryCounts, TabCount};
+pub use stats::{MailStats, SenderCount, WeekStat};
 pub use unified::UnifiedView;
 mod queue;
 

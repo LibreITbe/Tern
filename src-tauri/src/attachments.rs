@@ -208,6 +208,29 @@ pub async fn list(
 /// A small raster image attachment as a `data:` URL for its card (from the
 /// blob cache, else downloaded when online and cached). The type is sniffed
 /// from the bytes; anything else (or too big) gives `None`.
+/// Image attachments shown in the reader's gallery: at most this big.
+const MAX_GALLERY_IMAGE: u64 = 10 * 1024 * 1024;
+
+/// An image attachment as a `data:` URL for the reader's gallery (raster only,
+/// sniffed from its bytes like mail images; ≤ 10 MB).
+pub async fn gallery_image(
+    svc: &AccountService,
+    account: &str,
+    blob_id: &str,
+    media_type: &str,
+    size: u64,
+) -> Option<String> {
+    if !media_type.to_ascii_lowercase().starts_with("image/") || size > MAX_GALLERY_IMAGE {
+        return None;
+    }
+    let bytes = crate::mail::cached_blob(svc, account, account, blob_id, media_type).await?;
+    if bytes.len() as u64 > MAX_GALLERY_IMAGE {
+        return None;
+    }
+    let mime = crate::remote::sniff_image(&bytes)?;
+    Some(tern_render::data_url(mime, &bytes))
+}
+
 pub async fn thumbnail(
     svc: &AccountService,
     account: &str,

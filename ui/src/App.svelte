@@ -19,13 +19,14 @@
   import { t } from "./i18n.svelte";
   import AuroraBackdrop from "./AuroraBackdrop.svelte";
   import TitleBar from "./TitleBar.svelte";
+  import StatsView from "./StatsView.svelte";
   import WelcomeTour from "./WelcomeTour.svelte";
   import { tour } from "./tour.svelte";
   import UpdateBanner from "./UpdateBanner.svelte";
   import { takeMailto } from "./updates.svelte";
 
   type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
-  type Module = "mail" | "calendar" | "contacts" | "files";
+  type Module = "mail" | "calendar" | "contacts" | "files" | "stats";
 
   /** A message or draft window (`#window=…`), or null in the main window. */
   const extra = windowParams();
@@ -44,8 +45,8 @@
   const hasCalendar = $derived(accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY)));
   const hasContacts = $derived(accounts.list.some((a) => a.capabilities.includes(CONTACTS_CAPABILITY)));
   const hasFiles = $derived(accounts.list.some((a) => a.capabilities.includes(FILES_CAPABILITY)));
-  /** The rail shows once a server offers more than mail. */
-  const showRail = $derived(hasCalendar || hasContacts || hasFiles);
+  /** The rail is always there (Statistics is a module of its own). */
+  const showRail = true;
   /** Focus mode (Mail) hides the rail too. */
   const railShown = $derived(showRail && !(focusMode.on && module === "mail"));
   const paletteModules = $derived([
@@ -53,6 +54,7 @@
     ...(hasCalendar ? [{ id: "calendar" as Module, label: t("Calendar"), icon: "calendar", hint: "Ctrl+2" }] : []),
     ...(hasContacts ? [{ id: "contacts" as Module, label: t("Contacts"), icon: "contacts", hint: "Ctrl+3" }] : []),
     ...(hasFiles ? [{ id: "files" as Module, label: t("Files"), icon: "cloud", hint: "Ctrl+4" }] : []),
+    { id: "stats" as Module, label: t("Statistics"), icon: "chart", hint: "Ctrl+5" },
   ]);
 
   async function start() {
@@ -129,6 +131,7 @@
     else if (e.key === "2" && hasCalendar) module = "calendar";
     else if (e.key === "3" && hasContacts) module = "contacts";
     else if (e.key === "4" && hasFiles) module = "files";
+    else if (e.key === "5") module = "stats";
     else return;
     e.preventDefault();
   }
@@ -233,6 +236,14 @@
               <Icon name="cloud" size={20} /><span>{t("Files")}</span>
             </button>
           {/if}
+          <button
+            class:active={module === "stats"}
+            aria-current={module === "stats" ? "page" : undefined}
+            title={t("Statistics") + " (Ctrl+5)"}
+            onclick={() => (module = "stats")}
+          >
+            <Icon name="chart" size={20} /><span>{t("Statistics")}</span>
+          </button>
         </nav>
       {/if}
       <!-- Both stay mounted so switching keeps your place (and an open draft). -->
@@ -258,6 +269,11 @@
       {#if hasFiles}
         <div class="module" class:hidden={module !== "files"}>
           <FilesView active={module === "files"} />
+        </div>
+      {/if}
+      {#if module === "stats"}
+        <div class="module">
+          <StatsView active onSearch={(q, title) => ((module = "mail"), mail?.searchFor(q, title))} />
         </div>
       {/if}
     </div>

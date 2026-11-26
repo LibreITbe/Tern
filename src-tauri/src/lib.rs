@@ -198,6 +198,26 @@ async fn their_morning(
     )
 }
 
+/// Statistics module: own accounts' Inbox and Sent, from the cache (nothing is sent anywhere).
+#[tauri::command]
+async fn mail_stats(svc: State<'_, AccountService>) -> CmdResult<tern_store::MailStats> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or_default();
+    let weeks = tern_calendar::week_starts(now, 12);
+    Ok(with_db(svc.db(), move |s| {
+        let accounts: Vec<String> = s
+            .accounts()?
+            .into_iter()
+            .filter(|a| a.shared_from.is_none())
+            .map(|a| a.key.as_str().to_owned())
+            .collect();
+        s.mail_stats(&accounts, &weeks, now)
+    })
+    .await?)
+}
+
 /// AppImage desktop integration (Linux): status, add to / remove from the menu.
 #[tauri::command]
 fn desktop_integration() -> desktop_integration::IntegrationStatus {
@@ -886,6 +906,18 @@ async fn attachment_thumbnail(
     size: u64,
 ) -> CmdResult<Option<String>> {
     Ok(attachments::thumbnail(&svc, &account, &blob_id, &media_type, size).await)
+}
+
+/// An image attachment for the reader's gallery (raster, ≤ 10 MB, as a `data:` URL).
+#[tauri::command]
+async fn gallery_image(
+    svc: State<'_, AccountService>,
+    account: String,
+    blob_id: String,
+    media_type: String,
+    size: u64,
+) -> CmdResult<Option<String>> {
+    Ok(attachments::gallery_image(&svc, &account, &blob_id, &media_type, size).await)
 }
 
 /// Save a mail attachment into Files (reuses its blob on the server).
@@ -1663,6 +1695,8 @@ pub fn run() {
             integrate_desktop,
             inbox_senders,
             clear_sender,
+            gallery_image,
+            mail_stats,
             their_morning,
             parse_quick_event,
             system_accent,

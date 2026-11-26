@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Module = "mail" | "calendar" | "contacts" | "files";
+  export type Module = "mail" | "calendar" | "contacts" | "files" | "stats";
 
   /** Subsequence match of `q` in `text` (both lower case, no accents); null = no match. Higher is better. */
   export function fuzzyScore(q: string, text: string): number | null {

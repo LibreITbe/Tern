@@ -155,3 +155,22 @@ mod morning_tests {
         assert_eq!(utc_offset_minutes("2026-11-26T08:13:00Z"), Some(0));
     }
 }
+
+/// The last `n` weeks' Monday 00:00 in the computer's zone (unix seconds), oldest first.
+pub fn week_starts(now: i64, n: usize) -> Vec<i64> {
+    use chrono::{Datelike, Duration};
+    let Some(today) = Local.timestamp_opt(now, 0).single().map(|d| d.date_naive()) else {
+        return Vec::new();
+    };
+    let monday = today - Duration::days(today.weekday().num_days_from_monday() as i64);
+    (0..n)
+        .rev()
+        .filter_map(|i| {
+            let day = monday - Duration::weeks(i as i64);
+            Local
+                .from_local_datetime(&day.and_hms_opt(0, 0, 0)?)
+                .earliest()
+                .map(|d| d.timestamp())
+        })
+        .collect()
+}

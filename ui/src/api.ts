@@ -172,6 +172,20 @@ export const parseQuickEvent = (text: string): Promise<QuickEvent> => invoke<Qui
 export const theirMorning = (account: string, address: string): Promise<{ at: number; offsetMinutes: number } | null> =>
   invoke<{ at: number; offsetMinutes: number } | null>("their_morning", { account, address });
 
+/** Statistics module (from the cache; nothing leaves the computer). */
+export interface MailStats {
+  weeks: { start: number; received: number; sent: number }[];
+  hours: number[];
+  weekdays: number[];
+  topSenders: { name: string | null; email: string; count: number }[];
+  received30: number;
+  sent30: number;
+  replyMinutes: number | null;
+  replies: number;
+  since: number | null;
+}
+export const mailStats = (): Promise<MailStats> => invoke<MailStats>("mail_stats");
+
 export const desktopIntegration = (): Promise<IntegrationStatus> => invoke<IntegrationStatus>("desktop_integration");
 export const integrateDesktop = (add: boolean): Promise<IntegrationStatus> => invoke<IntegrationStatus>("integrate_desktop", { add });
 
@@ -544,6 +558,10 @@ export const listAttachments = (
 ): Promise<AttachmentList> => invoke<AttachmentList>("list_attachments", { account, query, kind, position, limit });
 
 /** A small raster image attachment as a `data:` URL, or null. */
+/** An image attachment for the reader's gallery (checked raster `data:` URL, ≤ 10 MB). */
+export const galleryImage = (account: string, blobId: string, mediaType: string, size: number): Promise<string | null> =>
+  invoke<string | null>("gallery_image", { account, blobId, mediaType, size });
+
 export const attachmentThumbnail = (account: string, blobId: string, mediaType: string, size: number): Promise<string | null> =>
   invoke<string | null>("attachment_thumbnail", { account, blobId, mediaType, size });
 

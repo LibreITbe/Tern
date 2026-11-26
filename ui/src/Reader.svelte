@@ -16,6 +16,7 @@
 
 <script lang="ts">
   import { REPLY_LATER, isReplyLater, labelDef, labelName, shownLabels } from "./labels.svelte";
+  import ImageGallery from "./ImageGallery.svelte";
   import {
     addToContacts,
     answerInvitation,
@@ -960,6 +961,9 @@
           srcdoc={scaled(open.bodyDocument, darkBody, glassBody)}
         ></iframe>
 
+        {#if open.attachments.some((a) => a.mimeType.toLowerCase().startsWith("image/") && !isRisky(a))}
+          <ImageGallery {account} images={open.attachments.filter((a) => a.mimeType.toLowerCase().startsWith("image/") && !isRisky(a))} onSave={(a) => save(a)} />
+        {/if}
         {#if open.attachments.length}
           <ul class="attachments" aria-label={t("Attachments")}>
             {#each open.attachments as a (a.blobId)}

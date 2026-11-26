@@ -225,4 +225,8 @@ export default {
   "Upcoming together": "Binnenkort samen",
   "Recent mail": "Recente mail",
   "No mail from them yet.": "Nog geen mail van deze persoon.",
+  // Image gallery
+  Images: "Afbeeldingen",
+  image: "afbeelding",
+  "View {name}": "{name} bekijken",
 } satisfies Record<string, string>;
