@@ -106,6 +106,9 @@ impl JmapClient {
             email::Property::Attachments,
             email::Property::BodyValues,
             email::Property::Header(auth_results_header()),
+            email::Property::Header(spam_header("X-Spam-Status")),
+            email::Property::Header(spam_header("X-Spam-Score")),
+            email::Property::Header(spam_header("X-Spam-Result")),
             email::Property::Header(receipt_to_header()),
             email::Property::Header(autocrypt_header()),
             email::Property::BlobId,
@@ -235,6 +238,18 @@ fn auth_results_header() -> email::Header {
     email::Header::as_text("Authentication-Results", true)
 }
 
+/// All instances (the topmost is Stalwart's own; later ones came with the message).
+fn spam_header(name: &str) -> email::Header {
+    email::Header::as_text(name, true)
+}
+
+fn first_header(e: &Email, name: &str) -> Option<String> {
+    match e.header(&spam_header(name)) {
+        Some(email::HeaderValue::AsTextAll(all)) => all.first().cloned(),
+        _ => None,
+    }
+}
+
 fn receipt_to_header() -> email::Header {
     email::Header::as_addresses("Disposition-Notification-To", false)
 }
@@ -343,6 +358,11 @@ fn convert_full(e: &Email) -> FullEmail {
             .any(|p| mime(p) == "message/disposition-notification")
             .then(|| e.blob_id().map(str::to_owned))
             .flatten(),
+        spam: tern_core::spam_info(
+            first_header(e, "X-Spam-Status").as_deref(),
+            first_header(e, "X-Spam-Score").as_deref(),
+            first_header(e, "X-Spam-Result").as_deref(),
+        ),
         sender_check: tern_core::sender_check(
             &match e.header(&auth_results_header()) {
                 Some(email::HeaderValue::AsTextAll(all)) => all.clone(),

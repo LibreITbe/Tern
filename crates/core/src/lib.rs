@@ -22,6 +22,7 @@ mod sender_check;
 mod server_url;
 mod settings;
 mod settings_sync;
+mod spam;
 mod vcard;
 
 pub use account::{Account, AccountKey, AuthMethod};
@@ -71,6 +72,7 @@ pub use settings::{
 pub use settings_sync::{
     SETTINGS_FILE, SETTINGS_FOLDER, SYNCED, SettingsFile, SyncMeta, SyncStep, sync_step,
 };
+pub use spam::{SpamInfo, spam_info};
 pub use vcard::{cards_to_vcard, escape_text, fold_line};
 
 /// Name of the application, used for keyring service names, data directories, etc.

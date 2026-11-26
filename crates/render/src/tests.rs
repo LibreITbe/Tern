@@ -96,7 +96,19 @@ fn remote_images_are_removed_and_counted() {
     let b = body(&r);
     assert!(!b.contains("example.com"), "{b}");
     assert!(!b.contains("src="), "{b}");
-    assert_eq!(r.remote_blocked, 2);
+    // The pixel is a tracker (named, never loaded), the logo an ordinary remote image.
+    assert_eq!(r.remote_blocked, 1);
+    assert_eq!(r.trackers, ["tracker.example"]);
+}
+
+#[test]
+fn links_lose_tracking_parameters() {
+    let r = html(
+        "<a href=\"https://shop.example/sale?utm_source=mail&amp;id=7&amp;fbclid=x\">Sale</a>",
+    );
+    let b = body(&r);
+    assert!(b.contains("https://shop.example/sale?id=7"), "{b}");
+    assert!(!b.contains("utm_") && !b.contains("fbclid"), "{b}");
 }
 
 #[test]

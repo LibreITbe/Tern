@@ -158,6 +158,12 @@ pub struct EmailView {
     /// raw IP address or a lookalike name (marked in the body).
     #[serde(default)]
     pub link_warnings: u32,
+    /// Domains of tracking pixels in the message (never loaded).
+    #[serde(default)]
+    pub trackers: Vec<String>,
+    /// Stalwart's spam verdict.
+    #[serde(default)]
+    pub spam: Option<crate::SpamInfo>,
     /// Blob ids of attachments that can run code when opened (programs,
     /// scripts, macro documents, "invoice.pdf.exe").
     #[serde(default)]
@@ -223,6 +229,9 @@ pub struct FullEmail {
     /// All non-body parts, including inline ones (the app hides those it embedded).
     pub attachments: Vec<(Attachment, Option<String>)>,
     pub truncated: bool,
+    /// Stalwart's spam verdict (topmost X-Spam-* headers); none for local or old cached mail.
+    #[serde(default)]
+    pub spam: Option<crate::SpamInfo>,
     /// From the topmost `Authentication-Results` header (see [`crate::sender_check`]).
     #[serde(default)]
     pub sender_check: Option<crate::SenderCheck>,

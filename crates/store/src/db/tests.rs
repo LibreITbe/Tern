@@ -305,6 +305,7 @@ fn full(id: &str) -> FullEmail {
         attachments: vec![],
         truncated: false,
         sender_check: None,
+        spam: None,
     }
 }
 

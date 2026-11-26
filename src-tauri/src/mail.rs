@@ -365,6 +365,8 @@ pub async fn render_email(
         remote_blocked: rendered.remote_blocked,
         own_colors: rendered.own_colors,
         link_warnings: rendered.link_warnings,
+        trackers: rendered.trackers,
+        spam: email.spam.clone(),
         risky_attachments: attachments
             .iter()
             .filter(|a| tern_render::risky_attachment(a.name.as_deref(), &a.mime_type).is_some())

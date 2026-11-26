@@ -856,6 +856,20 @@
                 </dd>
               {/each}
             </dl>
+            {#if open.spam}
+              {@const sp = open.spam}
+              <p class="spam-line">
+                <strong>{t("Spam filter")}</strong>
+                {sp.spam ? t("Marked as spam") : t("Not spam")}{sp.score ? ` · ${t("score {score}", { score: sp.score })}` : ""}
+              </p>
+              {#if sp.rules.length}
+                <ul class="spam-rules">
+                  {#each sp.rules as [rule, points] (rule)}
+                    <li><code>{rule}</code><span>{points}</span></li>
+                  {/each}
+                </ul>
+              {/if}
+            {/if}
             <small class="muted-small">{t("As checked by your mail server on arrival.")}</small>
           </div>
         {/if}
@@ -876,6 +890,12 @@
               </button>
             {/if}
           </div>
+        {/if}
+        {#if open.trackers?.length}
+          <p class="trackers" title={open.trackers.join(", ")}>
+            <Icon name="shieldCheck" size={14} />
+            {tn("Blocked a tracker from {names}: the sender can't see that you opened this.", "Blocked {n} trackers from {names}: the sender can't see that you opened this.", open.trackers.length, { names: open.trackers.slice(0, 3).join(", ") + (open.trackers.length > 3 ? "…" : "") })}
+          </p>
         {/if}
         {#if invite}
           <div class="invite" role="region" aria-label={t("Invitation")}>
@@ -1418,5 +1438,41 @@
     font-weight: 600;
     background: color-mix(in srgb, var(--lc) 18%, transparent);
     color: color-mix(in srgb, var(--lc) 75%, var(--fg));
+  }
+  .trackers {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0.2rem 0 0.6rem;
+    color: var(--muted);
+    font-size: 0.82em;
+  }
+  .trackers :global(svg) {
+    flex-shrink: 0;
+    color: var(--ok, #16a34a);
+  }
+  .spam-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    margin: 0.6rem 0 0.3rem;
+  }
+  .spam-rules {
+    list-style: none;
+    margin: 0 0 0.5rem;
+    padding: 0;
+    display: grid;
+    gap: 0.15rem;
+    font-size: 0.85em;
+  }
+  .spam-rules li {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    max-width: 24rem;
+  }
+  .spam-rules span {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
   }
 </style>

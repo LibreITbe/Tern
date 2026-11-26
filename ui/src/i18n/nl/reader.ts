@@ -209,4 +209,12 @@ export default {
   // Reader: dark theme per message
   "Show this message on a light background": "Dit bericht op een lichte achtergrond tonen",
   "Show this message in dark colours": "Dit bericht in donkere kleuren tonen",
+  // Trackers and spam score
+  "Blocked a tracker from {names}: the sender can't see that you opened this.":
+    "Tracker van {names} geblokkeerd: de afzender kan niet zien dat je dit opende.",
+  "Blocked {n} trackers from {names}: the sender can't see that you opened this.":
+    "{n} trackers van {names} geblokkeerd: de afzender kan niet zien dat je dit opende.",
+  "Spam filter": "Spamfilter",
+  "Marked as spam": "Als spam gemarkeerd",
+  "score {score}": "score {score}",
 } satisfies Record<string, string>;

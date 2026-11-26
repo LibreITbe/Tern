@@ -24,6 +24,8 @@ use base64::Engine as _;
 mod attachments;
 mod compose;
 mod links;
+mod privacy;
+pub use privacy::{clean_link, tracker};
 mod print;
 pub use attachments::{RiskyAttachment, risky_attachment};
 pub use compose::{
@@ -70,6 +72,8 @@ pub struct Rendered {
     /// one they open, or they go to a raw IP address or a lookalike
     /// (internationalized) name. Each has a marker after it in the document.
     pub link_warnings: u32,
+    /// Domains of tracking pixels found (never loaded, also not with images allowed).
+    pub trackers: Vec<String>,
 }
 
 /// Does a style value set a colour or background?
@@ -118,6 +122,7 @@ pub fn referenced_remote_images(chunks: &[BodyChunk]) -> Vec<String> {
                 if element == "img"
                     && attribute == "src"
                     && (lower.starts_with("http:") || lower.starts_with("https:"))
+                    && tracker(value.trim()).is_none()
                 {
                     let mut list = sink.lock().unwrap();
                     let url = value.trim().to_owned();
@@ -144,6 +149,7 @@ pub fn render(
     remote: &HashMap<String, InlineImage>,
 ) -> Rendered {
     let blocked = Arc::new(AtomicU32::new(0));
+    let trackers = Arc::new(Mutex::new(std::collections::BTreeSet::new()));
     let used = Arc::new(Mutex::new(HashSet::new()));
     // ammonia's filter must be 'static, so share the (small) image map via Arc.
     let data_uris: Arc<HashMap<String, String>> = Arc::new(
@@ -168,8 +174,9 @@ pub fn render(
         match chunk {
             BodyChunk::Html(html) => {
                 let mut builder = base_builder();
-                let (blocked, used, data_uris, remote_uris, colors) = (
+                let (blocked, trackers, used, data_uris, remote_uris, colors) = (
                     blocked.clone(),
+                    trackers.clone(),
                     used.clone(),
                     data_uris.clone(),
                     remote_uris.clone(),
@@ -183,6 +190,7 @@ pub fn render(
                     }
                     let ctx = FilterCtx {
                         blocked: &blocked,
+                        trackers: &trackers,
                         used: &used,
                         data_uris: &data_uris,
                         remote_uris: &remote_uris,
@@ -222,6 +230,7 @@ pub fn render(
     Rendered {
         document: wrap_document(&body),
         link_warnings,
+        trackers: trackers.lock().unwrap().iter().cloned().collect(),
         remote_blocked: blocked.load(Ordering::Relaxed),
         used_cids,
         own_colors: own_colors.load(Ordering::Relaxed),
@@ -263,6 +272,7 @@ fn base_builder() -> ammonia::Builder<'static> {
 
 struct FilterCtx<'a> {
     blocked: &'a AtomicU32,
+    trackers: &'a Mutex<std::collections::BTreeSet<String>>,
     used: &'a Mutex<HashSet<String>>,
     data_uris: &'a HashMap<String, String>,
     remote_uris: &'a HashMap<String, String>,
@@ -276,6 +286,7 @@ fn filter_attribute<'u>(
 ) -> Option<Cow<'u, str>> {
     let FilterCtx {
         blocked,
+        trackers,
         used,
         data_uris,
         remote_uris,
@@ -287,6 +298,11 @@ fn filter_attribute<'u>(
                 return None;
             }
             if lower.starts_with("http:") || lower.starts_with("https:") {
+                // Tracking pixels: named, never loaded (also with images allowed).
+                if let Some(domain) = tracker(value.trim()) {
+                    trackers.lock().unwrap().insert(domain);
+                    return None;
+                }
                 if let Some(uri) = remote_uris.get(value.trim()) {
                     return Some(Cow::Owned(uri.clone()));
                 }
@@ -304,10 +320,9 @@ fn filter_attribute<'u>(
             None
         }
         "href" => {
-            if lower.starts_with("http:")
-                || lower.starts_with("https:")
-                || lower.starts_with("mailto:")
-            {
+            if lower.starts_with("http:") || lower.starts_with("https:") {
+                Some(Cow::Owned(clean_link(value.trim())))
+            } else if lower.starts_with("mailto:") {
                 Some(value.into())
             } else {
                 None

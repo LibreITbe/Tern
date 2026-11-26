@@ -1499,6 +1499,7 @@ mod tests {
                 .collect(),
             truncated: false,
             sender_check: None,
+            spam: None,
             receipt_to: vec![],
             mdn_sent: false,
             receipt_report: None,

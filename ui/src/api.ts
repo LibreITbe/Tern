@@ -382,6 +382,10 @@ export interface EmailView {
   followUp?: boolean;
   /** Links whose text names another site than they open (or IP / lookalike hosts); marked in the body. */
   linkWarnings?: number;
+  /** Domains of tracking pixels (never loaded). */
+  trackers?: string[];
+  /** Stalwart's spam verdict: score and the rules that added points. */
+  spam?: { spam: boolean; score: string | null; rules: [string, string][] } | null;
   /** Blob ids of attachments that can run code when opened. */
   riskyAttachments?: string[];
   /** OpenPGP encryption / signature (see pgp.ts). */
