@@ -7,7 +7,7 @@ tag `v*` to **LibreITbe/Tern**. The workflow builds:
 |---|---|---|
 | Linux | `Tern_<v>_amd64.AppImage`, `Tern_<v>_amd64.deb`, `Tern-<v>-1.x86_64.rpm` | yes (AppImage replaces itself; .deb/.rpm install with the administrator password) |
 | Linux | `Tern_<v>_x86_64.flatpak` | no: Flatpak updates it (Tern doesn't check) |
-| Windows | `Tern_<v>_x64_en-US.msi` (signed with the SSL.com eSigner certificate) | yes |
+| Windows | `Tern_<v>_x64-setup.exe` (per user, no admin rights) and `Tern_<v>_x64_en-US.msi` (per machine, for IT deployment), both signed with the SSL.com eSigner certificate | yes (each install updates with its own installer type: `latest.json` has `windows-x86_64-nsis` and `windows-x86_64-msi` entries) |
 
 It creates a **draft** release with all files, their updater signatures (`*.sig`) and
 `latest.json`. Nothing reaches users until you publish the draft: the in-app updater reads
@@ -125,7 +125,7 @@ files of an existing *draft* are replaced.
 ## 4. Publish
 
 1. **Releases** › the draft "Tern 0.2.0".
-2. Check the files: `.AppImage`, `.deb`, `.rpm`, `.msi`, `.flatpak`, the `.sig` files and
+2. Check the files: `.AppImage`, `.deb`, `.rpm`, `.msi`, `-setup.exe`, `.flatpak`, the `.sig` files and
    `latest.json`.
 3. Check the description (from the tag message). If you change it here, also change
    `"notes"` in `latest.json` (download it, edit, upload it again replacing the old one):

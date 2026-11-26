@@ -303,8 +303,9 @@ mod platform {
 
     use super::*;
 
-    /// The ProgID and RegisteredApplications name the MSI writes
-    /// (`src-tauri/wix/mailto.wxs`).
+    /// The ProgID and RegisteredApplications name the installers write: the MSI
+    /// machine-wide (`src-tauri/wix/mailto.wxs`, HKLM), the .exe setup per user
+    /// (`src-tauri/windows/hooks.nsh`, HKCU).
     const PROG_ID: &str = "Tern.Url.mailto";
     const REGISTERED_NAME: &str = "Tern";
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -328,8 +329,20 @@ mod platform {
         })
     }
 
+    /// Where Tern is registered: `Some(true)` machine-wide (MSI), `Some(false)` for
+    /// this user only (.exe setup), `None` not at all (e.g. a portable copy).
+    fn registered_machine_wide() -> Option<bool> {
+        if reg_value(r"HKLM\Software\RegisteredApplications", REGISTERED_NAME).is_some() {
+            Some(true)
+        } else if reg_value(r"HKCU\Software\RegisteredApplications", REGISTERED_NAME).is_some() {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
     fn registered() -> bool {
-        reg_value(r"HKLM\Software\RegisteredApplications", REGISTERED_NAME).is_some()
+        registered_machine_wide().is_some()
     }
 
     pub fn status() -> DefaultAppStatus {
@@ -352,8 +365,14 @@ mod platform {
     }
 
     pub fn make_default() -> Result<DefaultAppStatus, CommandError> {
-        // Windows 11 opens Tern's own page; older versions the list.
-        let url = format!("ms-settings:defaultapps?registeredAppMachine={REGISTERED_NAME}");
+        // Windows 11 opens Tern's own page; older versions the list. The parameter
+        // names where the registration lives (machine-wide MSI / per-user setup).
+        let scope = if registered_machine_wide() == Some(false) {
+            "registeredAppUser"
+        } else {
+            "registeredAppMachine"
+        };
+        let url = format!("ms-settings:defaultapps?{scope}={REGISTERED_NAME}");
         tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| {
             CommandError::new(ErrorKind::Internal, format!("could not open Settings: {e}"))
         })?;
