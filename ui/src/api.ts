@@ -119,6 +119,29 @@ export const windowFrame = (): Promise<{ maximized: boolean; rounded: boolean }>
 export const titleBarLayout = (): Promise<{ left: WindowButton[]; right: WindowButton[] }> =>
   invoke<{ left: WindowButton[]; right: WindowButton[] }>("title_bar_layout");
 
+/** Mail › Clean up: who fills the Inbox (counted on the server). */
+export interface SenderRow {
+  account: string;
+  email: string;
+  name: string | null;
+  count: number;
+  unread: number;
+  newestAt: number;
+  newestId: string;
+  /** Their newest message has an unsubscribe link. */
+  list: boolean;
+}
+export interface CleanupList {
+  senders: SenderRow[];
+  scanned: number;
+  offline: string[];
+}
+export const inboxSenders = (account: string | null = null): Promise<CleanupList> => invoke<CleanupList>("inbox_senders", { account });
+export const clearSender = (account: string, address: string, del: boolean): Promise<number> =>
+  invoke<number>("clear_sender", { account, address, delete: del });
+export const unsubscribeSender = (account: string, address: string): Promise<"unsubscribed" | "pageOpened"> =>
+  invoke<"unsubscribed" | "pageOpened">("unsubscribe_sender", { account, address });
+
 export const desktopIntegration = (): Promise<IntegrationStatus> => invoke<IntegrationStatus>("desktop_integration");
 export const integrateDesktop = (add: boolean): Promise<IntegrationStatus> => invoke<IntegrationStatus>("integrate_desktop", { add });
 
@@ -244,6 +267,23 @@ export interface EmailSummary {
   followUpAt?: number | null;
   /** Inbox tab (smart inbox split). */
   category?: MailCategory;
+  /** Label keywords (`$label1`, `work`, …), sorted. */
+  labels?: string[];
+}
+
+/** A label's name and colour; the keyword is what the server stores on the emails. */
+export interface LabelDef {
+  keyword: string;
+  name: string;
+  color: string;
+}
+
+/** A search kept as a smart folder. */
+export interface SavedSearch {
+  name: string;
+  query: string;
+  /** Only this account (null: all mail). */
+  account?: string | null;
 }
 
 /** Inbox tabs: everything else is "people". */
@@ -408,7 +448,11 @@ export type Action =
   /** Until `until` (unix seconds): moves to Snoozed, back to the Inbox when due. */
   | { type: "snooze"; threadIds: string[]; mailboxId: string; until: number }
   /** Dismiss the "Follow up" mark of sent mail that came back unanswered. */
-  | { type: "followUpDone"; threadIds: string[]; mailboxId: string };
+  | { type: "followUpDone"; threadIds: string[]; mailboxId: string }
+  /** Put a label on the conversation, or take it off. */
+  | { type: "label"; threadIds: string[]; mailboxId: string; keyword: string; value: boolean }
+  /** Report as spam (to Junk) or not spam (to the Inbox); trains the server's filter. */
+  | { type: "spam"; threadIds: string[]; mailboxId: string; spam: boolean };
 
 /** `emailIds`: only these messages of the conversations (single-message view). */
 export const emailAction = (account: string, action: Action, emailIds?: string[]): Promise<number | null> =>
@@ -645,6 +689,14 @@ export interface Settings {
   /** Closing the main window hides it to the tray instead of quitting. */
   closeToTray: boolean;
   titleBar: "integrated" | "system";
+  labels: LabelDef[];
+  savedSearches: SavedSearch[];
+  /** A sound with new-mail notifications. */
+  newMailSound: boolean;
+  /** Two-finger swipe on a row: left archives, right snoozes. */
+  swipeActions: boolean;
+  /** Windows 11: Mica (the desktop shows through) in Glass and Aurora. Per device. */
+  mica: boolean;
   /** Inbox tabs: All / People / Newsletters / Notifications. */
   splitInbox: boolean;
   /** Keep the preferences that aren't about this device in the server's Files (`.tern/settings.json`). */

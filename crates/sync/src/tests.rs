@@ -451,6 +451,7 @@ fn mailbox(id: &str, total_threads: u32) -> Mailbox {
 fn email(id: &str, thread: &str, at: i64, mailbox: &str) -> EmailSummary {
     EmailSummary {
         category: Default::default(),
+        labels: vec![],
         unsubscribe: None,
         id: id.into(),
         thread_id: thread.into(),

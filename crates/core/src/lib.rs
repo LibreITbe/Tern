@@ -9,6 +9,7 @@ mod contact;
 mod files;
 mod filters;
 pub mod health;
+mod labels;
 mod later;
 mod mail;
 mod mailto;
@@ -46,6 +47,9 @@ pub use filters::{
     Screener, SenderEntry, Vacation, filters_from_script, sender_entry, sender_rule, sieve_script,
     sieve_script_fitting, sieve_script_with, validate as validate_filters,
 };
+pub use labels::{
+    LabelDef, default_labels, is_label_keyword, keyword_for, normalize_labels, resolve_label,
+};
 pub use later::{
     FOLLOW_UP, FOLLOW_UP_PREFIX, SNOOZE_PREFIX, follow_up_due, follow_up_keyword, format_utc,
     snooze_keyword, snooze_until,
@@ -61,7 +65,9 @@ pub use search::{SearchQuery, parse_date, parse_search};
 pub use secret::Secret;
 pub use sender_check::{CheckResult, SenderCheck, SenderVerdict, sender_check};
 pub use server_url::{ServerUrl, ServerUrlError};
-pub use settings::{ACCENTS, Density, MarkRead, ReceiptPolicy, ReplyPosition, Settings, Theme};
+pub use settings::{
+    ACCENTS, Density, MarkRead, ReceiptPolicy, ReplyPosition, SavedSearch, Settings, Theme,
+};
 pub use settings_sync::{
     SETTINGS_FILE, SETTINGS_FOLDER, SYNCED, SettingsFile, SyncMeta, SyncStep, sync_step,
 };

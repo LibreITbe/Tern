@@ -7,6 +7,7 @@
 
 mod attachments;
 mod calendars;
+mod cleanup;
 mod compose;
 mod contacts;
 mod error;
@@ -32,6 +33,7 @@ use tern_core::{Account, AccountKey, Secret, ServerUrl};
 
 pub use attachments::AttachmentPage;
 pub use calendars::EventBatch;
+pub use cleanup::SenderStat;
 pub use compose::{Hold, OutgoingMessage, OutgoingPart, PartContent, Submitted};
 pub use contacts::{CardSet, CardSetResult};
 pub use error::JmapError;

@@ -325,6 +325,10 @@ fn upsert_email(tx: &Transaction<'_>, account: &str, e: &EmailSummary) -> Result
         ],
     )?;
     tx.execute(
+        "UPDATE email SET labels = ?3 WHERE account = ?1 AND id = ?2",
+        params![account, e.id, json(&e.labels)],
+    )?;
+    tx.execute(
         "DELETE FROM email_mailbox WHERE account = ?1 AND email_id = ?2",
         params![account, e.id],
     )?;
@@ -419,6 +423,21 @@ fn apply_locally(
     emails: &[EmailSummary],
 ) -> Result<()> {
     match op {
+        EmailOp::SetKeyword { keyword, value, .. } if tern_core::is_label_keyword(keyword) => {
+            let keyword = keyword.to_ascii_lowercase();
+            for e in emails {
+                let mut labels = e.labels.clone();
+                labels.retain(|l| *l != keyword);
+                if *value {
+                    labels.push(keyword.clone());
+                    labels.sort();
+                }
+                tx.execute(
+                    "UPDATE email SET labels = ?3 WHERE account = ?1 AND id = ?2",
+                    params![account, e.id, json(&labels)],
+                )?;
+            }
+        }
         EmailOp::SetKeyword { keyword, value, .. } => {
             let column = match keyword.as_str() {
                 "$seen" => "seen",

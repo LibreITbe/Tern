@@ -38,6 +38,10 @@ pub const SYNCED: &[&str] = &[
     "style",
     "gravatar",
     "splitInbox",
+    "labels",
+    "savedSearches",
+    "newMailSound",
+    "swipeActions",
     "notifyNewMail",
     "readingPane",
 ];

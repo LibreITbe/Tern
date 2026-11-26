@@ -1,0 +1,360 @@
+<script lang="ts">
+  // Mail › Today: the day at a glance. Meetings today, tasks due (or overdue),
+  // unread mail from people, sent mail nobody answered, and flagged mail.
+  // Everything comes from the cache, so it opens at once and works offline.
+  import { onDestroy } from "svelte";
+  import { listOccurrences, listTasks, listUnified, onAppEvent, saveTask, type OccurrenceRow, type Row, type TaskRow } from "./api";
+  import { accountOf } from "./accounts.svelte";
+  import Avatar from "./Avatar.svelte";
+  import { addDays, fromUnix, startOfDay, timeLabel, unix, ymd } from "./caltime";
+  import { displayName, shortDate } from "./format";
+  import Icon from "./Icon.svelte";
+  import { dateFormat, t, tn } from "./i18n.svelte";
+  import { labelDef, labelName } from "./labels.svelte";
+
+  let { onOpen, onPlace }: { onOpen: (row: Row) => void; onPlace: (view: "unread" | "flagged") => void } = $props();
+
+  let now = $state(new Date());
+  let meetings = $state<OccurrenceRow[]>([]);
+  let tasks = $state<TaskRow[]>([]);
+  let people = $state<Row[]>([]);
+  let peopleTotal = $state(0);
+  let followUps = $state<Row[]>([]);
+  let flagged = $state<Row[]>([]);
+  let loaded = $state(false);
+
+  async function load() {
+    now = new Date();
+    const day = startOfDay(now);
+    const [occ, allTasks, unread, inbox, flags] = await Promise.all([
+      listOccurrences(unix(day), unix(addDays(day, 1))).catch(() => []),
+      listTasks().catch(() => []),
+      listUnified("unread", 0, 40, "people").catch(() => null),
+      listUnified("inboxes", 0, 100).catch(() => null),
+      listUnified("flagged", 0, 6).catch(() => null),
+    ]);
+    const today = ymd(now);
+    meetings = occ
+      .filter((r) => r.status !== "cancelled" && r.myStatus !== "declined")
+      .sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.startUtc - b.startUtc);
+    tasks = allTasks.filter((x) => !x.done && x.due && x.due.slice(0, 10) <= today).sort((a, b) => a.due!.localeCompare(b.due!));
+    people = (unread?.items ?? []).slice(0, 8);
+    peopleTotal = unread?.total ?? people.length;
+    followUps = (inbox?.items ?? []).filter((r) => r.followUp).slice(0, 5);
+    flagged = (flags?.items ?? []).slice(0, 5);
+    loaded = true;
+  }
+  void load();
+  const unlisten = onAppEvent((e) => {
+    if (e.type === "synced") void load();
+  });
+  const ticker = setInterval(() => void load(), 5 * 60_000);
+  onDestroy(() => {
+    clearInterval(ticker);
+    unlisten.then((f) => f());
+  });
+
+  const hour = $derived(now.getHours());
+  const greeting = $derived(hour < 12 ? t("Good morning") : hour < 18 ? t("Good afternoon") : t("Good evening"));
+  const upcoming = $derived(meetings.filter((m) => m.allDay || m.endUtc * 1000 > now.getTime()));
+  const nothing = $derived(loaded && !upcoming.length && !tasks.length && !people.length && !followUps.length && !flagged.length);
+
+  async function complete(task: TaskRow) {
+    tasks = tasks.filter((x) => x !== task);
+    try {
+      await saveTask(task.account, { ...task, done: true });
+    } catch {
+      void load();
+    }
+  }
+</script>
+
+{#snippet mail(r: Row)}
+  <button class="mail" onclick={() => onOpen(r)}>
+    <Avatar address={r.from[0]} size={30} />
+    <span class="mail-body">
+      <span class="mail-top">
+        <span class="who" class:unread={!r.seen}>{r.from.map(displayName).join(", ") || t("(no sender)")}</span>
+        <time>{shortDate(r.receivedAt)}</time>
+      </span>
+      <span class="subject">
+        {r.subject || t("(no subject)")}
+        {#each r.labels ?? [] as k (k)}
+          {@const d = labelDef(k)}
+          <span class="chip" style:--lc={d.color}>{labelName(d)}</span>
+        {/each}
+      </span>
+    </span>
+  </button>
+{/snippet}
+
+<section class="wide-view today" aria-label={t("Today")}>
+  <div class="scroll">
+    <header>
+      <p class="date">{dateFormat({ weekday: "long", day: "numeric", month: "long" }).format(now)}</p>
+      <h1>{greeting}</h1>
+      {#if loaded}
+        <p class="summary">
+          {tn("{n} meeting", "{n} meetings", upcoming.length)} · {tn("{n} task due", "{n} tasks due", tasks.length)} ·
+          {tn("{n} unread from people", "{n} unread from people", peopleTotal)}
+        </p>
+      {/if}
+    </header>
+
+    {#if nothing}
+      <div class="calm">
+        <Icon name="sparkle" size={44} />
+        <p>{t("Nothing needs you right now. Enjoy the quiet.")}</p>
+      </div>
+    {/if}
+
+    <div class="grid">
+      {#if upcoming.length}
+        <article class="card">
+          <h2><Icon name="calendar" size={16} />{t("Meetings")}</h2>
+          <ul>
+            {#each upcoming as m (m.account + m.eventId + (m.recurrenceId ?? ""))}
+              <li class="meeting" style:--acc={accountOf(m.account)?.color}>
+                <span class="when">{m.allDay ? t("All day") : timeLabel(fromUnix(m.startUtc))}</span>
+                <span class="what">
+                  <strong>{m.title || t("(no title)")}</strong>
+                  {#if m.location}<span class="muted">{m.location}</span>{/if}
+                </span>
+              </li>
+            {/each}
+          </ul>
+        </article>
+      {/if}
+
+      {#if tasks.length}
+        <article class="card">
+          <h2><Icon name="check" size={16} />{t("Tasks due")}</h2>
+          <ul>
+            {#each tasks as task (task.account + task.id)}
+              <li class="task">
+                <input type="checkbox" aria-label={t("Done: {task}", { task: task.title })} onchange={() => void complete(task)} />
+                <span class="what">
+                  <span>{task.title}</span>
+                  {#if task.due!.slice(0, 10) < ymd(now)}<span class="overdue">{t("Overdue")}</span>{/if}
+                </span>
+              </li>
+            {/each}
+          </ul>
+        </article>
+      {/if}
+
+      {#if people.length}
+        <article class="card wide">
+          <h2>
+            <Icon name="mail" size={16} />{t("Unread from people")}
+            {#if peopleTotal > people.length}
+              <button class="link" onclick={() => onPlace("unread")}>{t("All {n}", { n: peopleTotal })}</button>
+            {/if}
+          </h2>
+          <div class="mails">
+            {#each people as r (r.account + r.id)}{@render mail(r)}{/each}
+          </div>
+        </article>
+      {/if}
+
+      {#if followUps.length}
+        <article class="card">
+          <h2><Icon name="clock" size={16} />{t("No reply yet")}</h2>
+          <div class="mails">
+            {#each followUps as r (r.account + r.id)}{@render mail(r)}{/each}
+          </div>
+        </article>
+      {/if}
+
+      {#if flagged.length}
+        <article class="card">
+          <h2>
+            <Icon name="star" size={16} />{t("Flagged")}
+            <button class="link" onclick={() => onPlace("flagged")}>{t("All")}</button>
+          </h2>
+          <div class="mails">
+            {#each flagged as r (r.account + r.id)}{@render mail(r)}{/each}
+          </div>
+        </article>
+      {/if}
+    </div>
+  </div>
+</section>
+
+<style>
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 1.6rem 1.8rem 2rem;
+  }
+  header {
+    margin-bottom: 1.4rem;
+  }
+  .date {
+    margin: 0;
+    color: var(--muted);
+    font-weight: 600;
+    text-transform: capitalize;
+  }
+  h1 {
+    margin: 0.1rem 0 0.3rem;
+    font-size: calc(var(--title-size, 1.6rem) * 1.15);
+    letter-spacing: -0.02em;
+  }
+  .summary {
+    margin: 0;
+    color: var(--muted);
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    gap: 1rem;
+    align-items: start;
+  }
+  .card {
+    min-width: 0;
+    padding: 0.9rem 1rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--surface) 70%, transparent);
+  }
+  .card.wide {
+    grid-column: 1 / -1;
+  }
+  h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    margin: 0 0 0.6rem;
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .link {
+    margin-left: auto;
+    padding: 0;
+    background: none;
+    color: var(--accent);
+    font-size: 0.95em;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.5rem;
+  }
+  .meeting {
+    display: flex;
+    gap: 0.8rem;
+    padding-left: 0.6rem;
+    border-left: 3px solid var(--acc, var(--accent));
+  }
+  .when {
+    flex-shrink: 0;
+    width: 3.6rem;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .what {
+    display: grid;
+    min-width: 0;
+  }
+  .what > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .muted {
+    color: var(--muted);
+    font-size: 0.88em;
+  }
+  .task {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+  }
+  .task input {
+    margin-top: 0.2rem;
+  }
+  .overdue {
+    color: var(--danger);
+    font-size: 0.82em;
+    font-weight: 600;
+  }
+  .mails {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+    gap: 0.2rem 0.8rem;
+  }
+  .card:not(.wide) .mails {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mail {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
+    padding: 0.45rem 0.5rem;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--fg);
+    font-weight: normal;
+    text-align: left;
+    justify-content: flex-start;
+  }
+  .mail:hover {
+    background: var(--hover);
+  }
+  .mail-body {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+  .mail-top {
+    display: flex;
+    gap: 0.5rem;
+  }
+  .who {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .who.unread {
+    font-weight: 700;
+  }
+  time {
+    flex-shrink: 0;
+    color: var(--muted);
+    font-size: 0.82em;
+  }
+  .subject {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 0.92em;
+  }
+  .chip {
+    margin-left: 0.3rem;
+    padding: 0 0.4rem;
+    border-radius: 999px;
+    font-size: 0.8em;
+    font-weight: 600;
+    background: color-mix(in srgb, var(--lc) 18%, transparent);
+    color: color-mix(in srgb, var(--lc) 75%, var(--fg));
+  }
+  .calm {
+    display: grid;
+    justify-items: center;
+    gap: 0.6rem;
+    margin: 3rem 0;
+    color: var(--muted);
+  }
+</style>

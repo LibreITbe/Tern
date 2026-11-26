@@ -85,6 +85,9 @@ pub struct EmailSummary {
     /// How to leave the mailing list (`List-Unsubscribe`), if it says.
     #[serde(default)]
     pub unsubscribe: Option<crate::Unsubscribe>,
+    /// Label keywords on the email (`tern_core::is_label_keyword`), sorted.
+    #[serde(default)]
+    pub labels: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

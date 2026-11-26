@@ -63,6 +63,22 @@ pub enum Action {
         thread_ids: Vec<String>,
         mailbox_id: String,
     },
+    /// Put a label (keyword) on the whole conversation, or take it off.
+    #[serde(rename_all = "camelCase")]
+    Label {
+        thread_ids: Vec<String>,
+        mailbox_id: String,
+        keyword: String,
+        value: bool,
+    },
+    /// Report as spam (to Junk, `$junk`) or as not spam (to the Inbox,
+    /// `$notjunk`): the standard keywords spam filters learn from.
+    #[serde(rename_all = "camelCase")]
+    Spam {
+        thread_ids: Vec<String>,
+        mailbox_id: String,
+        spam: bool,
+    },
 }
 
 impl Action {
@@ -99,6 +115,16 @@ impl Action {
             | Action::FollowUpDone {
                 thread_ids,
                 mailbox_id,
+            }
+            | Action::Label {
+                thread_ids,
+                mailbox_id,
+                ..
+            }
+            | Action::Spam {
+                thread_ids,
+                mailbox_id,
+                ..
             } => (thread_ids, mailbox_id),
         }
     }
@@ -145,6 +171,42 @@ pub fn plan_all(
                     to: MailboxTarget::Role {
                         role: "snoozed".into(),
                         name: "Snoozed".into(),
+                    },
+                });
+            }
+            ops
+        }
+        Action::Spam {
+            mailbox_id, spam, ..
+        } => {
+            let email_ids = ids(in_mailbox.to_vec());
+            if email_ids.is_empty() {
+                return vec![];
+            }
+            let (on, off, target, name) = if *spam {
+                ("$junk", "$notjunk", "junk", "Junk")
+            } else {
+                ("$notjunk", "$junk", "inbox", "Inbox")
+            };
+            let mut ops = vec![
+                EmailOp::SetKeyword {
+                    email_ids: email_ids.clone(),
+                    keyword: on.into(),
+                    value: true,
+                },
+                EmailOp::SetKeyword {
+                    email_ids: email_ids.clone(),
+                    keyword: off.into(),
+                    value: false,
+                },
+            ];
+            if role != Some(target) {
+                ops.push(EmailOp::Move {
+                    email_ids,
+                    from: mailbox_id.clone(),
+                    to: MailboxTarget::Role {
+                        role: target.into(),
+                        name: name.into(),
                     },
                 });
             }
@@ -232,7 +294,24 @@ pub fn plan(
             let email_ids = ids(in_mailbox.to_vec());
             (!email_ids.is_empty()).then_some(EmailOp::Destroy { email_ids })
         }
-        Action::Snooze { .. } => plan_all(action, in_thread, in_mailbox, role).pop(),
+        Action::Snooze { .. } | Action::Spam { .. } => {
+            plan_all(action, in_thread, in_mailbox, role).pop()
+        }
+        Action::Label {
+            keyword: k, value, ..
+        } => {
+            let k = k.to_ascii_lowercase();
+            let has = |e: &EmailSummary| e.labels.contains(&k);
+            tern_core::is_label_keyword(&k)
+                .then(|| {
+                    keyword(
+                        &k,
+                        *value,
+                        ids(in_thread.iter().filter(|e| has(e) != *value).cloned()),
+                    )
+                })
+                .flatten()
+        }
         Action::FollowUpDone { .. } => keyword(
             tern_core::FOLLOW_UP,
             false,
@@ -257,6 +336,7 @@ fn undoable(action: &Action, ops: &[EmailOp]) -> bool {
             | Action::Delete { .. }
             | Action::Move { .. }
             | Action::Snooze { .. }
+            | Action::Spam { .. }
     ) && !ops.is_empty()
         && !ops.iter().any(|op| matches!(op, EmailOp::Destroy { .. }))
 }
@@ -406,7 +486,12 @@ pub async fn perform(
 ) -> Result<Option<u64>, CommandError> {
     let acc = svc.require(account).await?;
     let shared = acc.shared_from.is_some();
-    if shared && matches!(action, Action::Archive { .. } | Action::Snooze { .. }) {
+    if shared
+        && matches!(
+            action,
+            Action::Archive { .. } | Action::Snooze { .. } | Action::Spam { .. }
+        )
+    {
         // They'd need the owner's Archive / Snoozed folder.
         return Err(CommandError::new(
             crate::error::ErrorKind::InvalidInput,
@@ -464,6 +549,7 @@ mod tests {
     fn email(id: &str, thread: &str, seen: bool, flagged: bool) -> EmailSummary {
         EmailSummary {
             category: Default::default(),
+            labels: vec![],
             unsubscribe: None,
             id: id.into(),
             thread_id: thread.into(),
@@ -770,5 +856,68 @@ mod tests {
             flagged: true,
         };
         assert!(!undoable(&flag, &plan_all(&flag, &t, &m, None)));
+    }
+
+    #[test]
+    fn labels_and_spam_plans() {
+        let mut a = email("a", "t1", true, false);
+        a.labels = vec!["$label2".into()];
+        let b = email("b", "t1", true, false);
+        let thread = vec![b.clone(), a.clone()];
+        let label = |value| Action::Label {
+            thread_ids: vec!["t1".into()],
+            mailbox_id: "inbox".into(),
+            keyword: "$Label2".into(),
+            value,
+        };
+        // On: only the emails without it; off: only those with it.
+        assert_eq!(
+            plan(&label(true), &thread, &thread, Some("inbox")),
+            Some(EmailOp::SetKeyword {
+                email_ids: vec!["b".into()],
+                keyword: "$label2".into(),
+                value: true
+            })
+        );
+        assert_eq!(
+            plan(&label(false), &thread, &thread, Some("inbox")),
+            Some(EmailOp::SetKeyword {
+                email_ids: vec!["a".into()],
+                keyword: "$label2".into(),
+                value: false
+            })
+        );
+        let not_a_label = Action::Label {
+            thread_ids: vec!["t1".into()],
+            mailbox_id: "inbox".into(),
+            keyword: "$seen".into(),
+            value: true,
+        };
+        assert_eq!(plan(&not_a_label, &thread, &thread, Some("inbox")), None);
+
+        let spam = Action::Spam {
+            thread_ids: vec!["t1".into()],
+            mailbox_id: "inbox".into(),
+            spam: true,
+        };
+        let ops = plan_all(&spam, &thread, &thread, Some("inbox"));
+        assert_eq!(ops.len(), 3);
+        assert!(
+            matches!(&ops[0], EmailOp::SetKeyword { keyword, value: true, .. } if keyword == "$junk")
+        );
+        assert!(
+            matches!(&ops[2], EmailOp::Move { to: MailboxTarget::Role { role, .. }, .. } if role == "junk")
+        );
+        // Already in Junk: only the keywords.
+        assert_eq!(plan_all(&spam, &thread, &thread, Some("junk")).len(), 2);
+        let ham = Action::Spam {
+            thread_ids: vec!["t1".into()],
+            mailbox_id: "junk".into(),
+            spam: false,
+        };
+        let ops = plan_all(&ham, &thread, &thread, Some("junk"));
+        assert!(
+            matches!(&ops[2], EmailOp::Move { to: MailboxTarget::Role { role, .. }, .. } if role == "inbox")
+        );
     }
 }

@@ -25,6 +25,17 @@ const defaults: Settings = {
   gravatar: false,
   notifyNewMail: true,
   closeToTray: false,
+  labels: [
+    { keyword: "$label1", name: "Important", color: "#e5484d" },
+    { keyword: "$label2", name: "Work", color: "#f59e0b" },
+    { keyword: "$label3", name: "Personal", color: "#16a34a" },
+    { keyword: "$label4", name: "To Do", color: "#2563eb" },
+    { keyword: "$label5", name: "Later", color: "#9333ea" },
+  ],
+  savedSearches: [],
+  newMailSound: false,
+  swipeActions: true,
+  mica: true,
   // Rust decides the real default per platform (loaded before the UI mounts).
   titleBar: navigator.userAgent.includes("Windows") ? "integrated" : "system",
   splitInbox: true,

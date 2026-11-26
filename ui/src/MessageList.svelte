@@ -1,3 +1,10 @@
+<script lang="ts" module>
+  import type { IconName } from "./Icon.svelte";
+
+  /** A button in a row's hover bar (MailView decides which apply). */
+  export type QuickAction = { icon: IconName; label: string; run: () => void; danger?: boolean };
+</script>
+
 <script lang="ts">
   import type { Row } from "./api";
   import { accounts } from "./accounts.svelte";
@@ -8,6 +15,7 @@
   import { t, tn } from "./i18n.svelte";
   import { cubicInOut, cubicOut } from "svelte/easing";
   import { reducedMotion } from "./focus.svelte";
+  import { labelDef, labelName } from "./labels.svelte";
 
   let {
     items,
@@ -20,6 +28,8 @@
     onMenu,
     menuFor = null,
     onLoadMore,
+    quickActions,
+    onSwipe,
   }: {
     items: Row[];
     total: number | null;
@@ -36,7 +46,39 @@
     /** The row whose context menu is open. */
     menuFor?: Row | null;
     onLoadMore: () => void;
+    /** Buttons shown over a row on hover (archive, delete, read, flag…). */
+    quickActions?: (e: Row) => QuickAction[];
+    /** Two-finger horizontal swipe on a row (touchpad): left or right. */
+    onSwipe?: (e: Row, direction: "left" | "right") => void;
   } = $props();
+
+  // --- Swipe (touchpad): horizontal wheel deltas move the row; far enough acts ---
+  const SWIPE_AT = 110;
+  let swipe = $state<{ key: string; x: number } | null>(null);
+  let swipeTimer: ReturnType<typeof setTimeout> | undefined;
+  let swipeDone = false;
+
+  function onWheel(ev: WheelEvent, e: Row) {
+    if (!onSwipe || !prefs.value.swipeActions) return;
+    if (Math.abs(ev.deltaX) <= Math.abs(ev.deltaY) * 1.5 || ev.deltaX === 0) return;
+    ev.preventDefault();
+    clearTimeout(swipeTimer);
+    const k = key(e);
+    if (swipeDone) {
+      // The gesture that already acted is still coasting: ignore it until it stops.
+      swipeTimer = setTimeout(() => ((swipeDone = false), (swipe = null)), 220);
+      return;
+    }
+    const x = (swipe?.key === k ? swipe.x : 0) - ev.deltaX;
+    swipe = { key: k, x: Math.max(-SWIPE_AT * 1.3, Math.min(SWIPE_AT * 1.3, x)) };
+    if (Math.abs(x) >= SWIPE_AT) {
+      swipeDone = true;
+      swipe = null;
+      onSwipe(e, x < 0 ? "left" : "right");
+    }
+    swipeTimer = setTimeout(() => ((swipeDone = false), (swipe = null)), 220);
+  }
+  const swipeX = (e: Row) => (swipe && swipe.key === key(e) ? swipe.x : 0);
 
   const colors = $derived(Object.fromEntries(accounts.list.map((a) => [a.key, a.color])));
   const isSelected = (e: Row) =>
@@ -152,8 +194,16 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <ul class="list" class:compact aria-label={t("Messages")} onkeydown={onListKey}>
   {#each items as e, i (key(e))}
-    <li in:arrive out:leave>
+    {@const sx = swipeX(e)}
+    <li in:arrive out:leave class:swiping={sx !== 0} onwheel={(ev) => onWheel(ev, e)}>
+      {#if sx !== 0}
+        <!-- What the swipe will do (left: archive, right: snooze). -->
+        <span class="swipe-hint" class:left={sx < 0} class:ready={Math.abs(sx) >= SWIPE_AT * 0.8} aria-hidden="true">
+          <Icon name={sx < 0 ? "archive" : "snooze"} size={18} />
+        </span>
+      {/if}
       <button
+        style:transform={sx ? `translateX(${sx}px)` : null}
         class="row"
         class:unread={!e.seen}
         class:selected={isSelected(e)}
@@ -177,6 +227,10 @@
           <span class="mid">
             <span class="subject">{e.subject || t("(no subject)")}</span>
             {#if e.followUp}<span class="follow-up" title={t("Nobody has replied yet")}>{t("Follow up")}</span>{/if}
+            {#each e.labels ?? [] as k (k)}
+              {@const d = labelDef(k)}
+              <span class="label-chip" style:--lc={d.color} title={labelName(d)}>{labelName(d)}</span>
+            {/each}
             {#if e.hasAttachment}<span class="icon" title={t("Has attachments")} aria-label={t("has attachments")}><Icon name="paperclip" size={14} /></span>{/if}
             {#if e.flagged}<span class="icon flag" title={t("Flagged")} aria-label={t("flagged")}><Icon name="star" size={14} filled /></span>{/if}
           </span>
@@ -185,6 +239,20 @@
           {/if}
         </span>
       </button>
+      {#if quickActions}
+        {@const quick = quickActions(e)}
+        {#if quick.length}
+          <!-- Hover bar: one click for the common actions (also reachable via the
+               context menu and shortcuts, so it is not a Tab stop). -->
+          <span class="quick" role="toolbar" aria-label={t("Quick actions")}>
+            {#each quick as q (q.label)}
+              <button tabindex="-1" class:danger={q.danger} aria-label={q.label} title={q.label} onclick={(ev) => (ev.stopPropagation(), q.run())}>
+                <Icon name={q.icon} size={15} />
+              </button>
+            {/each}
+          </span>
+        {/if}
+      {/if}
     </li>
   {:else}
     {#if !loading}
@@ -212,6 +280,91 @@
     padding: 0.3rem 0.5rem 0.6rem;
     display: grid;
     gap: 3px;
+  }
+  .list > li {
+    position: relative;
+  }
+  /* Hover bar: floats over the right of the row (time and icons), on the row's own surface. */
+  .quick {
+    position: absolute;
+    top: 50%;
+    right: 0.5rem;
+    display: flex;
+    gap: 0.1rem;
+    padding: 0.15rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background-color: var(--float-bg, var(--surface));
+    box-shadow: var(--shadow);
+    transform: translateY(-50%);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.12s var(--ease);
+  }
+  li:hover > .quick {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  li.swiping > .quick {
+    display: none;
+  }
+  .quick button {
+    display: grid;
+    place-items: center;
+    width: 1.8rem;
+    height: 1.8rem;
+    padding: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--muted);
+  }
+  .quick button:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .quick button.danger:hover {
+    color: var(--danger);
+  }
+  .label-chip {
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 7rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0 0.45rem;
+    border-radius: 999px;
+    font-size: 0.72em;
+    font-weight: 600;
+    line-height: 1.5;
+    background: color-mix(in srgb, var(--lc) 18%, transparent);
+    color: color-mix(in srgb, var(--lc) 75%, var(--fg));
+  }
+  /* Swipe: the row follows the fingers; the action shows underneath. */
+  li.swiping > .row {
+    transition: none;
+    background: var(--surface);
+  }
+  .swipe-hint {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 0 1.2rem;
+    border-radius: calc(var(--radius-sm) + 2px);
+    background: color-mix(in srgb, #f59e0b 22%, transparent);
+    color: var(--fg);
+  }
+  .swipe-hint.left {
+    justify-content: flex-end;
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  .swipe-hint.ready {
+    background: color-mix(in srgb, #f59e0b 45%, transparent);
+  }
+  .swipe-hint.left.ready {
+    background: color-mix(in srgb, var(--accent) 45%, transparent);
   }
   .row {
     display: flex;

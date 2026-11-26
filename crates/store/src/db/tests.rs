@@ -1833,3 +1833,33 @@ fn undoing_a_move_restores_counters() {
     assert_eq!(s.pending_count(A).unwrap(), pending);
     assert_eq!(ids(&s.thread_page(A, "inbox", 0, 10).unwrap()), ["e2"]);
 }
+
+#[test]
+fn labels_apply_locally_are_searchable_and_roll_back() {
+    let mut s = queue_store();
+    let tag = |value: bool| EmailOp::SetKeyword {
+        email_ids: vec!["e1".into()],
+        keyword: "$label2".into(),
+        value,
+    };
+    s.enqueue(A, &tag(true)).unwrap();
+    let page = s.thread_page(A, "inbox", 0, 10).unwrap();
+    let e1 = page.iter().find(|e| e.id == "e1").or(page.first()).unwrap();
+    assert!(
+        s.emails_for_threads(A, std::slice::from_ref(&e1.thread_id), None)
+            .unwrap()
+            .iter()
+            .any(|e| e.id == "e1" && e.labels == ["$label2"])
+    );
+    let q = parse_search("label:work").resolve_labels(&tern_core::default_labels());
+    let (rows, _) = s.search(A, &q, None, 0, 50).unwrap();
+    assert_eq!(
+        rows.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+        ["e1"]
+    );
+    // The server refused it: the label is gone again.
+    let op = s.pending_ops(A).unwrap().pop().unwrap();
+    s.reject_op(A, op.id, &["e1".into()]).unwrap();
+    let (rows, _) = s.search(A, &q, None, 0, 50).unwrap();
+    assert!(rows.is_empty());
+}

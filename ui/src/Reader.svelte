@@ -9,10 +9,13 @@
     | { kind: "flag"; flagged: boolean }
     | { kind: "move"; to: string }
     | { kind: "snooze"; until: number }
-    | { kind: "cancelScheduled"; emailId: string };
+    | { kind: "cancelScheduled"; emailId: string }
+    | { kind: "label"; keyword: string; value: boolean }
+    | { kind: "spam"; spam: boolean };
 </script>
 
 <script lang="ts">
+  import { labelDef, labelName } from "./labels.svelte";
   import {
     addToContacts,
     answerInvitation,
@@ -67,6 +70,8 @@
     mailbox,
     onRemoteAllowed,
     onAction,
+    labels = [],
+    onLabels,
     onPopOut,
     onSenderRule,
   }: {
@@ -77,6 +82,10 @@
     mailbox: Mailbox | null;
     onRemoteAllowed: () => void;
     onAction: (a: ReaderAction) => void;
+    /** Label keywords of the conversation (its list row). */
+    labels?: string[];
+    /** Open the label picker at a point. */
+    onLabels?: (x: number, y: number) => void;
     /** Show this conversation in a window of its own; no button when absent. */
     onPopOut?: () => void;
     /** "Always move / mark read / delete mail from {sender}" (no button when absent). */
@@ -524,6 +533,11 @@
       ? [{ label: t("Print conversation…") + " (Ctrl+Shift+P)", icon: "print", onSelect: () => void print(null) }]
       : []),
     ...(open ? [{ label: t("Save as .eml…"), icon: "download", onSelect: () => void saveAsEml(open) }] : []),
+    ...(shared || inDrafts || inScheduled || mailbox?.role === "sent"
+      ? []
+      : mailbox?.role === "junk"
+        ? [{ label: t("Not spam"), icon: "inbox", onSelect: () => onAction({ kind: "spam", spam: false }) }]
+        : [{ label: t("Report spam"), icon: "spam", onSelect: () => onAction({ kind: "spam", spam: true }) }]),
   ]);
 
   /** Ctrl+Shift+P prints the conversation (Ctrl+P is the command palette). */
@@ -625,6 +639,17 @@
       aria-pressed={flagged}
       onclick={() => onAction({ kind: "flag", flagged: !flagged })}><Icon name="star" filled={flagged} /></button
     >
+    {#if onLabels && !inDrafts && !inScheduled}
+      <button
+        class="ghost"
+        title={t("Labels (l)")}
+        aria-label={t("Labels")}
+        onclick={(ev) => {
+          const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+          onLabels(r.left, r.bottom + 4);
+        }}><Icon name="tag" /></button
+      >
+    {/if}
     {#if onPopOut}
       <button class="ghost" title={t("Open in new window (Shift+Enter)")} aria-label={t("Open in new window")} onclick={onPopOut}>
         <Icon name="popOut" />
@@ -635,6 +660,14 @@
 
   <div class="scroll">
     <h2>{emails[0]?.subject || t("(no subject)")}</h2>
+    {#if labels.length}
+      <div class="labels">
+        {#each labels as k (k)}
+          {@const d = labelDef(k)}
+          <span class="label-chip" style:--lc={d.color}>{labelName(d)}</span>
+        {/each}
+      </div>
+    {/if}
 
     {#each drafts as d (d.id)}
       <div class="draft-note" role="status">
@@ -1371,5 +1404,19 @@
     .addr {
       display: none;
     }
+  }
+  .labels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin: -0.4rem 0 0.8rem;
+  }
+  .label-chip {
+    padding: 0.05rem 0.55rem;
+    border-radius: 999px;
+    font-size: 0.78em;
+    font-weight: 600;
+    background: color-mix(in srgb, var(--lc) 18%, transparent);
+    color: color-mix(in srgb, var(--lc) 75%, var(--fg));
   }
 </style>

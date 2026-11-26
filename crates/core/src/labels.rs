@@ -1,0 +1,169 @@
+//! Labels (tags): JMAP keywords shown as coloured labels.
+//!
+//! Stored on the server as keywords on the email, so every device and other
+//! clients see them. Compatible with Thunderbird: its five default tags are
+//! `$label1`…`$label5`, and its own tags are keywords without a `$` (the tag
+//! name, lower-cased). Keywords starting with `$` are system or client
+//! keywords (`$seen`, `$followup-…`, Stalwart's `$hasnoattachment`, Apple's
+//! `$MailFlagBit0`) and never labels, except `$label1`…`$label5`.
+
+use serde::{Deserialize, Serialize};
+
+/// A label's name and colour (synced preferences); the keyword is what the server stores.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabelDef {
+    pub keyword: String,
+    pub name: String,
+    /// `#rrggbb`.
+    pub color: String,
+}
+
+/// Thunderbird's default tags.
+pub fn default_labels() -> Vec<LabelDef> {
+    [
+        ("$label1", "Important", "#e5484d"),
+        ("$label2", "Work", "#f59e0b"),
+        ("$label3", "Personal", "#16a34a"),
+        ("$label4", "To Do", "#2563eb"),
+        ("$label5", "Later", "#9333ea"),
+    ]
+    .into_iter()
+    .map(|(keyword, name, color)| LabelDef {
+        keyword: keyword.into(),
+        name: name.into(),
+        color: color.into(),
+    })
+    .collect()
+}
+
+/// Whether a keyword on an email is a label.
+pub fn is_label_keyword(keyword: &str) -> bool {
+    let k = keyword.to_ascii_lowercase();
+    match k.strip_prefix('$') {
+        Some(rest) => matches!(rest, "label1" | "label2" | "label3" | "label4" | "label5"),
+        None => !k.is_empty() && valid_keyword(&k),
+    }
+}
+
+/// JMAP keywords: 1–255 ASCII characters %x21–%x7E without `( ) { ] % * " \`.
+fn valid_keyword(k: &str) -> bool {
+    k.len() <= 255
+        && k.bytes()
+            .all(|b| (0x21..=0x7e).contains(&b) && !b"(){]%*\"\\".contains(&b))
+}
+
+/// The keyword for a new label named `name` (like Thunderbird: lower-cased;
+/// characters a keyword can't hold become `_`).
+pub fn keyword_for(name: &str) -> String {
+    let k: String = name
+        .trim()
+        .to_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let k = k.trim_matches('_').to_owned();
+    if k.is_empty() {
+        "label".into()
+    } else {
+        k.chars().take(64).collect()
+    }
+}
+
+/// `label:Work` → the keyword: a known label by name or keyword, else the name
+/// as a keyword.
+pub fn resolve_label(defs: &[LabelDef], name: &str) -> String {
+    defs.iter()
+        .find(|d| d.name.eq_ignore_ascii_case(name) || d.keyword.eq_ignore_ascii_case(name))
+        .map(|d| d.keyword.clone())
+        .unwrap_or_else(|| keyword_for(name))
+}
+
+/// Valid definitions only (colour `#rrggbb`, a label keyword, a name; no duplicates).
+pub fn normalize_labels(defs: Vec<LabelDef>) -> Vec<LabelDef> {
+    let mut out: Vec<LabelDef> = Vec::new();
+    for mut d in defs {
+        d.name = d.name.trim().chars().take(40).collect();
+        d.keyword = d.keyword.to_ascii_lowercase();
+        let colour_ok = d.color.len() == 7
+            && d.color.starts_with('#')
+            && d.color[1..].chars().all(|c| c.is_ascii_hexdigit());
+        if !d.name.is_empty()
+            && colour_ok
+            && is_label_keyword(&d.keyword)
+            && !out.iter().any(|o| o.keyword == d.keyword)
+        {
+            out.push(d);
+        }
+    }
+    out.truncate(50);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn which_keywords_are_labels() {
+        for k in ["$label1", "$Label5", "work", "to_do", "project-x"] {
+            assert!(is_label_keyword(k), "{k}");
+        }
+        for k in [
+            "$seen",
+            "$flagged",
+            "$followup-123",
+            "$hasnoattachment",
+            "$MailFlagBit0",
+            "$label6",
+            "",
+            "a(b",
+        ] {
+            assert!(!is_label_keyword(k), "{k}");
+        }
+    }
+
+    #[test]
+    fn keywords_for_new_labels() {
+        assert_eq!(keyword_for("Project X"), "project_x");
+        assert_eq!(keyword_for("Facturen 2026!"), "facturen_2026");
+        assert_eq!(keyword_for("  "), "label");
+        assert_eq!(keyword_for("Café"), "caf");
+        assert!(is_label_keyword(&keyword_for("Ünïcode *stuff*")));
+    }
+
+    #[test]
+    fn label_names_resolve_to_keywords() {
+        let defs = default_labels();
+        assert_eq!(resolve_label(&defs, "work"), "$label2");
+        assert_eq!(resolve_label(&defs, "$label4"), "$label4");
+        assert_eq!(resolve_label(&defs, "Project X"), "project_x");
+    }
+
+    #[test]
+    fn normalizing_drops_bad_definitions() {
+        let mut defs = default_labels();
+        defs.push(LabelDef {
+            keyword: "$seen".into(),
+            name: "Seen".into(),
+            color: "#000000".into(),
+        });
+        defs.push(LabelDef {
+            keyword: "x".into(),
+            name: "X".into(),
+            color: "red".into(),
+        });
+        defs.push(LabelDef {
+            keyword: "$label1".into(),
+            name: "Dup".into(),
+            color: "#000000".into(),
+        });
+        assert_eq!(normalize_labels(defs), default_labels());
+    }
+}

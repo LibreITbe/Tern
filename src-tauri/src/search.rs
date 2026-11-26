@@ -25,7 +25,11 @@ pub async fn search(
     position: u32,
     limit: u32,
 ) -> Result<SearchResult, CommandError> {
-    let query = parse_search(input);
+    let defs = crate::settings::get(svc)
+        .await
+        .map(|s| s.labels)
+        .unwrap_or_default();
+    let query = parse_search(input).resolve_labels(&defs);
     if query.is_empty() {
         return Ok(SearchResult {
             items: vec![],

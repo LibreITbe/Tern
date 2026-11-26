@@ -59,11 +59,14 @@
   import Composer from "./Composer.svelte";
   import Icon, { iconForRole } from "./Icon.svelte";
   import Login from "./Login.svelte";
-  import MessageList from "./MessageList.svelte";
+  import MessageList, { type QuickAction } from "./MessageList.svelte";
+  import LabelMenu from "./LabelMenu.svelte";
   import Reader, { type ReaderAction } from "./Reader.svelte";
   import Settings from "./Settings.svelte";
   import Sidebar, { type LocalDraft, type Place } from "./Sidebar.svelte";
   import AttachmentsView from "./AttachmentsView.svelte";
+  import TodayView from "./TodayView.svelte";
+  import CleanupView from "./CleanupView.svelte";
   import type { AttachmentRow } from "./api";
   import { prefs, updatePrefs } from "./prefs.svelte";
   import AgendaPanel from "./AgendaPanel.svelte";
@@ -174,6 +177,12 @@
   // Active search (null = browsing). Scope: the folder, its account, or every account.
   let search = $state<{ query: string; scope: "folder" | "account" | "all"; offline: boolean } | null>(null);
   let searchText = $state("");
+  /** A label or saved search shown now: its name heads the results. */
+  let searchTitle = $state<string | null>(null);
+  /** Naming the current search to keep it (Save search). */
+  let savingSearch = $state<string | null>(null);
+  /** Places that fill the list and reader columns with their own page. */
+  const wideView = $derived(place?.kind === "attachments" || place?.kind === "today" || place?.kind === "cleanup");
   let compose = $state<{
     account: string;
     draft: Draft;
@@ -379,7 +388,7 @@
   let threadToken = 0;
 
   async function fetchPage(position: number, limit: number): Promise<{ items: Row[]; total: number | null }> {
-    if (!place || place.kind === "attachments") return { items: [], total: 0 };
+    if (!place || place.kind === "attachments" || place.kind === "today" || place.kind === "cleanup") return { items: [], total: 0 };
     if (search) {
       if (search.scope === "all" || place.kind === "unified") {
         const r = await searchAll(search.query, position, limit);
@@ -432,7 +441,28 @@
 
   const openRow = $derived(open ? items.find(isOpen) : undefined);
 
+  /** Labels, saved searches, the palette: search all mail for `query`, titled `name`. */
+  export function searchFor(query: string, name: string | null = null) {
+    if (!place || wideView) place = { kind: "unified", view: "inboxes" };
+    searchText = query;
+    runSearch("all");
+    searchTitle = name;
+  }
+
+  async function saveSearch(ev: SubmitEvent) {
+    ev.preventDefault();
+    const name = (savingSearch ?? "").trim();
+    if (!name || !search) return;
+    const rest = prefs.value.savedSearches.filter((s) => s.name.toLowerCase() !== name.toLowerCase());
+    await updatePrefs({ savedSearches: [...rest, { name, query: search.query, account: null }] });
+    savingSearch = null;
+    searchTitle = name;
+    showToast(t("Saved as “{name}” in the sidebar.", { name }), false);
+  }
+
   function runSearch(scope = search?.scope ?? (place?.kind === "unified" ? "all" : "folder")) {
+    searchTitle = null;
+    savingSearch = null;
     const query = searchText.trim();
     if (!query) return clearSearch();
     search = { query, scope, offline: false };
@@ -444,6 +474,8 @@
   }
 
   function clearSearch() {
+    searchTitle = null;
+    savingSearch = null;
     search = null;
     searchText = "";
     items = [];
@@ -742,6 +774,7 @@
       a.kind === "delete" ||
       a.kind === "move" ||
       a.kind === "snooze" ||
+      a.kind === "spam" ||
       (a.kind === "flag" && !a.flagged && place?.kind === "unified" && place.view === "flagged");
     let next: Row | null = null;
     if (leaves && isOpenTarget) {
@@ -768,7 +801,47 @@
       await run(account, { type: "markRead", ...base, seen: false }, only);
     } else if (a.kind === "read") await run(account, { type: "markRead", ...base, seen: true }, only);
     else if (a.kind === "flag") await run(account, { type: "flag", ...base, flagged: a.flagged }, only);
+    else if (a.kind === "label") await run(account, { type: "label", ...base, keyword: a.keyword, value: a.value }, only);
+    else if (a.kind === "spam") {
+      const token = await run(account, { type: "spam", ...base, spam: a.spam }, only);
+      offerUndo(account, token, a.spam ? t("Reported as spam.") : t("Not spam: moved to the Inbox."));
+    }
     if (next) await selectThread(next);
+  }
+
+  // --- labels, quick actions, swipe -------------------------------------------------
+
+  let labelMenu = $state<{ x: number; y: number; target: Target; row: Row | undefined; active: string[] } | null>(null);
+
+  function rowTarget(row: Row): Target {
+    return { account: row.account, threadId: row.threadId, emailId: prefs.value.threaded ? undefined : row.id };
+  }
+
+  /** The hover bar of a row: the same rules as the reader's toolbar. */
+  function quickActions(row: Row): QuickAction[] {
+    const box = actionMailbox(row);
+    const role = box?.role ?? null;
+    if (!box || role === "scheduled" || role === "drafts") return [];
+    const shared = !!accountOf(row.account)?.sharedFrom;
+    const go = (a: ReaderAction) => () => void act(rowTarget(row), row, a);
+    const out: QuickAction[] = [];
+    if (!shared && role !== "archive") out.push({ icon: "archive", label: t("Archive"), run: go({ kind: "archive" }) });
+    if (role !== "trash" && !shared) out.push({ icon: "trash", label: t("Delete"), run: go({ kind: "delete" }), danger: true });
+    out.push(
+      row.seen
+        ? { icon: "mail", label: t("Mark unread"), run: go({ kind: "unread" }) }
+        : { icon: "check", label: t("Mark read"), run: go({ kind: "read" }) },
+      { icon: "star", label: row.flagged ? t("Unflag") : t("Flag"), run: go({ kind: "flag", flagged: !row.flagged }) },
+    );
+    if (!shared) out.push({ icon: "snooze", label: t("Snooze…"), run: () => (snoozeFor = { target: rowTarget(row), row }) });
+    return out;
+  }
+
+  /** Touchpad swipe: left archives (or deletes where there is no archiving), right snoozes. */
+  function onSwipe(row: Row, direction: "left" | "right") {
+    const quick = quickActions(row);
+    if (direction === "left") (quick.find((q) => q.icon === "archive") ?? quick.find((q) => q.icon === "trash"))?.run();
+    else quick.find((q) => q.icon === "snooze")?.run();
   }
 
   // --- context menu on a message row ------------------------------------------------
@@ -849,6 +922,11 @@
             }),
         });
       } else items.push({ label: t("Delete"), icon: "trash", danger: true, onSelect: go({ kind: "delete" }) });
+    }
+    if (box && !inDrafts && !inScheduled) {
+      items.push({ label: t("Label…"), icon: "tag", onSelect: () => (labelMenu = { x, y, target, row, active: row.labels ?? [] }) });
+      if (!shared && role === "junk") items.push({ label: t("Not spam"), icon: "inbox", onSelect: go({ kind: "spam", spam: false }) });
+      else if (!shared && role !== "sent" && role !== "trash") items.push({ label: t("Report spam"), icon: "spam", onSelect: go({ kind: "spam", spam: true }) });
     }
     const sender = row.from[0]?.email;
     if (sender && !shared && !inDrafts && !inScheduled && role !== "sent") {
@@ -990,6 +1068,7 @@
     ["b", "Snooze"],
     ["#  or  Delete", "Delete"],
     ["s", "Flag / unflag"],
+    ["l", "Labels"],
     ["u", "Mark unread"],
     ["/", "Search"],
     ["Ctrl+Enter", "Send (while writing)"],
@@ -1051,6 +1130,18 @@
       s: () => thread && onReaderAction({ kind: "flag", flagged: !flagged }),
       u: () => thread && onReaderAction({ kind: "unread" }),
       b: () => thread && reader?.snooze(),
+      l: () => {
+        if (!thread || !open) return;
+        // Under the reader's label button when it is there, else the middle of the window.
+        const r = document.querySelector<HTMLElement>('.reader [aria-label="' + t("Labels") + '"]')?.getBoundingClientRect();
+        labelMenu = {
+          x: r ? r.left : window.innerWidth / 2 - 120,
+          y: r ? r.bottom + 4 : 120,
+          target: { account: open.account, threadId: open.threadId, emailId: open.emailId },
+          row: openRow,
+          active: openRow?.labels ?? [],
+        };
+      },
       "/": () => searchInput?.focus(),
     };
     if (e.key === "Enter" && e.shiftKey) {
@@ -1095,6 +1186,8 @@
     onSignInAgain={(account) => (signIn = { account })}
     onOutOfOffice={(account) => ((settingsAt = { tab: "vacation", account }), (settingsOpen = true))}
     onServerHealth={(account) => ((settingsAt = { tab: "server", account }), (settingsOpen = true))}
+    onSearch={searchFor}
+    searchTitle={search ? searchTitle : null}
   />
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
@@ -1119,6 +1212,10 @@
   <div class="sheet" bind:this={sheetEl}>
   {#if place?.kind === "attachments" && !compose}
     <AttachmentsView onOpenConversation={openAttachment} />
+  {:else if place?.kind === "today" && !compose}
+    <TodayView onOpen={(row) => void openMessage(row)} onPlace={(view) => selectPlace({ kind: "unified", view })} />
+  {:else if place?.kind === "cleanup" && !compose}
+    <CleanupView onToast={(m, err = true) => showToast(m, err)} onRule={(account, sender) => (ruleFor = { account, sender, kind: "move" })} />
   {:else}
   <section class="list-pane" aria-label={title ? t("{folder} messages", { folder: title }) : t("Messages")}>
     <form
@@ -1150,7 +1247,18 @@
     </form>
     <header class="pane-title">
       {#if search}
-        <h1>{t("Results")}</h1>
+        {#if savingSearch !== null}
+          <form class="save-search" onsubmit={saveSearch}>
+            <!-- svelte-ignore a11y_autofocus -->
+            <input bind:value={savingSearch} aria-label={t("Name of the saved search")} maxlength="60" autofocus onkeydown={(e) => e.key === "Escape" && (savingSearch = null)} />
+            <button class="small" disabled={!savingSearch.trim()}>{t("Save")}</button>
+          </form>
+        {:else}
+          <h1>{searchTitle ?? t("Results")}</h1>
+          {#if !searchTitle}
+            <button class="ghost" aria-label={t("Save search")} title={t("Save search")} onclick={() => (savingSearch = search?.query ?? "")}><Icon name="plus" size={16} /></button>
+          {/if}
+        {/if}
         {#if searchScopes.length > 1}
           <div class="scope segmented" role="group" aria-label={t("Search in")}>
             {#each searchScopes as [scope, label] (scope)}
@@ -1216,6 +1324,8 @@
         outgoing={!search && ["sent", "drafts", "scheduled"].includes(currentMailbox?.role ?? "")}
         onSelect={selectThread}
         onMenu={openRowMenu}
+        {quickActions}
+        {onSwipe}
         menuFor={rowMenu?.row ?? null}
         onLoadMore={() => loadPage(items.length)}
       />
@@ -1275,6 +1385,8 @@
           onRemoteAllowed={() => open && loadThread(open.account, open.threadId, false)}
           onAction={onReaderAction}
           onPopOut={popOutOpen}
+          labels={openRow?.labels ?? []}
+          onLabels={(x, y) => open && (labelMenu = { x, y, target: { account: open.account, threadId: open.threadId, emailId: open.emailId }, row: openRow, active: openRow?.labels ?? [] })}
           onSenderRule={(kind, sender) => open && (ruleFor = { account: open.account, sender, kind })}
         />
       {/key}
@@ -1298,6 +1410,16 @@
   </div>
 </div>
 
+{#if labelMenu}
+  {@const lm = labelMenu}
+  <LabelMenu
+    x={lm.x}
+    y={lm.y}
+    active={lm.active}
+    onToggle={(keyword, value) => void act(lm.target, lm.row, { kind: "label", keyword, value })}
+    onClose={() => (labelMenu = null)}
+  />
+{/if}
 {#if rowMenu}
   <ContextMenu
     x={rowMenu.x}
@@ -1537,7 +1659,7 @@
   .layout.pane-off :global(.agenda) {
     grid-area: agenda;
   }
-  .layout.pane-bottom .sheet > :global(.attachments-view) {
+  .layout.pane-bottom .sheet > :global(:is(.attachments-view, .wide-view)) {
     grid-column: list;
     grid-row: list-start / reader-end;
   }
@@ -1610,7 +1732,7 @@
   }
   .layout.pane-off .list-pane,
   .layout.pane-off .reader-pane,
-  .layout.pane-off .sheet > :global(.attachments-view) {
+  .layout.pane-off .sheet > :global(:is(.attachments-view, .wide-view)) {
     grid-area: main;
   }
   .layout.pane-off .reader-pane {
@@ -1815,6 +1937,16 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.55rem 0.75rem 0.4rem 1.1rem;
+  }
+  .save-search {
+    display: flex;
+    flex: 1;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+  .save-search input {
+    flex: 1;
+    min-width: 0;
   }
   h1 {
     flex: 1;

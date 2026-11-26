@@ -361,7 +361,7 @@
     box-shadow: var(--pane-shadow);
     overflow: hidden;
   }
-  :global([data-style="aurora"]) .attachments-view {
+  :global(:is([data-style="aurora"], [data-style="business"])) .attachments-view {
     margin: 0;
     border: 0;
     border-radius: 0;

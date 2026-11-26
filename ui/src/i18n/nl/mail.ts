@@ -150,4 +150,21 @@ export default {
     "Tern aan je programmamenu toevoegen? Dan toont het venster het pictogram van Tern en kan Tern mail-links openen.",
   "Tern is now in your applications menu.": "Tern staat nu in je programmamenu.",
   Add: "Toevoegen",
+  // Default label names (Thunderbird's tags)
+  Important: "Belangrijk",
+  Work: "Werk",
+  Personal: "Persoonlijk",
+  "To Do": "Te doen",
+  Later: "Later",
+  // Labels, spam, quick actions
+  Labels: "Labels",
+  "Label name": "Naam van het label",
+  "New label…": "Nieuw label…",
+  "Label…": "Label…",
+  "Labels (l)": "Labels (l)",
+  "Reported as spam.": "Gemeld als spam.",
+  "Not spam: moved to the Inbox.": "Geen spam: naar het Postvak IN verplaatst.",
+  "Not spam": "Geen spam",
+  "Report spam": "Spam melden",
+  "Quick actions": "Snelle acties",
 } satisfies Record<string, string>;

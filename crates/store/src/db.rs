@@ -355,6 +355,11 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (account, fingerprint)
     );
     "#,
+    // labels: the email's label keywords (JSON array, sorted; tern_core::is_label_keyword).
+    // Emails cached earlier show none until they are fetched again.
+    r#"
+    ALTER TABLE email ADD COLUMN labels TEXT NOT NULL DEFAULT '[]';
+    "#,
 ];
 
 /// Object types whose JMAP state we track.

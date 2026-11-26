@@ -88,12 +88,13 @@ pub(super) fn store_category(
         }
     }
     tx.execute(
-        "UPDATE email SET category = ?3, unsubscribe = ?4 WHERE account = ?1 AND id = ?2",
+        "UPDATE email SET category = ?3, unsubscribe = ?4, labels = ?5 WHERE account = ?1 AND id = ?2",
         params![
             account,
             e.id,
             category.as_str(),
-            e.unsubscribe.as_ref().map(json)
+            e.unsubscribe.as_ref().map(json),
+            json(&e.labels)
         ],
     )?;
     Ok(())
@@ -105,17 +106,23 @@ pub(super) fn fill_split(
     account: &str,
     rows: &mut [EmailSummary],
 ) -> Result<()> {
-    let mut stmt = conn
-        .prepare_cached("SELECT category, unsubscribe FROM email WHERE account = ?1 AND id = ?2")?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT category, unsubscribe, labels FROM email WHERE account = ?1 AND id = ?2",
+    )?;
     for e in rows {
         let found = stmt
             .query_row(params![account, e.id], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, Option<String>>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
             })
             .optional()?;
-        if let Some((category, unsubscribe)) = found {
+        if let Some((category, unsubscribe, labels)) = found {
             e.category = MailCategory::parse(&category);
             e.unsubscribe = unsubscribe.as_deref().map(from_json).transpose()?;
+            e.labels = from_json(&labels).unwrap_or_default();
         }
     }
     Ok(())

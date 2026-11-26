@@ -35,6 +35,7 @@ pub fn search_filter(q: &SearchQuery, mailbox: Option<&str>) -> EmailFilter {
     if q.flagged {
         all.push(F::has_keyword("$flagged"));
     }
+    all.extend(q.labels.iter().map(|k| F::has_keyword(k.clone())));
     if let Some(t) = q.before {
         all.push(F::before(t));
     }

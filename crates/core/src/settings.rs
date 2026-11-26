@@ -43,6 +43,18 @@ pub const ACCENTS: [&str; 7] = [
     "#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706", "#475569",
 ];
 
+/// A search kept as a smart folder (sidebar "Saved searches").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedSearch {
+    pub name: String,
+    /// The search box text (`tern_core::parse_search` syntax).
+    pub query: String,
+    /// Search all accounts (true) or only `account`.
+    #[serde(default)]
+    pub account: Option<String>,
+}
+
 /// The title bar a new device starts with: Windows apps commonly draw their own;
 /// on Linux the desktop's own fits best unless the user chooses otherwise.
 pub fn default_title_bar() -> &'static str {
@@ -96,6 +108,17 @@ pub struct Settings {
     pub gravatar: bool,
     /// Inbox tabs: All / People / Newsletters / Notifications.
     pub split_inbox: bool,
+    /// Label names and colours (the keywords live on the server's emails).
+    pub labels: Vec<crate::LabelDef>,
+    /// Searches kept as smart folders in the sidebar.
+    pub saved_searches: Vec<SavedSearch>,
+    /// A sound with new-mail notifications.
+    pub new_mail_sound: bool,
+    /// Two-finger horizontal swipe on a message row archives (left) or snoozes (right).
+    pub swipe_actions: bool,
+    /// Windows 11: the desktop shows through the window (Mica) in Glass and Aurora
+    /// with the integrated title bar. Per device.
+    pub mica: bool,
     /// A desktop notification when new mail arrives in an inbox.
     pub notify_new_mail: bool,
     /// Closing the main window hides it to the tray instead of quitting.
@@ -159,6 +182,11 @@ impl Default for Settings {
             style: "glass".into(),
             gravatar: false,
             split_inbox: true,
+            labels: crate::default_labels(),
+            saved_searches: Vec::new(),
+            new_mail_sound: false,
+            swipe_actions: true,
+            mica: true,
             notify_new_mail: true,
             close_to_tray: false,
             title_bar: default_title_bar().into(),
@@ -207,8 +235,18 @@ impl Settings {
         if !matches!(self.language.as_str(), "system" | "en" | "nl") {
             self.language = "system".into();
         }
+        self.labels = crate::normalize_labels(self.labels);
+        self.saved_searches
+            .retain(|s| !s.name.trim().is_empty() && !s.query.trim().is_empty());
+        for s in &mut self.saved_searches {
+            s.name = s.name.trim().chars().take(60).collect();
+            s.query = s.query.trim().chars().take(500).collect();
+        }
+        self.saved_searches.truncate(30);
         let hex = self.accent.trim_start_matches('#');
-        if !(hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit())) {
+        // "auto": the system's accent colour (resolved by the app; `#rrggbb` otherwise).
+        if self.accent != "auto" && !(hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
+        {
             self.accent = ACCENTS[0].to_owned();
         }
         self

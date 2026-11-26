@@ -4,7 +4,7 @@
 use rusqlite::{ToSql, params};
 use tern_core::{EmailSummary, SearchQuery};
 
-use super::{Result, Store, from_json};
+use super::{Result, Store, from_json, json};
 
 /// FTS5 string literal: double quotes doubled.
 fn quote(term: &str) -> String {
@@ -72,6 +72,10 @@ impl Store {
         }
         if q.flagged {
             conditions.push("e.flagged = 1".into());
+        }
+        for label in &q.labels {
+            let p = arg(Box::new(json(label)), &mut args);
+            conditions.push(format!("instr(e.labels, {p}) > 0"));
         }
         if q.has_attachment {
             conditions.push("e.has_attachment = 1".into());

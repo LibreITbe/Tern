@@ -211,6 +211,17 @@ pub(crate) fn convert_summary(e: &Email, thread_size: u32) -> EmailSummary {
             .iter()
             .filter_map(|k| tern_core::follow_up_due(k))
             .max(),
+        labels: {
+            let mut l: Vec<String> = e
+                .keywords()
+                .iter()
+                .filter(|k| tern_core::is_label_keyword(k))
+                .map(|k| k.to_ascii_lowercase())
+                .collect();
+            l.sort();
+            l.dedup();
+            l
+        },
     }
 }
 

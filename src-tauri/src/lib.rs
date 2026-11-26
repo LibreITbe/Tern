@@ -2,6 +2,7 @@
 //! commands and events. The UI never talks to the mail server directly.
 
 mod accounts;
+mod cleanup;
 mod desktop_integration;
 mod titlebar;
 // Single-instance is registered in release builds only (see `run`); keep the
@@ -67,6 +68,36 @@ type CmdResult<T> = Result<T, CommandError>;
 pub struct AppInfo {
     name: &'static str,
     version: &'static str,
+}
+
+/// Mail › Clean up: who fills the Inbox (all own accounts, or one).
+#[tauri::command]
+async fn inbox_senders(
+    svc: State<'_, AccountService>,
+    account: Option<String>,
+) -> CmdResult<cleanup::CleanupList> {
+    cleanup::senders(&svc, account).await
+}
+
+/// Archive (or delete) every Inbox message from a sender; returns how many.
+#[tauri::command]
+async fn clear_sender(
+    svc: State<'_, AccountService>,
+    account: String,
+    address: String,
+    delete: bool,
+) -> CmdResult<u32> {
+    cleanup::clear_sender(&svc, &account, &address, delete).await
+}
+
+/// Leave the mailing list a sender mails from (Clean up).
+#[tauri::command]
+async fn unsubscribe_sender(
+    svc: State<'_, AccountService>,
+    account: String,
+    address: String,
+) -> CmdResult<unsubscribe::Outcome> {
+    cleanup::unsubscribe_sender(&svc, &account, &address).await
 }
 
 /// AppImage desktop integration (Linux): status, add to / remove from the menu.
@@ -1531,6 +1562,9 @@ pub fn run() {
             app_info,
             desktop_integration,
             integrate_desktop,
+            inbox_senders,
+            clear_sender,
+            unsubscribe_sender,
             titlebar::window_minimize,
             titlebar::window_toggle_maximize,
             titlebar::window_close,

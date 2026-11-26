@@ -8,7 +8,11 @@
     | { kind: "unified"; view: UnifiedView }
     | { kind: "mailbox"; account: string; mailboxId: string }
     /** Every attachment, across accounts (AttachmentsView). */
-    | { kind: "attachments" };
+    | { kind: "attachments" }
+    /** The day at a glance (TodayView). */
+    | { kind: "today" }
+    /** Who sends the most mail, with bulk archive / unsubscribe (CleanupView). */
+    | { kind: "cleanup" };
 
   export interface LocalDraft {
     account: string;
@@ -35,7 +39,9 @@
     type MailboxRights,
   } from "./api";
   import { mailboxName } from "./mailboxTree";
-  import { prefs } from "./prefs.svelte";
+  import { prefs, updatePrefs } from "./prefs.svelte";
+  import { labelName } from "./labels.svelte";
+  import type { SavedSearch } from "./api";
   import { fileSize, usage } from "./format";
   import { ensureHealth, findingText, health } from "./health.svelte";
   import { t, tn } from "./i18n.svelte";
@@ -53,6 +59,8 @@
     onSignInAgain,
     onOutOfOffice,
     onServerHealth,
+    onSearch,
+    searchTitle = null,
   }: {
     place: Place | null;
     unsynced: LocalDraft[];
@@ -67,7 +75,35 @@
     onOutOfOffice: (account: string) => void;
     /** Open Settings › Server for this account (from the warning chip). */
     onServerHealth?: (account: string) => void;
+    /** Run a search (labels, saved searches) with a title for the results. */
+    onSearch?: (query: string, title: string) => void;
+    /** The title of the search shown now (marks its sidebar entry). */
+    searchTitle?: string | null;
   } = $props();
+
+  // Labels and saved searches: collapsible sections (remembered on this device).
+  let openSections = $state<Record<string, boolean>>(JSON.parse(localStorage.getItem("tern.sidebarSections") ?? '{"labels":true,"saved":true}'));
+  function toggleSection(k: string) {
+    openSections = { ...openSections, [k]: !openSections[k] };
+    localStorage.setItem("tern.sidebarSections", JSON.stringify(openSections));
+  }
+
+  function savedSearchMenu(ev: MouseEvent, s: SavedSearch) {
+    ev.preventDefault();
+    menu = {
+      x: ev.clientX,
+      y: ev.clientY,
+      label: t("Saved search “{name}”", { name: s.name }),
+      items: [
+        {
+          label: t("Remove saved search"),
+          icon: "trash",
+          danger: true,
+          onSelect: () => void updatePrefs({ savedSearches: prefs.value.savedSearches.filter((x) => x !== s) }),
+        },
+      ],
+    };
+  }
 
   let menuOpen = $state(false);
   let menuPos = $state<{ left: number; bottom: number } | null>(null);
@@ -374,12 +410,64 @@
     {/if}
     <ul class="unified" aria-label={t("Mail views")}>
       <li>
+        <button class:selected={place?.kind === "today"} aria-current={place?.kind === "today" ? "true" : undefined} onclick={() => onPlace({ kind: "today" })}>
+          <Icon name="sparkle" size={17} />
+          <span class="name">{t("Today")}</span>
+        </button>
+      </li>
+      <li>
         <button class:selected={place?.kind === "attachments"} aria-current={place?.kind === "attachments" ? "true" : undefined} onclick={() => onPlace({ kind: "attachments" })}>
           <Icon name="paperclip" size={17} />
           <span class="name">{t("Attachments")}</span>
         </button>
       </li>
+      <li>
+        <button class:selected={place?.kind === "cleanup"} aria-current={place?.kind === "cleanup" ? "true" : undefined} onclick={() => onPlace({ kind: "cleanup" })}>
+          <Icon name="broom" size={17} />
+          <span class="name">{t("Clean up")}</span>
+        </button>
+      </li>
     </ul>
+
+    {#if onSearch && prefs.value.labels.length}
+      <section class="smart">
+        <button class="smart-head" aria-expanded={!!openSections.labels} onclick={() => toggleSection("labels")}>
+          <span class="chev" class:closed={!openSections.labels}><Icon name="chevron" size={13} /></span>{t("Labels")}
+        </button>
+        {#if openSections.labels}
+          <ul class="unified" aria-label={t("Labels")}>
+            {#each prefs.value.labels as l (l.keyword)}
+              {@const name = labelName(l)}
+              <li>
+                <button class:selected={searchTitle === name} onclick={() => onSearch(`label:"${l.name}"`, name)}>
+                  <span class="swatch" style:--lc={l.color}></span>
+                  <span class="name">{name}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
+    {/if}
+    {#if onSearch && prefs.value.savedSearches.length}
+      <section class="smart">
+        <button class="smart-head" aria-expanded={!!openSections.saved} onclick={() => toggleSection("saved")}>
+          <span class="chev" class:closed={!openSections.saved}><Icon name="chevron" size={13} /></span>{t("Saved searches")}
+        </button>
+        {#if openSections.saved}
+          <ul class="unified" aria-label={t("Saved searches")}>
+            {#each prefs.value.savedSearches as s, i (i)}
+              <li>
+                <button class:selected={searchTitle === s.name} title={s.query} onclick={() => onSearch(s.query, s.name)} oncontextmenu={(e) => savedSearchMenu(e, s)}>
+                  <Icon name="search" size={16} />
+                  <span class="name">{s.name}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
+    {/if}
 
     {#each accounts.list.filter((a) => !a.sharedFrom || (accounts.mailboxes[a.key]?.length ?? 0) > 0) as account (account.key)}
       {@const failed = accounts.authFailed[account.key]}
@@ -674,6 +762,38 @@
     color: var(--nav-selected-fg);
     box-shadow: var(--nav-selected-shadow);
     font-weight: 600;
+  }
+  .smart-head {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    width: calc(100% - 1.2rem);
+    margin: 0.2rem 0.6rem 0;
+    padding: 0.25rem 0.5rem;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.72em;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    justify-content: flex-start;
+  }
+  .smart-head:hover {
+    color: var(--fg);
+    background: transparent;
+  }
+  .smart .unified .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .swatch {
+    flex-shrink: 0;
+    width: 0.65rem;
+    height: 0.65rem;
+    margin: 0 0.2rem;
+    border-radius: 50%;
+    background: var(--lc);
   }
   .screener-place {
     margin: 0;

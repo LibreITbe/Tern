@@ -537,6 +537,29 @@
   letter-spacing: -0.02em;
 }
 
+/* Pages that fill the list and reader columns (Today, Clean up; Attachments has its own). */
+.wide-view {
+  grid-column: span 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: var(--pane-gap);
+  border: 1px solid var(--pane-border);
+  border-radius: var(--radius);
+  background: var(--pane-bg);
+  box-shadow: var(--pane-shadow);
+  overflow: hidden;
+  container-type: inline-size;
+}
+:root:is([data-style="aurora"], [data-style="business"]) .sheet > .wide-view {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
 /* ---- Minimal: one quiet surface, hairlines, the accent only where it matters - */
 :root[data-style="minimal"] {
   --canvas: var(--surface);

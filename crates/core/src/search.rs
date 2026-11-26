@@ -18,6 +18,8 @@ pub struct SearchQuery {
     /// `Some(false)` = unread only, `Some(true)` = read only.
     pub seen: Option<bool>,
     pub flagged: bool,
+    /// `label:`/`tag:` names as typed; `resolve_labels` turns them into keywords.
+    pub labels: Vec<String>,
     /// Unix seconds (UTC): received before / at-or-after.
     pub before: Option<i64>,
     pub after: Option<i64>,
@@ -26,6 +28,16 @@ pub struct SearchQuery {
 impl SearchQuery {
     pub fn is_empty(&self) -> bool {
         self == &SearchQuery::default()
+    }
+
+    /// Label names → keywords (by the user's label definitions).
+    pub fn resolve_labels(mut self, defs: &[crate::LabelDef]) -> Self {
+        self.labels = self
+            .labels
+            .iter()
+            .map(|n| crate::resolve_label(defs, n))
+            .collect();
+        self
     }
 }
 
@@ -95,6 +107,7 @@ pub fn parse_search(input: &str) -> SearchQuery {
             ("is", "unread") => q.seen = Some(false),
             ("is", "read") => q.seen = Some(true),
             ("is", "flagged" | "starred") => q.flagged = true,
+            ("label" | "tag", _) => q.labels.push(value),
             ("before", _) if parse_date(&value).is_some() => q.before = parse_date(&value),
             ("after", _) if parse_date(&value).is_some() => q.after = parse_date(&value),
             _ => q.text.push(token),
@@ -118,6 +131,14 @@ mod tests {
         assert_eq!(q.subject, ["weekly plan"]);
         assert!(q.has_attachment && q.flagged);
         assert_eq!(q.seen, Some(false));
+    }
+
+    #[test]
+    fn labels_in_the_search_box() {
+        let q = parse_search(r#"label:Work tag:"Project X" invoice"#)
+            .resolve_labels(&crate::default_labels());
+        assert_eq!(q.labels, ["$label2", "project_x"]);
+        assert_eq!(q.text, ["invoice"]);
     }
 
     #[test]

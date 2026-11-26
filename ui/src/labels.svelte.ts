@@ -1,0 +1,37 @@
+// Labels: keywords on the server's emails, with names and colours from the
+// (synced) preferences. Keywords without a definition still show, in grey.
+import type { LabelDef } from "./api";
+import { t } from "./i18n.svelte";
+import { prefs } from "./prefs.svelte";
+
+/** Thunderbird's default tags keep a translated name while unchanged. */
+const DEFAULT_NAMES: Record<string, string> = {
+  $label1: "Important",
+  $label2: "Work",
+  $label3: "Personal",
+  $label4: "To Do",
+  $label5: "Later",
+};
+
+export function labelDef(keyword: string): LabelDef {
+  const k = keyword.toLowerCase();
+  return prefs.value.labels.find((l) => l.keyword.toLowerCase() === k) ?? { keyword: k, name: k, color: "#8b93a3" };
+}
+
+export function labelName(def: LabelDef): string {
+  return DEFAULT_NAMES[def.keyword] === def.name ? t(def.name) : def.name;
+}
+
+/** The keyword for a new label (like Rust's `keyword_for`). */
+export function keywordFor(name: string): string {
+  const k = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 64);
+  return k || "label";
+}
+
+/** Colours offered for new labels. */
+export const LABEL_COLORS = ["#e5484d", "#f59e0b", "#16a34a", "#0d9488", "#2563eb", "#4f46e5", "#9333ea", "#db2777", "#64748b"];
