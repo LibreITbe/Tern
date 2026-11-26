@@ -221,6 +221,7 @@ fn linux_layout() -> Option<ButtonLayout> {
     })
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // Linux desktops only
 fn button(name: &str) -> Option<&'static str> {
     match name.trim() {
         "minimize" => Some("minimize"),
@@ -231,6 +232,7 @@ fn button(name: &str) -> Option<&'static str> {
 }
 
 /// GNOME's `button-layout`, e.g. "appmenu:minimize,maximize,close".
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // Linux desktops only
 pub fn gnome_layout(value: &str) -> ButtonLayout {
     let (left, right) = value.split_once(':').unwrap_or(("", value));
     let side = |s: &str| s.split(',').filter_map(button).collect::<Vec<_>>();
@@ -242,6 +244,7 @@ pub fn gnome_layout(value: &str) -> ButtonLayout {
 
 /// KWin's decoration buttons (`kwinrc` [org.kde.kdecoration2] ButtonsOnLeft/Right:
 /// I = minimise, A = maximise, X = close; defaults "MS" and "HIAX").
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))] // Linux desktops only
 pub fn kde_layout(kwinrc: &str) -> ButtonLayout {
     let mut section = "";
     let (mut left, mut right) = ("MS".to_owned(), "HIAX".to_owned());
