@@ -179,6 +179,40 @@
 {/if}
 
 <style>
+  /* Same row layout as the other Settings tabs (name left, control right). */
+  .row {
+    display: grid;
+    grid-template-columns: 11rem 1fr;
+    align-items: center;
+    gap: 1.2rem;
+    padding: 0.75rem 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  }
+  .row .segmented,
+  .row select {
+    justify-self: start;
+    max-width: 100%;
+  }
+  .label {
+    color: var(--fg);
+    font-weight: 550;
+  }
+  .hint,
+  .empty {
+    margin: 0 0 0.8rem;
+    color: var(--muted);
+  }
+  h4 {
+    margin: 2rem 0 0.6rem;
+    color: var(--muted);
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+  }
+  .add {
+    margin-top: 0.4rem;
+  }
   .people {
     display: grid;
     gap: 0.3rem;

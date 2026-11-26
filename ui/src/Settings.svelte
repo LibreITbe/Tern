@@ -657,6 +657,7 @@
   /* A roomy sheet in the look's own glass; sections in the content area read as
      grouped rows (name left, control right), checkboxes are switches. */
   .dialog {
+    position: relative;
     display: grid;
     grid-template-columns: 13.5rem 1fr;
     width: min(62rem, 100%);
@@ -707,21 +708,30 @@
     font-weight: 600;
   }
   .content {
-    position: relative;
     overflow-y: auto;
-    padding: 1.6rem 2.2rem 2.2rem;
+    padding: 0 2.2rem 2.2rem;
   }
+  /* Pinned to the window (not the scrolling content), above the sticky title. */
   .close {
     position: absolute;
+    z-index: 3;
     top: 1rem;
     right: 1rem;
     border-radius: 999px;
   }
-  h3 {
-    margin: 0 0 1.4rem;
+  /* The topic title stays at the top while the section scrolls, on a frosted strip. */
+  .content > h3 {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    margin: 0 -2.2rem 0.6rem;
+    padding: 1.6rem 4rem 0.9rem 2.2rem;
     font-size: 1.45rem;
     font-weight: 750;
     letter-spacing: -0.02em;
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    backdrop-filter: blur(14px) saturate(140%);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   }
   h4 {
     margin: 2rem 0 0.4rem;

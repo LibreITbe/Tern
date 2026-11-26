@@ -89,7 +89,7 @@
 
 <form class="card" onsubmit={submit} aria-busy={busy}>
   <div class="logo" aria-hidden="true">
-    <TernMark size={34} />
+    <TernMark tile size={48} />
   </div>
   <h1>{title ?? t("Welcome to Tern")}</h1>
   <p class="lead">{lead ?? t("Sign in to your mail account.")}</p>
@@ -215,15 +215,8 @@
     place-items: center;
     width: 3rem;
     height: 3rem;
-    border-radius: 14px;
-    color: #fff;
-    background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 85%, #22d3ee), var(--accent) 45%, color-mix(in srgb, var(--accent) 55%, #d946ef));
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.35),
-      0 10px 24px -6px color-mix(in srgb, var(--accent) 60%, transparent);
-  }
-  .logo :global(svg) {
-    transform: rotate(-8deg);
+    border-radius: 23%;
+    box-shadow: 0 10px 24px -8px rgba(79, 70, 229, 0.6);
   }
   h1 {
     margin: 0.3rem 0 0;

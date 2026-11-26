@@ -267,7 +267,7 @@
 <aside class="sidebar">
   <div class="brand">
     <span class="brand-mark" aria-hidden="true">
-      <TernMark size={21} />
+      <TernMark tile size={32} />
     </span>
     Tern
     <span
@@ -483,16 +483,8 @@
     width: 2rem;
     height: 2rem;
     flex-shrink: 0;
-    border-radius: 10px;
-    color: #fff;
-    background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 85%, #22d3ee), var(--accent) 45%, color-mix(in srgb, var(--accent) 55%, #d946ef));
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.35),
-      0 4px 12px -2px color-mix(in srgb, var(--accent) 55%, transparent);
-  }
-  .brand-mark :global(svg) {
-    transform: rotate(-8deg) translateY(0.5px);
-    filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.15));
+    border-radius: 23%;
+    box-shadow: 0 4px 12px -3px rgba(79, 70, 229, 0.55);
   }
   .conn {
     width: 0.5rem;
