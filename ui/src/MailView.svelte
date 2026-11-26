@@ -44,6 +44,7 @@
     refreshMailboxes,
     refreshPending,
     refreshAway,
+    refreshLogo,
     refreshQuota,
     refreshStatuses,
   } from "./accounts.svelte";
@@ -632,6 +633,8 @@
         delete accounts.authFailed[e.account];
         // Once per account: is an out-of-office reply on?
         if (!(e.account in accounts.away)) void refreshAway(e.account);
+        // The server logo (Rust asks the server at most once a day).
+        void refreshLogo(e.account);
       }
     } else if (e.type === "synced") void synced(e.account, e.mailboxes, e.emails || e.threads);
     else if (e.type === "actionFailed") {
@@ -658,6 +661,7 @@
   async function startup() {
     await Promise.all(accounts.list.map((a) => refreshMailboxes(a.key)));
     for (const a of accounts.list) void refreshQuota(a.key);
+    for (const a of accounts.list) void refreshLogo(a.key);
     await refreshStatuses();
     for (const a of accounts.list) if (accounts.statuses[a.key]?.state === "online") void refreshAway(a.key);
     await refreshStatuses();

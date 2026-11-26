@@ -148,7 +148,9 @@ export type AppEvent =
     }
   | { type: "authFailed"; account: string; error: CommandError }
   | { type: "actionFailed"; account: string; message: string }
-  | { type: "accountsChanged" };
+  | { type: "accountsChanged" }
+  /** New Gravatar pictures were fetched. */
+  | { type: "avatarsChanged" };
 
 export const connectionStatuses = (): Promise<Record<string, ConnStatus>> =>
   invoke<Record<string, ConnStatus>>("connection_statuses");
@@ -489,6 +491,8 @@ export interface Settings {
   darkMessages: boolean;
   /** The app's look (theme); light/dark and accent apply to each. */
   style: "glass" | "classic" | "minimal";
+  /** Opt-in: profile pictures from Gravatar (people written to and contacts only). */
+  gravatar: boolean;
 }
 
 export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706"];
@@ -533,6 +537,11 @@ export interface Quota {
 
 /** Storage use and limit of the account (null: not known yet, or a shared account). */
 export const getQuota = (account: string): Promise<Quota | null> => invoke<Quota | null>("get_quota", { account });
+
+/** The mail server's logo as a `data:` URL (null: none). `refresh`: ask the server
+ *  when the cached answer is a day old (online only). Only ever show it in an `<img>`. */
+export const accountLogo = (account: string, refresh: boolean): Promise<string | null> =>
+  invoke<string | null>("account_logo", { account, refresh });
 
 /** The sending address now belongs to another account: move the draft there. */
 export const moveDraft = (from: string, to: string, draft: Draft): Promise<Draft> =>
@@ -625,6 +634,10 @@ export const addToContacts = (account: string, name: string | null, email: strin
 export const suggestAddresses = (query: string, limit = 8): Promise<Suggestion[]> =>
   invoke<Suggestion[]>("suggest_addresses", { query, limit });
 export const findPeople = (addresses: string[]): Promise<Person[]> => invoke<Person[]>("find_people", { addresses });
+/** Gravatar pictures (`data:` URLs) by address, from the cache; missing ones are
+ *  fetched in the background (`avatarsChanged` follows). Empty when the setting is off. */
+export const gravatars = (addresses: string[]): Promise<Record<string, string>> =>
+  invoke<Record<string, string>>("gravatars", { addresses });
 export const contactPhoto = (account: string, id: string): Promise<string | null> =>
   invoke<string | null>("contact_photo", { account, id });
 

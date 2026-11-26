@@ -229,4 +229,8 @@ export default {
   "Floating panels on a soft, tinted background": "Zwevende panelen op een zachte, getinte achtergrond",
   "The original Tern look": "Het oorspronkelijke uiterlijk van Tern",
   "One calm surface, hardly any colour": "Eén rustig vlak, bijna geen kleur",
+  "Profile pictures": "Profielfoto's",
+  "Load profile pictures from Gravatar": "Profielfoto's van Gravatar laden",
+  "Gravatar then learns which addresses you write with. Only people you've written to or have as contacts are looked up.":
+    "Gravatar weet dan met welke adressen je mailt. Alleen mensen naar wie je hebt geschreven of die in je contacten staan worden opgezocht.",
 } satisfies Record<string, string>;

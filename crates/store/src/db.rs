@@ -265,6 +265,24 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE mailbox ADD COLUMN rights TEXT;
     DELETE FROM sync_state WHERE kind = 'Mailbox';
     "#,
+    // v12: the mail server's logo as the account's icon (`data_url` NULL: none).
+    r#"
+    CREATE TABLE account_logo (
+        account TEXT PRIMARY KEY,
+        data_url TEXT,
+        checked_at INTEGER NOT NULL
+    );
+    "#,
+    // v13: Gravatar answers (opt-in), keyed by the address hash; `data` NULL:
+    // Gravatar has no picture (404).
+    r#"
+    CREATE TABLE gravatar (
+        hash TEXT PRIMARY KEY,
+        fetched_at INTEGER NOT NULL,
+        mime TEXT,
+        data BLOB
+    );
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -474,6 +492,7 @@ impl Store {
             "identity",
             "draft",
             "draft_attachment",
+            "account_logo",
         ] {
             tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [key])?;
         }
@@ -1058,13 +1077,17 @@ fn upsert_mailboxes(
     Ok(())
 }
 
+mod avatars;
 mod calendar;
 mod contacts;
 mod drafts;
 mod files;
+mod logo;
 mod search;
 mod unified;
+pub use avatars::{CachedAvatar, GRAVATAR_MAX_AGE_SECS};
 pub use contacts::{PendingContact, Suggestion};
+pub use logo::CachedLogo;
 pub use search::fts_match;
 pub use unified::UnifiedView;
 mod queue;

@@ -81,6 +81,9 @@ pub struct Settings {
     /// The app's look: "glass" (default), "classic" or "minimal". Light/dark
     /// and the accent colour apply to each.
     pub style: String,
+    /// Load profile pictures from Gravatar (opt-in), only for people written
+    /// to and contacts; contact photos win.
+    pub gravatar: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -114,6 +117,7 @@ impl Default for Settings {
             sidebar_width: 0,
             dark_messages: true,
             style: "glass".into(),
+            gravatar: false,
         }
     }
 }
@@ -153,6 +157,7 @@ mod tests {
         assert_eq!(s.preview_lines, 1);
         assert!(s.include_quote);
         assert!(s.unified_views);
+        assert!(!s.gravatar, "Gravatar is opt-in");
     }
 
     #[test]

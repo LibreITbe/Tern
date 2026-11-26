@@ -22,6 +22,7 @@ const defaults: Settings = {
   sidebarWidth: 0,
   darkMessages: true,
   style: "glass",
+  gravatar: false,
 };
 
 export const prefs = $state<{ value: Settings }>({ value: { ...defaults } });

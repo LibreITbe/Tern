@@ -1526,3 +1526,86 @@ fn calendars_and_events_are_cached() {
     s.prune_fired_alerts(150).unwrap();
     assert!(s.mark_alert_fired(A, "e1/a1/2026", 300).unwrap(), "pruned");
 }
+
+#[test]
+fn gravatar_only_for_people_written_to_and_contacts() {
+    let mut s = store();
+    s.replace_cards(A, &[card("c1", "Carol", &["carol@work.example"])], "s1")
+        .unwrap();
+    s.record_recipients(
+        B,
+        &[Address {
+            name: None,
+            email: "Dave@Mail.example".into(),
+        }],
+        100,
+    )
+    .unwrap();
+    s.replace_mailboxes(
+        A,
+        &[
+            mailbox("sent", "Sent", Some("sent")),
+            mailbox("in", "Inbox", Some("inbox")),
+        ],
+        "m1",
+    )
+    .unwrap();
+    let mut sent = email("s1", "ts", 5, &["sent"]);
+    sent.to = vec![Address {
+        name: None,
+        email: "Erin@E.example".into(),
+    }];
+    // Mail received (and its recipients) doesn't count.
+    let mut received = email("i1", "ti", 6, &["in"]);
+    received.to = vec![Address {
+        name: None,
+        email: "frank@f.example".into(),
+    }];
+    s.apply_email_changes(A, &[sent, received], &[], Some("e1"))
+        .unwrap();
+
+    let asked: Vec<String> = [
+        "carol@work.example",
+        " DAVE@mail.example",
+        "erin@e.example",
+        "frank@f.example",
+        "carol@example.com", // the inbox mail's sender
+        "",
+    ]
+    .map(String::from)
+    .to_vec();
+    assert_eq!(
+        s.gravatar_eligible(&asked).unwrap(),
+        ["carol@work.example", "dave@mail.example", "erin@e.example"]
+    );
+}
+
+#[test]
+fn gravatar_cache_fresh_stale_and_negative() {
+    let s = store();
+    let week = GRAVATAR_MAX_AGE_SECS;
+    s.put_gravatar("h1", 1000, Some(("image/png", b"\x89PNG")))
+        .unwrap();
+    s.put_gravatar("h2", 1000, None).unwrap();
+    let got = s
+        .gravatars(&["h1".into(), "h2".into(), "h3".into()])
+        .unwrap();
+    assert_eq!(got.len(), 2, "never asked: no entry");
+    let h1 = &got["h1"];
+    assert_eq!(
+        h1.image,
+        Some(("image/png".to_owned(), b"\x89PNG".to_vec()))
+    );
+    assert!(h1.is_fresh(1000 + week - 1));
+    assert!(!h1.is_fresh(1000 + week), "stale after a week");
+    assert_eq!(got["h2"].image, None, "404 is remembered");
+    assert!(got["h2"].is_fresh(1000));
+
+    // A refresh replaces the answer (picture gone).
+    s.put_gravatar("h1", 9000, None).unwrap();
+    let h1 = &s.gravatars(&["h1".into()]).unwrap()["h1"];
+    assert_eq!((h1.fetched_at, h1.image.clone()), (9000, None));
+
+    s.clear_gravatars().unwrap();
+    assert!(s.gravatars(&["h1".into(), "h2".into()]).unwrap().is_empty());
+}

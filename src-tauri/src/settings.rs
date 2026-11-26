@@ -14,7 +14,18 @@ pub async fn get(svc: &AccountService) -> Result<Settings, CommandError> {
 pub async fn save(svc: &AccountService, settings: Settings) -> Result<Settings, CommandError> {
     let settings = settings.normalized();
     let stored = settings.clone();
-    with_db(svc.db(), move |s| s.save_settings(&stored)).await?;
+    with_db(svc.db(), move |s| {
+        s.save_settings(&stored)?;
+        // Gravatar off: forget its pictures too (privacy).
+        if !stored.gravatar {
+            s.clear_gravatars()?;
+        }
+        Ok(())
+    })
+    .await?;
+    if !settings.gravatar {
+        crate::gravatar::forget_failures();
+    }
     Ok(settings)
 }
 

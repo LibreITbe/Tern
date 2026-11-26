@@ -65,6 +65,8 @@ pub enum AppEvent {
     },
     /// Accounts were added, removed, reordered or recoloured.
     AccountsChanged,
+    /// New Gravatar pictures were fetched (or one went away).
+    AvatarsChanged,
 }
 
 /// Tell the UI what a sync changed and which actions failed.

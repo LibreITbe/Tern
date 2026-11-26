@@ -2,6 +2,7 @@
 // cached folders and pending-action counts. Kept fresh from `tern-event`s by
 // MailView; read by the sidebar, settings and composer.
 import {
+  accountLogo,
   connectionStatuses,
   listAccounts,
   listMailboxes,
@@ -26,7 +27,9 @@ export const accounts = $state<{
   away: Record<string, boolean>;
   /** Accounts whose sign-in stopped working (cleared by signing in again). */
   authFailed: Record<string, CommandError>;
-}>({ list: [], statuses: {}, mailboxes: {}, pending: {}, quotas: {}, away: {}, authFailed: {} });
+  /** The mail server's logo (`data:` URL, SVG or raster: only ever in an `<img>`). */
+  logos: Record<string, string | null>;
+}>({ list: [], statuses: {}, mailboxes: {}, pending: {}, quotas: {}, away: {}, authFailed: {}, logos: {} });
 
 export function accountOf(key: string | null | undefined): AccountInfo | undefined {
   return accounts.list.find((a) => a.key === key);
@@ -43,6 +46,18 @@ export async function refreshAccounts() {
   const keys = new Set(accounts.list.map((a) => a.key));
   for (const k of Object.keys(accounts.mailboxes)) if (!keys.has(k)) delete accounts.mailboxes[k];
   for (const k of Object.keys(accounts.authFailed)) if (!keys.has(k)) delete accounts.authFailed[k];
+  for (const k of Object.keys(accounts.logos)) if (!keys.has(k)) delete accounts.logos[k];
+  for (const a of accounts.list) void refreshLogo(a.key);
+}
+
+/** The cached logo at once, then (Rust: at most daily, online only) the server's. */
+export async function refreshLogo(key: string) {
+  try {
+    accounts.logos[key] = await accountLogo(key, false);
+    accounts.logos[key] = await accountLogo(key, true);
+  } catch {
+    // Keep what we had.
+  }
 }
 
 export async function refreshMailboxes(key: string) {

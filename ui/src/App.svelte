@@ -11,7 +11,7 @@
   import MailView from "./MailView.svelte";
   import StandaloneComposer from "./StandaloneComposer.svelte";
   import StandaloneReader from "./StandaloneReader.svelte";
-  import { forgetPeople } from "./people.svelte";
+  import { forgetPeople, refreshGravatars } from "./people.svelte";
   import { t } from "./i18n.svelte";
 
   type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
@@ -58,6 +58,7 @@
   // Contact changes (here or elsewhere): photos and "is a contact" are asked again.
   const unlisten = onAppEvent((e) => {
     if (e.type === "synced" && e.contacts) forgetPeople();
+    else if (e.type === "avatarsChanged") refreshGravatars();
   });
   onDestroy(() => {
     unlisten.then((f) => f());

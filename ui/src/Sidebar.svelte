@@ -305,7 +305,12 @@
             title={statusTitle(account.key)}
           >
             <span class="chev" class:closed={collapsed[account.key]}><Icon name="chevron" size={13} /></span>
-            <span class="dot"></span>
+            {#if accounts.logos[account.key]}
+              <!-- The server's logo (maybe SVG): only ever in an <img>, never inline. -->
+              <img class="logo" src={accounts.logos[account.key]} alt="" />
+            {:else}
+              <span class="dot"></span>
+            {/if}
             <span class="label">{accountLabel(account)}</span>
             {#if account.sharedFrom}<span class="shared-tag" title={t("Shared with you")}>{t("shared")}</span>{/if}
             {#if failed}
@@ -318,7 +323,7 @@
         {#if quota}
           {#if quota.limit}
             {@const share = Math.min(quota.used / quota.limit, 1)}
-            <div class="quota" class:under-head={several} title={t("Storage used on the server: {usage}", { usage: usage(quota.used, quota.limit) })}>
+            <div class="quota" class:under-head={several} class:after-logo={several && !!accounts.logos[account.key]} title={t("Storage used on the server: {usage}", { usage: usage(quota.used, quota.limit) })}>
               <div class="bar"><span class:full={share > 0.9} style:width="{Math.max(share * 100, 1.5)}%"></span></div>
               <span class="quota-text">{usage(quota.used, quota.limit)}</span>
             </div>
@@ -326,6 +331,7 @@
             <div
               class="quota"
               class:under-head={several}
+              class:after-logo={several && !!accounts.logos[account.key]}
               title={t("Storage used on the server, mail and files added up: {size}. No storage limit is set for this account.", { size: fileSize(quota.used) })}
             >
               <span class="quota-text">{t("{usage} used", { usage: fileSize(quota.used) })}</span>
@@ -376,7 +382,11 @@
       <div class="menu" role="menu">
         {#each accounts.list as a (a.key)}
           <div class="menu-account" style:--acc={a.color}>
-            <span class="dot"></span>
+            {#if accounts.logos[a.key]}
+              <img class="logo" src={accounts.logos[a.key]} alt="" />
+            {:else}
+              <span class="dot"></span>
+            {/if}
             <span class="who"><strong>{accountLabel(a)}</strong>{#if accountLabel(a) !== a.username}<span>{a.username}</span>{/if}</span>
           </div>
         {/each}
@@ -395,7 +405,13 @@
     <button class="account" aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>
       {#if several}
         <span class="stack" aria-hidden="true">
-          {#each accounts.list.slice(0, 3) as a (a.key)}<span class="mini" style:background={a.color}></span>{/each}
+          {#each accounts.list.slice(0, 3) as a (a.key)}
+            {#if accounts.logos[a.key]}
+              <img class="mini mini-logo" src={accounts.logos[a.key]} alt="" />
+            {:else}
+              <span class="mini" style:background={a.color}></span>
+            {/if}
+          {/each}
         </span>
         <span class="who"><span class="name">{tn("{n} account", "{n} accounts", accounts.list.length)}</span></span>
       {:else if first}
@@ -559,6 +575,14 @@
     border-radius: 50%;
     background: var(--acc);
   }
+  /* The mail server's logo in place of the dot (a bit larger). */
+  .logo {
+    width: 1.1rem;
+    height: 1.1rem;
+    flex-shrink: 0;
+    border-radius: 0.25rem;
+    object-fit: contain;
+  }
   .label {
     flex: 1;
     overflow: hidden;
@@ -628,6 +652,9 @@
   /* Under the account name: line up with the label (after the chevron and dot). */
   .quota.under-head {
     margin: 0 1.1rem 0.25rem 2.95rem;
+  }
+  .quota.under-head.after-logo {
+    margin-left: 3.5rem;
   }
   .bar {
     flex: 1;
@@ -735,6 +762,10 @@
     margin-left: -0.35rem;
     border-radius: 50%;
     border: 2px solid var(--sidebar);
+  }
+  .mini-logo {
+    object-fit: contain;
+    background-color: var(--sidebar);
   }
   .menu-catcher {
     position: fixed;

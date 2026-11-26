@@ -10,6 +10,8 @@ mod error;
 mod files;
 mod filters;
 mod folders;
+mod gravatar;
+mod logo;
 mod mail;
 mod receipts;
 mod remote;
@@ -240,6 +242,17 @@ async fn remove_allowed_sender(
     sender: String,
 ) -> CmdResult<()> {
     settings::remove_allowed_sender(&svc, &account, &sender).await
+}
+
+/// The mail server's logo as a `data:` URL (None: none). From the cache; with
+/// `refresh`, asks the server when the last check is a day old (online only).
+#[tauri::command]
+async fn account_logo(
+    svc: State<'_, AccountService>,
+    account: String,
+    refresh: bool,
+) -> CmdResult<Option<String>> {
+    logo::account_logo(&svc, &account, refresh).await
 }
 
 /// The account's storage use and limit (None: no limit, or not known yet).
@@ -621,6 +634,16 @@ async fn find_people(
     addresses: Vec<String>,
 ) -> CmdResult<Vec<contacts::Person>> {
     contacts::people(&svc, addresses).await
+}
+
+/// Gravatar pictures (opt-in) for these addresses, from the cache; missing
+/// ones are fetched in the background (`AvatarsChanged` follows).
+#[tauri::command]
+async fn gravatars(
+    svc: State<'_, AccountService>,
+    addresses: Vec<String>,
+) -> CmdResult<std::collections::HashMap<String, String>> {
+    gravatar::lookup(&svc, addresses).await
 }
 
 /// A contact's photo as a checked `data:` URL.
@@ -1112,6 +1135,7 @@ pub fn run() {
             remove_allowed_sender,
             reset_cache,
             get_quota,
+            account_logo,
             list_calendars,
             list_occurrences,
             get_event,
@@ -1142,6 +1166,7 @@ pub fn run() {
             add_to_contacts,
             suggest_addresses,
             find_people,
+            gravatars,
             contact_photo,
             save_attachment,
             list_identities,

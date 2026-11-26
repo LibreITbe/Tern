@@ -23,6 +23,7 @@
   import MailRules from "./MailRules.svelte";
   import SharingPane from "./SharingPane.svelte";
   import { prefs, updatePrefs } from "./settings.svelte";
+  import { refreshGravatars } from "./people.svelte";
   import { t } from "./i18n.svelte";
 
   type Tab = "appearance" | "reading" | "writing" | "vacation" | "rules" | "sharing" | "accounts";
@@ -372,6 +373,18 @@
             {/each}
           </div>
         </div>
+        <h4>{t("Profile pictures")}</h4>
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={p.gravatar}
+            onchange={(e) => void set({ gravatar: e.currentTarget.checked }).then(refreshGravatars)}
+          />
+          {t("Load profile pictures from Gravatar")}
+        </label>
+        <p class="hint">
+          {t("Gravatar then learns which addresses you write with. Only people you've written to or have as contacts are looked up.")}
+        </p>
         <h4>{t("Remote images")}</h4>
         <p class="hint">
           {t("Images from the internet are blocked until you allow them, so senders can't see when you read their mail. These senders are always allowed:")}
