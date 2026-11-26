@@ -208,4 +208,9 @@ export default {
   "Due date for “{name}”": "Deadline voor “{name}”",
   "Time (optional)": "Tijd (optioneel)",
   "Remove due date": "Deadline verwijderen",
+  // Calendar quick add
+  "Quick add: lunch with Carol friday 12:30": "Snel toevoegen: lunch met Carol vrijdag 12u30",
+  "Quick add an event": "Snel een afspraak toevoegen",
+  "Type what and when, e.g. “Dentist tomorrow at 3 for 30 min”, then Enter":
+    "Typ wat en wanneer, bv. “Tandarts morgen om 3 voor 30 min”, en druk op Enter",
 } satisfies Record<string, string>;

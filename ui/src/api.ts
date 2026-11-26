@@ -157,6 +157,17 @@ export const createAppPassword = (account: string, description: string): Promise
   invoke<{ id: string; secret: string }>("create_app_password", { account, description });
 export const deleteAppPassword = (account: string, id: string): Promise<void> => invoke<void>("delete_app_password", { account, id });
 
+/** Calendar quick add: "lunch with Carol friday 12:30" (English and Dutch, parsed in Rust). */
+export interface QuickEvent {
+  title: string;
+  /** Local "YYYY-MM-DDTHH:MM:SS". */
+  start: string;
+  end: string;
+  allDay: boolean;
+  location: string | null;
+}
+export const parseQuickEvent = (text: string): Promise<QuickEvent> => invoke<QuickEvent>("parse_quick_event", { text });
+
 export const desktopIntegration = (): Promise<IntegrationStatus> => invoke<IntegrationStatus>("desktop_integration");
 export const integrateDesktop = (add: boolean): Promise<IntegrationStatus> => invoke<IntegrationStatus>("integrate_desktop", { add });
 

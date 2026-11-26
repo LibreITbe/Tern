@@ -22,6 +22,7 @@
     type CalendarInfo,
     type OccurrenceRow,
     type ParticipationStatus,
+    parseQuickEvent,
   } from "./api";
   import { accountLabel, accountOf, accounts } from "./accounts.svelte";
   import {
@@ -345,6 +346,26 @@
     newEvent();
   }
   /** A new event from an email (dragged onto Mail's side panel): title and a reference. */
+  // Quick add: the sentence becomes a prefilled event; the editor opens to confirm it.
+  let quickText = $state("");
+  async function quickAdd(ev: SubmitEvent) {
+    ev.preventDefault();
+    const text = quickText.trim();
+    if (!text) return;
+    await ensureCalendars();
+    error = null;
+    try {
+      const q = await parseQuickEvent(text);
+      const start = new Date(q.start);
+      const secs = Math.max(15 * 60, Math.round((new Date(q.end).getTime() - start.getTime()) / 1000));
+      newEvent(start, q.allDay, q.allDay ? undefined : secs);
+      if (editing) editing = { ...editing, event: { ...editing.event, title: q.title || text, location: q.location ?? "" } };
+      quickText = "";
+    } catch (e) {
+      error = toCommandError(e).message;
+    }
+  }
+
   export async function startEventFrom(title: string, description: string) {
     await ensureCalendars();
     error = null;
@@ -648,6 +669,15 @@
       <button class="ghost" aria-label={t("Previous")} title={t("Previous (k)")} onclick={() => move(-1)}><Icon name="left" /></button>
       <button class="ghost" aria-label={t("Next")} title={t("Next (j)")} onclick={() => move(1)}><Icon name="right" /></button>
       <h1>{title}</h1>
+      <form class="quick-add" onsubmit={quickAdd}>
+        <Icon name="plus" size={15} />
+        <input
+          bind:value={quickText}
+          placeholder={t("Quick add: lunch with Carol friday 12:30")}
+          aria-label={t("Quick add an event")}
+          title={t("Type what and when, e.g. “Dentist tomorrow at 3 for 30 min”, then Enter")}
+        />
+      </form>
       <div class="segmented views" role="radiogroup" aria-label={t("View")}>
         {#each [["day", "Day"], ["week", "Week"], ["month", "Month"], ["agenda", "Agenda"]] as [v, l] (v)}
           <button role="radio" aria-checked={view === v} onclick={() => (view = v as View)}>{t(l)}</button>
@@ -1584,5 +1614,33 @@
   }
   .danger-text {
     color: var(--danger);
+  }
+  .quick-add {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 10rem;
+    max-width: 26rem;
+    margin: 0 0.5rem;
+    padding: 0 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background-color: var(--surface-2);
+    color: var(--muted);
+  }
+  .quick-add input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    padding: 0.4rem 0;
+  }
+  .quick-add input:focus {
+    outline: none;
+  }
+  .quick-add:focus-within {
+    border-color: var(--accent);
   }
 </style>

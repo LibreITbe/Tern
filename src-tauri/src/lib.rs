@@ -138,6 +138,30 @@ async fn system_accent() -> Option<String> {
         .flatten()
 }
 
+/// Calendar quick add: "lunch with Carol friday 12:30" → title, local start/end, place.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct QuickEventView {
+    title: String,
+    start: String,
+    end: String,
+    all_day: bool,
+    location: Option<String>,
+}
+
+#[tauri::command]
+fn parse_quick_event(text: String) -> QuickEventView {
+    let e = tern_calendar::parse_quick_event_now(&text);
+    let (start, end) = e.times();
+    QuickEventView {
+        title: e.title,
+        start,
+        end,
+        all_day: e.all_day,
+        location: e.location,
+    }
+}
+
 /// AppImage desktop integration (Linux): status, add to / remove from the menu.
 #[tauri::command]
 fn desktop_integration() -> desktop_integration::IntegrationStatus {
@@ -1603,6 +1627,7 @@ pub fn run() {
             integrate_desktop,
             inbox_senders,
             clear_sender,
+            parse_quick_event,
             system_accent,
             list_app_passwords,
             create_app_password,
