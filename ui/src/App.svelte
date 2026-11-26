@@ -1,6 +1,7 @@
 <script lang="ts">
   import { loadPrefs, prefs, updatePrefs } from "./settings.svelte";
   import { onDestroy } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
   import { CALENDARS_CAPABILITY, CONTACTS_CAPABILITY, FILES_CAPABILITY, onAppEvent, startAccounts, toCommandError, windowParams, type Address, type ComposeKind } from "./api";
   import { accounts, refreshAccounts } from "./accounts.svelte";
   import CalendarView from "./CalendarView.svelte";
@@ -60,8 +61,16 @@
     if (e.type === "synced" && e.contacts) forgetPeople();
     else if (e.type === "avatarsChanged") refreshGravatars();
   });
+  // "New message" in the tray menu (main window only).
+  const unlistenCompose = extra
+    ? Promise.resolve(() => {})
+    : listen("tern-compose", () => {
+        module = "mail";
+        void mail?.newMessage();
+      });
   onDestroy(() => {
     unlisten.then((f) => f());
+    unlistenCompose.then((f) => f());
   });
 
   function onKeydown(e: KeyboardEvent) {

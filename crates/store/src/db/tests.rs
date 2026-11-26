@@ -38,6 +38,9 @@ fn email(id: &str, thread: &str, at: i64, boxes: &[&str]) -> EmailSummary {
         answered: false,
         has_attachment: false,
         thread_size: 0,
+        follow_up: false,
+        follow_up_at: None,
+        ..Default::default()
     }
 }
 
@@ -621,6 +624,7 @@ use tern_core::{Draft, DraftAttachment, Identity};
 fn draft(id: &str, updated_at: i64) -> Draft {
     Draft {
         request_receipt: false,
+        follow_up_at: None,
         id: id.into(),
         identity_id: Some("i1".into()),
         to: vec![Address {
@@ -1608,4 +1612,57 @@ fn gravatar_cache_fresh_stale_and_negative() {
 
     s.clear_gravatars().unwrap();
     assert!(s.gravatars(&["h1".into(), "h2".into()]).unwrap().is_empty());
+}
+
+#[test]
+fn due_follow_ups_come_back_to_the_inbox_unread() {
+    let mut s = store();
+    s.replace_mailboxes(
+        A,
+        &[
+            mailbox("inbox", "Inbox", Some("inbox")),
+            mailbox("sent", "Sent", Some("sent")),
+            mailbox("drafts", "Drafts", Some("drafts")),
+        ],
+        "m1",
+    )
+    .unwrap();
+    let mut sent = email("s1", "t1", 100, &["sent"]);
+    sent.seen = true;
+    sent.follow_up_at = Some(500);
+    let mut later = email("s2", "t2", 100, &["sent"]);
+    later.follow_up_at = Some(900);
+    let mut draft = email("d1", "t3", 100, &["drafts"]);
+    draft.follow_up_at = Some(200); // put back after "Undo": not waiting for a reply
+    s.apply_email_changes(A, &[sent, later, draft], &[], Some("e1"))
+        .unwrap();
+
+    assert_eq!(ids(&s.due_follow_ups(A, 600).unwrap()), ["s1"]);
+    assert!(s.due_follow_ups(A, 400).unwrap().is_empty());
+
+    s.finish_follow_up(A, "s1", true).unwrap();
+    assert!(s.due_follow_ups(A, 600).unwrap().is_empty());
+    let inbox = s.thread_page(A, "inbox", 0, 10).unwrap();
+    assert_eq!(ids(&inbox), ["s1"]);
+    assert!(inbox[0].follow_up && !inbox[0].seen && inbox[0].follow_up_at.is_none());
+    let boxes = s.mailbox(A, "inbox").unwrap().unwrap();
+    assert_eq!((boxes.total_emails, boxes.unread_emails), (1, 1));
+    assert_eq!(ids(&s.thread_page(A, "sent", 0, 10).unwrap()), ["s2", "s1"]);
+
+    // Answered: only the reminder goes.
+    s.finish_follow_up(A, "s2", false).unwrap();
+    assert!(s.due_follow_ups(A, 1000).unwrap().is_empty());
+    assert_eq!(ids(&s.thread_page(A, "inbox", 0, 10).unwrap()), ["s1"]);
+
+    // "Done" clears the chip like any queued keyword.
+    s.enqueue(
+        A,
+        &EmailOp::SetKeyword {
+            email_ids: vec!["s1".into()],
+            keyword: "$followup".into(),
+            value: false,
+        },
+    )
+    .unwrap();
+    assert!(!s.thread_page(A, "inbox", 0, 10).unwrap()[0].follow_up);
 }

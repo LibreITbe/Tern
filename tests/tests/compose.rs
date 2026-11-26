@@ -132,6 +132,7 @@ async fn drafts_are_saved_and_replaced() {
     let subject = unique("draft");
     let msg = OutgoingMessage {
         request_receipt: false,
+        follow_up_at: None,
         from: alice(),
         to: vec![alice()],
         cc: vec![],
@@ -169,6 +170,7 @@ async fn send_rich_mail_with_inline_image_and_attachment() {
     let subject = unique("rich");
     let draft = Draft {
         request_receipt: false,
+        follow_up_at: None,
         id: "dtest1".into(),
         identity_id: None,
         to: vec![alice()],
@@ -263,6 +265,7 @@ async fn replies_thread_with_the_original() {
     let subject = unique("thread");
     let base = OutgoingMessage {
         request_receipt: false,
+        follow_up_at: None,
         from: alice(),
         to: vec![alice()],
         cc: vec![],

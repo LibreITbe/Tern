@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, params};
-use tern_core::{Account, Address, EmailSummary, FullEmail, Mailbox, Thread};
+use tern_core::{Account, Address, EmailSummary, FullEmail, MailCategory, Mailbox, Thread};
 
 use crate::StoreError;
 
@@ -283,6 +283,23 @@ const MIGRATIONS: &[&str] = &[
         data BLOB
     );
     "#,
+    // follow-up reminders: `$followup` (came back unanswered) and the time of a
+    // pending `$followup-<time>`. Emails cached earlier are refreshed by the
+    // next Email/changes that touches them (keywords are new, so none are lost).
+    r#"
+    ALTER TABLE email ADD COLUMN follow_up INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE email ADD COLUMN follow_up_at INTEGER;
+    CREATE INDEX email_follow_up_due ON email (account, follow_up_at)
+        WHERE follow_up_at IS NOT NULL;
+    "#,
+    // smart inbox split: the email's tab ('people' | 'newsletters' |
+    // 'notifications', see tern_core::classify) and how to leave its list
+    // (JSON tern_core::Unsubscribe). Emails cached earlier stay 'people' until
+    // they are fetched again.
+    r#"
+    ALTER TABLE email ADD COLUMN category TEXT NOT NULL DEFAULT 'people';
+    ALTER TABLE email ADD COLUMN unsubscribe TEXT;
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -496,6 +513,10 @@ impl Store {
         ] {
             tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [key])?;
         }
+        tx.execute(
+            "DELETE FROM setting WHERE key = ?1",
+            [drafts::template_key(key)],
+        )?;
         tx.execute("DELETE FROM account WHERE key = ?1", [key])?;
         tx.commit()?;
         Ok(())
@@ -620,17 +641,20 @@ impl Store {
         new_state: Option<&str>,
     ) -> Result<()> {
         let tx = self.conn.transaction()?;
+        let mut known = None;
         for e in changed {
             tx.execute(
                 "INSERT INTO email (account, id, thread_id, received_at, subject, preview, sender,
-                                    recipients, seen, flagged, answered, has_attachment)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                                    recipients, seen, flagged, answered, has_attachment,
+                                    follow_up, follow_up_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
                  ON CONFLICT (account, id) DO UPDATE SET
                     thread_id = excluded.thread_id, received_at = excluded.received_at,
                     subject = excluded.subject, preview = excluded.preview,
                     sender = excluded.sender, recipients = excluded.recipients,
                     seen = excluded.seen, flagged = excluded.flagged,
-                    answered = excluded.answered, has_attachment = excluded.has_attachment",
+                    answered = excluded.answered, has_attachment = excluded.has_attachment,
+                    follow_up = excluded.follow_up, follow_up_at = excluded.follow_up_at",
                 params![
                     account,
                     e.id,
@@ -643,9 +667,12 @@ impl Store {
                     e.seen,
                     e.flagged,
                     e.answered,
-                    e.has_attachment
+                    e.has_attachment,
+                    e.follow_up,
+                    e.follow_up_at
                 ],
             )?;
+            split::store_category(&tx, account, e, &mut known)?;
             tx.execute(
                 "DELETE FROM email_mailbox WHERE account = ?1 AND email_id = ?2",
                 params![account, e.id],
@@ -721,6 +748,20 @@ impl Store {
         limit: u32,
         threaded: bool,
     ) -> Result<Vec<EmailSummary>> {
+        self.list_page_in(account, mailbox_id, offset, limit, threaded, None)
+    }
+
+    /// [`Store::list_page`] limited to one inbox tab: a conversation belongs
+    /// to the tab of its newest email in the mailbox.
+    pub fn list_page_in(
+        &self,
+        account: &str,
+        mailbox_id: &str,
+        offset: u32,
+        limit: u32,
+        threaded: bool,
+        category: Option<MailCategory>,
+    ) -> Result<Vec<EmailSummary>> {
         let mut stmt = self.conn.prepare_cached(
             "WITH ranked AS (
                 SELECT email_id, thread_id, received_at,
@@ -732,31 +773,38 @@ impl Store {
                     e.recipients, e.seen, e.flagged, e.answered, e.has_attachment,
                     COALESCE(t.size, 1),
                     (SELECT json_group_array(mailbox_id) FROM email_mailbox m
-                      WHERE m.account = ?1 AND m.email_id = e.id)
+                      WHERE m.account = ?1 AND m.email_id = e.id),
+                    e.follow_up, e.follow_up_at
              FROM ranked r
              JOIN email e ON e.account = ?1 AND e.id = r.email_id
              LEFT JOIN thread t ON t.account = ?1 AND t.id = r.thread_id
-             WHERE r.rn = 1 OR ?5 = 0
+             WHERE (r.rn = 1 OR ?5 = 0) AND (?6 IS NULL OR e.category = ?6)
              ORDER BY r.received_at DESC, r.email_id DESC
              LIMIT ?3 OFFSET ?4",
         )?;
-        let rows = stmt.query_map(params![account, mailbox_id, limit, offset, threaded], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, i64>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, String>(4)?,
-                r.get::<_, String>(5)?,
-                r.get::<_, String>(6)?,
-                r.get::<_, bool>(7)?,
-                r.get::<_, bool>(8)?,
-                r.get::<_, bool>(9)?,
-                r.get::<_, bool>(10)?,
-                r.get::<_, u32>(11)?,
-                r.get::<_, String>(12)?,
-            ))
-        })?;
+        let category = category.map(MailCategory::as_str);
+        let rows = stmt.query_map(
+            params![account, mailbox_id, limit, offset, threaded, category],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, i64>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, bool>(7)?,
+                    r.get::<_, bool>(8)?,
+                    r.get::<_, bool>(9)?,
+                    r.get::<_, bool>(10)?,
+                    r.get::<_, u32>(11)?,
+                    r.get::<_, String>(12)?,
+                    r.get::<_, bool>(13)?,
+                    r.get::<_, Option<i64>>(14)?,
+                ))
+            },
+        )?;
         let mut out = Vec::new();
         for row in rows {
             let (
@@ -773,6 +821,8 @@ impl Store {
                 has_attachment,
                 size,
                 boxes,
+                follow_up,
+                follow_up_at,
             ) = row?;
             out.push(EmailSummary {
                 id,
@@ -788,8 +838,12 @@ impl Store {
                 answered,
                 has_attachment,
                 thread_size: size,
+                follow_up,
+                follow_up_at,
+                ..Default::default()
             });
         }
+        split::fill_split(&self.conn, account, &mut out)?;
         Ok(out)
     }
 
@@ -1082,13 +1136,16 @@ mod calendar;
 mod contacts;
 mod drafts;
 mod files;
+mod followup;
 mod logo;
 mod search;
+mod split;
 mod unified;
 pub use avatars::{CachedAvatar, GRAVATAR_MAX_AGE_SECS};
 pub use contacts::{PendingContact, Suggestion};
 pub use logo::CachedLogo;
 pub use search::fts_match;
+pub use split::{CategoryCounts, TabCount};
 pub use unified::UnifiedView;
 mod queue;
 

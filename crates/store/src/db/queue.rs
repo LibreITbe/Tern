@@ -159,7 +159,7 @@ impl Store {
 }
 
 /// Full list rows (with mailbox ids) for the given email ids, in input order.
-fn load_emails(
+pub(super) fn load_emails(
     conn: &rusqlite::Connection,
     account: &str,
     ids: &[String],
@@ -169,7 +169,8 @@ fn load_emails(
         "SELECT e.id, e.thread_id, e.received_at, e.subject, e.preview, e.sender, e.recipients,
                 e.seen, e.flagged, e.answered, e.has_attachment,
                 (SELECT json_group_array(mailbox_id) FROM email_mailbox m
-                  WHERE m.account = ?1 AND m.email_id = e.id)
+                  WHERE m.account = ?1 AND m.email_id = e.id),
+                e.follow_up, e.follow_up_at
          FROM email e WHERE e.account = ?1 AND e.id = ?2",
     )?;
     for id in ids {
@@ -188,6 +189,8 @@ fn load_emails(
                     r.get::<_, bool>(9)?,
                     r.get::<_, bool>(10)?,
                     r.get::<_, String>(11)?,
+                    r.get::<_, bool>(12)?,
+                    r.get::<_, Option<i64>>(13)?,
                 ))
             })
             .ok();
@@ -204,6 +207,8 @@ fn load_emails(
             answered,
             has_attachment,
             boxes,
+            follow_up,
+            follow_up_at,
         )) = row
         {
             out.push(EmailSummary {
@@ -220,19 +225,25 @@ fn load_emails(
                 answered,
                 has_attachment,
                 thread_size: 1,
+                follow_up,
+                follow_up_at,
+                ..Default::default()
             });
         }
     }
+    super::split::fill_split(conn, account, &mut out)?;
     Ok(out)
 }
 
 fn upsert_email(tx: &Transaction<'_>, account: &str, e: &EmailSummary) -> Result<()> {
     tx.execute(
         "INSERT INTO email (account, id, thread_id, received_at, subject, preview, sender,
-                            recipients, seen, flagged, answered, has_attachment)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                            recipients, seen, flagged, answered, has_attachment,
+                            follow_up, follow_up_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
          ON CONFLICT (account, id) DO UPDATE SET
-            seen = excluded.seen, flagged = excluded.flagged, answered = excluded.answered",
+            seen = excluded.seen, flagged = excluded.flagged, answered = excluded.answered,
+            follow_up = excluded.follow_up, follow_up_at = excluded.follow_up_at",
         params![
             account,
             e.id,
@@ -245,7 +256,9 @@ fn upsert_email(tx: &Transaction<'_>, account: &str, e: &EmailSummary) -> Result
             e.seen,
             e.flagged,
             e.answered,
-            e.has_attachment
+            e.has_attachment,
+            e.follow_up,
+            e.follow_up_at
         ],
     )?;
     tx.execute(
@@ -258,7 +271,7 @@ fn upsert_email(tx: &Transaction<'_>, account: &str, e: &EmailSummary) -> Result
     Ok(())
 }
 
-fn add_membership(
+pub(super) fn add_membership(
     tx: &Transaction<'_>,
     account: &str,
     mailbox: &str,
@@ -274,7 +287,13 @@ fn add_membership(
 
 /// Adjust a mailbox's cached counters (never below zero). The server's
 /// numbers replace these at the next `Mailbox/changes`.
-fn bump(tx: &Transaction<'_>, account: &str, mailbox: &str, total: i64, unread: i64) -> Result<()> {
+pub(super) fn bump(
+    tx: &Transaction<'_>,
+    account: &str,
+    mailbox: &str,
+    total: i64,
+    unread: i64,
+) -> Result<()> {
     tx.execute(
         "UPDATE mailbox SET total_emails = MAX(0, total_emails + ?3),
                             unread_emails = MAX(0, unread_emails + ?4)
@@ -284,7 +303,7 @@ fn bump(tx: &Transaction<'_>, account: &str, mailbox: &str, total: i64, unread: 
     Ok(())
 }
 
-fn thread_in_mailbox(
+pub(super) fn thread_in_mailbox(
     tx: &Transaction<'_>,
     account: &str,
     mailbox: &str,
@@ -300,7 +319,12 @@ fn thread_in_mailbox(
 }
 
 /// Adjust `total_threads` when a thread fully left (-1) or newly entered (+1) a mailbox.
-fn bump_threads(tx: &Transaction<'_>, account: &str, mailbox: &str, delta: i64) -> Result<()> {
+pub(super) fn bump_threads(
+    tx: &Transaction<'_>,
+    account: &str,
+    mailbox: &str,
+    delta: i64,
+) -> Result<()> {
     tx.execute(
         "UPDATE mailbox SET total_threads = MAX(0, total_threads + ?3) WHERE account = ?1 AND id = ?2",
         params![account, mailbox, delta],
@@ -337,6 +361,7 @@ fn apply_locally(
                 "$seen" => "seen",
                 "$flagged" => "flagged",
                 "$answered" => "answered",
+                tern_core::FOLLOW_UP => "follow_up",
                 _ => return Ok(()), // other keywords aren't cached
             };
             for e in emails {

@@ -33,7 +33,11 @@
     type Mailbox,
     type Row,
     translateMessage,
+    categoryCounts,
+    type CategoryCounts,
+    type MailCategory,
   } from "./api";
+  import InboxTabs from "./InboxTabs.svelte";
   import {
     accountLabel,
     accountOf,
@@ -145,6 +149,55 @@
   const placeAccount = $derived(place?.kind === "mailbox" ? place.account : null);
   const currentMailbox = $derived(place?.kind === "mailbox" ? mailboxOf(place.account, place.mailboxId) : undefined);
   const spansAccounts = $derived(several && (place?.kind === "unified" || search?.scope === "all"));
+
+  // --- smart inbox split: tabs over inboxes (and "All inboxes"); the choice
+  // lasts for this session.
+  const TAB_KEY = "tern.inboxTab";
+  const savedTab = sessionStorage.getItem(TAB_KEY);
+  let inboxTab = $state<MailCategory | null>(
+    savedTab === "people" || savedTab === "newsletters" || savedTab === "notifications" ? savedTab : null,
+  );
+  let tabCounts = $state<CategoryCounts | null>(null);
+  const splitHere = $derived(
+    prefs.value.splitInbox &&
+      !search &&
+      ((place?.kind === "unified" && place.view === "inboxes") || (place?.kind === "mailbox" && currentMailbox?.role === "inbox")),
+  );
+  /** The tab the list is limited to (null: everything). */
+  const activeTab = $derived(splitHere ? inboxTab : null);
+
+  async function refreshTabCounts() {
+    if (!splitHere || !place) return (tabCounts = null);
+    try {
+      tabCounts = place.kind === "mailbox" ? await categoryCounts(place.account, place.mailboxId) : await categoryCounts(null, null);
+    } catch {
+      tabCounts = null;
+    }
+  }
+
+  function chooseTab(tab: MailCategory | null) {
+    if (tab === inboxTab) return;
+    inboxTab = tab;
+    if (tab) sessionStorage.setItem(TAB_KEY, tab);
+    else sessionStorage.removeItem(TAB_KEY);
+    items = [];
+    total = null;
+    open = null;
+    thread = null;
+    void loadPage(0);
+  }
+
+  // Turning the split on or off reloads the list.
+  let lastSplit = prefs.value.splitInbox;
+  $effect(() => {
+    const split = prefs.value.splitInbox;
+    if (split === lastSplit) return;
+    lastSplit = split;
+    untrack(() => {
+      if (place && !search && inboxTab) void loadPage(0);
+      void refreshTabCounts();
+    });
+  });
   const UNIFIED_TITLES = { inboxes: "All inboxes", unread: "Unread", flagged: "Flagged" };
   const title = $derived(
     place?.kind === "unified" ? t(UNIFIED_TITLES[place.view]) : (currentMailbox ? mailboxName(currentMailbox) : ""),
@@ -244,9 +297,9 @@
       search.offline = r.offline;
       return { items: r.items.map((e) => ({ ...e, account })), total: r.total };
     }
-    if (place.kind === "unified") return listUnified(place.view, position, limit);
+    if (place.kind === "unified") return listUnified(place.view, position, limit, activeTab);
     const account = place.account;
-    const page = await listThreads(account, place.mailboxId, position, limit);
+    const page = await listThreads(account, place.mailboxId, position, limit, activeTab);
     return { items: page.items.map((e) => ({ ...e, account })), total: page.total };
   }
 
@@ -264,6 +317,7 @@
       items = position === 0 ? page.items : [...items, ...fresh];
       // If a "load more" brought nothing new, stop asking (counts can disagree).
       total = position > 0 && fresh.length === 0 ? items.length : page.total;
+      if (position === 0) void refreshTabCounts();
     } catch (e) {
       if (token === listToken) error = toCommandError(e).message;
     } finally {
@@ -350,6 +404,9 @@
       showToast(toCommandError(e).message);
     }
   }
+
+  /** A blank new message (e.g. "New message" in the tray menu). */
+  export const newMessage = () => startCompose(null);
 
   /** A new message to `to` from `account` (e.g. "Write" in Contacts). */
   export async function composeTo(account: string, to: Address) {
@@ -865,6 +922,9 @@
         title={t("Refresh")}><Icon name="refresh" size={16} /></button
       >
     </header>
+    {#if splitHere}
+      <InboxTabs value={inboxTab} counts={tabCounts} onChange={chooseTab} />
+    {/if}
     {#if offlineAccounts.length}
       <p class="status pad" role="status" title={offlineAccounts.map((a) => accounts.statuses[a.key]).map((s) => (s?.state === "offline" ? translateMessage(s.message) : "")).join("\n")}>
         <Icon name="offline" size={14} />

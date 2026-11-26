@@ -2,6 +2,7 @@
 //! identities, and small security-relevant value types.
 
 mod account;
+mod category;
 mod compose;
 mod contact;
 mod files;
@@ -16,9 +17,13 @@ mod server_url;
 mod settings;
 
 pub use account::{Account, AccountKey, AuthMethod};
+pub use category::{
+    ListHeaders, MailCategory, Unsubscribe, UnsubscribeMethod, classify, is_automated_sender,
+    unsubscribe_info, unsubscribe_method,
+};
 pub use compose::{
-    AddressError, ComposeContext, ComposeKind, Draft, DraftAttachment, Identity, is_valid_email,
-    parse_addresses, prefixed_subject,
+    AddressError, ComposeContext, ComposeKind, Draft, DraftAttachment, Identity, Template,
+    is_valid_email, parse_addresses, prefixed_subject,
 };
 pub use contact::{
     AddressBook, Contact, ContactEntry, Label, PhotoRef, address_book_from_json, card_for_new,
@@ -29,7 +34,10 @@ pub use filters::{
     Action as FilterAction, Condition, Field, Filters, Op, Rule, SCRIPT_NAME, Vacation,
     filters_from_script, sieve_script, validate as validate_filters,
 };
-pub use later::{SNOOZE_PREFIX, format_utc, snooze_keyword, snooze_until};
+pub use later::{
+    FOLLOW_UP, FOLLOW_UP_PREFIX, SNOOZE_PREFIX, follow_up_due, follow_up_keyword, format_utc,
+    snooze_keyword, snooze_until,
+};
 pub use mail::{
     Address, Attachment, BodyPart, EmailSummary, EmailView, FullEmail, InlinePart, Mailbox,
     MailboxRights, Thread, ThreadPage, check_mailbox_name,

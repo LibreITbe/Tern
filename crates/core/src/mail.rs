@@ -55,7 +55,7 @@ pub struct Address {
 }
 
 /// One row of the message list: the newest email of a thread in the mailbox.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EmailSummary {
     pub id: String,
@@ -73,6 +73,18 @@ pub struct EmailSummary {
     pub has_attachment: bool,
     /// Number of emails in the whole thread (all mailboxes).
     pub thread_size: u32,
+    /// Sent mail that came back because nobody replied (`$followup`).
+    #[serde(default)]
+    pub follow_up: bool,
+    /// A follow-up reminder waits until then (`$followup-<time>`, unix seconds).
+    #[serde(default)]
+    pub follow_up_at: Option<i64>,
+    /// Inbox tab (people / newsletters / notifications).
+    #[serde(default)]
+    pub category: crate::MailCategory,
+    /// How to leave the mailing list (`List-Unsubscribe`), if it says.
+    #[serde(default)]
+    pub unsubscribe: Option<crate::Unsubscribe>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,6 +145,12 @@ pub struct EmailView {
     /// The message sets its own colours (designed mail): always shown on white.
     #[serde(default)]
     pub own_colors: bool,
+    /// How Tern would unsubscribe from the list this came from (`List-Unsubscribe`).
+    #[serde(default)]
+    pub unsubscribe: Option<crate::UnsubscribeMethod>,
+    /// Sent mail that came back because nobody replied (`$followup`).
+    #[serde(default)]
+    pub follow_up: bool,
 }
 
 // --- Raw (unsanitized) email for the reader pipeline and the body cache ---

@@ -159,8 +159,15 @@ pub async fn load_thread(
     let mut views = Vec::with_capacity(emails.len());
     for email in emails {
         let draft = is_draft(&email.id);
+        let unsubscribe = current
+            .iter()
+            .find(|c| c.id == email.id)
+            .and_then(|c| c.unsubscribe.as_ref())
+            .and_then(tern_core::unsubscribe_method);
         let mut view = render_email(svc, account, &key, email).await?;
         view.is_draft = draft;
+        view.unsubscribe = unsubscribe;
+        view.follow_up = current.iter().any(|c| c.id == view.id && c.follow_up);
         views.push(view);
     }
     Ok(views)
@@ -351,6 +358,8 @@ pub async fn render_email(
         body_document: rendered.document,
         remote_blocked: rendered.remote_blocked,
         own_colors: rendered.own_colors,
+        unsubscribe: None,
+        follow_up: false,
         remote_allowed: allowed,
         truncated: email.truncated,
         sender_check: email.sender_check.clone(),

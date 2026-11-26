@@ -14,6 +14,7 @@ mod calendars;
 mod contacts;
 mod drafts;
 mod files;
+mod followup;
 mod session;
 
 use std::sync::{Arc, Mutex};
@@ -147,9 +148,13 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         let files = self.sync_files().await?;
         let calendars = self.sync_calendars().await?;
         self.move_due_mail().await?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        let followed_up = self.settle_follow_ups(now).await?;
         Ok(SyncReport {
-            mailboxes,
-            emails,
+            mailboxes: mailboxes || followed_up,
+            emails: emails || followed_up,
             threads,
             contacts,
             files,

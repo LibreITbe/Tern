@@ -19,6 +19,9 @@
     readInvitation,
     answerReceipt,
     readReceipt,
+    unsubscribe,
+    searchMail,
+    emailAction,
     type Receipt,
     scheduledSend,
     type CheckResult,
@@ -120,6 +123,17 @@
   // svelte-ignore state_referenced_locally
   let openId = $state<string | null>(initialOpen(inDrafts ? emails : emails.filter((e) => !e.isDraft)));
   let notice = $state<string | null>(null);
+  /** Follow-up marks dismissed here (until the list catches up). */
+  let followUpDone = $state<string[]>([]);
+  async function dismissFollowUp(e: EmailView) {
+    followUpDone = [...followUpDone, e.id];
+    try {
+      await emailAction(account, { type: "followUpDone", threadIds: [e.threadId], mailboxId: mailbox?.id ?? "" }, [e.id]);
+    } catch (err) {
+      followUpDone = followUpDone.filter((id) => id !== e.id);
+      notice = toCommandError(err).message;
+    }
+  }
 
   // If the open message left the conversation (e.g. a discarded reply draft),
   // fall back to the default one instead of showing nothing.
@@ -279,6 +293,42 @@
       receiptAsked = e.id;
     }
   });
+
+  // --- unsubscribe (List-Unsubscribe): always asked first, done in Rust ---
+  /** Per message: asking for confirmation, busy, done (the list was told / its page opened). */
+  let unsub = $state<{ id: string; step: "confirm" | "busy" | "done" | "opened" | "cleaned" } | null>(null);
+  const unsubStep = $derived(unsub && open && unsub.id === open.id ? unsub.step : null);
+
+  async function doUnsubscribe() {
+    if (!open?.unsubscribe) return;
+    const id = open.id;
+    unsub = { id, step: "busy" };
+    try {
+      const r = await unsubscribe(account, id);
+      unsub = { id, step: r === "pageOpened" ? "opened" : "done" };
+    } catch (e) {
+      unsub = null;
+      notice = toCommandError(e).message;
+    }
+  }
+
+  /** After unsubscribing: the sender's other mail in the Inbox to Trash or Archive. */
+  async function clearSender(kind: "delete" | "archive") {
+    const sender = open?.from[0]?.email;
+    if (!open || !sender || !inboxId) return;
+    const id = open.id;
+    unsub = { id, step: "busy" };
+    try {
+      const found = await searchMail(account, `from:${sender}`, inboxId, 0, 200);
+      const threadIds = [...new Set(found.items.filter((e) => e.from[0]?.email.toLowerCase() === sender.toLowerCase()).map((e) => e.threadId))];
+      if (threadIds.length) await emailAction(account, { type: kind, threadIds, mailboxId: inboxId });
+      unsub = { id, step: "cleaned" };
+      notice = tn("{n} conversation moved.", "{n} conversations moved.", threadIds.length);
+    } catch (e) {
+      unsub = { id, step: "done" };
+      notice = toCommandError(e).message;
+    }
+  }
 
   async function answerAsked(send: boolean) {
     if (!open || !receiptAsked) return;
@@ -563,12 +613,45 @@
           {/if}
         </div>
 
+        {#if open.followUp && !followUpDone.includes(open.id)}
+          <div class="banner" role="status">
+            <Icon name="bell" size={18} />
+            <span>{t("No reply yet — sent {date}.", { date: longDate(open.sentAt ?? open.receivedAt) })}</span>
+            <button class="small secondary" onclick={() => dismissFollowUp(open!)}>{t("Done")}</button>
+          </div>
+        {/if}
         {#if receiptAsked === open.id && open.receiptRequested}
           <div class="banner" role="status">
             <Icon name="check" size={18} />
             <span>{t("{name} asked to be told when you've read this.", { name: displayName(open.from[0] ?? open.receiptRequested) })}</span>
             <button class="small" disabled={receiptBusy} onclick={() => answerAsked(true)}>{t("Send receipt")}</button>
             <button class="small secondary" disabled={receiptBusy} onclick={() => answerAsked(false)}>{t("Don't send")}</button>
+          </div>
+        {/if}
+        {#if open.unsubscribe && !inDrafts && !inScheduled}
+          {@const page = open.unsubscribe.kind === "openPage"}
+          <div class="banner" role="status">
+            <Icon name="mail" size={18} />
+            {#if unsubStep === "confirm"}
+              <span>{page ? t("Open this list's unsubscribe page in your browser?") : t("Unsubscribe from this mailing list?")}</span>
+              <button class="small" onclick={doUnsubscribe}>{page ? t("Open unsubscribe page") : t("Unsubscribe")}</button>
+              <button class="small secondary" onclick={() => (unsub = null)}>{t("Cancel")}</button>
+            {:else if unsubStep === "busy"}
+              <span>{t("One moment…")}</span>
+            {:else if unsubStep === "opened"}
+              <span>{t("Finish unsubscribing on the page in your browser.")}</span>
+            {:else if unsubStep === "done" || unsubStep === "cleaned"}
+              <span>{t("Unsubscribed.")}</span>
+              {#if unsubStep === "done" && inboxId && !shared}
+                <button class="small secondary" onclick={() => clearSender("archive")}>{t("Archive their mail")}</button>
+                <button class="small secondary" onclick={() => clearSender("delete")}>{t("Move their mail to Trash")}</button>
+              {/if}
+            {:else}
+              <span>{t("This message comes from a mailing list.")}</span>
+              <button class="small secondary" onclick={() => (unsub = { id: open!.id, step: "confirm" })}>
+                {page ? t("Open unsubscribe page") : t("Unsubscribe")}
+              </button>
+            {/if}
           </div>
         {/if}
         {#if receipt}

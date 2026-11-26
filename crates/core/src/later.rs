@@ -38,6 +38,27 @@ pub fn snooze_until(keyword: &str) -> Option<i64> {
         .ok()
 }
 
+/// Prefix of the keyword on a sent message that asks for a follow-up reminder
+/// (`$followup-<unix seconds>`): if nobody has replied by then, the message
+/// comes back to the Inbox, unread, marked with [`FOLLOW_UP`].
+pub const FOLLOW_UP_PREFIX: &str = "$followup-";
+
+/// A sent message that came back because nobody replied ("Follow up" chip).
+pub const FOLLOW_UP: &str = "$followup";
+
+pub fn follow_up_keyword(at: i64) -> String {
+    format!("{FOLLOW_UP_PREFIX}{at}")
+}
+
+/// The reminder time in a follow-up keyword.
+pub fn follow_up_due(keyword: &str) -> Option<i64> {
+    keyword
+        .to_ascii_lowercase()
+        .strip_prefix(FOLLOW_UP_PREFIX)?
+        .parse()
+        .ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -58,5 +79,13 @@ mod tests {
         assert_eq!(snooze_until("$snoozed"), None);
         assert_eq!(snooze_until("$snoozed-soon"), None);
         assert_eq!(snooze_until("$seen"), None);
+    }
+
+    #[test]
+    fn follow_up_keywords() {
+        assert_eq!(follow_up_keyword(1_795_641_588), "$followup-1795641588");
+        assert_eq!(follow_up_due("$FollowUp-1795641588"), Some(1_795_641_588));
+        assert_eq!(follow_up_due(FOLLOW_UP), None);
+        assert_eq!(follow_up_due("$followup-x"), None);
     }
 }

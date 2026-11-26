@@ -18,6 +18,7 @@ mod mdn;
 mod raw;
 mod server;
 mod sharing;
+mod templates;
 
 use std::time::Duration;
 
@@ -34,6 +35,7 @@ pub use server::{
     Changes, MailServer, OpOutcome, PageStart, QueryPage, Snapshot, StateChange, search_filter,
 };
 pub use sharing::{Access, Share, ShareKind};
+pub use templates::TEMPLATES_FOLDER;
 pub use tern_core::{BodyPart, FullEmail, InlinePart};
 
 /// Capability a server must offer for Tern to be useful.

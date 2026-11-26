@@ -423,6 +423,8 @@ async fn actions_apply_locally_and_queue_even_when_offline() {
         };
         s.replace_mailboxes(&key, &[inbox], "m0").unwrap();
         let email = tern_core::EmailSummary {
+            category: Default::default(),
+            unsubscribe: None,
             id: "e1".into(),
             thread_id: "t1".into(),
             mailbox_ids: vec!["inbox".into()],
@@ -436,6 +438,8 @@ async fn actions_apply_locally_and_queue_even_when_offline() {
             answered: false,
             has_attachment: false,
             thread_size: 1,
+            follow_up: false,
+            follow_up_at: None,
         };
         s.apply_email_changes(&key, &[email], &[], Some("e0"))
             .unwrap();
@@ -488,6 +492,8 @@ async fn search_falls_back_to_the_local_index_when_offline() {
     .await;
     let key = acc.key.as_str().to_owned();
     let mut email = tern_core::EmailSummary {
+        category: Default::default(),
+        unsubscribe: None,
         id: "e1".into(),
         thread_id: "t1".into(),
         mailbox_ids: vec!["inbox".into()],
@@ -501,6 +507,8 @@ async fn search_falls_back_to_the_local_index_when_offline() {
         answered: false,
         has_attachment: false,
         thread_size: 1,
+        follow_up: false,
+        follow_up_at: None,
     };
     f.db.lock()
         .unwrap()
@@ -737,6 +745,7 @@ async fn drafts_move_between_accounts_with_their_attachments() {
     let (a, b) = (alice.key.as_str(), bob.key.as_str());
     let mut draft = tern_core::Draft {
         request_receipt: false,
+        follow_up_at: None,
         id: "d1".into(),
         identity_id: None,
         to: vec![],
@@ -811,6 +820,8 @@ async fn unified_inbox_and_search_span_accounts() {
         .await;
     }
     let mail = |id: &str, at: i64, subject: &str| tern_core::EmailSummary {
+        category: Default::default(),
+        unsubscribe: None,
         id: id.into(),
         thread_id: format!("t-{id}"),
         mailbox_ids: vec!["inbox".into()],
@@ -824,6 +835,8 @@ async fn unified_inbox_and_search_span_accounts() {
         answered: false,
         has_attachment: false,
         thread_size: 1,
+        follow_up: false,
+        follow_up_at: None,
     };
     {
         let mut s = f.db.lock().unwrap();

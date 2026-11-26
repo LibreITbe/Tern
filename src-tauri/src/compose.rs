@@ -211,6 +211,7 @@ pub async fn new_draft(
     let ids = identities(svc, account).await.unwrap_or_default();
     let mut draft = Draft {
         request_receipt: false,
+        follow_up_at: None,
         id: new_id("d"),
         identity_id: ids.first().map(|i| i.id.clone()),
         to: vec![],
@@ -582,6 +583,7 @@ pub async fn edit_server_draft(
     }
     let draft = Draft {
         request_receipt: !email.receipt_to.is_empty(),
+        follow_up_at: None,
         id: new_id("d"),
         identity_id,
         to: email.to.clone(),

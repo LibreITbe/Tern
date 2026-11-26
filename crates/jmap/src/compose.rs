@@ -41,6 +41,8 @@ pub struct OutgoingMessage {
     pub references: Vec<String>,
     /// Ask for a read receipt (Disposition-Notification-To: the sender).
     pub request_receipt: bool,
+    /// Follow-up reminder (unix seconds): sending adds `$followup-<time>`.
+    pub follow_up_at: Option<i64>,
 }
 
 /// When a submission leaves the server (SMTP FUTURERELEASE, RFC 4865).
@@ -312,10 +314,15 @@ impl JmapClient {
             create.envelope(from, rcpt);
         }
         let args: &mut SetArguments = submit.arguments();
-        args.on_success_update_email("send")
+        // One update per created submission (a second call would replace it).
+        let update = args
+            .on_success_update_email("send")
             .mailbox_id(&drafts, false)
             .mailbox_id(&sent, true)
             .keyword("$draft", false);
+        if let Some(at) = msg.follow_up_at {
+            update.keyword(&tern_core::follow_up_keyword(at), true);
+        }
 
         let _permit = self.permit().await;
         let mut responses = req

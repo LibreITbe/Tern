@@ -266,6 +266,7 @@ impl Store {
                  sort_name = excluded.sort_name, addresses = excluded.addresses",
             params![account, c.id, json(&c), sort_name, addresses],
         )?;
+        self.mark_people(&c.addresses())?;
         Ok(c)
     }
 
@@ -402,6 +403,9 @@ impl Store {
                 params![account, p.email.trim().to_lowercase(), p.name, at],
             )?;
         }
+        // People written to are never sorted out of the People tab.
+        let written: Vec<String> = people.iter().map(|p| p.email.clone()).collect();
+        self.mark_people(&written)?;
         Ok(())
     }
 

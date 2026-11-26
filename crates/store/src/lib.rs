@@ -6,8 +6,8 @@ mod db;
 
 pub use accounts::AccountsFile;
 pub use db::{
-    CachedAvatar, CachedLogo, GRAVATAR_MAX_AGE_SECS, PendingContact, RemoteAllow, StateKind, Store,
-    Suggestion, UnifiedView, fts_match,
+    CachedAvatar, CachedLogo, CategoryCounts, GRAVATAR_MAX_AGE_SECS, PendingContact, RemoteAllow,
+    StateKind, Store, Suggestion, TabCount, UnifiedView, fts_match,
 };
 
 #[derive(Debug, thiserror::Error)]

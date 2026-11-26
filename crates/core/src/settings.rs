@@ -84,6 +84,12 @@ pub struct Settings {
     /// Load profile pictures from Gravatar (opt-in), only for people written
     /// to and contacts; contact photos win.
     pub gravatar: bool,
+    /// Inbox tabs: All / People / Newsletters / Notifications.
+    pub split_inbox: bool,
+    /// A desktop notification when new mail arrives in an inbox.
+    pub notify_new_mail: bool,
+    /// Closing the main window hides it to the tray instead of quitting.
+    pub close_to_tray: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -118,6 +124,9 @@ impl Default for Settings {
             dark_messages: true,
             style: "glass".into(),
             gravatar: false,
+            split_inbox: true,
+            notify_new_mail: true,
+            close_to_tray: false,
         }
     }
 }
@@ -161,6 +170,12 @@ mod tests {
         assert!(s.include_quote);
         assert!(s.unified_views);
         assert!(!s.gravatar, "Gravatar is opt-in");
+        assert!(s.split_inbox, "the inbox is split by default");
+        assert!(
+            s.notify_new_mail,
+            "new-mail notifications are on by default"
+        );
+        assert!(!s.close_to_tray, "closing the window quits by default");
     }
 
     #[test]

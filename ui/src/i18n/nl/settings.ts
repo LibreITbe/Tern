@@ -235,4 +235,11 @@ export default {
     "Gravatar weet dan met welke adressen je mailt. Alleen mensen naar wie je hebt geschreven of die in je contacten staan worden opgezocht.",
   Aurora: "Aurora",
   "Deep colour and light, glass panels with lit edges": "Diepe kleuren en licht, glazen panelen met oplichtende randen",
+  Notifications: "Meldingen",
+  "Notify me of new mail": "Melding bij nieuwe mail",
+  "A desktop notification for new unread mail in your inboxes, while Tern isn't the active window.":
+    "Een bureaubladmelding voor nieuwe ongelezen mail in je inboxen, als Tern niet het actieve venster is.",
+  "Keep running in the tray when the window is closed": "Blijf actief in het systeemvak als het venster wordt gesloten",
+  "Quit Tern from its tray icon. Without a tray icon on this system, closing the window still quits.":
+    "Sluit Tern af via het pictogram in het systeemvak. Zonder systeemvakpictogram sluit het venster Tern nog steeds af.",
 } satisfies Record<string, string>;

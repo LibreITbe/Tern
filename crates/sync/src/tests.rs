@@ -12,6 +12,9 @@ use super::*;
 
 const ACC: &str = "alice@test";
 
+/// (sender addresses, receivedAt) of a thread's emails.
+type Senders = Vec<(Vec<String>, i64)>;
+
 /// Each method pops its next scripted answer; calls are recorded.
 #[derive(Default)]
 struct Fake {
@@ -37,6 +40,8 @@ struct Fake {
     events: StdMutex<Option<FakeContacts>>,
     /// The identity's HTML signature on the server (changed by "another app").
     signature: StdMutex<String>,
+    /// Thread id → (senders, receivedAt) of its emails, for `thread_senders`.
+    senders: StdMutex<std::collections::HashMap<String, Senders>>,
 }
 
 #[derive(Default)]
@@ -367,6 +372,25 @@ impl MailServer for Fake {
         }
         Ok(out)
     }
+    async fn thread_senders(&self, thread_id: &str) -> Result<Vec<(Vec<String>, i64)>, JmapError> {
+        self.log(format!("thread senders {thread_id}"));
+        Ok(self
+            .senders
+            .lock()
+            .unwrap()
+            .get(thread_id)
+            .cloned()
+            .unwrap_or_default())
+    }
+    async fn finish_follow_up(
+        &self,
+        email_id: &str,
+        _now: i64,
+        back_to_inbox: bool,
+    ) -> Result<bool, JmapError> {
+        self.log(format!("follow-up {email_id} back={back_to_inbox}"));
+        Ok(true)
+    }
     async fn set_signature(&self, identity: &Identity) -> Result<(), JmapError> {
         self.log(format!(
             "Identity/set {} {:?}",
@@ -426,6 +450,8 @@ fn mailbox(id: &str, total_threads: u32) -> Mailbox {
 
 fn email(id: &str, thread: &str, at: i64, mailbox: &str) -> EmailSummary {
     EmailSummary {
+        category: Default::default(),
+        unsubscribe: None,
         id: id.into(),
         thread_id: thread.into(),
         mailbox_ids: vec![mailbox.into()],
@@ -442,6 +468,8 @@ fn email(id: &str, thread: &str, at: i64, mailbox: &str) -> EmailSummary {
         answered: false,
         has_attachment: false,
         thread_size: 1,
+        follow_up: false,
+        follow_up_at: None,
     }
 }
 
@@ -1026,6 +1054,7 @@ const PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42
 fn new_draft(id: &str, version: i64) -> Draft {
     Draft {
         request_receipt: false,
+        follow_up_at: None,
         id: id.into(),
         identity_id: None,
         to: vec![Address {
@@ -1566,5 +1595,144 @@ async fn calendars_and_events_are_synced() {
     assert_eq!(
         s.event_by_uid(ACC, "u2").unwrap().unwrap()["title"],
         "Lunch"
+    );
+}
+
+// --- follow-up reminders ----------------------------------------------------------
+
+/// First sync with Inbox, Sent and a sent message `s1` (thread `ts`) whose
+/// reminder is at `due`; `others` are further emails of that thread.
+async fn with_sent(fake: &Fake, engine: &SyncEngine<Fake>, due: i64, others: Vec<EmailSummary>) {
+    let mut inbox = mailbox("inbox", 0);
+    inbox.role = Some("inbox".into());
+    let mut sent_box = mailbox("sent", 1);
+    sent_box.role = Some("sent".into());
+    fake.mailboxes.lock().unwrap().push_back(Ok(Snapshot {
+        state: "m0".into(),
+        list: vec![inbox, sent_box],
+    }));
+    let mut sent = email("s1", "ts", 100, "sent");
+    sent.seen = true;
+    sent.from[0].email = "alice@example.com".into();
+    sent.follow_up_at = Some(due);
+    let mut ids = vec!["s1".to_owned()];
+    ids.extend(others.iter().map(|e| e.id.clone()));
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    fake.queries
+        .lock()
+        .unwrap()
+        .push_back(Ok(page(vec![], vec![])));
+    let mut p = page(vec![sent], vec![thread("ts", &ids)]);
+    p.thread_emails = others;
+    fake.queries.lock().unwrap().push_back(Ok(p));
+    fake.thread_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("t0", false, vec![], &[])));
+    engine.sync_all().await.unwrap();
+}
+
+fn follow_up_calls(fake: &Fake) -> Vec<String> {
+    fake.calls()
+        .into_iter()
+        .filter(|c| c.starts_with("follow-up") || c.starts_with("thread senders"))
+        .collect()
+}
+
+#[tokio::test]
+async fn unanswered_mail_comes_back_to_the_inbox_unread() {
+    let (fake, db, engine) = setup();
+    // Alice's own later message in the thread isn't a reply.
+    let mut own = email("s0", "ts", 200, "sent");
+    own.from[0].email = "Alice@Example.com".into();
+    with_sent(&fake, &engine, 1000, vec![own]).await;
+    assert_eq!(follow_up_calls(&fake), ["follow-up s1 back=true"]);
+    let inbox = db.lock().unwrap().thread_page(ACC, "inbox", 0, 10).unwrap();
+    assert_eq!(inbox.len(), 1);
+    assert_eq!(inbox[0].id, "s1");
+    assert!(inbox[0].follow_up && !inbox[0].seen && inbox[0].follow_up_at.is_none());
+
+    // Handled once: the next sync leaves it alone.
+    quiet_pull(&fake);
+    engine.sync_all().await.unwrap();
+    assert_eq!(follow_up_calls(&fake).len(), 1);
+}
+
+#[tokio::test]
+async fn answered_mail_only_loses_its_reminder() {
+    let (fake, db, engine) = setup();
+    let reply = email("r1", "ts", 300, "inbox"); // from x@example.com
+    with_sent(&fake, &engine, 1000, vec![reply]).await;
+    assert_eq!(follow_up_calls(&fake), ["follow-up s1 back=false"]);
+    let s = db.lock().unwrap();
+    let inbox = s.thread_page(ACC, "inbox", 0, 10).unwrap();
+    assert_eq!(
+        inbox.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(),
+        ["r1"]
+    );
+    assert!(s.due_follow_ups(ACC, i64::MAX).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn threads_missing_from_the_cache_are_checked_on_the_server() {
+    let (fake, db, engine) = setup();
+    // The thread holds r1, which isn't cached: the server says it's a reply.
+    fake.senders.lock().unwrap().insert(
+        "ts".into(),
+        vec![
+            (vec!["alice@example.com".into()], 100),
+            (vec!["bob@example.com".into()], 300),
+        ],
+    );
+    let mut sent_box = mailbox("sent", 1);
+    sent_box.role = Some("sent".into());
+    let mut sent = email("s1", "ts", 100, "sent");
+    sent.from[0].email = "alice@example.com".into();
+    sent.follow_up_at = Some(1000);
+    fake.mailboxes.lock().unwrap().push_back(Ok(Snapshot {
+        state: "m0".into(),
+        list: vec![sent_box],
+    }));
+    fake.queries
+        .lock()
+        .unwrap()
+        .push_back(Ok(page(vec![sent], vec![thread("ts", &["s1", "r1"])])));
+    fake.thread_changes
+        .lock()
+        .unwrap()
+        .push_back(Ok(changes("t0", false, vec![], &[])));
+    engine.sync_all().await.unwrap();
+    assert_eq!(
+        follow_up_calls(&fake),
+        ["thread senders ts", "follow-up s1 back=false"]
+    );
+    assert!(
+        db.lock()
+            .unwrap()
+            .due_follow_ups(ACC, i64::MAX)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn reminders_not_yet_due_are_left_alone() {
+    let (fake, db, engine) = setup();
+    with_sent(&fake, &engine, i64::MAX / 2, vec![]).await;
+    assert!(follow_up_calls(&fake).is_empty());
+    assert!(
+        db.lock()
+            .unwrap()
+            .thread_page(ACC, "inbox", 0, 10)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        db.lock()
+            .unwrap()
+            .due_follow_ups(ACC, i64::MAX)
+            .unwrap()
+            .len(),
+        1
     );
 }

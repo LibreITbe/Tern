@@ -11,8 +11,9 @@ use crate::{JmapClient, JmapError};
 /// Bodies larger than this are truncated by the server (flagged in [`FullEmail::truncated`]).
 const MAX_BODY_VALUE_BYTES: usize = 2 * 1024 * 1024;
 
-/// Email properties for list rows (no bodies).
-pub(crate) const LIST_PROPERTIES: [email::Property; 10] = [
+/// Email properties for list rows (no bodies); with [`list_properties`] the
+/// headers the inbox split and unsubscribe need.
+const BASE_LIST_PROPERTIES: [email::Property; 10] = [
     email::Property::Id,
     email::Property::ThreadId,
     email::Property::MailboxIds,
@@ -24,6 +25,55 @@ pub(crate) const LIST_PROPERTIES: [email::Property; 10] = [
     email::Property::ReceivedAt,
     email::Property::HasAttachment,
 ];
+
+/// Headers fetched with every list row (`header:…:asText` / `asURLs`). Absent
+/// headers come back as `null`: about 300 bytes per email.
+fn list_headers() -> [email::Header; 7] {
+    [
+        email::Header::as_urls("List-Unsubscribe", false),
+        email::Header::as_text("List-Unsubscribe-Post", false),
+        email::Header::as_text("List-Id", false),
+        email::Header::as_text("Precedence", false),
+        email::Header::as_text("Auto-Submitted", false),
+        email::Header::as_text("X-Auto-Response-Suppress", false),
+        email::Header::as_text("Feedback-ID", false),
+    ]
+}
+
+pub(crate) fn list_properties() -> Vec<email::Property> {
+    BASE_LIST_PROPERTIES
+        .into_iter()
+        .chain(list_headers().into_iter().map(email::Property::Header))
+        .collect()
+}
+
+fn header_text(e: &Email, h: &email::Header) -> Option<String> {
+    match e.header(h) {
+        Some(email::HeaderValue::AsText(t)) => Some(t.clone()),
+        _ => None,
+    }
+}
+
+fn header_urls(e: &Email, h: &email::Header) -> Vec<String> {
+    match e.header(h) {
+        Some(email::HeaderValue::AsTextAll(list)) => list.clone(),
+        Some(email::HeaderValue::AsText(one)) => vec![one.clone()],
+        _ => Vec::new(),
+    }
+}
+
+fn list_header_values(e: &Email) -> tern_core::ListHeaders {
+    let [unsub, post, id, precedence, auto, suppress, feedback] = list_headers();
+    tern_core::ListHeaders {
+        list_unsubscribe: header_urls(e, &unsub),
+        list_unsubscribe_post: header_text(e, &post),
+        list_id: header_text(e, &id),
+        precedence: header_text(e, &precedence),
+        auto_submitted: header_text(e, &auto),
+        auto_response_suppress: header_text(e, &suppress),
+        feedback_id: header_text(e, &feedback),
+    }
+}
 
 impl JmapClient {
     /// All emails of a thread, oldest first, with body values.
@@ -136,11 +186,15 @@ fn has_keyword(e: &Email, keyword: &str) -> bool {
 }
 
 pub(crate) fn convert_summary(e: &Email, thread_size: u32) -> EmailSummary {
+    let headers = list_header_values(e);
+    let from = addresses(e.from());
     EmailSummary {
+        category: tern_core::classify(&headers, from.first().map(|a| a.email.as_str())),
+        unsubscribe: tern_core::unsubscribe_info(&headers),
         id: e.id().unwrap_or_default().to_owned(),
         thread_id: e.thread_id().unwrap_or_default().to_owned(),
         mailbox_ids: e.mailbox_ids().into_iter().map(str::to_owned).collect(),
-        from: addresses(e.from()),
+        from,
         to: addresses(e.to()),
         subject: e.subject().unwrap_or_default().to_owned(),
         preview: e.preview().unwrap_or_default().to_owned(),
@@ -150,6 +204,12 @@ pub(crate) fn convert_summary(e: &Email, thread_size: u32) -> EmailSummary {
         answered: has_keyword(e, "$answered"),
         has_attachment: e.has_attachment(),
         thread_size,
+        follow_up: has_keyword(e, tern_core::FOLLOW_UP),
+        follow_up_at: e
+            .keywords()
+            .iter()
+            .filter_map(|k| tern_core::follow_up_due(k))
+            .max(),
     }
 }
 
@@ -271,5 +331,48 @@ fn convert_full(e: &Email) -> FullEmail {
             },
             e.from().and_then(|f| f.first()).map(|a| a.email()),
         ),
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    /// A list row as Stalwart returns it: absent headers are `null`, `asURLs` a list.
+    #[test]
+    fn list_rows_carry_category_and_unsubscribe_info() {
+        let email: Email = serde_json::from_value(serde_json::json!({
+            "id": "e1", "threadId": "t1", "mailboxIds": {"inbox": true}, "keywords": {},
+            "from": [{"name": "Shop", "email": "news@shop.example"}], "to": [],
+            "subject": "Sale", "preview": "", "receivedAt": "2026-01-02T03:04:05Z",
+            "hasAttachment": false,
+            "header:List-Unsubscribe:asURLs": ["mailto:u@shop.example", "https://shop.example/u"],
+            "header:List-Unsubscribe-Post:asText": "List-Unsubscribe=One-Click",
+            "header:List-Id:asText": null,
+            "header:Precedence:asText": "bulk",
+            "header:Auto-Submitted:asText": null,
+            "header:X-Auto-Response-Suppress:asText": null,
+            "header:Feedback-ID:asText": null
+        }))
+        .unwrap();
+        let row = convert_summary(&email, 1);
+        assert_eq!(row.category, tern_core::MailCategory::Newsletters);
+        let unsub = row.unsubscribe.unwrap();
+        assert!(unsub.one_click);
+        assert_eq!(
+            unsub.urls,
+            ["mailto:u@shop.example", "https://shop.example/u"]
+        );
+
+        let robot: Email = serde_json::from_value(serde_json::json!({
+            "id": "e2", "threadId": "t2", "mailboxIds": {}, "keywords": {},
+            "from": [{"name": null, "email": "alerts@bank.example"}],
+            "header:Auto-Submitted:asText": "auto-generated",
+            "header:List-Unsubscribe:asURLs": null
+        }))
+        .unwrap();
+        let row = convert_summary(&robot, 1);
+        assert_eq!(row.category, tern_core::MailCategory::Notifications);
+        assert_eq!(row.unsubscribe, None);
     }
 }

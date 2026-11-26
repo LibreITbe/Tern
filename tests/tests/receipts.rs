@@ -109,6 +109,7 @@ async fn read_receipt_round_trip() {
     };
     let msg = OutgoingMessage {
         request_receipt: true,
+        follow_up_at: None,
         from: addr("bob@tern.test"),
         to: vec![addr("alice@tern.test")],
         cc: vec![],

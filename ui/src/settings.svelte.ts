@@ -23,6 +23,9 @@ const defaults: Settings = {
   darkMessages: true,
   style: "glass",
   gravatar: false,
+  notifyNewMail: true,
+  closeToTray: false,
+  splitInbox: true,
 };
 
 export const prefs = $state<{ value: Settings }>({ value: { ...defaults } });

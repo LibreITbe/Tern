@@ -135,6 +135,7 @@
           </span>
           <span class="mid">
             <span class="subject">{e.subject || t("(no subject)")}</span>
+            {#if e.followUp}<span class="follow-up" title={t("Nobody has replied yet")}>{t("Follow up")}</span>{/if}
             {#if e.hasAttachment}<span class="icon" title={t("Has attachments")} aria-label={t("has attachments")}><Icon name="paperclip" size={14} /></span>{/if}
             {#if e.flagged}<span class="icon flag" title={t("Flagged")} aria-label={t("flagged")}><Icon name="star" size={14} filled /></span>{/if}
           </span>
@@ -284,6 +285,16 @@
     background: var(--surface-2);
     border: 1px solid var(--border);
     color: var(--muted);
+  }
+  .follow-up {
+    flex-shrink: 0;
+    font-size: 0.72em;
+    font-weight: 600;
+    padding: 0 0.45rem;
+    border-radius: 999px;
+    border: 1px solid var(--accent);
+    color: var(--fg);
+    white-space: nowrap;
   }
   .icon {
     display: inline-flex;

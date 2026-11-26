@@ -373,6 +373,22 @@
             {/each}
           </div>
         </div>
+        <label class="check">
+          <input type="checkbox" checked={p.splitInbox} onchange={(e) => set({ splitInbox: e.currentTarget.checked })} />
+          {t("Sort the inbox into People, Newsletters and Notifications")}
+        </label>
+        <p class="hint">{t("Tabs above the inbox list. Mail from your contacts and people you've written to always counts as People.")}</p>
+        <h4>{t("Notifications")}</h4>
+        <label class="check">
+          <input type="checkbox" checked={p.notifyNewMail} onchange={(e) => set({ notifyNewMail: e.currentTarget.checked })} />
+          {t("Notify me of new mail")}
+        </label>
+        <p class="hint">{t("A desktop notification for new unread mail in your inboxes, while Tern isn't the active window.")}</p>
+        <label class="check">
+          <input type="checkbox" checked={p.closeToTray} onchange={(e) => set({ closeToTray: e.currentTarget.checked })} />
+          {t("Keep running in the tray when the window is closed")}
+        </label>
+        <p class="hint">{t("Quit Tern from its tray icon. Without a tray icon on this system, closing the window still quits.")}</p>
         <h4>{t("Profile pictures")}</h4>
         <label class="check">
           <input

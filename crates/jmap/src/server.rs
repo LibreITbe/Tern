@@ -49,7 +49,7 @@ pub fn search_filter(q: &SearchQuery, mailbox: Option<&str>) -> EmailFilter {
 
 use crate::{Hold, OutgoingMessage, Submitted};
 
-use crate::mail::{LIST_PROPERTIES, convert_mailbox, convert_summary};
+use crate::mail::{convert_mailbox, convert_summary, list_properties};
 use crate::{JmapClient, JmapError};
 
 /// A full snapshot of some objects plus the state string it corresponds to.
@@ -258,6 +258,23 @@ pub trait MailServer: Send + Sync {
     fn move_due_mail(&self, _now: i64) -> impl Future<Output = Result<u32, JmapError>> + Send {
         async { Ok(0) }
     }
+
+    /// Sender addresses and arrival time of every email in a thread (to see
+    /// whether a sent message was answered when the thread isn't fully cached).
+    fn thread_senders(
+        &self,
+        thread_id: &str,
+    ) -> impl Future<Output = Result<Vec<(Vec<String>, i64)>, JmapError>> + Send;
+
+    /// Settle a due follow-up reminder: drop its `$followup-<time>` keywords
+    /// and, when nobody replied, put the email back in the Inbox, unread,
+    /// marked `$followup`. Returns false when there was nothing (left) to do.
+    fn finish_follow_up(
+        &self,
+        email_id: &str,
+        now: i64,
+        back_to_inbox: bool,
+    ) -> impl Future<Output = Result<bool, JmapError>> + Send;
 }
 
 fn expect_responses(
@@ -345,11 +362,11 @@ impl MailServer for JmapClient {
         req.get_email()
             .account_id(account)
             .ids_ref(created)
-            .properties(LIST_PROPERTIES);
+            .properties(list_properties());
         req.get_email()
             .account_id(account)
             .ids_ref(updated)
-            .properties(LIST_PROPERTIES);
+            .properties(list_properties());
 
         let _permit = self.permit().await;
         let mut r = expect_responses(send(req).await?, 3)?;
@@ -556,6 +573,19 @@ impl MailServer for JmapClient {
         JmapClient::move_due_mail(self, now).await
     }
 
+    async fn thread_senders(&self, thread_id: &str) -> Result<Vec<(Vec<String>, i64)>, JmapError> {
+        JmapClient::thread_senders(self, thread_id).await
+    }
+
+    async fn finish_follow_up(
+        &self,
+        email_id: &str,
+        now: i64,
+        back_to_inbox: bool,
+    ) -> Result<bool, JmapError> {
+        JmapClient::finish_follow_up(self, email_id, now, back_to_inbox).await
+    }
+
     fn supports_mail(&self) -> bool {
         JmapClient::supports_mail(self)
     }
@@ -670,7 +700,7 @@ impl JmapClient {
         let get = req.get_email();
         get.account_id(account)
             .ids_ref(ids_ref)
-            .properties(LIST_PROPERTIES);
+            .properties(list_properties());
         let thread_ref = get.result_reference(email::Property::ThreadId);
         let get_thread = req.get_thread();
         get_thread
@@ -683,7 +713,7 @@ impl JmapClient {
         req.get_email()
             .account_id(account)
             .ids_ref(members_ref)
-            .properties(LIST_PROPERTIES);
+            .properties(list_properties());
 
         let _permit = self.permit().await;
         let mut r = expect_responses(send(req).await?, 4)?;

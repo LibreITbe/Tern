@@ -27,6 +27,8 @@
   import RecipientInput from "./RecipientInput.svelte";
   import FilePicker from "./FilePicker.svelte";
   import WhenMenu from "./WhenMenu.svelte";
+  import FollowUpButton from "./FollowUpButton.svelte";
+  import TemplatesMenu from "./TemplatesMenu.svelte";
   import { prefs } from "./settings.svelte";
   import { accountLabel, accounts } from "./accounts.svelte";
   import { t } from "./i18n.svelte";
@@ -76,6 +78,7 @@
   let sending = $state(false);
   let confirmDiscard = $state(false);
   let pickingFiles = $state(false);
+  let templatesMenu = $state<TemplatesMenu | null>(null);
   const hasFiles = $derived(accounts.list.some((a) => a.capabilities.includes(FILES_CAPABILITY)));
 
   async function attachPicked(filesAccount: string, ids: string[]) {
@@ -295,6 +298,10 @@
       e.preventDefault();
       void send();
     }
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") {
+      e.preventDefault();
+      void templatesMenu?.open();
+    }
   }
 
   const statusText = $derived(
@@ -353,6 +360,16 @@
       <input type="checkbox" checked={!!draft.requestReceipt} onchange={(e) => ((draft.requestReceipt = e.currentTarget.checked), changed())} />
       {t("Read receipt")}
     </label>
+    <FollowUpButton value={draft.followUpAt} disabled={sending} onChange={(at) => ((draft.followUpAt = at), changed())} />
+    <TemplatesMenu
+      bind:this={templatesMenu}
+      {account}
+      {online}
+      subject={draft.subject}
+      getHtml={() => rich?.getHtml() ?? ""}
+      onInsert={(html) => void rich?.insertAtCaret(html)}
+      onError={(m) => (message = m)}
+    />
     {#if hasFiles}
       <button class="ghost" title={t("Attach from Files")} onclick={() => (pickingFiles = true)}><Icon name="cloud" size={17} />{t("From Files")}</button>
     {/if}

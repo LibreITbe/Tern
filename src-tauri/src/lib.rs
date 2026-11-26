@@ -13,12 +13,16 @@ mod folders;
 mod gravatar;
 mod logo;
 mod mail;
+mod notify;
 mod receipts;
 mod remote;
 mod search;
 mod settings;
 mod sharing;
+mod split;
+mod templates;
 mod unified;
+mod unsubscribe;
 mod webmenu;
 mod windows;
 
@@ -146,8 +150,14 @@ async fn list_threads(
     mailbox_id: String,
     position: u32,
     limit: u32,
+    category: Option<tern_core::MailCategory>,
 ) -> CmdResult<ThreadPage> {
-    mail::list_threads(&svc, &account, &mailbox_id, position, limit.clamp(1, 200)).await
+    let limit = limit.clamp(1, 200);
+    match category {
+        // One inbox tab (smart inbox split).
+        Some(c) => split::list_threads(&svc, &account, &mailbox_id, c, position, limit).await,
+        None => mail::list_threads(&svc, &account, &mailbox_id, position, limit).await,
+    }
 }
 
 /// One page of "All inboxes", "Unread" or "Flagged" across all accounts.
@@ -157,8 +167,38 @@ async fn list_unified(
     view: tern_store::UnifiedView,
     position: u32,
     limit: u32,
+    category: Option<tern_core::MailCategory>,
 ) -> CmdResult<unified::UnifiedPage> {
-    unified::list(&svc, view, position, limit.clamp(1, 200)).await
+    let limit = limit.clamp(1, 200);
+    match category {
+        // A tab of "All inboxes" (the other views aren't split).
+        Some(c) if view == tern_store::UnifiedView::Inboxes => {
+            split::list_unified(&svc, c, position, limit).await
+        }
+        _ => unified::list(&svc, view, position, limit).await,
+    }
+}
+
+/// Conversations and unread ones per inbox tab, of a mailbox or (without
+/// one) of all inboxes, from the cache.
+#[tauri::command]
+async fn category_counts(
+    svc: State<'_, AccountService>,
+    account: Option<String>,
+    mailbox_id: Option<String>,
+) -> CmdResult<tern_store::CategoryCounts> {
+    let place = account.as_deref().zip(mailbox_id.as_deref());
+    split::counts(&svc, place).await
+}
+
+/// Leave the mailing list an email came from (the UI asked the user first).
+#[tauri::command]
+async fn unsubscribe(
+    svc: State<'_, AccountService>,
+    account: String,
+    email_id: String,
+) -> CmdResult<unsubscribe::Outcome> {
+    unsubscribe::unsubscribe(&svc, &account, &email_id).await
 }
 
 /// Search all accounts, merged by date.
@@ -210,10 +250,13 @@ async fn get_settings(svc: State<'_, AccountService>) -> CmdResult<tern_core::Se
 
 #[tauri::command]
 async fn save_settings(
+    app: AppHandle,
     svc: State<'_, AccountService>,
     settings: tern_core::Settings,
 ) -> CmdResult<tern_core::Settings> {
-    settings::save(&svc, settings).await
+    let saved = settings::save(&svc, settings).await?;
+    notify::apply_settings(&app, &saved);
+    Ok(saved)
 }
 
 /// Save an identity's signature (synced to the server's Identity).
@@ -838,6 +881,33 @@ async fn answer_receipt(
 }
 
 #[tauri::command]
+async fn list_templates(
+    svc: State<'_, AccountService>,
+    account: String,
+) -> CmdResult<Vec<tern_core::Template>> {
+    templates::list(&svc, &account).await
+}
+
+#[tauri::command]
+async fn save_template(
+    svc: State<'_, AccountService>,
+    account: String,
+    name: String,
+    html: String,
+) -> CmdResult<tern_core::Template> {
+    templates::save(&svc, &account, &name, &html).await
+}
+
+#[tauri::command]
+async fn delete_template(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<()> {
+    templates::delete(&svc, &account, &id).await
+}
+
+#[tauri::command]
 async fn read_receipt(
     svc: State<'_, AccountService>,
     account: String,
@@ -1073,14 +1143,35 @@ pub fn run() {
             let db = Arc::new(Mutex::new(store));
             let legacy = AccountsFile::new(app.path().app_config_dir()?.join("accounts.json"));
             accounts::migrate_legacy_accounts(&db, &legacy)?;
+            let prefs = db
+                .lock()
+                .ok()
+                .and_then(|s| s.settings().ok())
+                .unwrap_or_default();
 
             let handle = app.handle().clone();
+            let (wake, woken) = tokio::sync::mpsc::unbounded_channel();
+            let wake = notify::Wake(wake);
+            app.manage(wake.clone());
+            app.manage(notify::Tray::default());
             let events = Arc::new(move |event: AppEvent| {
+                // New mail may have arrived (or unread counts changed): look.
+                if let AppEvent::Synced {
+                    account,
+                    emails,
+                    mailboxes,
+                    ..
+                } = &event
+                    && (*emails || *mailboxes)
+                {
+                    wake.poke(Some(account.clone()));
+                }
                 let _ = handle.emit("tern-event", event);
             });
             app.manage(AccountService::new(db, Arc::new(KeyringStore), events));
             run_reminders(app.handle().clone());
             run_shared_discovery(app.handle().clone());
+            notify::run(app.handle().clone(), woken);
 
             app.manage(windows::OpenWindows::default());
 
@@ -1091,9 +1182,18 @@ pub fn run() {
                 .min_inner_size(720.0, 480.0)
                 .build()?;
             webmenu::restrict(&main);
+            notify::setup(app.handle(), &prefs);
             Ok(())
         })
         .on_window_event(|window, event| {
+            // Close to the tray (a setting): the main window only hides.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == "main"
+                && window.state::<notify::Tray>().hides_on_close()
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
             if let tauri::WindowEvent::Destroyed = event {
                 window
                     .state::<windows::OpenWindows>()
@@ -1181,6 +1281,8 @@ pub fn run() {
             cancel_send,
             scheduled_send,
             answer_receipt,
+            category_counts,
+            unsubscribe,
             list_shares,
             list_tasks,
             save_task,
@@ -1188,6 +1290,9 @@ pub fn run() {
             share_folder,
             set_share,
             read_receipt,
+            list_templates,
+            save_template,
+            delete_template,
             add_attachments,
             remove_attachment,
             pick_inline_image,

@@ -41,7 +41,7 @@ const FLAGGED: &str = "
                         AND b.role IN ('trash', 'junk'))";
 
 impl UnifiedView {
-    fn source(self) -> &'static str {
+    pub(super) fn source(self) -> &'static str {
         match self {
             Self::Inboxes => INBOXES,
             Self::Unread => UNREAD,
@@ -59,6 +59,19 @@ impl Store {
         limit: u32,
         threaded: bool,
     ) -> Result<Vec<(String, EmailSummary)>> {
+        self.unified_page_in(view, offset, limit, threaded, None)
+    }
+
+    /// [`Store::unified_page`] limited to one inbox tab (the tab of each
+    /// conversation's newest email in the view).
+    pub fn unified_page_in(
+        &self,
+        view: UnifiedView,
+        offset: u32,
+        limit: u32,
+        threaded: bool,
+        category: Option<tern_core::MailCategory>,
+    ) -> Result<Vec<(String, EmailSummary)>> {
         let sql = format!(
             "WITH src AS ({src}),
              ranked AS (
@@ -71,17 +84,19 @@ impl Store {
                     e.recipients, e.seen, e.flagged, e.answered, e.has_attachment,
                     COALESCE(t.size, 1),
                     (SELECT json_group_array(mailbox_id) FROM email_mailbox m
-                      WHERE m.account = r.account AND m.email_id = e.id)
+                      WHERE m.account = r.account AND m.email_id = e.id),
+                    e.follow_up, e.follow_up_at
              FROM ranked r
              JOIN email e ON e.account = r.account AND e.id = r.email_id
              LEFT JOIN thread t ON t.account = r.account AND t.id = r.thread_id
-             WHERE r.rn = 1 OR ?3 = 0
+             WHERE (r.rn = 1 OR ?3 = 0) AND (?4 IS NULL OR e.category = ?4)
              ORDER BY r.received_at DESC, r.account, r.email_id DESC
              LIMIT ?1 OFFSET ?2",
             src = view.source()
         );
         let mut stmt = self.conn.prepare_cached(&sql)?;
-        let rows = stmt.query_map(params![limit, offset, threaded], |r| {
+        let category = category.map(tern_core::MailCategory::as_str);
+        let rows = stmt.query_map(params![limit, offset, threaded, category], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 RawSummary {
@@ -98,13 +113,17 @@ impl Store {
                     has_attachment: r.get(11)?,
                     size: r.get(12)?,
                     boxes: r.get(13)?,
+                    follow_up: r.get(14)?,
+                    follow_up_at: r.get(15)?,
                 },
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
             let (account, raw) = row?;
-            out.push((account, raw.into_summary()?));
+            let mut email = raw.into_summary()?;
+            super::split::fill_split(&self.conn, &account, std::slice::from_mut(&mut email))?;
+            out.push((account, email));
         }
         Ok(out)
     }
@@ -146,6 +165,8 @@ struct RawSummary {
     has_attachment: bool,
     size: u32,
     boxes: String,
+    follow_up: bool,
+    follow_up_at: Option<i64>,
 }
 
 impl RawSummary {
@@ -164,6 +185,9 @@ impl RawSummary {
             answered: self.answered,
             has_attachment: self.has_attachment,
             thread_size: self.size,
+            follow_up: self.follow_up,
+            follow_up_at: self.follow_up_at,
+            ..Default::default()
         })
     }
 }

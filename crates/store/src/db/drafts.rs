@@ -1,7 +1,7 @@
 //! Identities and local drafts (with attachment bytes until they're uploaded).
 
 use rusqlite::{OptionalExtension, params};
-use tern_core::{Draft, Identity, Settings};
+use tern_core::{Draft, Identity, Settings, Template};
 
 use super::{Result, Store, from_json, json};
 
@@ -234,4 +234,33 @@ impl Store {
         )?;
         Ok(())
     }
+
+    // --- templates (the server's, cached for offline use) -------------------------
+
+    /// None: never fetched on this device.
+    pub fn templates(&self, account: &str) -> Result<Option<Vec<Template>>> {
+        let value: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM setting WHERE key = ?1",
+                [template_key(account)],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(value.and_then(|v| from_json(&v).ok()))
+    }
+
+    pub fn put_templates(&self, account: &str, templates: &[Template]) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO setting (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![template_key(account), json(&templates)],
+        )?;
+        Ok(())
+    }
+}
+
+/// Templates are cached per account in the `setting` table.
+pub(super) fn template_key(account: &str) -> String {
+    format!("templates:{account}")
 }

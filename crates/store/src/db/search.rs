@@ -115,7 +115,8 @@ impl Store {
                     e.recipients, e.seen, e.flagged, e.answered, e.has_attachment,
                     COALESCE(t.size, 1),
                     (SELECT json_group_array(mailbox_id) FROM email_mailbox m
-                      WHERE m.account = e.account AND m.email_id = e.id)
+                      WHERE m.account = e.account AND m.email_id = e.id),
+                    e.follow_up, e.follow_up_at
              FROM hits h
              JOIN email e ON e.account = ?1 AND e.id = h.id
              LEFT JOIN thread t ON t.account = ?1 AND t.id = h.thread_id
@@ -141,6 +142,8 @@ impl Store {
                     r.get::<_, bool>(10)?,
                     r.get::<_, u32>(11)?,
                     r.get::<_, String>(12)?,
+                    r.get::<_, bool>(13)?,
+                    r.get::<_, Option<i64>>(14)?,
                 ))
             },
         )?;
@@ -160,6 +163,8 @@ impl Store {
                 has_attachment,
                 size,
                 boxes,
+                follow_up,
+                follow_up_at,
             ) = row?;
             out.push(EmailSummary {
                 id,
@@ -175,6 +180,9 @@ impl Store {
                 answered,
                 has_attachment,
                 thread_size: size,
+                follow_up,
+                follow_up_at,
+                ..Default::default()
             });
         }
         Ok((out, total))

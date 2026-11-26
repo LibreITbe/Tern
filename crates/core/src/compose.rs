@@ -50,6 +50,22 @@ pub struct Draft {
     /// Ask the recipients for a read receipt (Disposition-Notification-To).
     #[serde(default)]
     pub request_receipt: bool,
+    /// Remind me if nobody replies by then (unix seconds): the sent message
+    /// gets `$followup-<time>` and comes back to the Inbox if still unanswered.
+    #[serde(default)]
+    pub follow_up_at: Option<i64>,
+}
+
+/// A reusable message body ("quick reply"), stored on the server as an email
+/// in the "Templates" folder: subject = name, HTML body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Template {
+    /// The template's email id on the server.
+    pub id: String,
+    pub name: String,
+    /// The body as stored (sanitized again before it reaches the composer).
+    pub html: String,
 }
 
 /// What a reply or forward starts from.

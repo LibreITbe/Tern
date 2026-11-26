@@ -7,7 +7,7 @@
 //! moves them on when their time has come.
 
 use serde_json::{Map, Value, json};
-use tern_core::{MailboxTarget, snooze_until};
+use tern_core::{FOLLOW_UP, MailboxTarget, follow_up_due, snooze_until};
 
 use crate::{JmapClient, JmapError};
 
@@ -300,5 +300,101 @@ impl JmapClient {
             .await?;
         let failed = r[0]["notUpdated"].as_object().map_or(0, |m| m.len()) as u32;
         Ok(n - failed)
+    }
+
+    /// Sender addresses (lowercase) and `receivedAt` of every email in a thread.
+    pub async fn thread_senders(
+        &self,
+        thread_id: &str,
+    ) -> Result<Vec<(Vec<String>, i64)>, JmapError> {
+        let account = &self.mail_account_id;
+        let r = self
+            .raw_call(
+                &USING,
+                vec![
+                    ("Thread/get", json!({"accountId": account, "ids": [thread_id]})),
+                    (
+                        "Email/get",
+                        json!({"accountId": account, "properties": ["from", "receivedAt"],
+                            "#ids": {"resultOf": "c0", "name": "Thread/get", "path": "/list/*/emailIds"}}),
+                    ),
+                ],
+            )
+            .await?;
+        Ok(r[1]["list"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|e| {
+                let from = e["from"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|a| a["email"].as_str().map(str::to_lowercase))
+                    .collect();
+                let at = e["receivedAt"]
+                    .as_str()
+                    .map(tern_core::parse_utc)
+                    .unwrap_or(0);
+                (from, at)
+            })
+            .collect())
+    }
+
+    /// Settle a due follow-up reminder (see [`crate::MailServer::finish_follow_up`]).
+    /// Re-reads the keywords first: another device may have done it already.
+    pub async fn finish_follow_up(
+        &self,
+        email_id: &str,
+        now: i64,
+        back_to_inbox: bool,
+    ) -> Result<bool, JmapError> {
+        let account = &self.mail_account_id;
+        let r = self
+            .raw_call(
+                &USING,
+                vec![(
+                    "Email/get",
+                    json!({"accountId": account, "ids": [email_id], "properties": ["keywords"]}),
+                )],
+            )
+            .await?;
+        let marks: Vec<(String, i64)> = r[0]["list"][0]["keywords"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, _)| follow_up_due(k).map(|t| (k.clone(), t)))
+            .collect();
+        if !marks.iter().any(|(_, t)| *t <= now) {
+            return Ok(false);
+        }
+        let mut patch = Map::new();
+        for (keyword, _) in &marks {
+            patch.insert(format!("keywords/{keyword}"), Value::Null);
+        }
+        if back_to_inbox {
+            let inbox = self
+                .resolve_target(&Self::role_target("inbox", "Inbox"))
+                .await?;
+            patch.insert(format!("mailboxIds/{inbox}"), Value::Bool(true));
+            patch.insert("keywords/$seen".into(), Value::Null);
+            patch.insert(format!("keywords/{FOLLOW_UP}"), Value::Bool(true));
+        }
+        let r = self
+            .raw_call(
+                &USING,
+                vec![(
+                    "Email/set",
+                    json!({"accountId": account, "update": {email_id: Value::Object(patch)}}),
+                )],
+            )
+            .await?;
+        if let Some((_, e)) = r[0]["notUpdated"].as_object().and_then(|m| m.iter().next()) {
+            return Err(JmapError::Rejected(format!(
+                "the follow-up reminder couldn't be handled: {}",
+                e["description"].as_str().unwrap_or("refused")
+            )));
+        }
+        Ok(true)
     }
 }

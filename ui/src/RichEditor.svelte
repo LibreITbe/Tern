@@ -86,6 +86,11 @@
     focusStart();
   }
 
+  /** Insert HTML (e.g. a template) at the caret, sanitized on the way in. */
+  export function insertAtCaret(html: string): Promise<void> {
+    return insertHtml(html);
+  }
+
   export function focusStart() {
     if (!editor) return;
     editor.focus();

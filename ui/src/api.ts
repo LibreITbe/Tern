@@ -214,7 +214,42 @@ export interface EmailSummary {
   answered: boolean;
   hasAttachment: boolean;
   threadSize: number;
+  /** Sent mail that came back because nobody replied ($followup). */
+  followUp?: boolean;
+  /** A follow-up reminder waits until then (unix seconds). */
+  followUpAt?: number | null;
+  /** Inbox tab (smart inbox split). */
+  category?: MailCategory;
 }
+
+/** Inbox tabs: everything else is "people". */
+export type MailCategory = "people" | "newsletters" | "notifications";
+
+export interface TabCount {
+  total: number;
+  unread: number;
+}
+
+export interface CategoryCounts {
+  all: TabCount;
+  people: TabCount;
+  newsletters: TabCount;
+  notifications: TabCount;
+}
+
+/** Per-tab counts of a mailbox, or of all inboxes (no account/mailbox), from the cache. */
+export const categoryCounts = (account: string | null, mailboxId: string | null): Promise<CategoryCounts> =>
+  invoke<CategoryCounts>("category_counts", { account, mailboxId });
+
+/** How Tern would unsubscribe: POST (one-click), a message, or the list's web page. */
+export type UnsubscribeMethod =
+  | { kind: "oneClick"; url: string }
+  | { kind: "mailto"; to: string; subject: string; body: string }
+  | { kind: "openPage"; url: string };
+
+/** Leave the list (ask the user first). "pageOpened": the browser shows the list's page. */
+export const unsubscribe = (account: string, emailId: string): Promise<"unsubscribed" | "pageOpened"> =>
+  invoke<"unsubscribed" | "pageOpened">("unsubscribe", { account, emailId });
 
 export interface ThreadPage {
   position: number;
@@ -262,6 +297,10 @@ export interface EmailView {
   isDraft: boolean;
   /** Sets its own colours (designed mail): always shown on white. */
   ownColors: boolean;
+  /** From a mailing list that can be left (List-Unsubscribe). */
+  unsubscribe?: UnsubscribeMethod | null;
+  /** Sent mail that came back because nobody replied ($followup). */
+  followUp?: boolean;
 }
 
 /** A read receipt someone sent back. */
@@ -279,6 +318,25 @@ export const answerReceipt = (account: string, emailId: string, send: boolean): 
 export const readReceipt = (account: string, emailId: string): Promise<Receipt | null> =>
   invoke<Receipt | null>("read_receipt", { account, emailId });
 
+/** A reusable message body, kept in the server's "Templates" folder. */
+export interface Template {
+  id: string;
+  name: string;
+  /** Sanitized HTML, ready to insert into the composer. */
+  html: string;
+}
+
+/** Fresh from the server when online, else cached. */
+export const listTemplates = (account: string): Promise<Template[]> =>
+  invoke<Template[]>("list_templates", { account });
+
+/** Online only; a template with the same name is replaced. */
+export const saveTemplate = (account: string, name: string, html: string): Promise<Template> =>
+  invoke<Template>("save_template", { account, name, html });
+
+export const deleteTemplate = (account: string, id: string): Promise<void> =>
+  invoke<void>("delete_template", { account, id });
+
 export interface CheckResult {
   result: string;
   domain: string | null;
@@ -295,8 +353,13 @@ export interface SenderCheck {
 export const listMailboxes = (account: string): Promise<Mailbox[]> =>
   invoke<Mailbox[]>("list_mailboxes", { account });
 
-export const listThreads = (account: string, mailboxId: string, position: number, limit: number): Promise<ThreadPage> =>
-  invoke<ThreadPage>("list_threads", { account, mailboxId, position, limit });
+export const listThreads = (
+  account: string,
+  mailboxId: string,
+  position: number,
+  limit: number,
+  category: MailCategory | null = null,
+): Promise<ThreadPage> => invoke<ThreadPage>("list_threads", { account, mailboxId, position, limit, category });
 
 export const getThread = (account: string, threadId: string): Promise<EmailView[]> =>
   invoke<EmailView[]>("get_thread", { account, threadId });
@@ -313,7 +376,9 @@ export type Action =
   | { type: "archive"; threadIds: string[]; mailboxId: string }
   | { type: "delete"; threadIds: string[]; mailboxId: string }
   /** Until `until` (unix seconds): moves to Snoozed, back to the Inbox when due. */
-  | { type: "snooze"; threadIds: string[]; mailboxId: string; until: number };
+  | { type: "snooze"; threadIds: string[]; mailboxId: string; until: number }
+  /** Dismiss the "Follow up" mark of sent mail that came back unanswered. */
+  | { type: "followUpDone"; threadIds: string[]; mailboxId: string };
 
 /** `emailIds`: only these messages of the conversations (single-message view). */
 export const emailAction = (account: string, action: Action, emailIds?: string[]): Promise<void> =>
@@ -361,6 +426,8 @@ export interface Draft {
   updatedAt: number;
   /** Ask the recipients for a read receipt. */
   requestReceipt?: boolean;
+  /** Remind me if nobody replies by then (unix seconds). */
+  followUpAt?: number | null;
 }
 
 export type ComposeKind = "reply" | "replyAll" | "forward";
@@ -493,6 +560,12 @@ export interface Settings {
   style: "aurora" | "glass" | "classic" | "minimal";
   /** Opt-in: profile pictures from Gravatar (people written to and contacts only). */
   gravatar: boolean;
+  /** A desktop notification when new mail arrives in an inbox. */
+  notifyNewMail: boolean;
+  /** Closing the main window hides it to the tray instead of quitting. */
+  closeToTray: boolean;
+  /** Inbox tabs: All / People / Newsletters / Notifications. */
+  splitInbox: boolean;
 }
 
 export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706"];
@@ -523,8 +596,12 @@ export interface UnifiedPage {
   offline: boolean;
 }
 
-export const listUnified = (view: UnifiedView, position: number, limit: number): Promise<UnifiedPage> =>
-  invoke<UnifiedPage>("list_unified", { view, position, limit });
+export const listUnified = (
+  view: UnifiedView,
+  position: number,
+  limit: number,
+  category: MailCategory | null = null,
+): Promise<UnifiedPage> => invoke<UnifiedPage>("list_unified", { view, position, limit, category });
 
 export const searchAll = (query: string, position: number, limit: number): Promise<UnifiedPage> =>
   invoke<UnifiedPage>("search_all", { query, position, limit });

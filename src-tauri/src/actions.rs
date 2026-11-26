@@ -55,6 +55,12 @@ pub enum Action {
         mailbox_id: String,
         until: i64,
     },
+    /// Dismiss the "Follow up" mark of a sent message that came back unanswered.
+    #[serde(rename_all = "camelCase")]
+    FollowUpDone {
+        thread_ids: Vec<String>,
+        mailbox_id: String,
+    },
 }
 
 impl Action {
@@ -87,6 +93,10 @@ impl Action {
                 thread_ids,
                 mailbox_id,
                 ..
+            }
+            | Action::FollowUpDone {
+                thread_ids,
+                mailbox_id,
             } => (thread_ids, mailbox_id),
         }
     }
@@ -221,6 +231,11 @@ pub fn plan(
             (!email_ids.is_empty()).then_some(EmailOp::Destroy { email_ids })
         }
         Action::Snooze { .. } => plan_all(action, in_thread, in_mailbox, role).pop(),
+        Action::FollowUpDone { .. } => keyword(
+            tern_core::FOLLOW_UP,
+            false,
+            ids(in_thread.iter().filter(|e| e.follow_up).cloned()),
+        ),
         Action::Delete { mailbox_id, .. } => move_to(
             mailbox_id,
             MailboxTarget::Role {
@@ -293,6 +308,8 @@ mod tests {
 
     fn email(id: &str, thread: &str, seen: bool, flagged: bool) -> EmailSummary {
         EmailSummary {
+            category: Default::default(),
+            unsubscribe: None,
             id: id.into(),
             thread_id: thread.into(),
             mailbox_ids: vec!["inbox".into()],
@@ -306,6 +323,8 @@ mod tests {
             answered: false,
             has_attachment: false,
             thread_size: 1,
+            follow_up: false,
+            follow_up_at: None,
         }
     }
 
@@ -476,6 +495,25 @@ mod tests {
                 mailbox_id: "inbox".into(),
                 to_mailbox_id: "x".into()
             }
+        );
+    }
+
+    #[test]
+    fn follow_up_done_clears_only_marked_emails() {
+        let mut back = email("e1", "t1", false, false);
+        back.follow_up = true;
+        let other = email("e2", "t1", true, false);
+        let action = Action::FollowUpDone {
+            thread_ids: threads(),
+            mailbox_id: "inbox".into(),
+        };
+        assert_eq!(
+            plan(&action, &[back.clone(), other], &[back], Some("inbox")),
+            Some(EmailOp::SetKeyword {
+                email_ids: vec!["e1".into()],
+                keyword: "$followup".into(),
+                value: false,
+            })
         );
     }
 }
