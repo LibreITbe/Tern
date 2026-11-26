@@ -241,6 +241,10 @@
     background: color-mix(in srgb, var(--sidebar) 70%, var(--bg));
     border-right: 1px solid var(--border);
   }
+  :global([data-style="glass"]) .rail,
+  :global([data-style="minimal"]) .rail {
+    border-right-color: transparent;
+  }
   .rail button {
     display: grid;
     justify-items: center;
@@ -257,7 +261,8 @@
     color: var(--fg);
   }
   .rail button.active {
-    background: var(--accent-soft);
-    color: var(--accent);
+    background: var(--nav-selected-bg);
+    color: var(--nav-selected-fg);
+    box-shadow: var(--nav-selected-shadow);
   }
 </style>

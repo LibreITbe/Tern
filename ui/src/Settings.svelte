@@ -250,6 +250,17 @@
           </div>
         </div>
         <div class="row">
+          <div class="label">{t("Look")}</div>
+          <div class="looks" role="radiogroup" aria-label={t("Look")}>
+            {#each [["glass", "Glass", "Floating panels on a soft, tinted background"], ["classic", "Classic", "The original Tern look"], ["minimal", "Minimal", "One calm surface, hardly any colour"]] as [v, l, d] (v)}
+              <button class="look look-{v}" role="radio" aria-checked={(p.style || "glass") === v} title={t(d)} onclick={() => set({ style: v as typeof p.style })}>
+                <span class="mini" aria-hidden="true"><span class="mini-side"></span><span class="mini-list"></span><span class="mini-read"></span></span>
+                <span class="look-name">{t(l)}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
+        <div class="row">
           <div class="label">{t("Theme")}</div>
           <div class="segmented" role="radiogroup" aria-label={t("Theme")}>
             {#each [["system", "System"], ["light", "Light"], ["dark", "Dark"]] as [v, l] (v)}
@@ -882,5 +893,76 @@
   }
   .error {
     margin-top: 1rem;
+  }
+  /* Theme previews: tiny three-pane sketches in each look's spirit. */
+  .looks {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
+  }
+  .look {
+    display: grid;
+    gap: 0.4rem;
+    padding: 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--fg);
+    font-weight: 500;
+  }
+  .look:hover {
+    background: var(--surface-2);
+  }
+  .look[aria-checked="true"] {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .mini {
+    display: grid;
+    grid-template-columns: 1fr 1.4fr 2fr;
+    gap: 3px;
+    height: 3.4rem;
+    padding: 4px;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  .mini > span {
+    border-radius: 4px;
+  }
+  .look-glass .mini {
+    background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 35%, #eef0f7), #d9f3f8);
+  }
+  .look-glass .mini-list,
+  .look-glass .mini-read {
+    background: rgba(255, 255, 255, 0.85);
+    box-shadow: 0 2px 6px rgba(30, 35, 60, 0.12);
+  }
+  .look-classic .mini {
+    gap: 0;
+    background: #eceef2;
+  }
+  .look-classic .mini-side {
+    background: #eceef2;
+  }
+  .look-classic .mini-list {
+    background: #fff;
+    border: 1px solid #dfe2e8;
+    border-radius: 4px 0 0 4px;
+  }
+  .look-classic .mini-read {
+    background: #f6f7f9;
+    border: 1px solid #dfe2e8;
+    border-left: 0;
+    border-radius: 0 4px 4px 0;
+  }
+  .look-minimal .mini {
+    gap: 0;
+    background: #fff;
+    border: 1px solid #e5e7eb;
+  }
+  .look-minimal .mini-list {
+    border-left: 1px solid #e5e7eb;
+    border-right: 1px solid #e5e7eb;
+    border-radius: 0;
   }
 </style>

@@ -643,10 +643,7 @@
     margin: 0.5rem 0.5rem 0.5rem 0;
     border: 1px solid var(--border);
     border-radius: 0 var(--radius) var(--radius) 0;
-    background: var(--surface-2);
-  }
-  :global([data-resolved-theme="dark"]) .details {
-    background: var(--bg);
+    background: var(--well);
   }
   .info {
     padding: 1.1rem;

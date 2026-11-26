@@ -463,7 +463,7 @@
     margin: 0.2rem 0.75rem 0.8rem;
     padding: 0.65rem 1rem;
     border-radius: var(--radius);
-    box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 30%, transparent);
+    box-shadow: var(--primary-glow);
   }
   .folders {
     flex: 1;
@@ -495,8 +495,9 @@
     color: var(--fg);
   }
   .unified button.selected {
-    background: var(--accent-soft);
-    color: var(--accent);
+    background: var(--nav-selected-bg);
+    color: var(--nav-selected-fg);
+    box-shadow: var(--nav-selected-shadow);
     font-weight: 600;
   }
   .unified .name {
@@ -508,8 +509,8 @@
     min-width: 1.4rem;
     padding: 0 0.4rem;
     border-radius: 999px;
-    background: var(--accent);
-    color: var(--accent-fg);
+    background: var(--count-bg);
+    color: var(--count-fg);
     font-size: 0.75em;
     font-weight: 700;
     line-height: 1.35rem;

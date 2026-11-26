@@ -203,10 +203,7 @@
     display: flex;
     flex-direction: column;
     height: 100vh;
-    background: var(--surface-2);
-  }
-  :global([data-resolved-theme="dark"]) .standalone {
-    background: var(--bg);
+    background: var(--well);
   }
   .standalone > :global(.reader) {
     flex: 1;

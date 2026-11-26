@@ -78,6 +78,9 @@ pub struct Settings {
     /// In the dark theme, show messages without colours of their own (and the
     /// composer) dark too. Designed mail always keeps its own look.
     pub dark_messages: bool,
+    /// The app's look: "glass" (default), "classic" or "minimal". Light/dark
+    /// and the accent colour apply to each.
+    pub style: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -110,6 +113,7 @@ impl Default for Settings {
             text_scale: 100,
             sidebar_width: 0,
             dark_messages: true,
+            style: "glass".into(),
         }
     }
 }
@@ -123,6 +127,9 @@ impl Settings {
         self.text_scale = self.text_scale.clamp(80, 150);
         if self.sidebar_width != 0 {
             self.sidebar_width = self.sidebar_width.clamp(180, 480);
+        }
+        if !matches!(self.style.as_str(), "glass" | "classic" | "minimal") {
+            self.style = "glass".into();
         }
         if !matches!(self.language.as_str(), "system" | "en" | "nl") {
             self.language = "system".into();
@@ -164,6 +171,21 @@ mod tests {
         }
         .normalized();
         assert_eq!((s.text_scale, s.language.as_str()), (80, "nl"));
+    }
+
+    #[test]
+    fn unknown_styles_fall_back_to_glass() {
+        let style = |s: &str| {
+            Settings {
+                style: s.into(),
+                ..Settings::default()
+            }
+            .normalized()
+            .style
+        };
+        assert_eq!((style("minimal"), style("neon")), ("minimal".into(), "glass".into()));
+        let old: Settings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
+        assert_eq!(old.style, "glass", "settings saved before themes get the default");
     }
 
     #[test]

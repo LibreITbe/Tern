@@ -487,6 +487,8 @@ export interface Settings {
   sidebarWidth: number;
   /** Dark theme: simple messages and the composer are dark too. */
   darkMessages: boolean;
+  /** The app's look (theme); light/dark and accent apply to each. */
+  style: "glass" | "classic" | "minimal";
 }
 
 export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706"];

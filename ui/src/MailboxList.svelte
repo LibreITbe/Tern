@@ -91,11 +91,12 @@
     color: var(--fg);
   }
   button.selected {
-    background: var(--accent-soft);
-    color: var(--accent);
+    background: var(--nav-selected-bg);
+    color: var(--nav-selected-fg);
+    box-shadow: var(--nav-selected-shadow);
     font-weight: 600;
   }
-  :global([data-resolved-theme="dark"]) button.selected {
+  :global([data-style="classic"][data-resolved-theme="dark"]) button.selected {
     color: color-mix(in srgb, var(--accent) 55%, white);
   }
   .name {
@@ -112,8 +113,8 @@
     min-width: 1.4rem;
     padding: 0 0.4rem;
     border-radius: 999px;
-    background: var(--accent);
-    color: var(--accent-fg);
+    background: var(--count-bg);
+    color: var(--count-fg);
     font-size: 0.75em;
     font-weight: 700;
     line-height: 1.35rem;

@@ -1091,28 +1091,50 @@
     outline: none;
   }
 
-  .list-pane {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    min-height: 0;
-    margin: 0.5rem 0 0.5rem 0.5rem;
-    border: 1px solid var(--border);
-    border-right: 0;
-    border-radius: var(--radius) 0 0 var(--radius);
-    background: var(--surface);
-  }
+  /* List and reader are panes of the theme (separate floating cards in Glass,
+     one joined card in Classic, hairline columns in Minimal). */
+  .list-pane,
   .reader-pane {
     min-width: 0;
     min-height: 0;
-    margin: 0.5rem 0.5rem 0.5rem 0;
-    border: 1px solid var(--border);
-    border-radius: 0 var(--radius) var(--radius) 0;
-    background: var(--surface-2);
-    overflow: hidden;
+    margin: var(--pane-gap) var(--pane-gap) var(--pane-gap) 0;
+    border: 1px solid var(--pane-border);
+    border-radius: var(--radius);
+    background: var(--pane-bg);
+    box-shadow: var(--pane-shadow);
   }
-  :global([data-resolved-theme="dark"]) .reader-pane {
-    background: var(--bg);
+  .list-pane {
+    display: flex;
+    flex-direction: column;
+    margin-left: var(--pane-gap);
+  }
+  .reader-pane {
+    overflow: hidden;
+    background: var(--well);
+    border-color: transparent;
+    box-shadow: none;
+  }
+  :global([data-style="glass"]) .reader-pane {
+    background: var(--pane-bg);
+    border-color: var(--pane-border);
+    box-shadow: var(--pane-shadow);
+  }
+  :global([data-style="classic"]) .list-pane {
+    margin: 0.5rem 0 0.5rem 0.5rem;
+    border-right: 0;
+    border-radius: var(--radius) 0 0 var(--radius);
+  }
+  :global([data-style="classic"]) .reader-pane {
+    margin: 0.5rem 0.5rem 0.5rem 0;
+    border-color: var(--border);
+    border-radius: 0 var(--radius) var(--radius) 0;
+  }
+  :global([data-style="minimal"]) .list-pane,
+  :global([data-style="minimal"]) .reader-pane {
+    margin: 0;
+    border: 0;
+    border-left: 1px solid var(--border);
+    border-radius: 0;
   }
   .search {
     display: flex;
@@ -1153,8 +1175,9 @@
   h1 {
     flex: 1;
     margin: 0;
-    font-size: 1.25rem;
-    letter-spacing: -0.01em;
+    font-size: var(--title-size);
+    font-weight: 750;
+    letter-spacing: -0.02em;
   }
   .scope button {
     padding: 0.2rem 0.6rem;
@@ -1199,19 +1222,47 @@
     background: var(--surface-2);
     border: 1px solid var(--border);
   }
+  /* Messages float at the bottom centre, above everything. */
   .toast {
+    position: fixed;
+    z-index: 60;
+    left: 50%;
+    bottom: 1.4rem;
+    transform: translateX(-50%);
     display: flex;
     align-items: center;
-    gap: 0.6rem;
-    animation: fade-in 0.2s var(--ease);
+    gap: 0.9rem;
+    max-width: min(36rem, 90vw);
+    margin: 0;
+    padding: 0.55rem 0.6rem 0.55rem 1.1rem;
+    border: 1px solid var(--pane-border);
+    border-radius: 999px;
+    background: var(--float-bg);
+    color: var(--fg);
+    font-size: 0.92em;
+    box-shadow: var(--shadow-lg);
+    backdrop-filter: blur(18px) saturate(160%);
+    animation: toast-in 0.25s var(--ease);
+  }
+  .toast:not(:has(.toast-action)) {
+    padding-right: 1.1rem;
   }
   .toast-action {
-    margin-left: auto;
+    border-radius: 999px;
   }
   .toast.error {
-    background: color-mix(in srgb, var(--danger) 10%, transparent);
-    border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
-    font-size: 0.88em;
+    border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+    color: var(--danger);
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translate(-50%, 8px);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
   }
   .backdrop {
     position: fixed;

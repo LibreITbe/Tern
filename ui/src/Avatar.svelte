@@ -69,4 +69,10 @@
     color: hsl(var(--h) 70% 85%);
     background: hsl(var(--h) 35% 28%);
   }
+  /* Glass: initials on a soft two-tone gradient. */
+  :global([data-style="glass"]) .avatar:not(img) {
+    color: #fff;
+    background: linear-gradient(135deg, hsl(var(--h) 75% 62%), hsl(calc(var(--h) + 45) 70% 52%));
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+  }
 </style>

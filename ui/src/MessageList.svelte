@@ -169,7 +169,7 @@
     margin: 0;
     padding: 0.3rem 0.5rem 0.6rem;
     display: grid;
-    gap: 2px;
+    gap: 3px;
   }
   .row {
     display: flex;
@@ -177,7 +177,7 @@
     gap: 0.75rem;
     width: 100%;
     padding: var(--row-pad) 0.75rem;
-    border-radius: var(--radius-sm);
+    border-radius: calc(var(--radius-sm) + 2px);
     background: transparent;
     color: var(--fg);
     font-weight: normal;
@@ -194,17 +194,24 @@
     outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
     outline-offset: -2px;
   }
+  /* The account's colour: a bar (Classic) or a small dot by the time (other looks). */
   .row.tagged {
-    box-shadow: inset 3px 0 0 var(--acc);
+    box-shadow: inset var(--tag-bar) 0 0 var(--acc);
   }
   .row.selected {
-    background: var(--selected);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+    background: var(--row-selected-bg);
+    box-shadow: inset 0 0 0 1px var(--row-selected-ring);
   }
   .row.tagged.selected {
     box-shadow:
-      inset 3px 0 0 var(--acc),
-      inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent);
+      inset var(--tag-bar) 0 0 var(--acc),
+      inset 0 0 0 1px var(--row-selected-ring);
+  }
+  /* Other looks: a thin ring in the account's colour around the avatar. */
+  .row.tagged :global(.avatar) {
+    box-shadow:
+      0 0 0 calc(var(--tag-ring) * 0.57) var(--surface),
+      0 0 0 var(--tag-ring) var(--acc);
   }
   .body {
     display: grid;

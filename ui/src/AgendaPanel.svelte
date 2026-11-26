@@ -377,12 +377,13 @@
     flex-direction: column;
     gap: 1rem;
     min-height: 0;
-    margin: 0.5rem 0.5rem 0.5rem 0;
+    margin: var(--pane-gap) var(--pane-gap) var(--pane-gap) 0;
     padding: 0.8rem 0.9rem;
     overflow: hidden;
-    border: 1px solid var(--border);
+    border: 1px solid var(--pane-border);
     border-radius: var(--radius);
-    background: var(--surface);
+    background: var(--pane-bg);
+    box-shadow: var(--pane-shadow);
   }
   /* Calendar and tasks each get half of the height and scroll on their own. */
   .half {

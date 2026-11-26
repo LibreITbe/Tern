@@ -21,6 +21,7 @@ const defaults: Settings = {
   textScale: 100,
   sidebarWidth: 0,
   darkMessages: true,
+  style: "glass",
 };
 
 export const prefs = $state<{ value: Settings }>({ value: { ...defaults } });
@@ -37,6 +38,7 @@ function apply(s: Settings) {
   root.dataset.resolvedTheme = s.theme === "system" ? (darkQuery.matches ? "dark" : "light") : s.theme;
   theme.dark = root.dataset.resolvedTheme === "dark";
   root.dataset.density = s.density;
+  root.dataset.style = s.style || "glass";
   root.style.setProperty("--accent", s.accent);
   root.style.setProperty("--text-scale", String((s.textScale || 100) / 100));
   setLanguage(s.language);

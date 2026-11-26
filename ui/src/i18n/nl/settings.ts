@@ -221,4 +221,12 @@ export default {
   "Messages in the dark theme": "Berichten in het donkere thema",
   "Show simple messages and the editor dark too (designed mail keeps its own colours)":
     "Eenvoudige berichten en de editor ook donker tonen (opgemaakte mail houdt zijn eigen kleuren)",
+  // Settings: look (theme)
+  Look: "Uiterlijk",
+  Glass: "Glas",
+  Classic: "Klassiek",
+  Minimal: "Minimaal",
+  "Floating panels on a soft, tinted background": "Zwevende panelen op een zachte, getinte achtergrond",
+  "The original Tern look": "Het oorspronkelijke uiterlijk van Tern",
+  "One calm surface, hardly any colour": "Eén rustig vlak, bijna geen kleur",
 } satisfies Record<string, string>;

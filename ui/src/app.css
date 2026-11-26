@@ -1,5 +1,7 @@
-/* Tern design tokens: "clean & airy". Theme = data-resolved-theme on <html>,
-   accent = --accent (set from Settings). */
+/* Tern design tokens. Light/dark = data-resolved-theme on <html>, the look
+   (theme) = data-style ("glass" | "classic" | "minimal"), accent = --accent
+   (all from Settings). Components use the layout tokens below (panes, nav,
+   rows, counts, primary buttons) so a theme only changes values here. */
 :root {
   --accent: #4f46e5;
   --accent-fg: #ffffff;
@@ -25,6 +27,28 @@
   --radius-sm: 8px;
   --row-pad: 0.7rem;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Layout tokens (Classic values; themes override). */
+  --canvas: var(--bg);
+  --well: var(--surface-2);
+  --pane-bg: var(--surface);
+  --pane-border: var(--border);
+  --pane-shadow: none;
+  --pane-gap: 0.5rem;
+  --nav-selected-bg: var(--accent-soft);
+  --nav-selected-fg: var(--accent);
+  --nav-selected-shadow: none;
+  --count-bg: var(--accent);
+  --count-fg: var(--accent-fg);
+  --row-selected-bg: var(--selected);
+  --row-selected-ring: color-mix(in srgb, var(--accent) 25%, transparent);
+  --tag-bar: 3px;
+  --tag-ring: 0px;
+  --primary-bg: var(--accent);
+  --primary-hover: var(--accent-strong);
+  --primary-glow: 0 4px 14px color-mix(in srgb, var(--accent) 30%, transparent);
+  --title-size: 1.25rem;
+  --float-bg: var(--surface);
 
   color-scheme: light;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -52,7 +76,89 @@
   --ok: #4ade80;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 18px 48px rgba(0, 0, 0, 0.55);
+  --well: var(--bg);
   color-scheme: dark;
+}
+
+/* ---- Glass: a tinted canvas with floating, softly lit panels ---------------- */
+:root[data-style="glass"] {
+  --canvas:
+    radial-gradient(70rem 45rem at -5% -10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 65%),
+    radial-gradient(60rem 45rem at 105% 110%, color-mix(in srgb, #22d3ee 16%, transparent), transparent 65%),
+    radial-gradient(40rem 30rem at 80% -10%, color-mix(in srgb, #f472b6 10%, transparent), transparent 70%),
+    linear-gradient(180deg, #eef0f7, #e8eaf3);
+  --bg: transparent;
+  --sidebar: transparent;
+  --well: var(--pane-bg);
+  --hover: rgba(17, 24, 39, 0.055);
+  --pane-bg: rgba(255, 255, 255, 0.82);
+  --pane-border: rgba(255, 255, 255, 0.75);
+  --pane-shadow: 0 1px 2px rgba(30, 35, 60, 0.04), 0 12px 32px rgba(30, 35, 60, 0.08);
+  --pane-gap: 0.65rem;
+  --radius: 18px;
+  --radius-sm: 10px;
+  --nav-selected-bg: rgba(255, 255, 255, 0.9);
+  --nav-selected-fg: var(--accent-strong);
+  --nav-selected-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 14px rgba(16, 24, 40, 0.07);
+  --count-bg: color-mix(in srgb, var(--accent) 14%, white);
+  --count-fg: var(--accent-strong);
+  --row-selected-bg: linear-gradient(100deg, color-mix(in srgb, var(--accent) 15%, white), color-mix(in srgb, var(--accent) 6%, white));
+  --row-selected-ring: transparent;
+  --tag-bar: 0px;
+  --tag-ring: 3.5px;
+  --primary-bg: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #a855f7));
+  --primary-hover: linear-gradient(135deg, var(--accent-strong), color-mix(in srgb, var(--accent-strong) 55%, #9333ea));
+  --primary-glow: 0 8px 24px color-mix(in srgb, var(--accent) 38%, transparent);
+  --title-size: 1.55rem;
+  --float-bg: rgba(255, 255, 255, 0.78);
+  --shadow-lg: 0 24px 60px rgba(30, 35, 60, 0.2), 0 2px 8px rgba(30, 35, 60, 0.08);
+}
+:root[data-style="glass"][data-resolved-theme="dark"] {
+  --canvas:
+    radial-gradient(60rem 40rem at -5% -10%, color-mix(in srgb, var(--accent) 42%, transparent), transparent 62%),
+    radial-gradient(55rem 40rem at 105% 110%, color-mix(in srgb, #22d3ee 18%, transparent), transparent 62%),
+    radial-gradient(40rem 30rem at 75% -10%, color-mix(in srgb, #f472b6 12%, transparent), transparent 70%),
+    linear-gradient(180deg, #0a0c12, #0d1017);
+  --surface: #161922;
+  --surface-2: #1b1f29;
+  --hover: rgba(255, 255, 255, 0.06);
+  --border: rgba(255, 255, 255, 0.08);
+  --pane-bg: rgba(20, 23, 31, 0.8);
+  --pane-border: rgba(255, 255, 255, 0.07);
+  --pane-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 14px 36px rgba(0, 0, 0, 0.35);
+  --nav-selected-bg: rgba(255, 255, 255, 0.09);
+  --nav-selected-fg: color-mix(in srgb, var(--accent) 45%, white);
+  --nav-selected-shadow: 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+  --count-bg: color-mix(in srgb, var(--accent) 28%, transparent);
+  --count-fg: color-mix(in srgb, var(--accent) 35%, white);
+  --row-selected-bg: linear-gradient(100deg, color-mix(in srgb, var(--accent) 30%, transparent), color-mix(in srgb, var(--accent) 10%, transparent));
+  --float-bg: rgba(28, 32, 42, 0.8);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+/* ---- Minimal: one quiet surface, hairlines, the accent only where it matters - */
+:root[data-style="minimal"] {
+  --canvas: var(--surface);
+  --bg: var(--surface);
+  --sidebar: var(--surface);
+  --well: var(--surface);
+  --pane-gap: 0px;
+  --radius: 10px;
+  --radius-sm: 8px;
+  --nav-selected-bg: var(--surface-2);
+  --nav-selected-fg: var(--fg);
+  --count-bg: transparent;
+  --count-fg: var(--muted);
+  --row-selected-bg: var(--surface-2);
+  --row-selected-ring: transparent;
+  --tag-bar: 0px;
+  --tag-ring: 3.5px;
+  --primary-glow: none;
+  --title-size: 1.6rem;
+}
+:root[data-style="minimal"][data-resolved-theme="dark"] {
+  --surface: #121419;
+  --surface-2: #1a1d24;
 }
 
 :root[data-density="compact"] {
@@ -63,6 +169,11 @@
 html,
 body {
   margin: 0;
+}
+body {
+  min-height: 100vh;
+  background: var(--canvas);
+  background-attachment: fixed;
 }
 
 * {
@@ -151,7 +262,7 @@ button {
   padding: 0.5rem 1rem;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  background: var(--accent);
+  background: var(--primary-bg);
   color: var(--accent-fg);
   cursor: pointer;
   transition:
@@ -162,7 +273,7 @@ button {
 }
 
 button:hover {
-  background: var(--accent-strong);
+  background: var(--primary-hover);
 }
 
 button:active {
