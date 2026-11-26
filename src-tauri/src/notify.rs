@@ -254,7 +254,16 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
             }
             let label = (snap.own_accounts > 1).then_some(snap.label.as_str());
             let (title, body) = wording(&new, label, lang);
-            if let Err(e) = app.notification().builder().title(title).body(body).show() {
+            let mut note = app.notification().builder().title(title).body(body);
+            if snap.settings.new_mail_sound {
+                // The desktop's own new-mail sound (freedesktop sound theme / Windows "Mail").
+                note = note.sound(if cfg!(windows) {
+                    "Mail"
+                } else {
+                    "message-new-email"
+                });
+            }
+            if let Err(e) = note.show() {
                 eprintln!("new-mail notification: {e}");
             }
         }

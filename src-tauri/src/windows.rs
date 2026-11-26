@@ -204,6 +204,7 @@ pub async fn open_window(
             CommandError::new(ErrorKind::Internal, format!("could not open a window: {e}"))
         })?;
     crate::webmenu::restrict(&window);
+    crate::titlebar::apply_effects(&window);
     Ok(())
 }
 

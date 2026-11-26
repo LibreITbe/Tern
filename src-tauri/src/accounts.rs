@@ -113,7 +113,7 @@ pub struct AccountInfo {
 
 pub type EventSink = Arc<dyn Fn(AppEvent) + Send + Sync>;
 
-type Engine = Arc<SyncEngine<JmapClient>>;
+pub(crate) type Engine = Arc<SyncEngine<JmapClient>>;
 
 struct Session {
     task: tokio::task::JoinHandle<()>,

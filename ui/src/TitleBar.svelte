@@ -6,6 +6,7 @@
   import { onMount } from "svelte";
   import { titleBarLayout, windowClose, windowDrag, windowFrame, windowMinimize, windowToggleMaximize, type WindowButton } from "./api";
   import { t } from "./i18n.svelte";
+  import { prefs } from "./prefs.svelte";
 
   const windows = navigator.userAgent.includes("Windows");
   let left = $state<WindowButton[]>([]);
@@ -21,8 +22,18 @@
         maximized = f.maximized;
         root.toggleAttribute("data-maximized", f.maximized);
         root.toggleAttribute("data-rounded", f.rounded);
+        root.toggleAttribute("data-mica", f.mica);
       })
       .catch(() => {});
+
+  // The look or the Mica preference changed: ask again whether Mica shows.
+  $effect(() => {
+    void prefs.value.style;
+    void prefs.value.mica;
+    // After the preference has reached Rust (saving is asynchronous).
+    const timer = setTimeout(refresh, 400);
+    return () => clearTimeout(timer);
+  });
 
   onMount(() => {
     titleBarLayout()
@@ -34,6 +45,7 @@
       removeEventListener("resize", refresh);
       root.removeAttribute("data-maximized");
       root.removeAttribute("data-rounded");
+      root.removeAttribute("data-mica");
     };
   });
 

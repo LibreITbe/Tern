@@ -39,4 +39,42 @@ export default {
   "Unread from people": "Ongelezen van mensen",
   "All {n}": "Alle {n}",
   "No reply yet": "Nog geen antwoord",
+  // Settings › Accounts › App passwords
+  "App passwords": "App-wachtwoorden",
+  "For your phone or other mail apps. With two-factor sign-in they can't use your normal password.":
+    "Voor je telefoon of andere mail-apps. Met aanmelden in twee stappen kunnen die je gewone wachtwoord niet gebruiken.",
+  "App password for “{name}”": "App-wachtwoord voor “{name}”",
+  "Shown only now: copy it into the other app.": "Alleen nu zichtbaar: kopieer het naar de andere app.",
+  "Made {date}": "Gemaakt op {date}",
+  "No app passwords yet.": "Nog geen app-wachtwoorden.",
+  "e.g. Phone": "bv. Telefoon",
+  "New app password": "Nieuw app-wachtwoord",
+  // Settings: labels, saved searches, accent, Mica, swipe, sound
+  "Labels are stored on your mail server, so other devices and Thunderbird see them too. Removing a label here keeps it on the mail.":
+    "Labels staan op je mailserver, dus ook andere apparaten en Thunderbird zien ze. Een label hier verwijderen laat het op de mail staan.",
+  "Colour of {label}": "Kleur van {label}",
+  "Name of {label}": "Naam van {label}",
+  "Remove {label}": "{label} verwijderen",
+  "New label": "Nieuw label",
+  "Search for something, then use + next to Results to keep it in the sidebar.":
+    "Zoek iets en gebruik dan + naast Resultaten om het in de zijbalk te bewaren.",
+  "Automatic: the system's accent colour": "Automatisch: de accentkleur van het systeem",
+  "Let the desktop show through (Mica, Windows 11)": "Het bureaublad laten doorschemeren (Mica, Windows 11)",
+  "With the integrated title bar, in Glass and Aurora. Takes effect for new windows: restart Tern after turning it on.":
+    "Met de geïntegreerde titelbalk, in Glas en Aurora. Geldt voor nieuwe vensters: start Tern opnieuw nadat je het aanzet.",
+  "Swipe with two fingers on the touchpad": "Met twee vingers vegen op het touchpad",
+  "Over a message: swipe left to archive, right to snooze.": "Over een bericht: naar links vegen archiveert, naar rechts stelt uit.",
+  "Play a sound with it": "Met een geluid",
+  // Inbox zero (InboxZero.svelte)
+  "All done. Enjoy the morning light.": "Alles klaar. Geniet van het ochtendlicht.",
+  "Inbox zero. Clear skies ahead.": "Postvak leeg. Heldere lucht in zicht.",
+  "Nothing waiting. Time for something else.": "Niets dat wacht. Tijd voor iets anders.",
+  "All quiet tonight.": "Alles rustig vanavond.",
+  "Inbox zero. The tide is out.": "Postvak leeg. Het is eb.",
+  "Everything's answered. Well flown.": "Alles beantwoord. Goed gevlogen.",
+  "Done for now. See you at the next wave.": "Klaar voor nu. Tot de volgende golf.",
+  // Drag a message onto the side panel
+  "Make a task": "Taak maken",
+  "Make an event": "Afspraak maken",
+  "Find the email": "De e-mail zoeken",
 };

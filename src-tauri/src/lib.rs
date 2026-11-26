@@ -2,8 +2,10 @@
 //! commands and events. The UI never talks to the mail server directly.
 
 mod accounts;
+mod app_passwords;
 mod cleanup;
 mod desktop_integration;
+mod system_accent;
 mod titlebar;
 // Single-instance is registered in release builds only (see `run`); keep the
 // crate linked in debug builds too.
@@ -98,6 +100,42 @@ async fn unsubscribe_sender(
     address: String,
 ) -> CmdResult<unsubscribe::Outcome> {
     cleanup::unsubscribe_sender(&svc, &account, &address).await
+}
+
+/// Settings › Accounts › App passwords (Stalwart; the user's own).
+#[tauri::command]
+async fn list_app_passwords(
+    svc: State<'_, AccountService>,
+    account: String,
+) -> CmdResult<Vec<tern_jmap::AppPassword>> {
+    app_passwords::list(&svc, &account).await
+}
+
+#[tauri::command]
+async fn create_app_password(
+    svc: State<'_, AccountService>,
+    account: String,
+    description: String,
+) -> CmdResult<app_passwords::CreatedAppPassword> {
+    app_passwords::create(&svc, &account, &description).await
+}
+
+#[tauri::command]
+async fn delete_app_password(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<()> {
+    app_passwords::delete(&svc, &account, &id).await
+}
+
+/// The desktop's accent colour (`#rrggbb`), for the "Automatic" accent.
+#[tauri::command]
+async fn system_accent() -> Option<String> {
+    tauri::async_runtime::spawn_blocking(system_accent::accent)
+        .await
+        .ok()
+        .flatten()
 }
 
 /// AppImage desktop integration (Linux): status, add to / remove from the menu.
@@ -1516,6 +1554,7 @@ pub fn run() {
                 .min_inner_size(720.0, 480.0)
                 .build()?;
             webmenu::restrict(&main);
+            titlebar::apply_effects(&main);
             notify::setup(app.handle(), &prefs);
             Ok(())
         })
@@ -1564,6 +1603,10 @@ pub fn run() {
             integrate_desktop,
             inbox_senders,
             clear_sender,
+            system_accent,
+            list_app_passwords,
+            create_app_password,
+            delete_app_password,
             unsubscribe_sender,
             titlebar::window_minimize,
             titlebar::window_toggle_maximize,

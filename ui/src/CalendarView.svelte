@@ -330,6 +330,11 @@
 
   /** A new event in the default calendar (command palette). */
   export const startNewEvent = () => newEvent();
+  /** A new event from an email (dragged onto Mail's side panel): title and a reference. */
+  export function startEventFrom(title: string, description: string) {
+    newEvent();
+    if (editing) editing = { ...editing, event: { ...editing.event, title, description } };
+  }
 
   function newEvent(at?: Date, allDay = false, durationSecs?: number) {
     const target = defaultTarget();

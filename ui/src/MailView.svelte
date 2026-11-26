@@ -80,7 +80,14 @@
     active = true,
     onNoAccounts,
     onOpenCalendar = () => {},
-  }: { active?: boolean; onNoAccounts: () => void; onOpenCalendar?: () => void } = $props();
+    onEventFrom,
+  }: {
+    active?: boolean;
+    onNoAccounts: () => void;
+    onOpenCalendar?: () => void;
+    /** Make a calendar event from an email (opens Calendar's editor). */
+    onEventFrom?: (title: string, description: string) => void;
+  } = $props();
 
   const hasCalendar = $derived(accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY)));
   const showAgenda = $derived(hasCalendar && prefs.value.agendaPanel && !focusMode.on);
@@ -1326,6 +1333,7 @@
         onMenu={openRowMenu}
         {quickActions}
         {onSwipe}
+        emptyInbox={!search && (currentMailbox?.role === "inbox" || (place?.kind === "unified" && place.view === "inboxes"))}
         menuFor={rowMenu?.row ?? null}
         onLoadMore={() => loadPage(items.length)}
       />
@@ -1405,7 +1413,7 @@
   </section>
   {/if}
   {#if showAgenda}
-    <AgendaPanel {onOpenCalendar} onClose={() => void updatePrefs({ agendaPanel: false })} />
+    <AgendaPanel {onOpenCalendar} {onEventFrom} onFindMail={(q) => searchFor(q, null)} onClose={() => void updatePrefs({ agendaPanel: false })} />
   {/if}
   </div>
 </div>

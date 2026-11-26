@@ -1,6 +1,10 @@
 <script lang="ts" module>
   import type { IconName } from "./Icon.svelte";
 
+  /** Data type of a message dragged out of the list. */
+  export const MAIL_DRAG = "application/x-tern-mail";
+  export type DraggedMail = { account: string; subject: string; sender: string; email: string };
+
   /** A button in a row's hover bar (MailView decides which apply). */
   export type QuickAction = { icon: IconName; label: string; run: () => void; danger?: boolean };
 </script>
@@ -16,6 +20,7 @@
   import { cubicInOut, cubicOut } from "svelte/easing";
   import { reducedMotion } from "./focus.svelte";
   import { labelDef, labelName } from "./labels.svelte";
+  import InboxZero from "./InboxZero.svelte";
 
   let {
     items,
@@ -30,6 +35,7 @@
     onLoadMore,
     quickActions,
     onSwipe,
+    emptyInbox = false,
   }: {
     items: Row[];
     total: number | null;
@@ -50,6 +56,8 @@
     quickActions?: (e: Row) => QuickAction[];
     /** Two-finger horizontal swipe on a row (touchpad): left or right. */
     onSwipe?: (e: Row, direction: "left" | "right") => void;
+    /** The list is an Inbox (or all inboxes): an empty one celebrates. */
+    emptyInbox?: boolean;
   } = $props();
 
   // --- Swipe (touchpad): horizontal wheel deltas move the row; far enough acts ---
@@ -79,6 +87,15 @@
     swipeTimer = setTimeout(() => ((swipeDone = false), (swipe = null)), 220);
   }
   const swipeX = (e: Row) => (swipe && swipe.key === key(e) ? swipe.x : 0);
+
+  /** Drag a message onto the side panel to make a task or an event of it (MAIL_DRAG). */
+  function dragRow(ev: DragEvent, e: Row) {
+    if (!ev.dataTransfer) return;
+    const sender = e.from[0] ? displayName(e.from[0]) : "";
+    ev.dataTransfer.effectAllowed = "copy";
+    ev.dataTransfer.setData(MAIL_DRAG, JSON.stringify({ account: e.account, subject: e.subject, sender, email: e.from[0]?.email ?? "" }));
+    ev.dataTransfer.setData("text/plain", e.subject);
+  }
 
   const colors = $derived(Object.fromEntries(accounts.list.map((a) => [a.key, a.color])));
   const isSelected = (e: Row) =>
@@ -213,6 +230,8 @@
         class:menu-for={isMenuFor(e)}
         aria-current={isSelected(e) ? "true" : undefined}
         onclick={() => onSelect(e)}
+        draggable="true"
+        ondragstart={(ev) => dragRow(ev, e)}
         oncontextmenu={(ev) => rowMenu(ev, e)}
         onkeydown={(ev) => rowKey(ev, e)}
       >
@@ -256,10 +275,14 @@
     </li>
   {:else}
     {#if !loading}
-      <li class="empty">
-        <Icon name="inbox" size={40} />
-        <span>{t("Nothing here")}</span>
-      </li>
+      {#if emptyInbox}
+        <li><InboxZero /></li>
+      {:else}
+        <li class="empty">
+          <Icon name="inbox" size={40} />
+          <span>{t("Nothing here")}</span>
+        </li>
+      {/if}
     {/if}
   {/each}
   {#if hasMore}

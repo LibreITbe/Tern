@@ -633,6 +633,17 @@ body {
   border-radius: 12px;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 16%, transparent);
 }
+/* Windows 11 Mica (Glass and Aurora): the desktop shows through the window, so
+   the page leaves its own background out; the translucent panes stay. */
+:root[data-mica] {
+  background: linear-gradient(transparent, transparent);
+}
+:root[data-mica] body {
+  background: transparent;
+}
+:root[data-mica] .aurora-backdrop {
+  display: none;
+}
 /* Themed window buttons. */
 :root[data-titlebar="integrated"][data-style="aurora"] {
   --wb-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.2));

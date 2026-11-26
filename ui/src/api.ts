@@ -114,8 +114,10 @@ export const windowMinimize = (): Promise<void> => invoke<void>("window_minimize
 export const windowToggleMaximize = (): Promise<void> => invoke<void>("window_toggle_maximize");
 export const windowClose = (): Promise<void> => invoke<void>("window_close");
 export const windowDrag = (): Promise<void> => invoke<void>("window_drag");
-export const windowFrame = (): Promise<{ maximized: boolean; rounded: boolean }> =>
-  invoke<{ maximized: boolean; rounded: boolean }>("window_frame");
+export const windowFrame = (): Promise<{ maximized: boolean; rounded: boolean; mica: boolean }> =>
+  invoke<{ maximized: boolean; rounded: boolean; mica: boolean }>("window_frame");
+/** The desktop's accent colour (`#rrggbb`), for the "Automatic" accent. */
+export const systemAccent = (): Promise<string | null> => invoke<string | null>("system_accent");
 export const titleBarLayout = (): Promise<{ left: WindowButton[]; right: WindowButton[] }> =>
   invoke<{ left: WindowButton[]; right: WindowButton[] }>("title_bar_layout");
 
@@ -141,6 +143,19 @@ export const clearSender = (account: string, address: string, del: boolean): Pro
   invoke<number>("clear_sender", { account, address, delete: del });
 export const unsubscribeSender = (account: string, address: string): Promise<"unsubscribed" | "pageOpened"> =>
   invoke<"unsubscribed" | "pageOpened">("unsubscribe_sender", { account, address });
+
+/** Settings › Accounts › App passwords (Stalwart; the user's own). */
+export interface AppPassword {
+  id: string;
+  description: string;
+  createdAt: string | null;
+  expiresAt: string | null;
+}
+export const listAppPasswords = (account: string): Promise<AppPassword[]> => invoke<AppPassword[]>("list_app_passwords", { account });
+/** The secret is returned once, to show the user. */
+export const createAppPassword = (account: string, description: string): Promise<{ id: string; secret: string }> =>
+  invoke<{ id: string; secret: string }>("create_app_password", { account, description });
+export const deleteAppPassword = (account: string, id: string): Promise<void> => invoke<void>("delete_app_password", { account, id });
 
 export const desktopIntegration = (): Promise<IntegrationStatus> => invoke<IntegrationStatus>("desktop_integration");
 export const integrateDesktop = (add: boolean): Promise<IntegrationStatus> => invoke<IntegrationStatus>("integrate_desktop", { add });

@@ -18,24 +18,71 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
-/// Whether windows are built without the desktop's title bar, and which windows
-/// were built transparent (they can round their corners).
+/// Whether windows are built without the desktop's title bar, which windows were
+/// built transparent (Linux: they round their corners; Windows: they can show
+/// Mica), the Mica preference and the current look.
 #[derive(Default)]
-pub struct TitleBar(AtomicBool, Mutex<HashSet<String>>);
+pub struct TitleBar(
+    AtomicBool,
+    Mutex<HashSet<String>>,
+    AtomicBool,
+    Mutex<String>,
+);
 
 impl TitleBar {
     pub fn new(settings: &tern_core::Settings) -> Self {
         Self(
             AtomicBool::new(settings.title_bar == "integrated"),
             Mutex::default(),
+            AtomicBool::new(settings.mica),
+            Mutex::new(settings.style.clone()),
         )
     }
 }
 
-/// Whether a window being built now should be transparent (Linux, integrated);
-/// remembers it for `window_frame`.
+/// Windows 11 Mica shows in Glass and Aurora (looks made of translucent panes).
+fn mica_wanted<R: Runtime>(app: &AppHandle<R>) -> bool {
+    let state = app.state::<TitleBar>();
+    cfg!(windows)
+        && state.2.load(Ordering::Relaxed)
+        && state
+            .3
+            .lock()
+            .is_ok_and(|s| matches!(s.as_str(), "glass" | "aurora"))
+}
+
+fn is_transparent<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
+    app.state::<TitleBar>()
+        .1
+        .lock()
+        .is_ok_and(|set| set.contains(label))
+}
+
+/// Mica on or off for a window (Windows; only windows built transparent).
+pub fn apply_effects<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    #[cfg(windows)]
+    {
+        let app = window.app_handle();
+        if !is_transparent(app, window.label()) {
+            return;
+        }
+        let effects = mica_wanted(app).then(|| {
+            tauri::window::EffectsBuilder::new()
+                .effect(tauri::window::Effect::Mica)
+                .build()
+        });
+        let _ = window.set_effects(effects);
+    }
+    #[cfg(not(windows))]
+    let _ = window;
+}
+
+/// Whether a window being built now should be transparent (integrated title bar:
+/// Linux always, for rounded corners; Windows with Mica on); remembers it for
+/// `window_frame`.
 pub fn transparent_for<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
-    let on = cfg!(target_os = "linux") && integrated(app);
+    let mica_ok = cfg!(windows) && app.state::<TitleBar>().2.load(Ordering::Relaxed);
+    let on = (cfg!(target_os = "linux") || mica_ok) && integrated(app);
     if on && let Ok(mut set) = app.state::<TitleBar>().1.lock() {
         set.insert(label.to_owned());
     }
@@ -53,13 +100,19 @@ fn app_window(label: &str) -> bool {
 
 /// The preference changed: switch every open app window at once.
 pub fn apply<R: Runtime>(app: &AppHandle<R>, settings: &tern_core::Settings) {
-    let on = settings.title_bar == "integrated";
-    if app.state::<TitleBar>().0.swap(on, Ordering::Relaxed) == on {
-        return;
+    let state = app.state::<TitleBar>();
+    state.2.store(settings.mica, Ordering::Relaxed);
+    if let Ok(mut style) = state.3.lock() {
+        style.clone_from(&settings.style);
     }
+    let on = settings.title_bar == "integrated";
+    let changed = state.0.swap(on, Ordering::Relaxed) != on;
     for (label, window) in app.webview_windows() {
         if app_window(&label) {
-            let _ = window.set_decorations(!on);
+            if changed {
+                let _ = window.set_decorations(!on);
+            }
+            apply_effects(&window);
         }
     }
 }
@@ -97,18 +150,18 @@ pub struct WindowFrame {
     pub maximized: bool,
     /// The page should round its corners (a transparent Linux window).
     pub rounded: bool,
+    /// Windows Mica shows through: the page leaves its background transparent.
+    pub mica: bool,
 }
 
 #[tauri::command]
 pub fn window_frame(window: WebviewWindow) -> WindowFrame {
-    let rounded = window
-        .state::<TitleBar>()
-        .1
-        .lock()
-        .is_ok_and(|set| set.contains(window.label()));
+    let app = window.app_handle();
+    let transparent = is_transparent(app, window.label());
     WindowFrame {
         maximized: window.is_maximized().unwrap_or(false),
-        rounded,
+        rounded: cfg!(target_os = "linux") && transparent,
+        mica: transparent && mica_wanted(app),
     }
 }
 

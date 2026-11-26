@@ -26,8 +26,10 @@
   import ServerHealth from "./ServerHealth.svelte";
   import UpdatePanel from "./UpdatePanel.svelte";
   import DesktopIntegration from "./DesktopIntegration.svelte";
+  import AppPasswords from "./AppPasswords.svelte";
+  import LabelSettings from "./LabelSettings.svelte";
   import DefaultMailApp from "./DefaultMailApp.svelte";
-  import { prefs, updatePrefs } from "./prefs.svelte";
+  import { prefs, resolvedAccent, updatePrefs } from "./prefs.svelte";
   import { refreshGravatars } from "./people.svelte";
   import { t } from "./i18n.svelte";
   import { FILES_CAPABILITY } from "./api";
@@ -343,10 +345,21 @@
                 {#if p.accent.toLowerCase() === c}<Icon name="check" size={14} />{/if}
               </button>
             {/each}
-            <label class="swatch custom" title={t("Custom colour")} style:--c={p.accent}>
+            <label class="swatch custom" title={t("Custom colour")} style:--c={p.accent === "auto" ? resolvedAccent(p) : p.accent}>
               <span aria-hidden="true">+</span>
-              <input type="color" aria-label={t("Custom accent colour")} value={p.accent} onchange={(e) => set({ accent: e.currentTarget.value })} />
+              <input type="color" aria-label={t("Custom accent colour")} value={resolvedAccent(p)} onchange={(e) => set({ accent: e.currentTarget.value })} />
             </label>
+            <button
+              class="swatch auto"
+              role="radio"
+              aria-checked={p.accent === "auto"}
+              aria-label={t("Automatic: the system's accent colour")}
+              title={t("Automatic: the system's accent colour")}
+              style:--c={resolvedAccent({ ...p, accent: "auto" })}
+              onclick={() => set({ accent: "auto" })}
+            >
+              {#if p.accent === "auto"}<Icon name="check" size={14} />{:else}<span aria-hidden="true">A</span>{/if}
+            </button>
           </div>
         </div>
         <div class="row">
@@ -383,6 +396,13 @@
           </div>
         </div>
         <p class="hint">{t("Integrated: Tern draws the window buttons in its own top strip, without the system's title bar. Only on this device.")}</p>
+        {#if navigator.userAgent.includes("Windows")}
+          <label class="check">
+            <input type="checkbox" checked={p.mica} onchange={(e) => set({ mica: e.currentTarget.checked })} />
+            {t("Let the desktop show through (Mica, Windows 11)")}
+          </label>
+          <p class="hint">{t("With the integrated title bar, in Glass and Aurora. Takes effect for new windows: restart Tern after turning it on.")}</p>
+        {/if}
         <div class="row">
           <span class="label">{t("Messages in the dark theme")}</span>
           <label class="check">
@@ -455,12 +475,21 @@
           {t("Sort the inbox into People, Newsletters and Notifications")}
         </label>
         <p class="hint">{t("Tabs above the inbox list. Mail from your contacts and people you've written to always counts as People.")}</p>
+        <label class="check">
+          <input type="checkbox" checked={p.swipeActions} onchange={(e) => set({ swipeActions: e.currentTarget.checked })} />
+          {t("Swipe with two fingers on the touchpad")}
+        </label>
+        <p class="hint">{t("Over a message: swipe left to archive, right to snooze.")}</p>
         <h4>{t("Notifications")}</h4>
         <label class="check">
           <input type="checkbox" checked={p.notifyNewMail} onchange={(e) => set({ notifyNewMail: e.currentTarget.checked })} />
           {t("Notify me of new mail")}
         </label>
         <p class="hint">{t("A desktop notification for new unread mail in your inboxes, while Tern isn't the active window.")}</p>
+        <label class="check">
+          <input type="checkbox" checked={p.newMailSound} disabled={!p.notifyNewMail} onchange={(e) => set({ newMailSound: e.currentTarget.checked })} />
+          {t("Play a sound with it")}
+        </label>
         <label class="check">
           <input type="checkbox" checked={p.closeToTray} onchange={(e) => set({ closeToTray: e.currentTarget.checked })} />
           {t("Keep running in the tray when the window is closed")}
@@ -499,6 +528,7 @@
         {:else}
           <p class="empty">{t('No senders allowed yet. Use "Always from …" on a message to add one.')}</p>
         {/if}
+        <LabelSettings />
       {:else if tab === "writing"}
         <h3>{t("Writing")}</h3>
         <DefaultMailApp />
@@ -744,6 +774,9 @@
                 {/if}
               {/if}
             </div>
+            {#if !a.sharedFrom && a.capabilities.includes("urn:stalwart:jmap")}
+              <AppPasswords account={a.key} />
+            {/if}
           </div>
         {/each}
         {#if notice}

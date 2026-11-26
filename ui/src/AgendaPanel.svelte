@@ -21,9 +21,72 @@
   import { modal } from "./dialog";
   import FolderDialog from "./FolderDialog.svelte";
   import Icon from "./Icon.svelte";
+  import { MAIL_DRAG, type DraggedMail } from "./MessageList.svelte";
   import { dateFormat, t } from "./i18n.svelte";
 
-  let { onOpenCalendar, onClose }: { onOpenCalendar: () => void; onClose: () => void } = $props();
+  let {
+    onOpenCalendar,
+    onClose,
+    onEventFrom,
+    onFindMail,
+  }: {
+    onOpenCalendar: () => void;
+    onClose: () => void;
+    /** A message was dropped on "Make an event": open the editor with this. */
+    onEventFrom?: (title: string, description: string) => void;
+    /** Find the email a task was made from. */
+    onFindMail?: (query: string) => void;
+  } = $props();
+
+  // --- Drag a message here: make a task or an event of it ---
+  let dragging = $state(false);
+  let dragDepth = 0;
+  const isMail = (e: DragEvent) => !!e.dataTransfer?.types.includes(MAIL_DRAG);
+  /** The first description line links back to the mail (plain text, readable in other apps too). */
+  const MAIL_REF = /^Email: "(.*)" from (.*)$/m;
+  const reference = (m: DraggedMail) => `Email: "${m.subject.replace(/"/g, "'")}" from ${m.email || m.sender}`;
+
+  function dragEnter(e: DragEvent) {
+    if (!isMail(e)) return;
+    dragDepth++;
+    dragging = true;
+  }
+  function dragLeave(e: DragEvent) {
+    if (!isMail(e)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) dragging = false;
+  }
+  function dragOver(e: DragEvent) {
+    if (!isMail(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+  }
+  async function drop(e: DragEvent, kind: "task" | "event") {
+    e.preventDefault();
+    dragDepth = 0;
+    dragging = false;
+    let mail: DraggedMail;
+    try {
+      mail = JSON.parse(e.dataTransfer?.getData(MAIL_DRAG) ?? "");
+    } catch {
+      return;
+    }
+    const title = mail.subject || t("(no subject)");
+    if (kind === "event") return onEventFrom?.(title, reference(mail));
+    const account = calendarAccounts.find((a) => a.key === mail.account)?.key ?? calendarAccounts[0]?.key;
+    if (!account) return;
+    error = null;
+    try {
+      await saveTask(account, { id: "", calendarId: "", title, due: null, timeZone: null, done: false, description: reference(mail) });
+      await load();
+    } catch (err) {
+      error = toCommandError(err).message;
+    }
+  }
+  function findMail(task: TaskRow) {
+    const m = task.description.match(MAIL_REF);
+    if (m) onFindMail?.(`subject:"${m[1]}" from:${m[2]}`);
+  }
 
   let rows = $state<OccurrenceRow[]>([]);
   let tasks = $state<TaskRow[]>([]);
@@ -244,7 +307,20 @@
   const colorOf = (account: string) => accountOf(account)?.color ?? "var(--accent)";
 </script>
 
-<aside class="agenda" aria-label={t("Calendar and tasks")}>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<aside class="agenda" class:dragging aria-label={t("Calendar and tasks")} ondragenter={dragEnter} ondragleave={dragLeave} ondragover={dragOver}>
+  {#if dragging}
+    <div class="drop-zones">
+      <div class="zone" role="region" aria-label={t("Make a task")} ondragover={dragOver} ondrop={(e) => void drop(e, "task")}>
+        <Icon name="check" size={22} /><span>{t("Make a task")}</span>
+      </div>
+      {#if onEventFrom}
+        <div class="zone" role="region" aria-label={t("Make an event")} ondragover={dragOver} ondrop={(e) => void drop(e, "event")}>
+          <Icon name="calendar" size={22} /><span>{t("Make an event")}</span>
+        </div>
+      {/if}
+    </div>
+  {/if}
   <header>
     <!-- Today as a date block: big day number, weekday and month/year beside it
          (the full sentence wrapped at random places in the narrow panel). -->
@@ -316,6 +392,9 @@
             {#if task.due}<small class:late={overdue(task)}>{dueLabel(task)}</small>{/if}
             {#if several}<small class="acc">{accountOf(task.account)?.displayName}</small>{/if}
           </span>
+          {#if onFindMail && MAIL_REF.test(task.description)}
+            <button class="ghost tiny" aria-label={t("Find the email")} title={t("Find the email")} onclick={() => findMail(task)}><Icon name="mail" size={13} /></button>
+          {/if}
           <button class="ghost tiny" aria-label={t("Delete {title}", { title: task.title })} title={t("Delete")} onclick={() => remove(task)}><Icon name="close" size={13} /></button>
         </li>
       {:else}
@@ -625,5 +704,31 @@
     color: var(--muted);
     font-size: 0.88em;
     border: 0;
+  }
+  .agenda {
+    position: relative;
+  }
+  .drop-zones {
+    position: absolute;
+    inset: 0.5rem;
+    z-index: 5;
+    display: grid;
+    grid-auto-rows: 1fr;
+    gap: 0.5rem;
+  }
+  .zone {
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 0.4rem;
+    border: 2px dashed color-mix(in srgb, var(--accent) 60%, transparent);
+    border-radius: var(--radius);
+    background-color: color-mix(in srgb, var(--surface) 88%, var(--accent));
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .zone:hover,
+  .zone:has(:hover) {
+    background-color: color-mix(in srgb, var(--surface) 75%, var(--accent));
   }
 </style>

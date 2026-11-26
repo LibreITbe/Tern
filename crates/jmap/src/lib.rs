@@ -5,6 +5,7 @@
 //! Handles session discovery (`/.well-known/jmap`); method batching and push
 //! come with later milestones.
 
+mod app_passwords;
 mod attachments;
 mod calendars;
 mod cleanup;
@@ -31,6 +32,7 @@ use std::time::Duration;
 use jmap_client::client::Client;
 use tern_core::{Account, AccountKey, Secret, ServerUrl};
 
+pub use app_passwords::{AppPassword, NewAppPassword};
 pub use attachments::AttachmentPage;
 pub use calendars::EventBatch;
 pub use cleanup::SenderStat;

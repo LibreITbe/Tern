@@ -242,6 +242,7 @@
           active={module === "mail"}
           onNoAccounts={() => (view = { name: "login", notice: null })}
           onOpenCalendar={() => (module = "calendar")}
+          onEventFrom={hasCalendar ? (title, description) => ((module = "calendar"), calendar?.startEventFrom(title, description)) : undefined}
         />
       </div>
       {#if hasCalendar}

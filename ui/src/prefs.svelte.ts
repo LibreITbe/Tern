@@ -1,5 +1,5 @@
 // App-wide preferences, loaded once and applied to the document.
-import { getSettings, saveSettings, type Settings } from "./api";
+import { getSettings, saveSettings, type Settings, systemAccent } from "./api";
 import { setLanguage } from "./i18n.svelte";
 
 const defaults: Settings = {
@@ -55,6 +55,24 @@ const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 /** The effective theme (system resolved), for components that render content themselves. */
 export const theme = $state({ dark: false });
 
+/** "auto": the desktop's accent colour (asked once per run; Tern's default until known). */
+const system = $state<{ accent: string | null }>({ accent: null });
+/** Plain (not reactive): set while templates are drawn. */
+let systemAsked = false;
+export function resolvedAccent(s: Settings): string {
+  if (s.accent !== "auto") return s.accent;
+  if (!systemAsked) {
+    systemAsked = true;
+    void systemAccent()
+      .then((c) => {
+        system.accent = c;
+        if (prefs.value.accent === "auto") apply(prefs.value);
+      })
+      .catch(() => {});
+  }
+  return system.accent ?? "#4f46e5";
+}
+
 function apply(s: Settings) {
   const root = document.documentElement;
   root.dataset.theme = s.theme;
@@ -64,7 +82,7 @@ function apply(s: Settings) {
   root.dataset.density = s.density;
   root.dataset.style = s.style || "glass";
   root.dataset.titlebar = s.titleBar === "integrated" ? "integrated" : "system";
-  root.style.setProperty("--accent", s.accent);
+  root.style.setProperty("--accent", resolvedAccent(s));
   root.style.setProperty("--text-scale", String((s.textScale || 100) / 100));
   setLanguage(s.language);
 }
