@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TernMark from "./TernMark.svelte";
   import {
     cancelLogin,
     loginBasic,
@@ -88,9 +89,7 @@
 
 <form class="card" onsubmit={submit} aria-busy={busy}>
   <div class="logo" aria-hidden="true">
-    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-      ><path d="M2 9c4-1 7 0 10 4 3-4 6-5 10-4-3 1-6 3-8 7l-2 3-2-3C8 12 5 10 2 9z" /></svg
-    >
+    <TernMark size={34} />
   </div>
   <h1>{title ?? t("Welcome to Tern")}</h1>
   <p class="lead">{lead ?? t("Sign in to your mail account.")}</p>
@@ -218,8 +217,13 @@
     height: 3rem;
     border-radius: 14px;
     color: #fff;
-    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #22d3ee));
-    box-shadow: 0 8px 20px var(--accent-soft);
+    background: linear-gradient(140deg, color-mix(in srgb, var(--accent) 85%, #22d3ee), var(--accent) 45%, color-mix(in srgb, var(--accent) 55%, #d946ef));
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.35),
+      0 10px 24px -6px color-mix(in srgb, var(--accent) 60%, transparent);
+  }
+  .logo :global(svg) {
+    transform: rotate(-8deg);
   }
   h1 {
     margin: 0.3rem 0 0;

@@ -18,7 +18,7 @@
   import { accountLabel, accountOf, accounts } from "./accounts.svelte";
   import { fileSize, usage } from "./format";
   import Avatar from "./Avatar.svelte";
-  import Icon from "./Icon.svelte";
+  import Icon, { type IconName } from "./Icon.svelte";
   import RichEditor from "./RichEditor.svelte";
   import MailRules from "./MailRules.svelte";
   import SharingPane from "./SharingPane.svelte";
@@ -64,14 +64,14 @@
   let notice = $state<string | null>(null);
 
   // Labels are translated where rendered, so a language change shows at once.
-  const TABS: [Tab, string][] = [
-    ["appearance", "Appearance"],
-    ["reading", "Reading"],
-    ["writing", "Writing"],
-    ["vacation", "Out of office"],
-    ["rules", "Filters"],
-    ["sharing", "Sharing"],
-    ["accounts", accounts.list.length > 1 ? "Accounts" : "Account"],
+  const TABS: [Tab, string, IconName][] = [
+    ["appearance", "Appearance", "palette"],
+    ["reading", "Reading", "mail"],
+    ["writing", "Writing", "compose"],
+    ["vacation", "Out of office", "clock"],
+    ["rules", "Filters", "filter"],
+    ["sharing", "Sharing", "contacts"],
+    ["accounts", accounts.list.length > 1 ? "Accounts" : "Account", "user"],
   ];
 
   const p = $derived(prefs.value);
@@ -219,9 +219,9 @@
   <div class="dialog" role="dialog" aria-modal="true" use:modal aria-label={t("Settings")} tabindex="-1" onkeydown={onKeydown}>
     <nav aria-label={t("Settings sections")}>
       <h2>{t("Settings")}</h2>
-      {#each TABS as [id, name] (id)}
+      {#each TABS as [id, name, icon] (id)}
         <button class="tab" class:active={tab === id} aria-current={tab === id ? "page" : undefined} onclick={() => (tab = id)}
-          >{t(name)}</button
+          ><Icon name={icon} size={17} />{t(name)}</button
         >
       {/each}
     </nav>
@@ -645,8 +645,8 @@
     display: grid;
     place-items: center;
     padding: 2rem;
-    background: rgba(10, 12, 18, 0.45);
-    backdrop-filter: blur(3px);
+    background: rgba(8, 10, 18, 0.5);
+    backdrop-filter: blur(10px) saturate(120%);
     animation: fade 0.15s ease-out;
   }
   @keyframes fade {
@@ -654,75 +654,149 @@
       opacity: 0;
     }
   }
+  /* A roomy sheet in the look's own glass; sections in the content area read as
+     grouped rows (name left, control right), checkboxes are switches. */
   .dialog {
     display: grid;
-    grid-template-columns: 12rem 1fr;
-    width: min(52rem, 100%);
-    height: min(38rem, 100%);
+    grid-template-columns: 13.5rem 1fr;
+    width: min(62rem, 100%);
+    height: min(44rem, 100%);
     overflow: hidden;
-    border-radius: 16px;
-    background: var(--surface);
+    border-radius: calc(var(--radius) + 2px);
+    /* Nearly opaque: a blur inside the blurred backdrop doesn't work in WebKit,
+       and settings text must stay readable over anything. */
+    background:
+      linear-gradient(180deg, color-mix(in srgb, var(--accent) 5%, transparent), transparent 40%),
+      color-mix(in srgb, var(--surface) 96%, transparent);
     border: 1px solid var(--border);
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     animation: fade-in 0.22s var(--ease);
     outline: none;
   }
   nav {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 1.2rem 0.6rem;
-    background: var(--sidebar);
+    gap: 3px;
+    padding: 1.4rem 0.75rem;
     border-right: 1px solid var(--border);
+    background: color-mix(in srgb, var(--fg) 3%, transparent);
   }
   nav h2 {
-    margin: 0 0 0.8rem 0.7rem;
-    font-size: 1.1rem;
+    margin: 0 0 1rem 0.75rem;
+    font-size: 1.25rem;
+    font-weight: 750;
+    letter-spacing: -0.01em;
   }
   .tab {
     justify-content: flex-start;
+    gap: 0.65rem;
     background: transparent;
     color: var(--muted);
     font-weight: 500;
-    padding: 0.5rem 0.7rem;
+    padding: 0.55rem 0.75rem;
+    border-radius: var(--radius-sm);
   }
   .tab:hover {
     background: var(--hover);
     color: var(--fg);
   }
   .tab.active {
-    background: var(--accent-soft);
-    color: var(--fg);
+    background: var(--nav-selected-bg);
+    color: var(--nav-selected-fg);
+    box-shadow: var(--nav-selected-shadow);
     font-weight: 600;
   }
   .content {
     position: relative;
     overflow-y: auto;
-    padding: 1.4rem 1.8rem 1.8rem;
+    padding: 1.6rem 2.2rem 2.2rem;
   }
   .close {
     position: absolute;
-    top: 0.8rem;
-    right: 0.8rem;
+    top: 1rem;
+    right: 1rem;
+    border-radius: 999px;
   }
   h3 {
-    margin: 0 0 1.2rem;
-    font-size: 1.2rem;
+    margin: 0 0 1.4rem;
+    font-size: 1.45rem;
+    font-weight: 750;
+    letter-spacing: -0.02em;
   }
   h4 {
-    margin: 1.6rem 0 0.3rem;
-    font-size: 0.95rem;
+    margin: 2rem 0 0.4rem;
+    color: var(--muted);
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
   }
   .row {
     display: grid;
-    grid-template-columns: 9.5rem 1fr;
+    grid-template-columns: 11rem 1fr;
     align-items: center;
-    gap: 1rem;
-    padding: 0.55rem 0;
+    gap: 1.2rem;
+    padding: 0.75rem 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   }
   .label {
+    color: var(--fg);
+    font-weight: 550;
+  }
+  /* Checkbox rows: text on the left, a switch on the right. */
+  .check {
+    justify-content: space-between;
+    flex-direction: row-reverse;
+    gap: 1.2rem;
+    padding: 0.7rem 0 0.25rem;
+    font-weight: 550;
+    cursor: pointer;
+  }
+  .row .check {
+    padding: 0;
+    font-weight: 400;
     color: var(--muted);
-    font-weight: 500;
+  }
+  /* A hint after a row explains that row's control: line it up under it. */
+  .row + .hint {
+    margin: 0.4rem 0 0.2rem calc(11rem + 1.2rem);
+    font-size: 0.86em;
+  }
+  .check + .hint {
+    padding-right: 3.8rem;
+    font-size: 0.88em;
+  }
+  .content :global(input[type="checkbox"]) {
+    -webkit-appearance: none;
+    appearance: none;
+    flex-shrink: 0;
+    width: 2.6rem;
+    height: 1.5rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    cursor: pointer;
+    background:
+      radial-gradient(circle, #fff 0 0.56rem, transparent 0.6rem) 0.15rem 50% / 1.2rem 1.2rem no-repeat,
+      color-mix(in srgb, var(--fg) 20%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 8%, transparent);
+    transition:
+      background-position 0.2s var(--ease),
+      background-color 0.2s var(--ease);
+  }
+  .content :global(input[type="checkbox"]:checked) {
+    background:
+      radial-gradient(circle, #fff 0 0.56rem, transparent 0.6rem) calc(100% - 0.15rem) 50% / 1.2rem 1.2rem no-repeat,
+      var(--accent);
+  }
+  .content :global(input[type="checkbox"]:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .content :global(input[type="checkbox"]:disabled) {
+    opacity: 0.45;
+    cursor: default;
   }
   .row .segmented {
     justify-self: start;
@@ -781,12 +855,6 @@
   .check {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-  }
-  .check input {
-    accent-color: var(--accent);
-    width: 1rem;
-    height: 1rem;
   }
   .hint,
   .empty,
