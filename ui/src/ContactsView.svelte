@@ -2,7 +2,12 @@
   import { onDestroy } from "svelte";
   import {
     CONTACTS_CAPABILITY,
+    contactGroupMembers,
     deleteContact,
+    exportContacts,
+    importContactsOpen,
+    importContactsRun,
+    listContactGroups,
     emptyContact,
     getContact,
     listAddressBooks,
@@ -17,7 +22,11 @@
     type ContactEntry,
     type ContactLabel,
     type ContactRow,
+    type ImportAction,
+    type ImportPreview,
+    type ImportSummary,
   } from "./api";
+  import { modal } from "./dialog";
   import { accountLabel, accountOf, accounts } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
@@ -51,7 +60,28 @@
   const several = $derived(contactAccounts.length > 1);
 
   let books = $state<Record<string, AddressBook[]>>({});
-  let scope = $state<{ account: string | null; book: string | null }>({ account: null, book: null });
+  let scope = $state<{ account: string | null; book: string | null; group?: string | null }>({ account: null, book: null });
+  /** Contact groups of every account. */
+  let groups = $state<ContactRow[]>([]);
+  /** The open group's members, and how many member uids aren't known here. */
+  let groupInfo = $state<{ account: string; id: string; members: Contact[]; unknown: number } | null>(null);
+  let creatingGroup = $state<{ account: string; name: string } | null>(null);
+  let renaming = $state<string | null>(null);
+  let memberQuery = $state("");
+  let memberHits = $state<ContactRow[]>([]);
+  let notice = $state<string | null>(null);
+  /** The vCard import dialog. */
+  let importing = $state<{
+    step: "account" | "review" | "done";
+    account: string;
+    preview: ImportPreview | null;
+    book: string;
+    all: ImportAction;
+    actions: Record<number, ImportAction>;
+    busy: boolean;
+    error: string | null;
+    summary: ImportSummary | null;
+  } | null>(null);
   let query = $state("");
   let rows = $state<ContactRow[]>([]);
   let loading = $state(false);
@@ -71,10 +101,42 @@
     books = Object.fromEntries(entries);
   }
 
+  async function loadGroups() {
+    const uid = openGroup?.uid;
+    groups = await listContactGroups(null).catch(() => []);
+    // A new group got its server id: follow it (same uid).
+    if (scope.group && uid && !groups.some((g) => g.account === scope.account && g.id === scope.group)) {
+      const moved = groups.find((g) => g.account === scope.account && g.uid === uid);
+      if (moved) {
+        scope = { ...scope, group: moved.id };
+        void loadList();
+      }
+    }
+  }
+
+  async function loadGroupInfo() {
+    const g = scope.group && scope.account ? { account: scope.account, id: scope.group } : null;
+    if (!g) {
+      groupInfo = null;
+      return;
+    }
+    const info = await contactGroupMembers(g.account, g.id).catch(() => null);
+    if (scope.group === g.id) groupInfo = info ? { ...g, ...info } : null;
+  }
+
   async function loadList() {
     const token = ++listToken;
     loading = true;
     try {
+      if (scope.group && scope.account) {
+        await loadGroupInfo();
+        const q = query.trim().toLowerCase();
+        const found: ContactRow[] = (groupInfo?.members ?? [])
+          .filter((c) => !q || c.displayName.toLowerCase().includes(q) || c.emails.some((e) => e.value.toLowerCase().includes(q)))
+          .map((c) => ({ ...c, account: scope.account! }));
+        if (token === listToken) rows = found;
+        return;
+      }
       const found = await listContacts(scope.account, scope.book, query, LIMIT);
       if (token === listToken) rows = found;
     } catch (e) {
@@ -93,8 +155,19 @@
     if (contact?.photo || contact?.newPhoto) void loadPhoto(account, id);
   }
 
-  function setScope(account: string | null, book: string | null) {
-    scope = { account, book };
+  function setScope(account: string | null, book: string | null, group: string | null = null) {
+    scope = { account, book, group };
+    if (group) {
+      selected = null;
+      contact = null;
+      editing = null;
+      creatingGroup = null;
+      renaming = null;
+      confirmDelete = false;
+      memberQuery = "";
+      memberHits = [];
+      error = null;
+    }
     void loadList();
   }
 
@@ -103,6 +176,7 @@
     if (e.type === "synced" && e.contacts) {
       forgetPeople();
       void loadBooks();
+      void loadGroups();
       void loadList();
       if (selected && !editing) {
         const { account, id } = selected;
@@ -133,6 +207,7 @@
     if (active && !started) {
       started = true;
       void loadBooks();
+      void loadGroups();
       void loadList();
     }
   });
@@ -203,6 +278,185 @@
     }
   }
 
+  // --- groups ----------------------------------------------------------------------
+
+  const openGroup = $derived(scope.group ? groups.find((g) => g.account === scope.account && g.id === scope.group) : undefined);
+  const groupsOf = (account: string) => groups.filter((g) => g.account === account);
+  const memberOf = (account: string, uid: string | undefined) =>
+    uid ? groupsOf(account).filter((g) => g.members?.includes(uid)) : [];
+
+  function startNewGroup() {
+    const account = scope.account ?? contactAccounts[0]?.key;
+    if (!account) return;
+    creatingGroup = { account, name: "" };
+    selected = null;
+    contact = null;
+    editing = null;
+    error = null;
+    scope = { ...scope, group: null };
+  }
+
+  async function createGroup() {
+    if (!creatingGroup) return;
+    const { account, name } = creatingGroup;
+    error = null;
+    try {
+      const g = emptyContact();
+      g.isGroup = true;
+      g.displayName = name;
+      g.members = [];
+      if (scope.book && scope.account === account) g.addressBookIds = [scope.book];
+      const stored = await saveContact(account, g);
+      creatingGroup = null;
+      await loadGroups();
+      setScope(account, null, stored.id);
+    } catch (e) {
+      error = toCommandError(e).message;
+    }
+  }
+
+  /** Change a group (locally first, synced like any contact edit). */
+  async function changeGroup(account: string, id: string, change: (g: Contact) => void) {
+    error = null;
+    try {
+      const g = await getContact(account, id);
+      if (!g) return;
+      g.members ??= [];
+      change(g);
+      await saveContact(account, g);
+      await loadGroups();
+      if (scope.group) await loadList();
+    } catch (e) {
+      error = toCommandError(e).message;
+    }
+  }
+
+  const addMember = (account: string, groupId: string, uid: string) =>
+    changeGroup(account, groupId, (g) => {
+      if (!g.members!.includes(uid)) g.members!.push(uid);
+    });
+  const removeMember = (account: string, groupId: string, uid: string) =>
+    changeGroup(account, groupId, (g) => {
+      g.members = g.members!.filter((m) => m !== uid);
+    });
+
+  async function findMembers() {
+    const g = openGroup;
+    const q = memberQuery.trim();
+    if (!g || !q) {
+      memberHits = [];
+      return;
+    }
+    const found = await listContacts(g.account, null, q, 20).catch(() => []);
+    if (memberQuery.trim() === q) memberHits = found.filter((c) => c.uid && !g.members?.includes(c.uid)).slice(0, 8);
+  }
+
+  async function renameGroup() {
+    const g = openGroup;
+    if (!g || renaming === null) return;
+    const name = renaming.trim();
+    if (!name) return;
+    await changeGroup(g.account, g.id, (x) => (x.displayName = name));
+    renaming = null;
+  }
+
+  async function removeGroup() {
+    const g = openGroup;
+    if (!g) return;
+    try {
+      await deleteContact(g.account, g.id);
+      confirmDelete = false;
+      await loadGroups();
+      setScope(null, null);
+    } catch (e) {
+      error = toCommandError(e).message;
+    }
+  }
+
+  // --- import / export ---------------------------------------------------------------
+
+  async function exportNow() {
+    notice = null;
+    try {
+      const path = await exportContacts(scope.account, scope.group ?? null);
+      if (path) notice = t("Saved to {path}", { path });
+    } catch (e) {
+      notice = toCommandError(e).message;
+    }
+  }
+
+  function startImport() {
+    notice = null;
+    const account = scope.account ?? contactAccounts[0]?.key;
+    if (!account) return;
+    importing = {
+      step: "account",
+      account,
+      preview: null,
+      book: "",
+      all: "skip",
+      actions: {},
+      busy: false,
+      error: null,
+      summary: null,
+    };
+    // One account: straight to the file.
+    if (!several || scope.account) void pickImportFile();
+  }
+
+  async function pickImportFile() {
+    if (!importing) return;
+    importing.busy = true;
+    importing.error = null;
+    try {
+      const preview = await importContactsOpen(importing.account);
+      if (!importing) return;
+      if (!preview) {
+        // Cancelled: with one account there's nothing left to choose.
+        if (!several || scope.account) importing = null;
+        else importing.busy = false;
+        return;
+      }
+      const writable = (books[importing.account] ?? []).filter((b) => b.mayWrite);
+      importing.preview = preview;
+      importing.book = (scope.account === importing.account && scope.book) || (writable.find((b) => b.isDefault) ?? writable[0])?.id || "";
+      importing.actions = {};
+      importing.step = "review";
+    } catch (e) {
+      if (importing) importing.error = toCommandError(e).message;
+    } finally {
+      if (importing) importing.busy = false;
+    }
+  }
+
+  async function runImport() {
+    const imp = importing;
+    if (!imp?.preview) return;
+    imp.busy = true;
+    imp.error = null;
+    try {
+      const choices = imp.preview.cards.map((c) => ({
+        index: c.index,
+        action: (c.duplicate ? (imp.actions[c.index] ?? imp.all) : "import") as ImportAction,
+      }));
+      imp.summary = await importContactsRun(imp.account, imp.book, choices);
+      imp.step = "done";
+      forgetPeople();
+    } catch (e) {
+      imp.error = toCommandError(e).message;
+    } finally {
+      imp.busy = false;
+    }
+  }
+
+  const importDuplicates = $derived(importing?.preview?.cards.filter((c) => c.duplicate) ?? []);
+  const importBooks = $derived(importing ? (books[importing.account] ?? []).filter((b) => b.mayWrite) : []);
+  const ACTIONS: [ImportAction, string][] = [
+    ["skip", "Skip"],
+    ["merge", "Update the existing contact"],
+    ["import", "Import anyway"],
+  ];
+
   const labelText = (labels: [ContactLabel, string][], l: ContactLabel) => t(labels.find(([v]) => v === l)?.[1] ?? "");
   const editPhoto = $derived(
     editing
@@ -221,7 +475,7 @@
     <h2>{t("Contacts")}</h2>
     <button class="new" onclick={startNew} disabled={!contactAccounts.length}><Icon name="plus" size={17} />{t("New contact")}</button>
     <nav aria-label={t("Address books")}>
-      <button class="book" class:selected={!scope.account} onclick={() => setScope(null, null)}>
+      <button class="book" class:selected={!scope.account && !scope.group} onclick={() => setScope(null, null)}>
         <Icon name="contacts" size={17} /><span>{t("All contacts")}</span>
       </button>
       {#each contactAccounts as a (a.key)}
@@ -231,7 +485,7 @@
         {#each books[a.key] ?? [] as b (b.id)}
           <button
             class="book"
-            class:selected={scope.account === a.key && scope.book === b.id}
+            class:selected={scope.account === a.key && scope.book === b.id && !scope.group}
             onclick={() => setScope(a.key, b.id)}
             title={b.name}
           >
@@ -239,9 +493,36 @@
           </button>
         {/each}
       {/each}
+      {#if contactAccounts.length}
+        <div class="section-head">
+          <span>{t("Groups")}</span>
+          <button class="ghost icon-only" aria-label={t("New group")} title={t("New group")} onclick={startNewGroup}><Icon name="plus" size={15} /></button>
+        </div>
+        {#each groups as g (g.account + "/" + g.id)}
+          <button
+            class="book"
+            class:selected={scope.account === g.account && scope.group === g.id}
+            onclick={() => setScope(g.account, null, g.id)}
+            title={several ? `${g.displayName} · ${accountLabel(accountOf(g.account))}` : g.displayName}
+          >
+            <Icon name="contacts" size={17} /><span>{g.displayName}</span>
+            <span class="badge">{g.members?.length ?? 0}</span>
+          </button>
+        {:else}
+          <p class="hint small">{t("No groups yet.")}</p>
+        {/each}
+      {/if}
     </nav>
     {#if !contactAccounts.length}
       <p class="hint">{t("None of your accounts' servers offer contacts.")}</p>
+    {:else}
+      <div class="transfer">
+        <button class="ghost small" onclick={startImport}><Icon name="upload" size={15} />{t("Import contacts…")}</button>
+        <button class="ghost small" onclick={exportNow} title={scope.group ? t("Export this group as a vCard file") : t("Export these contacts as a vCard file")}>
+          <Icon name="download" size={15} />{scope.group ? t("Export group…") : t("Export contacts…")}
+        </button>
+        {#if notice}<p class="hint small notice" role="status">{notice}</p>{/if}
+      </div>
     {/if}
   </aside>
 
@@ -352,6 +633,120 @@
           <button type="button" class="secondary" onclick={() => ((editing = null), (error = null))}>{t("Cancel")}</button>
         </div>
       </form>
+    {:else if creatingGroup}
+      <form
+        class="editor"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void createGroup();
+        }}
+      >
+        <h1 class="form-title">{t("New group")}</h1>
+        {#if several}
+          <label class="row-field"><span>{t("Account")}</span>
+            <select bind:value={creatingGroup.account}>
+              {#each contactAccounts as a (a.key)}<option value={a.key}>{accountLabel(a)}</option>{/each}
+            </select>
+          </label>
+        {/if}
+        <!-- svelte-ignore a11y_autofocus -->
+        <label class="stack"><span>{t("Group name")}</span><input bind:value={creatingGroup.name} autocomplete="off" autofocus /></label>
+        {#if error}<p class="error" role="alert">{error}</p>{/if}
+        <div class="actions">
+          <button type="submit" disabled={!creatingGroup.name.trim()}>{t("Create group")}</button>
+          <button type="button" class="secondary" onclick={() => ((creatingGroup = null), (error = null))}>{t("Cancel")}</button>
+        </div>
+      </form>
+    {:else if openGroup && !selected}
+      {@const g = openGroup}
+      <article class="card">
+        <header class="card-head">
+          <span class="group-avatar" aria-hidden="true"><Icon name="contacts" size={38} /></span>
+          <div class="who">
+            {#if renaming !== null}
+              <form
+                class="rename"
+                onsubmit={(e) => {
+                  e.preventDefault();
+                  void renameGroup();
+                }}
+              >
+                <!-- svelte-ignore a11y_autofocus -->
+                <input bind:value={renaming} aria-label={t("Group name")} autofocus />
+                <button type="submit" class="small" disabled={!renaming.trim()}>{t("Save")}</button>
+                <button type="button" class="secondary small" onclick={() => (renaming = null)}>{t("Cancel")}</button>
+              </form>
+            {:else}
+              <h1>{g.displayName}</h1>
+            {/if}
+            <div class="org">{tn("{n} member", "{n} members", g.members?.length ?? 0)}</div>
+            {#if several}<div class="acc" style:--acc={accountOf(g.account)?.color}><span class="dot"></span>{accountLabel(accountOf(g.account))}</div>{/if}
+            {#if g.id.startsWith("local-")}<div class="sync-note">{t("Saved on this device; it reaches the server when you're online.")}</div>{/if}
+          </div>
+        </header>
+        <div class="card-actions">
+          <button class="secondary" onclick={() => (renaming = g.displayName)}>{t("Rename")}</button>
+          <button class="secondary" onclick={exportNow}><Icon name="download" size={16} />{t("Export group…")}</button>
+          {#if confirmDelete}
+            <button class="danger" onclick={removeGroup}>{t("Delete the group {name}?", { name: g.displayName })}</button>
+            <button class="secondary" onclick={() => (confirmDelete = false)}>{t("Cancel")}</button>
+          {:else}
+            <button class="ghost" aria-label={t("Delete group")} title={t("Delete group (its contacts stay)")} onclick={() => (confirmDelete = true)}><Icon name="trash" size={18} /></button>
+          {/if}
+        </div>
+        {#if error}<p class="error" role="alert">{error}</p>{/if}
+
+        <section class="facts">
+          <h3>{t("Add members")}</h3>
+          <div class="member-search">
+            <input
+              type="search"
+              bind:value={memberQuery}
+              oninput={findMembers}
+              placeholder={t("Search contacts")}
+              aria-label={t("Search contacts to add")}
+              autocomplete="off"
+            />
+            {#if memberHits.length}
+              <ul class="hits">
+                {#each memberHits as h (h.id)}
+                  <li>
+                    <button
+                      class="row"
+                      onclick={async () => {
+                        await addMember(g.account, g.id, h.uid!);
+                        memberHits = memberHits.filter((x) => x.id !== h.id);
+                      }}
+                    >
+                      <Avatar address={{ name: h.displayName, email: primary(h) || h.displayName }} size={26} />
+                      <span class="text"><span class="name">{h.displayName}</span>{#if primary(h)}<span class="sub">{primary(h)}</span>{/if}</span>
+                      <Icon name="plus" size={15} />
+                    </button>
+                  </li>
+                {/each}
+              </ul>
+            {:else if memberQuery.trim()}
+              <p class="hint small">{t("No contacts match.")}</p>
+            {/if}
+          </div>
+        </section>
+
+        <section class="facts">
+          <h3>{t("Members")}</h3>
+          {#each groupInfo?.members ?? [] as m (m.id)}
+            <div class="member">
+              <button class="link" onclick={() => select(g.account, m.id)}>{m.displayName}</button>
+              <span class="sub">{primary(m)}</span>
+              <button class="ghost" aria-label={t("Remove {name} from the group", { name: m.displayName })} title={t("Remove from the group")} onclick={() => removeMember(g.account, g.id, m.uid!)}><Icon name="close" size={15} /></button>
+            </div>
+          {:else}
+            <p class="hint small">{t("No members yet: search for contacts above, or use “Add to group” on a contact.")}</p>
+          {/each}
+          {#if groupInfo?.unknown}
+            <p class="hint small">{tn("{n} more member isn't in this account's contacts.", "{n} more members aren't in this account's contacts.", groupInfo.unknown)}</p>
+          {/if}
+        </section>
+      </article>
     {:else if contact && selected}
       {@const c = contact}
       {@const acc = selected.account}
@@ -407,6 +802,37 @@
             <p class="note">{c.note}</p>
           </section>
         {/if}
+        {#if c.uid && (groupsOf(acc).length || memberOf(acc, c.uid).length)}
+          {@const uid = c.uid}
+          {@const inGroups = memberOf(acc, uid)}
+          {@const others = groupsOf(acc).filter((g) => !g.members?.includes(uid))}
+          <section class="facts">
+            <h3>{t("Groups")}</h3>
+            <div class="chips">
+              {#each inGroups as g (g.id)}
+                <span class="chip">
+                  <button class="link" onclick={() => setScope(acc, null, g.id)}>{g.displayName}</button>
+                  <button class="ghost chip-x" aria-label={t("Remove from {group}", { group: g.displayName })} onclick={() => removeMember(acc, g.id, uid)}><Icon name="close" size={13} /></button>
+                </span>
+              {/each}
+              {#if others.length}
+                <select
+                  class="add-group"
+                  aria-label={t("Add to group")}
+                  value=""
+                  onchange={(e) => {
+                    const id = e.currentTarget.value;
+                    e.currentTarget.value = "";
+                    if (id) void addMember(acc, id, uid);
+                  }}
+                >
+                  <option value="">{t("Add to group…")}</option>
+                  {#each others as g (g.id)}<option value={g.id}>{g.displayName}</option>{/each}
+                </select>
+              {/if}
+            </div>
+          </section>
+        {/if}
       </article>
     {:else}
       <div class="placeholder">
@@ -416,6 +842,84 @@
     {/if}
   </section>
 </div>
+
+{#if importing}
+  {@const imp = importing}
+  <div class="backdrop">
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="import-title" use:modal={{ onClose: () => !imp.busy && (importing = null) }}>
+      <h2 id="import-title">{t("Import contacts")}</h2>
+      {#if imp.step === "account"}
+        <label class="row-field"><span>{t("Account")}</span>
+          <select bind:value={imp.account} disabled={imp.busy}>
+            {#each contactAccounts as a (a.key)}<option value={a.key}>{accountLabel(a)}</option>{/each}
+          </select>
+        </label>
+        <p class="hint">{t("Choose a vCard file (.vcf). It may hold many contacts.")}</p>
+        {#if imp.error}<p class="error" role="alert">{imp.error}</p>{/if}
+        <div class="actions">
+          <button onclick={pickImportFile} disabled={imp.busy}>{imp.busy ? t("Reading…") : t("Choose file…")}</button>
+          <button class="secondary" onclick={() => (importing = null)} disabled={imp.busy}>{t("Cancel")}</button>
+        </div>
+      {:else if imp.step === "review" && imp.preview}
+        {@const p = imp.preview}
+        <p>{tn("{n} contact found in {file}.", "{n} contacts found in {file}.", p.cards.length, { file: p.fileName })}</p>
+        {#if importBooks.length > 1}
+          <label class="row-field"><span>{t("Address book")}</span>
+            <select bind:value={imp.book}>
+              {#each importBooks as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
+            </select>
+          </label>
+        {/if}
+        {#if importDuplicates.length}
+          <p>{tn("{n} of them is already in your contacts (same email address).", "{n} of them are already in your contacts (same email address).", importDuplicates.length)}</p>
+          <label class="row-field"><span>{t("For all of them")}</span>
+            <select bind:value={imp.all} onchange={() => (imp.actions = {})}>
+              {#each ACTIONS as [v, l] (v)}<option value={v}>{t(l)}</option>{/each}
+            </select>
+          </label>
+          <ul class="dups">
+            {#each importDuplicates as d (d.index)}
+              <li>
+                <span class="text">
+                  <span class="name">{d.name}</span>
+                  <span class="sub">{d.emails[0] ?? ""} · {t("matches {name}", { name: d.duplicate?.name ?? "" })}</span>
+                </span>
+                <select
+                  aria-label={t("What to do with {name}", { name: d.name })}
+                  value={imp.actions[d.index] ?? imp.all}
+                  onchange={(e) => (imp.actions[d.index] = e.currentTarget.value as ImportAction)}
+                >
+                  {#each ACTIONS as [v, l] (v)}<option value={v}>{t(l)}</option>{/each}
+                </select>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if imp.error}<p class="error" role="alert">{imp.error}</p>{/if}
+        <div class="actions">
+          <button onclick={runImport} disabled={imp.busy || !imp.book}>{imp.busy ? t("Importing…") : t("Import")}</button>
+          <button class="secondary" onclick={() => (importing = null)} disabled={imp.busy}>{t("Cancel")}</button>
+        </div>
+      {:else if imp.step === "done" && imp.summary}
+        {@const r = imp.summary}
+        <ul class="summary" role="status">
+          <li>{tn("{n} contact added", "{n} contacts added", r.created)}</li>
+          {#if r.merged}<li>{tn("{n} contact updated", "{n} contacts updated", r.merged)}</li>{/if}
+          {#if r.skipped}<li>{tn("{n} skipped", "{n} skipped", r.skipped)}</li>{/if}
+        </ul>
+        {#if r.failed.length}
+          <p class="error">{tn("{n} contact couldn't be imported:", "{n} contacts couldn't be imported:", r.failed.length)}</p>
+          <ul class="failed">
+            {#each r.failed as f, i (i)}<li>{f}</li>{/each}
+          </ul>
+        {/if}
+        <div class="actions">
+          <button onclick={() => (importing = null)}>{t("Close")}</button>
+        </div>
+      {/if}
+    </div>
+  </div>
+{/if}
 
 <style>
   .layout {
@@ -779,5 +1283,154 @@
   button.small {
     padding: 0.3rem 0.7rem;
     font-size: 0.88em;
+  }
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0.9rem 0.2rem 0.1rem 0.7rem;
+    font-size: 0.75em;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .icon-only {
+    padding: 0.2rem;
+  }
+  .badge {
+    margin-left: auto;
+    font-size: 0.8em;
+    color: var(--faint) !important;
+    overflow: visible !important;
+  }
+  .hint.small {
+    margin: 0.2rem 0.7rem;
+    font-size: 0.82em;
+  }
+  .transfer {
+    display: grid;
+    gap: 2px;
+    margin-top: auto;
+    padding: 0.6rem 0.6rem 0;
+  }
+  .transfer button {
+    justify-content: flex-start;
+    gap: 0.5rem;
+    color: var(--muted);
+  }
+  .notice {
+    overflow-wrap: anywhere;
+  }
+  .form-title {
+    margin: 0;
+    font-size: 1.3rem;
+  }
+  .group-avatar {
+    display: grid;
+    place-content: center;
+    width: 84px;
+    height: 84px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .rename {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: center;
+  }
+  .member-search {
+    position: relative;
+    display: grid;
+    gap: 0.3rem;
+  }
+  .hits {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 1px;
+  }
+  .member {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 0.7rem;
+    padding: 0.15rem 0;
+  }
+  .member .sub {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.15rem 0.3rem 0.15rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+  }
+  .chip-x {
+    padding: 0.15rem;
+  }
+  .add-group {
+    width: auto;
+  }
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: grid;
+    place-items: center;
+    background: color-mix(in srgb, #000 35%, transparent);
+  }
+  .dialog {
+    display: grid;
+    gap: 0.8rem;
+    width: min(34rem, calc(100vw - 2rem));
+    max-height: calc(100vh - 4rem);
+    overflow-y: auto;
+    padding: 1.4rem 1.6rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+  }
+  .dialog h2 {
+    margin: 0;
+    font-size: 1.15rem;
+  }
+  .dialog p {
+    margin: 0;
+  }
+  .dups,
+  .summary,
+  .failed {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 0.4rem;
+  }
+  .dups li {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  .failed li {
+    font-size: 0.88em;
+    color: var(--muted);
+    overflow-wrap: anywhere;
   }
 </style>

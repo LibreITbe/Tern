@@ -729,6 +729,11 @@ export interface Contact {
   photo: { key: string; blobId: string | null; uri: string | null; mediaType: string | null } | null;
   /** New photo (`data:` URL); "" removes it. */
   newPhoto: string | null;
+  /** The card's uid (what groups list as members); set by Rust for new cards. */
+  uid?: string;
+  /** A contact group: `displayName` is its name, `members` its member uids. */
+  isGroup?: boolean;
+  members?: string[];
 }
 
 export interface ContactRow extends Contact {
@@ -739,6 +744,8 @@ export interface Suggestion {
   name: string | null;
   email: string;
   contact: boolean;
+  /** A contact group: choosing it adds these members (`email` is ""). */
+  members?: Address[];
 }
 
 /** A contact known for an address. */
@@ -788,6 +795,47 @@ export const gravatars = (addresses: string[]): Promise<Record<string, string>> 
   invoke<Record<string, string>>("gravatars", { addresses });
 export const contactPhoto = (account: string, id: string): Promise<string | null> =>
   invoke<string | null>("contact_photo", { account, id });
+
+export const listContactGroups = (account: string | null): Promise<ContactRow[]> =>
+  invoke<ContactRow[]>("list_contact_groups", { account });
+export interface GroupMembers {
+  members: Contact[];
+  /** Member uids that match no contact here. */
+  unknown: number;
+}
+export const contactGroupMembers = (account: string, id: string): Promise<GroupMembers> =>
+  invoke<GroupMembers>("contact_group_members", { account, id });
+
+export type ImportAction = "skip" | "merge" | "import";
+export interface ImportCard {
+  index: number;
+  name: string;
+  emails: string[];
+  isGroup: boolean;
+  duplicate: { id: string; name: string } | null;
+}
+export interface ImportPreview {
+  account: string;
+  fileName: string;
+  cards: ImportCard[];
+}
+export interface ImportSummary {
+  created: number;
+  merged: number;
+  skipped: number;
+  failed: string[];
+}
+/** Pick a .vcf (dialog in Rust) and let the server read it; null when cancelled. */
+export const importContactsOpen = (account: string): Promise<ImportPreview | null> =>
+  invoke<ImportPreview | null>("import_contacts_open", { account });
+export const importContactsRun = (
+  account: string,
+  addressBook: string,
+  choices: { index: number; action: ImportAction }[],
+): Promise<ImportSummary> => invoke<ImportSummary>("import_contacts_run", { account, addressBook, choices });
+/** Save contacts as a vCard file (all, one account's, or one group). Returns the path, null when cancelled. */
+export const exportContacts = (account: string | null, group: string | null): Promise<string | null> =>
+  invoke<string | null>("export_contacts", { account, group });
 
 // --- Filters & out of office ------------------------------------------------------
 
@@ -951,6 +999,8 @@ export interface CalendarInfo {
   sortOrder: number;
   mayWrite: boolean;
   isVisible: boolean;
+  /** A subscribed feed's URL (the calendar is read-only then). */
+  subscription: string | null;
 }
 
 export interface OccurrenceRow {
@@ -1055,6 +1105,62 @@ export const readInvitation = (account: string, blobId: string): Promise<Invitat
 export const answerInvitation = (account: string, blobId: string, status: ParticipationStatus): Promise<void> =>
   invoke<void>("answer_invitation", { account, blobId, status });
 
+/** What an import or a subscription refresh did. */
+export interface CalendarImportSummary {
+  created: number;
+  updated: number;
+  unchanged: number;
+  deleted: number;
+  skipped: number;
+  failed: number;
+  errors: string[];
+}
+export interface PickedCalendarFile {
+  token: string;
+  fileName: string;
+  events: number;
+}
+/** Pick an .ics file (Rust reads it); null if cancelled. */
+export const pickCalendarFile = (): Promise<PickedCalendarFile | null> =>
+  invoke<PickedCalendarFile | null>("pick_calendar_file");
+export const importCalendarFile = (account: string, calendarId: string, token: string): Promise<CalendarImportSummary> =>
+  invoke<CalendarImportSummary>("import_calendar_file", { account, calendarId, token });
+/** Save a calendar as .ics (save dialog); the path, or null if cancelled. */
+export const exportCalendar = (account: string, calendarId: string): Promise<string | null> =>
+  invoke<string | null>("export_calendar", { account, calendarId });
+export const subscribeCalendar = (
+  account: string,
+  url: string,
+  name: string | null,
+  color: string | null,
+): Promise<{ calendarId: string; name: string; summary: CalendarImportSummary }> =>
+  invoke("subscribe_calendar", { account, url, name, color });
+export const refreshSubscription = (account: string, calendarId: string): Promise<CalendarImportSummary> =>
+  invoke<CalendarImportSummary>("refresh_subscription", { account, calendarId });
+export const unsubscribeCalendar = (account: string, calendarId: string): Promise<void> =>
+  invoke<void>("unsubscribe_calendar", { account, calendarId });
+
+export interface PersonBusy {
+  email: string;
+  /** False: their calendar can't be seen ("availability unknown"). */
+  known: boolean;
+  busy: { start: number; end: number }[];
+}
+export interface Availability {
+  /** Me first, then the attendees. */
+  people: PersonBusy[];
+  /** First time from the event's start when everyone known is free (unix seconds). */
+  suggestion: number | null;
+}
+export const calendarAvailability = (
+  account: string,
+  attendees: string[],
+  from: number,
+  to: number,
+  start: number,
+  duration: number,
+): Promise<Availability> => invoke<Availability>("calendar_availability", { account, attendees, from, to, start, duration });
+
 export const emptyEvent = (): CalendarEvent => ({
   id: "",
   uid: "",
@@ -1119,3 +1225,91 @@ export interface SentNotice {
 export const announceSent = (notice: SentNotice): Promise<void> => emitTo("main", SENT_EVENT, notice);
 export const onSent = (handler: (n: SentNotice) => void): Promise<UnlistenFn> =>
   listen<SentNotice>(SENT_EVENT, (e) => handler(e.payload));
+
+// --- "My server" health page (Settings › Server; read-only) -----------------------
+
+export type HealthLevel = "ok" | "info" | "warning" | "problem";
+
+/** One check's result: `code` is worded by the UI (`ServerHealth.svelte`), `detail` is raw data. */
+export interface Finding {
+  level: HealthLevel;
+  code: string;
+  detail?: string;
+}
+
+export interface CertInfo {
+  issuer: string;
+  subject: string;
+  notBefore: number;
+  notAfter: number;
+}
+
+export interface ZoneRecord {
+  name: string;
+  rtype: DnsRecordType;
+  value: string;
+}
+
+export type DnsRecordType = "A" | "AAAA" | "CNAME" | "MX" | "TXT" | "SRV";
+
+export interface AdminOverview {
+  domains: { name: string; certificateManagement: string; dnsManagement: string; dkimManagement: string; zone: ZoneRecord[] }[];
+  queue: {
+    messages: number;
+    scheduled: number;
+    temporaryFailures: number;
+    permanentFailures: number;
+    oldest: number | null;
+    failing: { domain: string; status: string; retries: number; reason: string | null }[];
+  } | null;
+  reports: { dmarc: number; tls: number; arf: number } | null;
+  storage: { used: number; accounts: number; partial: boolean } | null;
+}
+
+export interface HealthReport {
+  checkedAt: number;
+  server: string;
+  status: ConnStatus;
+  lastSync: number | null;
+  software: string | null;
+  features: { id: string; available: boolean }[];
+  websocketPush: boolean;
+  tls: Finding;
+  certificate: CertInfo | null;
+  quota: Quota | null;
+  storage: Finding | null;
+  domain: string | null;
+  admin: AdminOverview | null;
+  queue: Finding | null;
+  /** Warnings and problems, worst first (the account menu shows the first). */
+  alerts: Finding[];
+}
+
+export type DnsResolver = "cloudflare" | "quad9" | "google";
+
+export interface RecordCheck {
+  name: string;
+  rtype: DnsRecordType;
+  expected: string;
+  live: string[];
+  status: "same" | "different" | "missing";
+  level: HealthLevel;
+  purpose: string;
+  error: string | null;
+}
+
+export interface DnsReport {
+  resolver: DnsResolver;
+  checkedAt: number;
+  own: { domain: string; spf: Finding; dkim: Finding; dmarc: Finding; mx: Finding; selectors: string[] } | null;
+  domains: { name: string; records: RecordCheck[] }[];
+}
+
+/** Connection, certificate, storage and (admins) the management view. `refresh`:
+ *  redo the network checks now (Rust otherwise reuses them for six hours). */
+export const serverHealth = (account: string, refresh: boolean): Promise<HealthReport> =>
+  invoke<HealthReport>("server_health", { account, refresh });
+
+/** Only when the user asks: looks the domains up through the chosen public resolver. */
+export const checkServerDns = (account: string, resolver: DnsResolver, selector: string | null): Promise<DnsReport> =>
+  invoke<DnsReport>("check_server_dns", { account, resolver, selector });

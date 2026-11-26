@@ -5115,6 +5115,7 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "serde_json",
+ "tern-calendar",
  "tern-core",
  "tern-jmap",
  "tern-render",

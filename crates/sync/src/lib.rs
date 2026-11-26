@@ -10,6 +10,7 @@
 //! replays them (in order) and only then pulls server changes, so a pull never
 //! overwrites an optimistic change that hasn't reached the server yet.
 
+mod calendar_io;
 mod calendars;
 mod contacts;
 mod drafts;
@@ -22,6 +23,7 @@ use std::sync::{Arc, Mutex};
 use tern_jmap::{JmapError, MailServer, PageStart};
 use tern_store::{StateKind, Store, StoreError};
 
+pub use calendar_io::import_ics;
 pub use session::{Connection, SessionEvent, run_session};
 
 /// The cache, shared between the engine and the app's read commands.
@@ -89,6 +91,8 @@ pub struct SyncEngine<S: MailServer> {
     /// Serialises syncs: concurrent ones would only redo the same work.
     lock: tokio::sync::Mutex<()>,
     initial_page: u32,
+    /// When the last full sync finished (Unix seconds, 0: not yet).
+    synced_at: std::sync::atomic::AtomicI64,
 }
 
 impl<S: MailServer + 'static> SyncEngine<S> {
@@ -106,6 +110,7 @@ impl<S: MailServer + 'static> SyncEngine<S> {
             account: account.into(),
             lock: tokio::sync::Mutex::new(()),
             initial_page: Self::INITIAL_PAGE,
+            synced_at: std::sync::atomic::AtomicI64::new(0),
         }
     }
 
@@ -119,14 +124,30 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         &self.server
     }
 
+    /// When the last [`Self::sync_all`] finished (Unix seconds), if one did.
+    pub fn last_synced(&self) -> Option<i64> {
+        let t = self.synced_at.load(std::sync::atomic::Ordering::Relaxed);
+        (t > 0).then_some(t)
+    }
+
+    fn mark_synced(&self) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        self.synced_at
+            .store(now, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// Replay queued actions and push changed drafts, then bring mailboxes,
     /// emails and threads up to date.
     pub async fn sync_all(&self) -> Result<SyncReport, SyncError> {
         let _guard = self.lock.lock().await;
         if !self.server.supports_mail() {
             // A shared account holding only calendars.
+            let calendars = self.sync_calendars().await?;
+            self.mark_synced();
             return Ok(SyncReport {
-                calendars: self.sync_calendars().await?,
+                calendars,
                 ..Default::default()
             });
         }
@@ -152,6 +173,7 @@ impl<S: MailServer + 'static> SyncEngine<S> {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);
         let followed_up = self.settle_follow_ups(now).await?;
+        self.mark_synced();
         Ok(SyncReport {
             mailboxes: mailboxes || followed_up,
             emails: emails || followed_up,

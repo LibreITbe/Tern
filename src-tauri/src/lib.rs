@@ -6,13 +6,16 @@ mod actions;
 mod attachments;
 mod backdrop;
 mod calendar;
+mod calendar_io;
 mod compose;
+mod contact_transfer;
 mod contacts;
 mod error;
 mod files;
 mod filters;
 mod folders;
 mod gravatar;
+mod health;
 mod logo;
 mod mail;
 mod notify;
@@ -467,6 +470,87 @@ async fn answer_invitation(
     calendar::answer_invitation(&svc, &account, &blob_id, status).await
 }
 
+// --- calendar files, subscriptions, free/busy (calendar_io.rs) -----------------
+
+#[tauri::command]
+async fn pick_calendar_file(app: AppHandle) -> CmdResult<Option<calendar_io::PickedFile>> {
+    calendar_io::pick_file(app).await
+}
+
+#[tauri::command]
+async fn import_calendar_file(
+    svc: State<'_, AccountService>,
+    account: String,
+    calendar_id: String,
+    token: String,
+) -> CmdResult<tern_calendar::ImportSummary> {
+    calendar_io::import(&svc, &account, &calendar_id, &token).await
+}
+
+#[tauri::command]
+async fn export_calendar(
+    app: AppHandle,
+    svc: State<'_, AccountService>,
+    account: String,
+    calendar_id: String,
+) -> CmdResult<Option<String>> {
+    calendar_io::export(app, &svc, &account, &calendar_id).await
+}
+
+#[tauri::command]
+async fn subscribe_calendar(
+    svc: State<'_, AccountService>,
+    account: String,
+    url: String,
+    name: Option<String>,
+    color: Option<String>,
+) -> CmdResult<calendar_io::Subscribed> {
+    calendar_io::subscribe(&svc, &account, &url, name, color).await
+}
+
+#[tauri::command]
+async fn refresh_subscription(
+    svc: State<'_, AccountService>,
+    account: String,
+    calendar_id: String,
+) -> CmdResult<tern_calendar::ImportSummary> {
+    calendar_io::refresh(&svc, &account, &calendar_id).await
+}
+
+#[tauri::command]
+async fn unsubscribe_calendar(
+    svc: State<'_, AccountService>,
+    account: String,
+    calendar_id: String,
+) -> CmdResult<()> {
+    calendar_io::unsubscribe(&svc, &account, &calendar_id).await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn calendar_availability(
+    svc: State<'_, AccountService>,
+    account: String,
+    attendees: Vec<String>,
+    from: i64,
+    to: i64,
+    start: i64,
+    duration: i64,
+) -> CmdResult<calendar_io::Availability> {
+    calendar_io::availability(&svc, &account, attendees, from, to, start, duration).await
+}
+
+/// Refresh subscribed calendars that are due (every 12 h; checked every 10 min).
+fn run_feed_refresh(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+        loop {
+            calendar_io::refresh_due(&app.state::<AccountService>()).await;
+            tokio::time::sleep(std::time::Duration::from_secs(600)).await;
+        }
+    });
+}
+
 /// Show due event reminders as desktop notifications (checked every 30 s).
 /// Add or remove the mail others share with each account as its session finds it.
 fn run_shared_discovery(app: AppHandle) {
@@ -781,6 +865,57 @@ async fn contact_photo(
     id: String,
 ) -> CmdResult<Option<String>> {
     contacts::photo(&svc, &account, &id).await
+}
+
+/// Contact groups (of one account, or all).
+#[tauri::command]
+async fn list_contact_groups(
+    svc: State<'_, AccountService>,
+    account: Option<String>,
+) -> CmdResult<Vec<contacts::ContactRow>> {
+    contact_transfer::groups(&svc, account).await
+}
+
+/// A group's members (cached contacts) and how many are unknown here.
+#[tauri::command]
+async fn contact_group_members(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<contact_transfer::GroupMembers> {
+    contact_transfer::group_members(&svc, &account, &id).await
+}
+
+/// "Import contacts…": pick a .vcf and preview it (None: cancelled).
+#[tauri::command]
+async fn import_contacts_open(
+    app: AppHandle,
+    svc: State<'_, AccountService>,
+    account: String,
+) -> CmdResult<Option<contact_transfer::ImportPreview>> {
+    contact_transfer::import_open(app, &svc, &account).await
+}
+
+/// Import the previewed cards with these choices for duplicates.
+#[tauri::command]
+async fn import_contacts_run(
+    svc: State<'_, AccountService>,
+    account: String,
+    address_book: String,
+    choices: Vec<contact_transfer::ImportChoice>,
+) -> CmdResult<contact_transfer::ImportSummary> {
+    contact_transfer::import_run(&svc, &account, &address_book, choices).await
+}
+
+/// "Export contacts…" (all, one account's, or one group) as vCard 4.0.
+#[tauri::command]
+async fn export_contacts(
+    app: AppHandle,
+    svc: State<'_, AccountService>,
+    account: Option<String>,
+    group: Option<String>,
+) -> CmdResult<Option<String>> {
+    contact_transfer::export(app, &svc, account, group).await
 }
 
 /// Throw away the local copy of the mail and sync it again.
@@ -1278,6 +1413,7 @@ pub fn run() {
             app.manage(settings_sync::SettingsSync::default());
             app.manage(AccountService::new(db, Arc::new(KeyringStore), events));
             run_reminders(app.handle().clone());
+            run_feed_refresh(app.handle().clone());
             run_shared_discovery(app.handle().clone());
             notify::run(app.handle().clone(), woken);
 
@@ -1357,6 +1493,13 @@ pub fn run() {
             respond_event,
             read_invitation,
             answer_invitation,
+            pick_calendar_file,
+            import_calendar_file,
+            export_calendar,
+            subscribe_calendar,
+            refresh_subscription,
+            unsubscribe_calendar,
+            calendar_availability,
             list_files,
             list_file_folders,
             create_file_folder,
@@ -1386,6 +1529,11 @@ pub fn run() {
             find_people,
             gravatars,
             contact_photo,
+            list_contact_groups,
+            contact_group_members,
+            import_contacts_open,
+            import_contacts_run,
+            export_contacts,
             save_attachment,
             list_identities,
             new_draft,
@@ -1429,7 +1577,9 @@ pub fn run() {
             transfer::import_mail,
             transfer::export_mailbox,
             transfer::save_email_eml,
-            transfer::cancel_transfer
+            transfer::cancel_transfer,
+            health::server_health,
+            health::check_server_dns
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tern");

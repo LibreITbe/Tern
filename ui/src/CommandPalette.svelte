@@ -245,7 +245,8 @@
     timer = setTimeout(() => {
       if (mail) {
         void suggestAddresses(q, 5)
-          .then((r) => mine === token && (people = r))
+          // Contact groups expand only in recipient fields.
+          .then((r) => mine === token && (people = r.filter((p) => !p.members)))
           .catch(() => {});
       }
       if (mail && q.length >= 2) {

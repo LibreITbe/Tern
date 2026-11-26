@@ -8,6 +8,7 @@ mod compose;
 mod contact;
 mod files;
 mod filters;
+pub mod health;
 mod later;
 mod mail;
 pub mod mbox;
@@ -18,6 +19,7 @@ mod sender_check;
 mod server_url;
 mod settings;
 mod settings_sync;
+mod vcard;
 
 pub use account::{Account, AccountKey, AuthMethod};
 pub use attachments::{
@@ -34,7 +36,7 @@ pub use compose::{
 };
 pub use contact::{
     AddressBook, Contact, ContactEntry, Label, PhotoRef, address_book_from_json, card_for_new,
-    contact_from_card, patch_for,
+    contact_from_card, merge_patch, new_uid, normalize_imported, patch_for,
 };
 pub use files::{FileNode, check_file_name, numbered_name, parse_utc};
 pub use filters::{
@@ -59,6 +61,7 @@ pub use settings::{ACCENTS, Density, MarkRead, ReceiptPolicy, ReplyPosition, Set
 pub use settings_sync::{
     SETTINGS_FILE, SETTINGS_FOLDER, SYNCED, SettingsFile, SyncMeta, SyncStep, sync_step,
 };
+pub use vcard::{cards_to_vcard, escape_text, fold_line};
 
 /// Name of the application, used for keyring service names, data directories, etc.
 pub const APP_NAME: &str = "Tern";

@@ -37,6 +37,7 @@
   import { mailboxName } from "./mailboxTree";
   import { prefs } from "./settings.svelte";
   import { fileSize, usage } from "./format";
+  import { ensureHealth, findingText, health } from "./health.svelte";
   import { t, tn } from "./i18n.svelte";
 
   let {
@@ -50,6 +51,7 @@
     onAddAccount,
     onSignInAgain,
     onOutOfOffice,
+    onServerHealth,
   }: {
     place: Place | null;
     unsynced: LocalDraft[];
@@ -62,9 +64,22 @@
     onSignInAgain: (account: string) => void;
     /** Open the out-of-office settings of this account. */
     onOutOfOffice: (account: string) => void;
+    /** Open Settings › Server for this account (from the warning chip). */
+    onServerHealth?: (account: string) => void;
   } = $props();
 
   let menuOpen = $state(false);
+  // Server health (certificate, storage, queue): asked once an own account is online.
+  $effect(() => {
+    for (const a of accounts.list) if (!a.sharedFrom && accounts.statuses[a.key]?.state === "online") ensureHealth(a.key);
+  });
+  /** The most serious server warning per account (shown as a chip in the account menu). */
+  const healthAlerts = $derived(
+    accounts.list.flatMap((a) => {
+      const f = health.reports[a.key]?.alerts[0];
+      return f && !a.sharedFrom ? [{ account: a, finding: f }] : [];
+    }),
+  );
   // Collapsed account sections survive restarts (UI state only).
   let collapsed = $state<Record<string, boolean>>(JSON.parse(localStorage.getItem("tern.collapsed") ?? "{}"));
   $effect(() => localStorage.setItem("tern.collapsed", JSON.stringify(collapsed)));
@@ -433,6 +448,12 @@
             {/if}
             <span class="who"><strong>{accountLabel(a)}</strong>{#if accountLabel(a) !== a.username}<span>{a.username}</span>{/if}</span>
           </div>
+          {@const alert = healthAlerts.find((h) => h.account.key === a.key)}
+          {#if alert}
+            <button role="menuitem" class="health-chip" class:problem={alert.finding.level === "problem"} onclick={() => ((menuOpen = false), onServerHealth?.(a.key))}>
+              <Icon name="shieldAlert" size={14} />{findingText(alert.finding)}
+            </button>
+          {/if}
         {/each}
         <hr />
         <button role="menuitem" onclick={() => ((menuOpen = false), onAddAccount())}>
@@ -462,6 +483,7 @@
         <Avatar address={{ name: first.displayName, email: first.username }} size={30} />
         <span class="who"><span class="name">{accountLabel(first)}</span></span>
       {/if}
+      {#if healthAlerts.length}<span class="health-badge" class:problem={healthAlerts.some((h) => h.finding.level === "problem")} title={t("Your mail server needs attention")}></span>{/if}
       <Icon name="chevron" size={15} />
     </button>
     <button class="ghost gear" aria-label={t("Settings")} title={t("Settings") + " (,)"} onclick={onSettings}>
@@ -866,6 +888,33 @@
   }
   .menu kbd {
     margin-left: auto;
+  }
+  .health-chip {
+    margin: 0 0.4rem 0.3rem 1.6rem;
+    padding: 0.3rem 0.6rem;
+    border-radius: 999px;
+    white-space: normal;
+    text-align: left;
+    font-size: 0.82em;
+    font-weight: 550;
+    background-color: color-mix(in srgb, #f59e0b 18%, transparent);
+    color: var(--fg);
+  }
+  .health-chip.problem {
+    background-color: color-mix(in srgb, var(--danger) 16%, transparent);
+  }
+  .menu .health-chip:hover {
+    background-color: color-mix(in srgb, #f59e0b 28%, transparent);
+  }
+  .health-badge {
+    flex-shrink: 0;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background-color: #f59e0b;
+  }
+  .health-badge.problem {
+    background-color: var(--danger);
   }
   .menu hr {
     width: 100%;

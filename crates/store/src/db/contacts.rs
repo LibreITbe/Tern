@@ -3,7 +3,7 @@
 
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::Value;
-use tern_core::{AddressBook, Contact, contact_from_card};
+use tern_core::{AddressBook, Contact, card_for_new, contact_from_card, new_uid};
 
 use super::{Result, StateKind, Store, from_json, json};
 
@@ -26,7 +26,14 @@ pub struct Suggestion {
     pub email: String,
     /// From a contact (rather than only mail history).
     pub contact: bool,
+    /// A contact group: choosing it adds these members (`email` is empty).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub members: Option<Vec<tern_core::Address>>,
 }
+
+/// SQL: the row is a group card (the local edit wins).
+const IS_GROUP: &str =
+    "COALESCE(json_extract(pending, '$.isGroup'), json_extract(card, '$.kind') = 'group', 0)";
 
 fn view(id: &str, card: Option<&str>, pending: Option<&str>) -> Result<Contact> {
     let mut c = match (pending, card) {
@@ -188,15 +195,36 @@ impl Store {
         query: &str,
         limit: u32,
     ) -> Result<Vec<(String, Contact)>> {
+        self.cards_where(account, address_book, query, limit, false)
+    }
+
+    /// Contact groups by name (of one account, or all).
+    pub fn contact_groups(
+        &self,
+        account: Option<&str>,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<(String, Contact)>> {
+        self.cards_where(account, None, query, limit, true)
+    }
+
+    fn cards_where(
+        &self,
+        account: Option<&str>,
+        address_book: Option<&str>,
+        query: &str,
+        limit: u32,
+        groups: bool,
+    ) -> Result<Vec<(String, Contact)>> {
         let term = format!("%{}%", like_term(query.trim()));
-        let mut stmt = self.conn.prepare_cached(
+        let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT account, id, card, pending FROM contact
-             WHERE deleted = 0 AND (?1 IS NULL OR account = ?1)
+             WHERE deleted = 0 AND (?1 IS NULL OR account = ?1) AND {IS_GROUP} = ?4
                AND (sort_name LIKE ?2 ESCAPE '\\' OR addresses LIKE ?2 ESCAPE '\\')
              ORDER BY sort_name = '', sort_name, id
-             LIMIT ?3",
-        )?;
-        let rows = stmt.query_map(params![account, term, limit], |r| {
+             LIMIT ?3"
+        ))?;
+        let rows = stmt.query_map(params![account, term, limit, groups], |r| {
             Ok((
                 r.get::<_, String>(0)?,
                 r.get::<_, String>(1)?,
@@ -211,6 +239,80 @@ impl Store {
             if address_book.is_none_or(|b| c.address_book_ids.iter().any(|x| x == b)) {
                 out.push((acc, c));
             }
+        }
+        Ok(out)
+    }
+
+    /// A group's members that are cached contacts of its account (by name),
+    /// and how many member uids match no cached card.
+    pub fn group_members(&self, account: &str, group_id: &str) -> Result<(Vec<Contact>, usize)> {
+        let Some(group) = self.contact(account, group_id)? else {
+            return Ok((vec![], 0));
+        };
+        let all = self.cards_where(Some(account), None, "", u32::MAX, false)?;
+        let mut found: Vec<Contact> = all
+            .into_iter()
+            .map(|(_, c)| c)
+            .filter(|c| !c.uid.is_empty() && group.members.contains(&c.uid))
+            .collect();
+        found.dedup_by(|a, b| a.uid == b.uid);
+        let unknown = group
+            .members
+            .iter()
+            .filter(|m| !found.iter().any(|c| &c.uid == *m))
+            .count();
+        Ok((found, unknown))
+    }
+
+    /// The cached card with this uid in this account (contacts and groups).
+    pub fn contact_by_uid(&self, account: &str, uid: &str) -> Result<Option<Contact>> {
+        let id: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT id FROM contact WHERE account = ?1 AND deleted = 0
+                   AND COALESCE(json_extract(pending, '$.uid'), json_extract(card, '$.uid')) = ?2",
+                params![account, uid],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match id {
+            Some(id) => self.contact(account, &id),
+            None => Ok(None),
+        }
+    }
+
+    /// Cards as JSContact JSON for export: the server's card, or (for
+    /// contacts not on the server yet) the card Tern will create. Of one
+    /// account or all, optionally only these ids.
+    pub fn contact_cards(&self, account: Option<&str>) -> Result<Vec<(String, Value)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT account, id, card, pending FROM contact
+             WHERE deleted = 0 AND (?1 IS NULL OR account = ?1)
+             ORDER BY sort_name, id",
+        )?;
+        let rows = stmt.query_map(params![account], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (acc, id, card, pending) = row?;
+            let value = match (card, pending) {
+                (Some(card), _) => from_json::<Value>(&card)?,
+                (None, Some(p)) => {
+                    let c: Contact = from_json(&p)?;
+                    let book = c.address_book_ids.first().cloned().unwrap_or_default();
+                    let mut v = card_for_new(&c, &book);
+                    v["id"] = Value::String(id);
+                    v
+                }
+                (None, None) => continue,
+            };
+            out.push((acc, value));
         }
         Ok(out)
     }
@@ -251,6 +353,10 @@ impl Store {
     /// next sync. Returns the stored contact (new ones get a `local-` id).
     pub fn save_contact(&self, account: &str, contact: &Contact) -> Result<Contact> {
         let mut c = contact.clone().cleaned();
+        if c.uid.is_empty() && (c.id.is_empty() || c.id.starts_with("local-")) {
+            // Our own uid, so it can join a group before it's on the server.
+            c.uid = new_uid();
+        }
         if c.id.is_empty() {
             let n: i64 = self.conn.query_row(
                 "SELECT COUNT(*) FROM contact WHERE account = ?1",
@@ -427,10 +533,38 @@ impl Store {
         };
         let mut out: Vec<Suggestion> = Vec::new();
         let push = |s: Suggestion, out: &mut Vec<Suggestion>| {
-            if !out.iter().any(|o| o.email.eq_ignore_ascii_case(&s.email)) {
+            if !out
+                .iter()
+                .any(|o| o.members.is_none() && o.email.eq_ignore_ascii_case(&s.email))
+            {
                 out.push(s);
             }
         };
+
+        // Groups whose name matches: choosing one adds every member.
+        for (account, g) in self.contact_groups(None, &q, 50)? {
+            if !starts(&g.display_name) {
+                continue;
+            }
+            let (members, _) = self.group_members(&account, &g.id)?;
+            let addresses: Vec<tern_core::Address> = members
+                .iter()
+                .filter_map(|m| {
+                    let email = m.emails.first()?.value.clone();
+                    let name = (!m.display_name.is_empty() && m.display_name != email)
+                        .then(|| m.display_name.clone());
+                    Some(tern_core::Address { name, email })
+                })
+                .collect();
+            if !addresses.is_empty() {
+                out.push(Suggestion {
+                    name: Some(g.display_name.clone()),
+                    email: String::new(),
+                    contact: true,
+                    members: Some(addresses),
+                });
+            }
+        }
 
         for (_, c) in self.contacts(None, None, &q, 200)? {
             let name_hit = starts(&c.display_name);
@@ -443,6 +577,7 @@ impl Store {
                             name,
                             email: e.value.clone(),
                             contact: true,
+                            members: None,
                         },
                         &mut out,
                     );
@@ -481,6 +616,7 @@ impl Store {
                         name,
                         email,
                         contact: false,
+                        members: None,
                     },
                     &mut out,
                 );

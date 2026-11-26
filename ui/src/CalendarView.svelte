@@ -4,7 +4,15 @@
   import {
     deleteEvent,
     emptyEvent,
+    exportCalendar,
     getEvent,
+    importCalendarFile,
+    pickCalendarFile,
+    refreshSubscription,
+    subscribeCalendar,
+    unsubscribeCalendar,
+    type CalendarImportSummary,
+    type PickedCalendarFile,
     listCalendars,
     listOccurrences,
     onAppEvent,
@@ -33,9 +41,10 @@
     weekdayShort,
     ymd,
   } from "./caltime";
+  import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import EventEditor from "./EventEditor.svelte";
   import Icon from "./Icon.svelte";
-  import { t } from "./i18n.svelte";
+  import { t, tn } from "./i18n.svelte";
 
   let { active }: { active: boolean } = $props();
 
@@ -163,7 +172,7 @@
   });
 
   function onKeydown(e: KeyboardEvent) {
-    if (!active || editing || ask) return;
+    if (!active || editing || ask || importing || subscribing || unsubscribing || calMenu) return;
     if (e.key === "Escape" && drag) {
       e.preventDefault();
       cancelDrag();
@@ -424,6 +433,137 @@
     hidden = hidden.includes(k) ? hidden.filter((x) => x !== k) : [...hidden, k];
   }
 
+  // --- import, export, subscriptions --------------------------------------------
+
+  let calMenu = $state<{ x: number; y: number; label: string; items: MenuItem[] } | null>(null);
+  let importing = $state<{ target: string; file: PickedCalendarFile | null; done: CalendarImportSummary | null; busy: boolean; error: string | null } | null>(null);
+  let subscribing = $state<{ account: string; url: string; name: string; done: CalendarImportSummary | null; busy: boolean; error: string | null } | null>(null);
+  let unsubscribing = $state<CalendarInfo | null>(null);
+  let notice = $state<string | null>(null);
+
+  /** Own accounts' calendars (imports, subscriptions: not shared ones). */
+  const own = (c: CalendarInfo) => !accountOf(c.account)?.sharedFrom;
+  const importTargets = $derived(calendars.filter((c) => c.mayWrite && own(c)));
+  const ownAccounts = $derived([...new Set(calendars.filter(own).map((c) => c.account))]);
+
+  function summaryText(s: CalendarImportSummary): string {
+    const parts = [
+      tn("{n} event added", "{n} events added", s.created),
+      tn("{n} updated", "{n} updated", s.updated),
+      tn("{n} already up to date", "{n} already up to date", s.unchanged),
+    ];
+    if (s.deleted) parts.push(tn("{n} removed", "{n} removed", s.deleted));
+    if (s.skipped) parts.push(tn("{n} skipped", "{n} skipped", s.skipped));
+    if (s.failed) parts.push(tn("{n} refused by the server", "{n} refused by the server", s.failed));
+    return parts.join(" · ");
+  }
+
+  function startImport() {
+    const d = importTargets.find((c) => c.isDefault) ?? importTargets[0];
+    if (!d) {
+      error = t("There's no calendar to add events to.");
+      return;
+    }
+    importing = { target: `${d.account}|${d.id}`, file: null, done: null, busy: false, error: null };
+  }
+
+  async function chooseImportFile() {
+    if (!importing) return;
+    importing.error = null;
+    try {
+      const f = await pickCalendarFile();
+      if (f && importing) importing.file = f;
+    } catch (e) {
+      if (importing) importing.error = toCommandError(e).message;
+    }
+  }
+
+  async function runImport() {
+    if (!importing?.file) return;
+    const [account, id] = importing.target.split("|");
+    importing.busy = true;
+    importing.error = null;
+    try {
+      importing.done = await importCalendarFile(account, id, importing.file.token);
+      void load();
+    } catch (e) {
+      if (importing) importing.error = toCommandError(e).message;
+    } finally {
+      if (importing) importing.busy = false;
+    }
+  }
+
+  function startSubscribe() {
+    const account = ownAccounts[0];
+    if (!account) {
+      error = t("There's no calendar to add events to.");
+      return;
+    }
+    subscribing = { account, url: "", name: "", done: null, busy: false, error: null };
+  }
+
+  async function runSubscribe() {
+    if (!subscribing || !subscribing.url.trim()) return;
+    subscribing.busy = true;
+    subscribing.error = null;
+    try {
+      const r = await subscribeCalendar(subscribing.account, subscribing.url, subscribing.name.trim() || null, null);
+      if (subscribing) subscribing.done = r.summary;
+      void load();
+    } catch (e) {
+      if (subscribing) subscribing.error = toCommandError(e).message;
+    } finally {
+      if (subscribing) subscribing.busy = false;
+    }
+  }
+
+  async function runExport(c: CalendarInfo) {
+    try {
+      const path = await exportCalendar(c.account, c.id);
+      if (path) notice = t("Saved as {path}", { path });
+    } catch (e) {
+      error = toCommandError(e).message;
+    }
+  }
+
+  async function runRefresh(c: CalendarInfo) {
+    notice = t("Refreshing {name}…", { name: calName(c) });
+    try {
+      const s = await refreshSubscription(c.account, c.id);
+      notice = `${calName(c)}: ${summaryText(s)}`;
+      void load();
+    } catch (e) {
+      notice = null;
+      error = toCommandError(e).message;
+    }
+  }
+
+  async function runUnsubscribe() {
+    const c = unsubscribing;
+    if (!c) return;
+    busy = true;
+    try {
+      await unsubscribeCalendar(c.account, c.id);
+      unsubscribing = null;
+      hidden = hidden.filter((k) => k !== calKey(c.account, c.id));
+      void load();
+    } catch (e) {
+      error = toCommandError(e).message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  function openCalMenu(e: MouseEvent, c: CalendarInfo) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const items: MenuItem[] = [{ label: t("Export…"), icon: "download", onSelect: () => void runExport(c) }];
+    if (c.subscription && own(c)) {
+      items.push({ label: t("Refresh now"), icon: "refresh", onSelect: () => void runRefresh(c) });
+      items.push({ label: t("Unsubscribe…"), icon: "trash", danger: true, onSelect: () => (unsubscribing = c) });
+    }
+    calMenu = { x: r.left, y: r.bottom + 4, label: calName(c), items };
+  }
+
   // Mini month for the sidebar.
   let miniMonth = $state(startOfMonth(new Date()));
   $effect(() => {
@@ -463,13 +603,22 @@
       {#each calendars as c (c.account + c.id)}
         {@const first = calendars.find((x) => x.account === c.account) === c}
         {#if several && first}<div class="acc">{accountLabel(accountOf(c.account))}</div>{/if}
-        <label class="cal" style:--c={colorOf(c.account, c.id)}>
-          <input type="checkbox" checked={!hidden.includes(calKey(c.account, c.id))} onchange={() => toggle(c)} />
-          <span class="sw"></span>
-          <span class="name">{calName(c)}</span>
-        </label>
+        <div class="cal-row">
+          <label class="cal" style:--c={colorOf(c.account, c.id)} title={c.subscription ?? undefined}>
+            <input type="checkbox" checked={!hidden.includes(calKey(c.account, c.id))} onchange={() => toggle(c)} />
+            <span class="sw"></span>
+            <span class="name">{calName(c)}</span>
+            {#if c.subscription}<span class="feed" title={t("Subscribed: read-only, refreshed every 12 hours")}><Icon name="cloud" size={13} /></span>{/if}
+          </label>
+          <button class="ghost tiny cal-more" aria-label={t("More for {name}", { name: calName(c) })} onclick={(e) => openCalMenu(e, c)}><Icon name="more" size={14} /></button>
+        </div>
       {/each}
     </div>
+    <div class="cal-tools">
+      <button class="ghost" onclick={startImport}><Icon name="upload" size={15} />{t("Import events…")}</button>
+      <button class="ghost" onclick={startSubscribe}><Icon name="cloud" size={15} />{t("Subscribe to calendar…")}</button>
+    </div>
+    {#if notice}<p class="notice" role="status">{notice}<button class="ghost tiny" aria-label={t("Close")} onclick={() => (notice = null)}><Icon name="close" size={12} /></button></p>{/if}
   </aside>
 
   <section class="main" aria-label={t("Calendar")}>
@@ -657,6 +806,105 @@
   </div>
 {/if}
 
+{#if calMenu}
+  <ContextMenu x={calMenu.x} y={calMenu.y} label={calMenu.label} items={calMenu.items} onClose={() => (calMenu = null)} />
+{/if}
+
+{#if importing}
+  {@const imp = importing}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && !imp.busy && (importing = null)}>
+    <div class="detail io" role="dialog" aria-modal="true" aria-labelledby="import-title" use:modal={{ onClose: () => !imp.busy && (importing = null) }}>
+      <header><h2 id="import-title">{t("Import events")}</h2></header>
+      {#if imp.done}
+        <p>{summaryText(imp.done)}</p>
+        {#each imp.done.errors as e (e)}<p class="muted small">{e}</p>{/each}
+        <div class="actions"><button onclick={() => (importing = null)}>{t("Done")}</button></div>
+      {:else}
+        <p class="muted">{t("Events from an iCalendar file (.ics). Events that are already in your calendar (the same event ID) are updated, not added twice.")}</p>
+        <label class="field">
+          <span>{t("Into calendar")}</span>
+          <select bind:value={imp.target} disabled={imp.busy}>
+            {#each importTargets as c (c.account + c.id)}
+              <option value="{c.account}|{c.id}">{calName(c)}{several ? ` (${accountLabel(accountOf(c.account))})` : ""}</option>
+            {/each}
+          </select>
+        </label>
+        <div class="file-line">
+          <button class="secondary" disabled={imp.busy} onclick={chooseImportFile}><Icon name="file" size={15} />{imp.file ? t("Choose another file…") : t("Choose file…")}</button>
+          {#if imp.file}<span>{imp.file.fileName} · {tn("{n} event", "{n} events", imp.file.events)}</span>{/if}
+        </div>
+        {#if imp.error}<p class="error" role="alert">{imp.error}</p>{/if}
+        <div class="actions">
+          <button class="ghost" disabled={imp.busy} onclick={() => (importing = null)}>{t("Cancel")}</button>
+          <button disabled={!imp.file || imp.busy} onclick={runImport}>{imp.busy ? t("Importing…") : t("Import")}</button>
+        </div>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+{#if subscribing}
+  {@const sub = subscribing}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && !sub.busy && (subscribing = null)}>
+    <div class="detail io" role="dialog" aria-modal="true" aria-labelledby="subscribe-title" use:modal={{ onClose: () => !sub.busy && (subscribing = null) }}>
+      <header><h2 id="subscribe-title">{t("Subscribe to a calendar")}</h2></header>
+      {#if sub.done}
+        <p>{summaryText(sub.done)}</p>
+        <p class="muted small">{t("Tern checks it for changes every 12 hours. It's kept on your mail server, so your other devices see it too.")}</p>
+        <div class="actions"><button onclick={() => (subscribing = null)}>{t("Done")}</button></div>
+      {:else}
+        <p class="muted">{t("Holidays, sports fixtures, someone's public calendar: paste its address (https:// or webcal://). The events are read-only.")}</p>
+        <form
+          onsubmit={(e) => {
+            e.preventDefault();
+            void runSubscribe();
+          }}
+        >
+          <label class="field">
+            <span>{t("Calendar address")}</span>
+            <!-- svelte-ignore a11y_autofocus -->
+            <input type="url" bind:value={sub.url} placeholder="webcal://…" autofocus disabled={sub.busy} />
+          </label>
+          <label class="field">
+            <span>{t("Name (optional)")}</span>
+            <input bind:value={sub.name} placeholder={t("The calendar's own name")} disabled={sub.busy} />
+          </label>
+          {#if ownAccounts.length > 1}
+            <label class="field">
+              <span>{t("Account")}</span>
+              <select bind:value={sub.account} disabled={sub.busy}>
+                {#each ownAccounts as a (a)}<option value={a}>{accountLabel(accountOf(a))}</option>{/each}
+              </select>
+            </label>
+          {/if}
+          {#if sub.error}<p class="error" role="alert">{sub.error}</p>{/if}
+          <div class="actions">
+            <button type="button" class="ghost" disabled={sub.busy} onclick={() => (subscribing = null)}>{t("Cancel")}</button>
+            <button type="submit" disabled={!sub.url.trim() || sub.busy}>{sub.busy ? t("Subscribing…") : t("Subscribe")}</button>
+          </div>
+        </form>
+      {/if}
+    </div>
+  </div>
+{/if}
+
+{#if unsubscribing}
+  {@const c = unsubscribing}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && !busy && (unsubscribing = null)}>
+    <div class="detail io" role="alertdialog" aria-modal="true" aria-labelledby="unsub-title" use:modal={{ onClose: () => !busy && (unsubscribing = null) }}>
+      <header><h2 id="unsub-title">{t("Unsubscribe from {name}?", { name: calName(c) })}</h2></header>
+      <p>{t("The calendar and its events are removed from your mail server, on all your devices.")}</p>
+      <div class="actions">
+        <button class="ghost" disabled={busy} onclick={() => (unsubscribing = null)}>{t("Cancel")}</button>
+        <button class="danger" disabled={busy} onclick={runUnsubscribe}>{t("Unsubscribe")}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 {#if editing}
   <EventEditor
     account={editing.account}
@@ -767,6 +1015,78 @@
   }
   .cal:hover {
     background: var(--hover);
+  }
+  .cal-row {
+    display: flex;
+    align-items: center;
+  }
+  .cal-row .cal {
+    flex: 1;
+    min-width: 0;
+  }
+  .cal .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .feed {
+    display: inline-flex;
+    color: var(--muted);
+  }
+  .cal-more {
+    opacity: 0;
+  }
+  .cal-row:hover .cal-more,
+  .cal-more:focus-visible {
+    opacity: 1;
+  }
+  .cal-tools {
+    display: grid;
+    gap: 0.15rem;
+  }
+  .cal-tools button {
+    justify-content: flex-start;
+    gap: 0.5rem;
+    font-size: 0.85rem;
+  }
+  .notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.3rem;
+    margin: 0;
+    padding: 0.5rem 0.6rem;
+    border-radius: var(--radius-sm);
+    background: var(--hover);
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+  }
+  .io {
+    width: min(30rem, 92vw);
+  }
+  .io p {
+    margin: 0;
+  }
+  .small {
+    font-size: 0.8rem;
+  }
+  .io form {
+    display: grid;
+    gap: 0.6rem;
+  }
+  .field {
+    display: grid;
+    gap: 0.25rem;
+    font-size: 0.85rem;
+  }
+  .file-line {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    font-size: 0.85rem;
+  }
+  .io .actions {
+    justify-content: flex-end;
   }
   .cal input {
     accent-color: var(--c);

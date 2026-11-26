@@ -22,6 +22,7 @@
   import RichEditor from "./RichEditor.svelte";
   import MailRules from "./MailRules.svelte";
   import SharingPane from "./SharingPane.svelte";
+  import ServerHealth from "./ServerHealth.svelte";
   import { prefs, updatePrefs } from "./settings.svelte";
   import { refreshGravatars } from "./people.svelte";
   import { t } from "./i18n.svelte";
@@ -30,7 +31,7 @@
   import { startTour } from "./tour.svelte";
   import { openImport } from "./transfer.svelte";
 
-  type Tab = "appearance" | "reading" | "writing" | "vacation" | "rules" | "sharing" | "accounts" | "help";
+  type Tab = "appearance" | "reading" | "writing" | "vacation" | "rules" | "sharing" | "server" | "accounts" | "help";
 
   let {
     initialTab = "appearance",
@@ -51,6 +52,8 @@
   let tab = $state<Tab>(initialTab);
   // svelte-ignore state_referenced_locally
   let rulesAccount = $state(initialAccount ?? accounts.list[0]?.key ?? "");
+  // svelte-ignore state_referenced_locally
+  const healthAccount = accounts.list.find((a) => a.key === initialAccount && !a.sharedFrom)?.key;
   /** Allowed senders per account. */
   let senders = $state<Record<string, string[]>>({});
   /** Sending addresses of all accounts; `value` is "account|identity id". */
@@ -75,6 +78,7 @@
     ["vacation", "Out of office", "clock"],
     ["rules", "Filters", "filter"],
     ["sharing", "Sharing", "contacts"],
+    ["server", "Server", "shieldCheck"],
     ["accounts", accounts.list.length > 1 ? "Accounts" : "Account", "user"],
     ["help", "Help", "book"],
   ];
@@ -592,6 +596,9 @@
       {:else if tab === "sharing"}
         <h3>{t("Sharing")}</h3>
         <SharingPane />
+      {:else if tab === "server"}
+        <h3>{t("My server")}</h3>
+        <ServerHealth account={healthAccount} />
       {:else if tab === "help"}
         <h3>{t("Help")}</h3>
         <div class="row">

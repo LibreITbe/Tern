@@ -15,17 +15,21 @@ pub struct Calendar {
     pub sort_order: u32,
     pub may_write: bool,
     pub is_visible: bool,
+    /// A subscribed feed's URL (read-only in Tern: the feed rewrites it).
+    pub subscription: Option<String>,
 }
 
 pub fn calendar_from_json(v: &Value) -> Calendar {
+    let subscription = crate::subscription_url(v["description"].as_str());
     Calendar {
         id: v["id"].as_str().unwrap_or_default().to_owned(),
         name: v["name"].as_str().unwrap_or("Calendar").to_owned(),
         color: v["color"].as_str().map(str::to_owned),
         is_default: v["isDefault"].as_bool().unwrap_or(false),
         sort_order: v["sortOrder"].as_u64().unwrap_or(0) as u32,
-        may_write: v["myRights"]["mayWriteAll"].as_bool().unwrap_or(true),
+        may_write: v["myRights"]["mayWriteAll"].as_bool().unwrap_or(true) && subscription.is_none(),
         is_visible: v["isVisible"].as_bool().unwrap_or(true),
+        subscription,
     }
 }
 
@@ -164,10 +168,11 @@ fn participant_email(p: &Value) -> Option<String> {
         .or_else(|| p["email"].as_str().map(str::to_owned))
 }
 
-fn recurrence_from(rules: &Value) -> (Option<Recurrence>, bool) {
-    let Some(list) = rules.as_array().filter(|l| !l.is_empty()) else {
+fn recurrence_from(event: &Value) -> (Option<Recurrence>, bool) {
+    let list = crate::recurrence_rules(event);
+    if list.is_empty() {
         return (None, false);
-    };
+    }
     let r = &list[0];
     let simple_keys = [
         "@type",
@@ -210,7 +215,7 @@ fn recurrence_from(rules: &Value) -> (Option<Recurrence>, bool) {
 
 /// Tern's view of a server event.
 pub fn event_from_json(v: &Value) -> Event {
-    let (recurrence, recurrence_custom) = recurrence_from(&v["recurrenceRules"]);
+    let (recurrence, recurrence_custom) = recurrence_from(v);
     let alerts = v["alerts"]
         .as_object()
         .map(|m| {
@@ -500,6 +505,10 @@ pub fn event_patch(server: &Value, edited: &Event) -> Map<String, Value> {
                 None => Value::Null,
             },
         );
+        if server.get("recurrenceRule").is_some_and(|r| !r.is_null()) {
+            // Stalwart's single-rule form (from iCalendar): replaced by the list.
+            set("recurrenceRule", Value::Null);
+        }
     }
     if e.alerts != before.alerts {
         set(

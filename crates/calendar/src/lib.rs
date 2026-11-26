@@ -12,14 +12,37 @@
 mod alerts;
 mod duration;
 mod expand;
+mod freebusy;
+mod ical;
+mod import;
 mod model;
 mod task;
 
 pub use alerts::{DueAlert, due_alerts};
 pub use duration::{format_duration, parse_duration};
 pub use expand::{Occurrence, occurrences, utc_of};
+pub use freebusy::{
+    Busy, busy_from_availability, busy_from_events, free_slot, merge_busy, suggest_slot, utc_text,
+    working_hours,
+};
+pub use ical::{calendar_name, count_events, export_calendar, looks_like_icalendar};
+pub use import::{
+    FEED_PREFIX, ImportPlan, ImportSummary, PlanMode, feed_description, feed_url, normalize_parsed,
+    plan_import, replace_patch, subscription_url,
+};
 pub use model::{
     Alert, Calendar, Event, Participant, ParticipationStatus, Recurrence, Role, calendar_from_json,
     card_for_new_event, event_from_json, event_patch, rsvp_patch,
 };
 pub use task::{Task, card_for_new_task, is_task, task_from_json, task_patch};
+
+/// An event's recurrence rules: `recurrenceRules` (RFC 8984), or the single
+/// `recurrenceRule` Stalwart (v1.2) stores for events that came from
+/// iCalendar (CalDAV clients, `CalendarEvent/parse`).
+pub(crate) fn recurrence_rules(v: &serde_json::Value) -> Vec<serde_json::Value> {
+    match v["recurrenceRules"].as_array() {
+        Some(list) if !list.is_empty() => list.clone(),
+        _ if v["recurrenceRule"].is_object() => vec![v["recurrenceRule"].clone()],
+        _ => Vec::new(),
+    }
+}

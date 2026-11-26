@@ -1045,6 +1045,7 @@
     onAddAccount={() => (signIn = { account: null })}
     onSignInAgain={(account) => (signIn = { account })}
     onOutOfOffice={(account) => ((settingsAt = { tab: "vacation", account }), (settingsOpen = true))}
+    onServerHealth={(account) => ((settingsAt = { tab: "server", account }), (settingsOpen = true))}
   />
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div

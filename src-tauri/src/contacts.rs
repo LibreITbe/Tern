@@ -104,6 +104,12 @@ pub async fn save(
         }
     }
     contact = contact.cleaned();
+    if contact.is_group && contact.display_name.is_empty() {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            "give the group a name",
+        ));
+    }
     if contact.display_name.is_empty() {
         return Err(CommandError::new(
             ErrorKind::InvalidInput,

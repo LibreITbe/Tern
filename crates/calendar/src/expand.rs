@@ -76,7 +76,7 @@ impl Zone {
     }
 }
 
-fn parse_local(s: &str) -> Option<NaiveDateTime> {
+pub(crate) fn parse_local(s: &str) -> Option<NaiveDateTime> {
     NaiveDateTime::parse_from_str(s.get(..19)?, LOCAL_FORMAT)
         .ok()
         .or_else(|| {
@@ -96,8 +96,21 @@ pub fn utc_of(local: &str, time_zone: Option<&str>) -> Option<i64> {
     Some(zone.utc(t))
 }
 
-/// A JSCalendar RecurrenceRule as an RFC 5545 RRULE value.
+/// A JSCalendar RecurrenceRule as an RFC 5545 RRULE value (for expanding:
+/// UNTIL always in UTC).
 fn rrule_line(r: &Value, zone: Zone) -> Option<String> {
+    rrule_value(r, |u| {
+        let utc = DateTime::<Utc>::from_timestamp(zone.utc(u), 0)?;
+        Some(utc.format("%Y%m%dT%H%M%SZ").to_string())
+    })
+}
+
+/// A JSCalendar RecurrenceRule as an RRULE value; `until` writes the
+/// (local) UNTIL time.
+pub(crate) fn rrule_value(
+    r: &Value,
+    until: impl Fn(NaiveDateTime) -> Option<String>,
+) -> Option<String> {
     let freq = r["frequency"].as_str()?.to_uppercase();
     let mut parts = vec![format!("FREQ={freq}")];
     if let Some(i) = r["interval"].as_u64().filter(|i| *i > 1) {
@@ -106,8 +119,7 @@ fn rrule_line(r: &Value, zone: Zone) -> Option<String> {
     if let Some(c) = r["count"].as_u64() {
         parts.push(format!("COUNT={c}"));
     } else if let Some(u) = r["until"].as_str().and_then(parse_local) {
-        let utc = DateTime::<Utc>::from_timestamp(zone.utc(u), 0)?;
-        parts.push(format!("UNTIL={}", utc.format("%Y%m%dT%H%M%SZ")));
+        parts.push(format!("UNTIL={}", until(u)?));
     }
     if let Some(days) = r["byDay"].as_array().filter(|d| !d.is_empty()) {
         let list: Vec<String> = days
@@ -170,7 +182,7 @@ fn rule_starts(
         None => format!("DTSTART:{dtstart}"),
     };
     let mut any = false;
-    for r in v["recurrenceRules"].as_array().into_iter().flatten() {
+    for r in &crate::recurrence_rules(v) {
         if let Some(line) = rrule_line(r, zone) {
             text.push_str(&format!("\nRRULE:{line}"));
             any = true;
@@ -265,7 +277,7 @@ fn occurrence(
 }
 
 /// Apply a recurrence override (a patch) to the base event.
-fn patched(base: &Value, patch: &Value, recurrence_id: &str) -> Value {
+pub(crate) fn patched(base: &Value, patch: &Value, recurrence_id: &str) -> Value {
     let mut v = base.clone();
     // An instance starts at its recurrence id unless the override moves it.
     v["start"] = Value::String(recurrence_id.to_owned());
@@ -289,6 +301,21 @@ fn patched(base: &Value, patch: &Value, recurrence_id: &str) -> Value {
     v
 }
 
+/// Is `recurrence_id` (local start) one of the instances the event's rules
+/// make? (Overrides for other dates are extra instances: RDATE.)
+pub(crate) fn is_rule_instance(event: &Value, recurrence_id: &str) -> bool {
+    let (Some(start), Some(rid)) = (
+        event["start"].as_str().and_then(parse_local),
+        parse_local(recurrence_id),
+    ) else {
+        return false;
+    };
+    let zone = Zone::of(event);
+    let at = zone.utc(rid);
+    let rid = rid.format(LOCAL_FORMAT).to_string();
+    rule_starts(event, start, zone, at, at + 1, 0).contains(&rid)
+}
+
 /// Instances of `event` (server JSON) overlapping [from, to) (unix seconds),
 /// sorted by start.
 pub fn occurrences(event: &Value, from: i64, to: i64) -> Vec<Occurrence> {
@@ -305,10 +332,8 @@ pub fn occurrences(event: &Value, from: i64, to: i64) -> Vec<Occurrence> {
         .and_then(parse_duration)
         .unwrap_or(0);
     let overrides = event["recurrenceOverrides"].as_object();
-    let recurring = event["recurrenceRules"]
-        .as_array()
-        .is_some_and(|r| !r.is_empty())
-        || overrides.is_some_and(|o| !o.is_empty());
+    let recurring =
+        !crate::recurrence_rules(event).is_empty() || overrides.is_some_and(|o| !o.is_empty());
     if !recurring {
         return occurrence(event, id, None, false)
             .filter(|o| {

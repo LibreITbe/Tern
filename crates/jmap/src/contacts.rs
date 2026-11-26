@@ -10,6 +10,7 @@ use crate::server::{Changes, Snapshot};
 use crate::{JmapClient, JmapError};
 
 pub(crate) const CONTACTS: &str = "urn:ietf:params:jmap:contacts";
+const CONTACTS_PARSE: &str = "urn:ietf:params:jmap:contacts:parse";
 const USING: [&str; 2] = ["urn:ietf:params:jmap:core", CONTACTS];
 /// Cards per request (below Stalwart's maxObjectsInGet).
 const PAGE: usize = 200;
@@ -159,6 +160,30 @@ impl JmapClient {
             changed: self.get_cards(&changed).await?,
             destroyed,
         })
+    }
+
+    pub fn supports_contacts_parse(&self) -> bool {
+        self.supports_contacts() && self.inner.session().has_capability(CONTACTS_PARSE)
+    }
+
+    /// vCard text (one file, any number of cards, vCard 3.0 or 4.0) → the
+    /// server's JSContact cards (`ContactCard/parse` on an uploaded blob).
+    /// Stalwart turns `data:` photos into blobs only when the card is created.
+    pub async fn parse_vcards(&self, data: Vec<u8>) -> Result<Vec<Value>, JmapError> {
+        let blob = self.upload(data, "text/vcard").await?;
+        let args = json!({ "accountId": self.contacts_account(), "blobIds": [blob] });
+        let r = self
+            .raw_call(
+                &["urn:ietf:params:jmap:core", CONTACTS, CONTACTS_PARSE],
+                vec![("ContactCard/parse", args)],
+            )
+            .await?;
+        match r[0]["parsed"][&blob].as_array() {
+            Some(cards) => Ok(cards.clone()),
+            None => Err(JmapError::Rejected(
+                "the file holds no contacts Tern can read".into(),
+            )),
+        }
     }
 
     pub async fn set_cards(&self, set: &CardSet) -> Result<CardSetResult, JmapError> {

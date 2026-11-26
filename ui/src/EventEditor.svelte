@@ -3,8 +3,10 @@
   // Create or edit an event. Times are wall-clock times in the event's own
   // time zone (new events: this computer's), as the server stores them.
   import {
+    calendarAvailability,
     parseAddresses,
     saveEvent,
+    type Availability,
     toCommandError,
     type CalendarEvent,
     type CalendarInfo,
@@ -12,7 +14,7 @@
     type Recurrence,
   } from "./api";
   import { accountLabel, accountOf, accounts } from "./accounts.svelte";
-  import { localTimeZone } from "./caltime";
+  import { localTimeZone, timeLabel, wallInZone, zonedToUnix } from "./caltime";
   import { dateFormat, t, tn } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import RecipientInput from "./RecipientInput.svelte";
@@ -134,6 +136,65 @@
     const s = fromNaive(end);
     endDate = s.slice(0, 10);
     endTime = s.slice(11, 16);
+  }
+
+  // --- availability of the people invited ---------------------------------------
+
+  /** The strip shows this computer's hours FIRST_HOUR–LAST_HOUR of the event's day. */
+  const FIRST_HOUR = 7;
+  const LAST_HOUR = 21;
+  let avail = $state<Availability | null>(null);
+  let availLoading = $state(false);
+  const startUnix = $derived(zonedToUnix(`${startDate}T${startTime}`, timeZone));
+  const endUnix = $derived(zonedToUnix(`${endDate}T${endTime}`, timeZone));
+  const stripDay = $derived.by(() => {
+    const d = new Date(startUnix * 1000);
+    const from = new Date(d.getFullYear(), d.getMonth(), d.getDate(), FIRST_HOUR);
+    const to = new Date(d.getFullYear(), d.getMonth(), d.getDate(), LAST_HOUR);
+    return [Math.floor(from.getTime() / 1000), Math.floor(to.getTime() / 1000)] as const;
+  });
+  const pct = (t: number) => Math.min(100, Math.max(0, ((t - stripDay[0]) / (stripDay[1] - stripDay[0])) * 100));
+  const stripHours = Array.from({ length: LAST_HOUR - FIRST_HOUR + 1 }, (_, i) => FIRST_HOUR + i);
+  let availToken = 0;
+  $effect(() => {
+    const emails = attendees.map((p) => p.email);
+    const [account] = target.split("|");
+    const [from, to] = stripDay;
+    const start = startUnix;
+    const duration = Math.max(endUnix - startUnix, 900);
+    if (!emails.length || allDay || !Number.isFinite(start)) {
+      avail = null;
+      return;
+    }
+    const req = ++availToken;
+    const timer = setTimeout(async () => {
+      availLoading = true;
+      try {
+        const r = await calendarAvailability(account, emails, from, to, start, duration);
+        if (req === availToken) avail = r;
+      } catch {
+        if (req === availToken) avail = null;
+      } finally {
+        if (req === availToken) availLoading = false;
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  });
+  const personLabel = (email: string, i: number) =>
+    i === 0 ? t("You") : (participants.find((p) => p.email.toLowerCase() === email)?.name || email);
+  const suggestionLabel = (secs: number) =>
+    dateFormat({ weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(secs * 1000));
+
+  /** Move the event to the suggested time (same length). */
+  function useSuggestion(secs: number) {
+    const length = endUnix - startUnix;
+    const s = wallInZone(secs, timeZone);
+    const e = wallInZone(secs + length, timeZone);
+    startDate = s.slice(0, 10);
+    startTime = s.slice(11, 16);
+    endDate = e.slice(0, 10);
+    endTime = e.slice(11, 16);
+    lastStart = naive(`${startDate}T${startTime}:00`);
   }
 
   async function addInvitees() {
@@ -318,6 +379,51 @@
           <RecipientInput bind:value={inviteText} label={t("Invite")} onchange={() => {}} />
           <button type="button" class="secondary small" onclick={addInvitees}>{t("Invite")}</button>
         </div>
+        {#if avail && !allDay}
+          <div class="avail" aria-label={t("Availability")}>
+            <div class="avail-row hours" aria-hidden="true">
+              <span class="who-col"></span>
+              <div class="track">
+                {#each stripHours as h (h)}<span class="tick" style:left="{pct(stripDay[0] + (h - FIRST_HOUR) * 3600)}%">{h}</span>{/each}
+              </div>
+            </div>
+            {#each avail.people as p, i (p.email + i)}
+              <div class="avail-row">
+                <span class="who-col" title={p.email}>{personLabel(p.email, i)}</span>
+                <div class="track" class:unknown={!p.known}>
+                  {#if p.known}
+                    {#each p.busy as b (b.start)}
+                      <span
+                        class="busy-block"
+                        style:left="{pct(b.start)}%"
+                        style:width="{pct(b.end) - pct(b.start)}%"
+                        title="{timeLabel(new Date(b.start * 1000))} – {timeLabel(new Date(b.end * 1000))}"
+                      ></span>
+                    {/each}
+                  {:else}
+                    <span class="unknown-text">{t("availability unknown")}</span>
+                  {/if}
+                  <span class="proposed" style:left="{pct(startUnix)}%" style:width="{Math.max(pct(endUnix) - pct(startUnix), 0.5)}%"></span>
+                </div>
+              </div>
+            {/each}
+            <p class="hint">
+              {#if avail.suggestion === null}
+                {t("No time in the next two weeks (working hours) when everyone is free.")}
+              {:else if avail.suggestion === startUnix}
+                {t("Everyone whose calendar Tern can see is free then.")}
+              {:else}
+                {t("Everyone is free from {time}.", { time: suggestionLabel(avail.suggestion) })}
+                <button type="button" class="ghost small" onclick={() => useSuggestion(avail!.suggestion!)}>{t("Use this time")}</button>
+              {/if}
+              {#if avail.people.some((p) => !p.known)}
+                <br />{t("Tern can't see some people's calendars (on other servers, or when your server doesn't let Tern look people up).")}
+              {/if}
+            </p>
+          </div>
+        {:else if availLoading && attendees.length && !allDay}
+          <p class="hint">{t("Checking availability…")}</p>
+        {/if}
         {#if attendees.length}
           <label class="check small-text"><input type="checkbox" bind:checked={notify} />{isNew ? t("Send invitations by email") : t("Send updates by email")}</label>
         {/if}
@@ -528,6 +634,67 @@
   button.small {
     padding: 0.25rem 0.6rem;
     font-size: 0.88em;
+  }
+  .avail {
+    display: grid;
+    gap: 0.2rem;
+    margin-top: 0.3rem;
+    color: var(--text);
+    font-size: 0.8rem;
+  }
+  .avail-row {
+    display: grid;
+    grid-template-columns: 7rem 1fr;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .who-col {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .track {
+    position: relative;
+    height: 1.1rem;
+    border-radius: 4px;
+    background-color: var(--hover);
+  }
+  .hours .track {
+    height: 0.9rem;
+    background-color: transparent;
+  }
+  .tick {
+    position: absolute;
+    transform: translateX(-50%);
+    font-size: 0.65rem;
+    color: var(--muted);
+  }
+  .busy-block {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-radius: 3px;
+    background-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  .proposed {
+    position: absolute;
+    top: -2px;
+    bottom: -2px;
+    border: 2px solid var(--text);
+    border-radius: 4px;
+    pointer-events: none;
+  }
+  .track.unknown {
+    background-image: repeating-linear-gradient(45deg, transparent 0 6px, var(--border) 6px 7px);
+  }
+  .unknown-text {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    padding-left: 0.4rem;
+    color: var(--muted);
+    font-size: 0.7rem;
   }
   .hint {
     margin: 0;

@@ -177,3 +177,134 @@ fn address_books() {
         }
     );
 }
+
+// --- groups ---------------------------------------------------------------------
+
+fn team() -> Value {
+    json!({"@type": "Card", "version": "1.0", "kind": "group", "id": "g", "uid": "urn:uuid:g",
+        "addressBookIds": {"b": true},
+        "name": {"full": "Team", "x-other": 1},
+        "members": {"urn:uuid:1": true, "urn:uuid:2": true},
+        "keywords": {"keep": true}})
+}
+
+#[test]
+fn group_cards_become_groups() {
+    let g = contact_from_card(&team());
+    assert!(g.is_group);
+    assert_eq!(g.display_name, "Team");
+    assert_eq!(g.uid, "urn:uuid:g");
+    assert_eq!(g.members, ["urn:uuid:1", "urn:uuid:2"]);
+    let c = contact_from_card(&carol());
+    assert!(!c.is_group);
+    assert_eq!(c.uid, "urn:uuid:1");
+}
+
+#[test]
+fn group_edits_patch_only_names_and_changed_members() {
+    let mut g = contact_from_card(&team());
+    g.display_name = " Team 2 ".into();
+    g.members.retain(|m| m != "urn:uuid:1");
+    g.members.push("urn:uuid:3".into());
+    let patch = patch_for(&team(), &g);
+    assert_eq!(
+        Value::Object(patch),
+        json!({"name/full": "Team 2", "members/urn:uuid:1": null, "members/urn:uuid:3": true})
+    );
+    // Unchanged: nothing to send (order doesn't matter).
+    let mut same = contact_from_card(&team());
+    same.members.reverse();
+    assert!(patch_for(&team(), &same).is_empty());
+}
+
+#[test]
+fn a_group_without_members_gets_the_whole_map() {
+    let mut card = team();
+    card.as_object_mut().unwrap().remove("members");
+    let mut g = contact_from_card(&card);
+    g.members = vec!["urn:uuid:9".into()];
+    assert_eq!(
+        Value::Object(patch_for(&card, &g)),
+        json!({"members": {"urn:uuid:9": true}})
+    );
+    // Uids that can't be a patch path also get the whole map.
+    let mut g = contact_from_card(&team());
+    g.members.push("odd/uid".into());
+    let patch = patch_for(&team(), &g);
+    assert_eq!(patch["members"]["odd/uid"], json!(true));
+    assert_eq!(patch["members"]["urn:uuid:1"], json!(true));
+}
+
+#[test]
+fn new_groups_are_group_cards() {
+    let g = Contact {
+        display_name: "Book club".into(),
+        is_group: true,
+        uid: "urn:uuid:new".into(),
+        members: vec!["urn:uuid:1".into()],
+        ..Default::default()
+    };
+    let card = card_for_new(&g, "b");
+    assert_eq!(card["kind"], "group");
+    assert_eq!(card["uid"], "urn:uuid:new");
+    assert_eq!(card["name"], json!({"full": "Book club"}));
+    assert_eq!(card["members"], json!({"urn:uuid:1": true}));
+    assert!(card.get("emails").is_none());
+    assert_eq!(g.cleaned().display_name, "Book club");
+}
+
+#[test]
+fn new_uids_look_like_uuids_and_differ() {
+    let a = new_uid();
+    let b = new_uid();
+    assert_ne!(a, b);
+    assert!(a.starts_with("urn:uuid:"));
+    let hex = &a["urn:uuid:".len()..];
+    assert_eq!(hex.len(), 36);
+    assert_eq!(&hex[14..15], "4");
+}
+
+// --- import -----------------------------------------------------------------------
+
+#[test]
+fn imported_vcard3_preferences_become_pref() {
+    // What Stalwart's ContactCard/parse made of a vCard 3.0 EMAIL;TYPE=INTERNET,WORK,PREF.
+    let mut card = json!({"id": "x", "emails": {
+        "k1": {"address": "a@b.c", "contexts": {"internet": true, "work": true, "pref": true}},
+        "k2": {"address": "d@e.f", "contexts": {"internet": true}}}});
+    normalize_imported(&mut card);
+    assert_eq!(
+        card,
+        json!({"emails": {
+            "k1": {"address": "a@b.c", "contexts": {"work": true}, "pref": 1},
+            "k2": {"address": "d@e.f"}}})
+    );
+}
+
+#[test]
+fn merging_adds_what_is_new_and_removes_nothing() {
+    let existing = carol();
+    let imported = json!({"@type": "Card", "uid": "other",
+        "name": {"full": "Carol Jones-Smith"},
+        "emails": {"e1": {"address": "CAROL@example.com"}, "k2": {"address": "new@example.com", "pref": 1}},
+        "phones": {"p1": {"number": "+31612345678"}},
+        "anniversaries": {"k1": {"kind": "birth", "date": {"year": 1980}}},
+        "media": {"k1": {"kind": "photo", "uri": "data:image/png;base64,AA"}},
+        "keywords": {"vip": true}});
+    let patch = Value::Object(merge_patch(&existing, &imported));
+    assert_eq!(
+        patch,
+        json!({
+            "name": {"full": "Carol Jones-Smith"},
+            "emails/k2": {"address": "new@example.com"},
+            "anniversaries": {"k1": {"kind": "birth", "date": {"year": 1980}}},
+            "keywords": {"vip": true}
+        })
+    );
+    // A clashing key gets a new one.
+    let imported = json!({"notes": {"n1": {"note": "Second note"}}});
+    assert_eq!(
+        Value::Object(merge_patch(&existing, &imported)),
+        json!({"notes/n1-2": {"note": "Second note"}})
+    );
+}

@@ -157,4 +157,47 @@ impl Store {
             .execute("DELETE FROM alert_fired WHERE fired_at < ?1", [before])?;
         Ok(())
     }
+
+    /// When this device last refreshed a subscribed calendar (unix seconds).
+    /// Kept in `setting` (key `feed:<account>|<calendar>`): per device, and
+    /// every device refreshing is harmless (a refresh only applies differences).
+    pub fn feed_refreshed(&self, account: &str, calendar: &str) -> Result<Option<i64>> {
+        let value: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM setting WHERE key = ?1",
+                [format!("feed:{account}|{calendar}")],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(value.and_then(|v| v.parse().ok()))
+    }
+
+    pub fn set_feed_refreshed(&self, account: &str, calendar: &str, at: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO setting (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![format!("feed:{account}|{calendar}"), at.to_string()],
+        )?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod feed_tests {
+    use crate::Store;
+
+    #[test]
+    fn feed_refresh_times_are_per_account_and_calendar() {
+        let s = Store::open_in_memory().unwrap();
+        assert_eq!(s.feed_refreshed("a", "c").unwrap(), None);
+        s.set_feed_refreshed("a", "c", 100).unwrap();
+        s.set_feed_refreshed("a", "c", 200).unwrap();
+        s.set_feed_refreshed("b", "c", 7).unwrap();
+        assert_eq!(s.feed_refreshed("a", "c").unwrap(), Some(200));
+        assert_eq!(s.feed_refreshed("b", "c").unwrap(), Some(7));
+        assert_eq!(s.feed_refreshed("a", "d").unwrap(), None);
+        // The app's own settings are untouched.
+        assert_eq!(s.settings().unwrap(), tern_core::Settings::default());
+    }
 }

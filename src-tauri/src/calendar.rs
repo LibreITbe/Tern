@@ -61,7 +61,10 @@ async fn key(svc: &AccountService, account: &str) -> Result<String, CommandError
 }
 
 /// This account's own addresses (identities, and the login).
-async fn own_addresses(svc: &AccountService, account: &str) -> Result<Vec<String>, CommandError> {
+pub(crate) async fn own_addresses(
+    svc: &AccountService,
+    account: &str,
+) -> Result<Vec<String>, CommandError> {
     let k = key(svc, account).await?;
     let acc = svc.require(account).await?;
     let mut out: Vec<String> = with_db(svc.db(), move |s| s.identities(&k))

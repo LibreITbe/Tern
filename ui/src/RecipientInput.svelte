@@ -3,7 +3,8 @@
   // one being typed: contacts and people written to (all accounts, from Rust).
   import { suggestAddresses, type Suggestion } from "./api";
   import Avatar from "./Avatar.svelte";
-  import { t } from "./i18n.svelte";
+  import Icon from "./Icon.svelte";
+  import { t, tn } from "./i18n.svelte";
 
   let {
     value = $bindable(""),
@@ -50,7 +51,7 @@
     }, 120);
   }
 
-  function format(s: Suggestion): string {
+  function format(s: { name: string | null; email: string }): string {
     if (!s.name) return s.email;
     // Quote names with characters that mean something in an address list.
     const name = /[",;<>@()[\]:\\]/.test(s.name) ? `"${s.name.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"` : s.name;
@@ -61,7 +62,16 @@
     const before = value.slice(0, token.start);
     const after = value.slice(token.end).replace(/^\s*,?\s*/, "");
     const lead = before.trim() ? " " : "";
-    const inserted = `${lead}${format(s)}, `;
+    // A group adds its members (expanded here: no server-side lists),
+    // except addresses already in the field.
+    const present = value.toLowerCase();
+    const text = s.members
+      ? s.members
+          .filter((m) => !present.includes(m.email.toLowerCase()))
+          .map(format)
+          .join(", ")
+      : format(s);
+    const inserted = text ? `${lead}${text}, ` : lead;
     value = before + inserted + after;
     suggestions = [];
     onchange();
@@ -108,7 +118,7 @@
   />
   {#if suggestions.length}
     <ul class="menu" id="{label}-suggestions" role="listbox">
-      {#each suggestions as s, i (s.email)}
+      {#each suggestions as s, i (s.members ? `group:${s.name}:${i}` : s.email)}
         <li role="option" aria-selected={i === active}>
           <button
             type="button"
@@ -117,12 +127,21 @@
             onmouseenter={() => (active = i)}
             onclick={() => accept(s)}
           >
-            <Avatar address={{ name: s.name, email: s.email }} size={26} />
-            <span class="text">
-              {#if s.name}<span class="name">{s.name}</span>{/if}
-              <span class="email">{s.email}</span>
-            </span>
-            {#if s.contact}<span class="tag">{t("contact")}</span>{/if}
+            {#if s.members}
+              <span class="group-icon" aria-hidden="true"><Icon name="contacts" size={15} /></span>
+              <span class="text">
+                <span class="name">{s.name}</span>
+                <span class="email">{tn("{n} member", "{n} members", s.members.length)}</span>
+              </span>
+              <span class="tag">{t("group")}</span>
+            {:else}
+              <Avatar address={{ name: s.name, email: s.email }} size={26} />
+              <span class="text">
+                {#if s.name}<span class="name">{s.name}</span>{/if}
+                <span class="email">{s.email}</span>
+              </span>
+              {#if s.contact}<span class="tag">{t("contact")}</span>{/if}
+            {/if}
           </button>
         </li>
       {/each}
@@ -189,6 +208,16 @@
     font-size: 0.88em;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .group-icon {
+    display: grid;
+    place-content: center;
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
   }
   .tag {
     font-size: 0.72em;

@@ -195,4 +195,14 @@ fn calendars() {
         ),
         ("Work", Some("#ff0000"), false, true)
     );
+    assert_eq!(c.subscription, None);
+    // A subscription is read-only, whatever the rights.
+    let feed = calendar_from_json(&json!({"id": "f", "name": "Holidays",
+        "description": "Subscribed calendar: https://example.com/h.ics",
+        "myRights": {"mayWriteAll": true}}));
+    assert_eq!(
+        feed.subscription.as_deref(),
+        Some("https://example.com/h.ics")
+    );
+    assert!(!feed.may_write);
 }

@@ -159,3 +159,25 @@ fn open_ended_rules_are_bounded_by_the_window() {
         Some(3600)
     );
 }
+
+#[test]
+fn stalwarts_single_recurrence_rule_is_expanded() {
+    // What Stalwart stores for events from iCalendar (CalDAV, parse).
+    let e = json!({"id": "e1", "title": "From CalDAV", "start": "2026-12-01T10:00:00",
+                   "timeZone": "Etc/UTC", "duration": "PT1H",
+                   "recurrenceRule": {"frequency": "weekly", "count": 3}});
+    let got = occurrences(&e, ts("2026-11-01T00:00:00Z"), ts("2027-01-01T00:00:00Z"));
+    assert_eq!(
+        starts(&got),
+        ["12-01T10:00Z", "12-08T10:00Z", "12-15T10:00Z"]
+    );
+    assert!(got[0].recurring);
+    let view = crate::event_from_json(&e);
+    assert_eq!(view.recurrence.as_ref().unwrap().frequency, "weekly");
+    // Editing the repeat replaces the single rule with the list.
+    let mut edited = view.clone();
+    edited.recurrence.as_mut().unwrap().count = Some(5);
+    let p = crate::event_patch(&e, &edited);
+    assert_eq!(p["recurrenceRule"], Value::Null);
+    assert_eq!(p["recurrenceRules"][0]["count"], 5);
+}

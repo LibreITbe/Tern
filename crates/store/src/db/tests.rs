@@ -1421,6 +1421,95 @@ fn address_suggestions_mix_contacts_and_history() {
 }
 
 #[test]
+fn groups_are_listed_apart_and_expand_in_suggestions() {
+    let mut s = store();
+    let mut ann = card("c1", "Ann Lee", &["ann@x.org", "ann@home.org"]);
+    ann["uid"] = serde_json::json!("urn:uuid:ann");
+    let mut bob = card("c2", "Bob Day", &["bob@x.org"]);
+    bob["uid"] = serde_json::json!("urn:uuid:bob");
+    let mut nomail = card("c3", "No Mail", &[]);
+    nomail["uid"] = serde_json::json!("urn:uuid:nomail");
+    let team = serde_json::json!({"id": "g1", "kind": "group", "uid": "urn:uuid:team",
+        "addressBookIds": {"book": true}, "name": {"full": "Team Rocket"},
+        "members": {"urn:uuid:ann": true, "urn:uuid:bob": true, "urn:uuid:nomail": true,
+                    "urn:uuid:elsewhere": true}});
+    s.replace_cards(A, &[ann, bob, nomail, team], "s1").unwrap();
+
+    // Groups aren't contacts in the list, and are listed on their own.
+    assert_eq!(
+        contact_names(&s.contacts(Some(A), None, "", 50).unwrap()),
+        ["Ann Lee", "Bob Day", "No Mail"]
+    );
+    let groups = s.contact_groups(None, "", 50).unwrap();
+    assert_eq!(contact_names(&groups), ["Team Rocket"]);
+    let (members, unknown) = s.group_members(A, "g1").unwrap();
+    let names: Vec<&str> = members.iter().map(|c| c.display_name.as_str()).collect();
+    assert_eq!(names, ["Ann Lee", "Bob Day", "No Mail"]);
+    assert_eq!(unknown, 1, "a member that isn't cached");
+    assert_eq!(
+        s.contact_by_uid(A, "urn:uuid:bob").unwrap().unwrap().id,
+        "c2"
+    );
+
+    // Typing the group's name suggests it, expanded to each member's first
+    // address (members without one are left out), before single people.
+    let got = s.suggest_addresses("team", 10).unwrap();
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].name.as_deref(), Some("Team Rocket"));
+    assert_eq!(got[0].email, "");
+    let expanded: Vec<(Option<&str>, &str)> = got[0]
+        .members
+        .as_ref()
+        .unwrap()
+        .iter()
+        .map(|a| (a.name.as_deref(), a.email.as_str()))
+        .collect();
+    assert_eq!(
+        expanded,
+        [
+            (Some("Ann Lee"), "ann@x.org"),
+            (Some("Bob Day"), "bob@x.org")
+        ]
+    );
+    assert!(
+        s.suggest_addresses("rocket", 10).unwrap()[0]
+            .members
+            .is_some()
+    );
+    assert!(s.suggest_addresses("ann", 10).unwrap()[0].members.is_none());
+
+    // A local edit (new group, saved offline) counts as a group right away.
+    let g = s
+        .save_contact(
+            A,
+            &tern_core::Contact {
+                display_name: "Bowling".into(),
+                is_group: true,
+                members: vec!["urn:uuid:bob".into()],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert!(g.id.starts_with("local-") && g.uid.starts_with("urn:uuid:"));
+    assert_eq!(
+        contact_names(&s.contact_groups(Some(A), "bow", 50).unwrap()),
+        ["Bowling"]
+    );
+    assert_eq!(s.contacts(Some(A), None, "bow", 50).unwrap().len(), 0);
+    let exported = s.contact_cards(Some(A)).unwrap();
+    let bowling = exported
+        .iter()
+        .find(|(_, c)| c["name"]["full"] == "Bowling")
+        .unwrap();
+    assert_eq!(bowling.1["kind"], "group");
+    assert_eq!(
+        bowling.1["members"],
+        serde_json::json!({"urn:uuid:bob": true})
+    );
+    assert_eq!(exported.len(), 5);
+}
+
+#[test]
 fn address_books_sort_default_first() {
     let mut s = store();
     let book = |id: &str, name: &str, default: bool| tern_core::AddressBook {
