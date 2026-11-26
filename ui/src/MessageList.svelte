@@ -6,7 +6,7 @@
   import Icon from "./Icon.svelte";
   import { prefs } from "./settings.svelte";
   import { t, tn } from "./i18n.svelte";
-  import { flip } from "svelte/animate";
+  import { cubicInOut, cubicOut } from "svelte/easing";
   import { reducedMotion } from "./focus.svelte";
 
   let {
@@ -58,13 +58,28 @@
     motion = before.length > 0 && now.length > 0 && removed + added.length > 0 && removed <= 5 && added.length <= 5 && !appended && !reducedMotion();
     before = now;
   });
+  // A leaving row slides out and then folds its own height away, so the rows
+  // around it glide into the space: below it they move up, at the end of a
+  // scrolled list the ones above move down — smoothly, never in a jump (no
+  // absolutely positioned outro + flip, which made the list snap at the end).
   const leave = (node: Element) => {
     if (!motion) return { duration: 0 };
-    const w = node.getBoundingClientRect().width;
-    return { duration: 180, css: (p: number) => `opacity: ${p}; transform: translateX(${(1 - p) * -Math.min(w * 0.25, 48)}px)` };
+    const el = node as HTMLElement;
+    const h = el.offsetHeight;
+    const shift = Math.min(el.offsetWidth * 0.3, 72);
+    return {
+      duration: 380,
+      easing: cubicInOut,
+      css: (t: number, u: number) =>
+        `overflow: hidden; height: ${Math.min(1, t * 1.25) * h}px; opacity: ${Math.min(1, t * 1.8)}; transform: translateX(${-u * shift}px)`,
+    };
   };
-  const arrive = (_node: Element) => (motion ? { duration: 200, delay: 60, css: (p: number) => `opacity: ${p}` } : { duration: 0 });
-  const move = (node: Element, rects: { from: DOMRect; to: DOMRect }) => flip(node, rects, { duration: motion ? 180 : 0 });
+  // Arriving rows (new mail) unfold and fade in the same way.
+  const arrive = (node: Element) => {
+    if (!motion) return { duration: 0 };
+    const h = (node as HTMLElement).offsetHeight;
+    return { duration: 340, easing: cubicOut, css: (t: number) => `overflow: hidden; height: ${t * h}px; opacity: ${t}` };
+  };
 
   let hasMore = $derived(total === null ? false : items.length < total);
   let sentinel = $state<HTMLElement | null>(null);
@@ -137,7 +152,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <ul class="list" class:compact aria-label={t("Messages")} onkeydown={onListKey}>
   {#each items as e, i (key(e))}
-    <li animate:move in:arrive out:leave>
+    <li in:arrive out:leave>
       <button
         class="row"
         class:unread={!e.seen}
