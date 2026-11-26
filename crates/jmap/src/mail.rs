@@ -107,6 +107,7 @@ impl JmapClient {
             email::Property::BodyValues,
             email::Property::Header(auth_results_header()),
             email::Property::Header(receipt_to_header()),
+            email::Property::Header(autocrypt_header()),
             email::Property::BlobId,
         ]);
         get.arguments()
@@ -227,6 +228,11 @@ fn receipt_to_header() -> email::Header {
     email::Header::as_addresses("Disposition-Notification-To", false)
 }
 
+/// The sender's key (Autocrypt Level 1), stored as an unverified key when the reader opens it.
+fn autocrypt_header() -> email::Header {
+    email::Header::as_text("Autocrypt", false)
+}
+
 fn convert_full(e: &Email) -> FullEmail {
     let html = e.html_body().unwrap_or_default();
     let text = e.text_body().unwrap_or_default();
@@ -317,6 +323,8 @@ fn convert_full(e: &Email) -> FullEmail {
             _ => Vec::new(),
         },
         mdn_sent: has_keyword(e, "$mdnsent"),
+        blob_id: e.blob_id().map(str::to_owned),
+        autocrypt: header_text(e, &autocrypt_header()),
         receipt_report: e
             .attachments()
             .unwrap_or_default()

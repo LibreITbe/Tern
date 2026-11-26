@@ -23,5 +23,6 @@ tern-jmap.workspace = true
 tern-calendar.workspace = true
 tern-store.workspace = true
 tern-sync.workspace = true
+tern-pgp.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
 url = "2"

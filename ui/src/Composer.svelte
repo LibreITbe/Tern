@@ -29,6 +29,7 @@
   import WhenMenu from "./WhenMenu.svelte";
   import FollowUpButton from "./FollowUpButton.svelte";
   import TemplatesMenu from "./TemplatesMenu.svelte";
+  import PgpToggles from "./PgpToggles.svelte";
   import { prefs } from "./settings.svelte";
   import { accountLabel, accounts } from "./accounts.svelte";
   import { t } from "./i18n.svelte";
@@ -38,6 +39,7 @@
     initial,
     context = null,
     kind = null,
+    intro = "",
     online = true,
     onClose,
     onPopOut,
@@ -47,6 +49,8 @@
     initial: Draft;
     context?: ComposeContext | null;
     kind?: ComposeKind | null;
+    /** Text to start a new message with, above the signature (escaped HTML, e.g. a mailto: link's body). */
+    intro?: string;
     online?: boolean;
     /** The send result, or null when closed without sending. */
     onClose: (sent: SendResult | null) => void;
@@ -56,6 +60,9 @@
 
   // svelte-ignore state_referenced_locally
   let draft = $state<Draft>(structuredClone($state.snapshot(initial)) as Draft);
+  // Bound by the OpenPGP toggles: never undefined (drafts saved before they existed).
+  draft.pgpSign ??= false;
+  draft.pgpEncrypt ??= false;
   // svelte-ignore state_referenced_locally
   let toText = $state(addressList(initial.to));
   // svelte-ignore state_referenced_locally
@@ -79,6 +86,10 @@
   let confirmDiscard = $state(false);
   let pickingFiles = $state(false);
   let templatesMenu = $state<TemplatesMenu | null>(null);
+  let pgpBox = $state<PgpToggles | null>(null);
+  // svelte-ignore state_referenced_locally
+  const freshDraft = !initial.serverEmailId && !initial.html.trim() && !initial.pgpSign && !initial.pgpEncrypt;
+  const fromAddress = $derived(identities.find((i) => i.id === draft.identityId)?.email ?? "");
   const hasFiles = $derived(accounts.list.some((a) => a.capabilities.includes(FILES_CAPABILITY)));
 
   async function attachPicked(filesAccount: string, ids: string[]) {
@@ -124,7 +135,7 @@
     const sigContent = signatureHtml(identities.find((i) => i.id === draft.identityId));
     const sig = sigContent ? `<div class="tern-signature">${sigContent}</div>` : "";
     const blank = "<p><br></p>";
-    if (!context) return blank + sig;
+    if (!context) return (intro ? intro + blank : blank) + sig;
     if (kind === "forward") return `${blank}${sig}${blank}${forwardHeader(context)}${context.quotedHtml}`;
     if (!prefs.value.includeQuote) return blank + sig;
     const quote = `<p>${attribution(context)}</p><blockquote>${context.quotedHtml}</blockquote>`;
@@ -144,8 +155,8 @@
     fromValue = `${account}|${draft.identityId ?? ""}`;
     await rich?.setHtml(draft.html.trim() ? draft.html : initialBody());
     if (replyBelow && !draft.html.trim()) rich?.focusAfterQuote();
-    // Reply/forward drafts are worth keeping right away; blank ones only once edited.
-    if (context) changed();
+    // Reply/forward drafts (and filled-in mailto: links) are worth keeping right away; blank ones only once edited.
+    if (context || intro) changed();
   });
 
   // A signature changed elsewhere (another app, or Settings): refresh the
@@ -243,7 +254,7 @@
     sending = true;
     message = null;
     await save();
-    if (status === "error") {
+    if (status === "error" || (pgpBox && !(await pgpBox.beforeSend()))) {
       sending = false;
       return;
     }
@@ -360,6 +371,16 @@
       <input type="checkbox" checked={!!draft.requestReceipt} onchange={(e) => ((draft.requestReceipt = e.currentTarget.checked), changed())} />
       {t("Read receipt")}
     </label>
+    <PgpToggles
+      bind:this={pgpBox}
+      {account}
+      from={fromAddress}
+      recipients={[toText, ccText, bccText]}
+      bind:sign={draft.pgpSign}
+      bind:encrypt={draft.pgpEncrypt}
+      fresh={freshDraft}
+      onChange={changed}
+    />
     <FollowUpButton value={draft.followUpAt} disabled={sending} onChange={(at) => ((draft.followUpAt = at), changed())} />
     <TemplatesMenu
       bind:this={templatesMenu}

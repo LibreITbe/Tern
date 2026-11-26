@@ -20,6 +20,8 @@
   import AuroraBackdrop from "./AuroraBackdrop.svelte";
   import WelcomeTour from "./WelcomeTour.svelte";
   import { tour } from "./tour.svelte";
+  import UpdateBanner from "./UpdateBanner.svelte";
+  import { takeMailto } from "./updates.svelte";
 
   type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
   type Module = "mail" | "calendar" | "contacts" | "files";
@@ -86,9 +88,23 @@
         module = "mail";
         void mail?.newMessage();
       });
+  // mailto: links (Tern as the system's mail app): taken once the mail view is
+  // there (at start, after signing in, and when another launch hands one over).
+  async function openMailtoLink() {
+    if (extra || view.name !== "main" || !mail) return;
+    const m = await takeMailto().catch(() => null);
+    if (!m) return;
+    module = "mail";
+    await mail.composeMailto(m);
+  }
+  const unlistenMailto = extra ? Promise.resolve(() => {}) : listen("tern-mailto", () => void openMailtoLink());
+  $effect(() => {
+    if (view.name === "main" && mail && accounts.list.length) void openMailtoLink();
+  });
   onDestroy(() => {
     unlisten.then((f) => f());
     unlistenCompose.then((f) => f());
+    unlistenMailto.then((f) => f());
   });
 
   function onKeydown(e: KeyboardEvent) {
@@ -251,6 +267,7 @@
 
 {#if view.name === "main" && !extra}
   <TransferPanel />
+  <UpdateBanner />
 {/if}
 
 {#if paletteOpen && view.name === "main" && !extra}

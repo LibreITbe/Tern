@@ -68,6 +68,7 @@
   import ScreenerView from "./ScreenerView.svelte";
   import { t, tn, dateFormat } from "./i18n.svelte";
   import { focusMode, setFocusMode } from "./focus.svelte";
+  import type { MailtoDraft } from "./updates.svelte";
   import type { ComponentProps } from "svelte";
 
   let {
@@ -176,6 +177,8 @@
     draft: Draft;
     context: ComposeContext | null;
     kind: ComposeKind | null;
+    /** A mailto: link's body (escaped HTML) for a new message. */
+    intro?: string;
   } | null>(null);
   let localDrafts = $state<LocalDraft[]>([]);
   const unsynced = $derived(localDrafts.filter((d) => !d.draft.serverEmailId));
@@ -500,6 +503,23 @@
       const nd = await newDraft(account);
       nd.draft.to = [to];
       await openDraft(nd.account, nd.draft, nd.context);
+    } catch (e) {
+      showToast(toCommandError(e).message);
+    }
+  }
+
+  /** A new message from a mailto: link (Tern as the system's mail app). */
+  export async function composeMailto(m: MailtoDraft) {
+    const account = composeAccount();
+    if (!account) return;
+    try {
+      const nd = await newDraft(account);
+      nd.draft.to = m.to;
+      nd.draft.cc = m.cc;
+      nd.draft.bcc = m.bcc;
+      nd.draft.subject = m.subject;
+      if (!(await claimDraft(nd.draft.id).catch(() => true))) return;
+      compose = { account: nd.account, draft: nd.draft, context: nd.context, kind: null, intro: m.bodyHtml };
     } catch (e) {
       showToast(toCommandError(e).message);
     }
@@ -1209,6 +1229,7 @@
           initial={compose.draft}
           context={compose.context}
           kind={compose.kind}
+          intro={compose.intro}
           online={accounts.statuses[compose.account]?.state === "online"}
           onClose={closeCompose}
           onPopOut={popOutCompose}

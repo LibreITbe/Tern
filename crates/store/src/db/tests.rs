@@ -283,6 +283,8 @@ fn full(id: &str) -> FullEmail {
         receipt_to: vec![],
         mdn_sent: false,
         receipt_report: None,
+        blob_id: None,
+        autocrypt: None,
         id: id.into(),
         thread_id: "t1".into(),
         message_id: vec![],
@@ -625,6 +627,8 @@ fn draft(id: &str, updated_at: i64) -> Draft {
     Draft {
         request_receipt: false,
         follow_up_at: None,
+        pgp_sign: false,
+        pgp_encrypt: false,
         id: id.into(),
         identity_id: Some("i1".into()),
         to: vec![Address {

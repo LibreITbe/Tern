@@ -24,6 +24,7 @@ tern-auth.workspace = true
 tern-store.workspace = true
 tern-render.workspace = true
 tern-sync.workspace = true
+tern-pgp.workspace = true
 tauri = { version = "2", features = ["tray-icon"] }
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
@@ -31,6 +32,10 @@ tokio = { version = "1", features = ["sync", "rt", "time"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
+# A second launch (e.g. a mailto: link) is handed to the running app.
+tauri-plugin-single-instance = "2"
+# Updates from GitHub Releases (used from Rust only; see updates.rs).
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2"] }
 futures-util = "0.3"
 # SHA-256 of addresses for Gravatar (already used by tern-auth, same version).

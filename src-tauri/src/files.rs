@@ -392,6 +392,12 @@ pub async fn save_attachment(
     parent: Option<String>,
 ) -> Result<String, CommandError> {
     let n = name(&crate::mail::safe_file_name(file_name))?;
+    if crate::pgp::is_pseudo(blob_id) {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            "parts of an encrypted message can only be saved to this computer",
+        ));
+    }
     let engine = svc.engine(account).ok_or_else(offline)?;
     let (_, used) = engine
         .server()

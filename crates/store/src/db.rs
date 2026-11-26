@@ -329,6 +329,32 @@ const MIGRATIONS: &[&str] = &[
         complete INTEGER NOT NULL  -- the whole server list is cached
     );
     "#,
+    // OpenPGP (see db/pgp.rs): correspondents' public keys, one per address
+    // and shared by all accounts, and the public halves of the accounts' own
+    // key pairs (their secret halves are in the OS keyring). Nothing
+    // decrypted is ever stored.
+    r#"
+    CREATE TABLE pgp_key (
+        email TEXT PRIMARY KEY,       -- lower case
+        fingerprint TEXT NOT NULL,
+        key BLOB NOT NULL,            -- binary OpenPGP public key
+        verified INTEGER NOT NULL,
+        source TEXT NOT NULL,         -- 'import' | 'autocrypt' | 'wkd'
+        updated_at INTEGER NOT NULL,
+        previous_fingerprint TEXT,
+        pending_key BLOB,
+        pending_fingerprint TEXT
+    );
+    CREATE TABLE pgp_own_key (
+        account TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        email TEXT NOT NULL,
+        public_key BLOB NOT NULL,
+        protected INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (account, fingerprint)
+    );
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -1176,6 +1202,7 @@ mod drafts;
 mod files;
 mod followup;
 mod logo;
+mod pgp;
 mod screener;
 mod search;
 mod split;
@@ -1183,6 +1210,7 @@ mod unified;
 pub use avatars::{CachedAvatar, GRAVATAR_MAX_AGE_SECS};
 pub use contacts::{PendingContact, Suggestion};
 pub use logo::CachedLogo;
+pub use pgp::{KeyOffer, PgpKeyRow, PgpOwnKey, PgpPrefs};
 pub use screener::ScreenedSender;
 pub use search::fts_match;
 pub use split::{CategoryCounts, TabCount};

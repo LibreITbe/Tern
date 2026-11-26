@@ -181,6 +181,10 @@ pub(crate) async fn cached_blob(
     blob_id: &str,
     mime: &str,
 ) -> Option<Vec<u8>> {
+    // Parts of a decrypted message exist only in memory (never cached or fetched).
+    if crate::pgp::is_pseudo(blob_id) {
+        return crate::pgp::memory_blob(account, blob_id).map(|(_, data)| data);
+    }
     let (k, b) = (key.to_owned(), blob_id.to_owned());
     if let Ok(Some((_, data))) = with_db(svc.db(), move |s| s.blob(&k, &b)).await {
         return Some(data);
@@ -260,6 +264,8 @@ pub async fn render_email(
     key: &str,
     email: FullEmail,
 ) -> Result<EmailView, CommandError> {
+    // Encrypted or signed: the decrypted content (memory only) and the badge.
+    let (email, pgp) = crate::pgp::open(svc, account, key, email).await;
     let mut chunks = Vec::with_capacity(email.body.len());
     let mut wanted: Vec<(String, String, String, u64)> = Vec::new(); // key, blob, mime, size
     for part in &email.body {
@@ -373,6 +379,7 @@ pub async fn render_email(
         message_id: email.message_id.first().cloned(),
         references: email.references,
         is_draft: false,
+        pgp,
     })
 }
 

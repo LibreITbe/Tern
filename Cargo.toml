@@ -16,6 +16,7 @@ tern-store = { path = "crates/store" }
 tern-render = { path = "crates/render" }
 tern-sync = { path = "crates/sync" }
 tern-calendar = { path = "crates/calendar" }
+tern-pgp = { path = "crates/pgp" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

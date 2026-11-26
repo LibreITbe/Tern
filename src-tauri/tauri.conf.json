@@ -36,6 +36,51 @@
       "icons/128x128@2x.png",
       "icons/icon.ico",
       "icons/icon.png"
-    ]
+    ],
+    "publisher": "LibreIT",
+    "copyright": "Copyright © 2026 LibreIT. Licensed under the GNU GPL v3 or later.",
+    "homepage": "https://github.com/LibreITbe/Tern",
+    "license": "GPL-3.0-or-later",
+    "longDescription": "Tern is a fast, private desktop mail client for JMAP servers such as Stalwart: mail with offline cache and instant push, calendars, contacts and files, with remote content blocked by default.",
+    "linux": {
+      "deb": {
+        "section": "mail",
+        "desktopTemplate": "linux/tern.desktop"
+      },
+      "rpm": {
+        "depends": [
+          "webkit2gtk4.1",
+          "libayatana-appindicator-gtk3"
+        ],
+        "desktopTemplate": "linux/tern.desktop"
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    },
+    "windows": {
+      "digestAlgorithm": "sha256",
+      "wix": {
+        "language": "en-US",
+        "fragmentPaths": [
+          "wix/mailto.wxs"
+        ],
+        "componentRefs": [
+          "TernMailtoHandler"
+        ]
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI2RDZBM0Y0OEY4NzQ0MUUKUldRZVJJZVA5S1BXdHYvd2F3RUxoMm5ENy9XOEprdUg1cVZ2K09RS040RDJIVHVzWmtMUEdYNTkK",
+      "endpoints": [
+        "https://github.com/LibreITbe/Tern/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

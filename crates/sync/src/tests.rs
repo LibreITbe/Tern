@@ -1055,6 +1055,8 @@ fn new_draft(id: &str, version: i64) -> Draft {
     Draft {
         request_receipt: false,
         follow_up_at: None,
+        pgp_sign: false,
+        pgp_encrypt: false,
         id: id.into(),
         identity_id: None,
         to: vec![Address {
@@ -1182,6 +1184,40 @@ async fn attachments_are_uploaded_once() {
         .filter(|c| c.starts_with("upload application/pdf"))
         .count();
     assert_eq!(pdf_uploads, 1);
+}
+
+#[tokio::test]
+async fn encrypted_drafts_stay_local_and_lose_their_server_copy() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+
+    let mut d = new_draft("d1", 1);
+    d.pgp_encrypt = true;
+    d.server_email_id = Some("srv1".into()); // saved before encryption was on
+    save_local(&db, &d);
+    fake.ops.lock().unwrap().push_back(Ok(OpOutcome::default()));
+    quiet_pull(&fake);
+    engine.sync_all().await.unwrap();
+    let calls = fake.calls();
+    assert!(
+        !calls.iter().any(|c| c.starts_with("save draft")),
+        "{calls:?}"
+    );
+    assert!(
+        calls.iter().any(|c| c.starts_with("Email/set")),
+        "{calls:?}"
+    );
+    assert_eq!(stored(&db, "d1").unwrap().server_email_id, None);
+    // Next time: nothing to destroy, still nothing saved.
+    quiet_pull(&fake);
+    engine.sync_all().await.unwrap();
+    assert_eq!(
+        fake.calls()
+            .iter()
+            .filter(|c| c.starts_with("Email/set"))
+            .count(),
+        1
+    );
 }
 
 #[tokio::test]

@@ -1,0 +1,51 @@
+# Flatpak of Tern, built from the release .deb (the approach of
+# https://v2.tauri.app/distribute/flatpak/). The release workflow builds it
+# from the .deb it has just made (it swaps the url/sha256 lines marked
+# "release-deb" for the local file); for Flathub, point them at the published
+# .deb of the release (see docs/RELEASING.md).
+#
+#   flatpak-builder --user --install-deps-from=flathub --force-clean --repo=repo build dev.tern.app.yml
+id: dev.tern.app
+runtime: org.gnome.Platform
+runtime-version: "51"
+sdk: org.gnome.Sdk
+command: tern
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --share=ipc
+  # Mail, calendars, contacts and files live on the user's JMAP server.
+  - --share=network
+  # Passwords and refresh tokens: the Secret Service (GNOME Keyring, KWallet).
+  - --talk-name=org.freedesktop.secrets
+  # Desktop notifications (new mail, reminders).
+  - --talk-name=org.freedesktop.Notifications
+  # Tray icon (optional; Tern works without it).
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --filesystem=xdg-run/tray-icon:create
+modules:
+  - name: tern
+    buildsystem: simple
+    sources:
+      - type: file
+        path: dev.tern.app.metainfo.xml
+      - type: file
+        dest-filename: tern.deb
+        url: https://github.com/LibreITbe/Tern/releases/download/v0.1.0/Tern_0.1.0_amd64.deb # release-deb
+        sha256: 0000000000000000000000000000000000000000000000000000000000000000 # release-deb-sha256
+        only-arches: [x86_64]
+    build-commands:
+      - ar -x tern.deb
+      - tar -xf data.tar.*
+      - install -Dm755 usr/bin/tern /app/bin/tern
+      # The desktop file and icons are named after the app id in a Flatpak.
+      - install -Dm644 usr/share/applications/Tern.desktop /app/share/applications/dev.tern.app.desktop
+      - desktop-file-edit --set-icon=dev.tern.app /app/share/applications/dev.tern.app.desktop
+      - |
+        for icon in usr/share/icons/hicolor/*/apps/tern.png; do
+          size=$(basename "$(dirname "$(dirname "$icon")")")
+          case "$size" in *@*) continue ;; esac  # HiDPI copies (256x256@2) aren't export sizes
+          install -Dm644 "$icon" "/app/share/icons/hicolor/$size/apps/dev.tern.app.png"
+        done
+      - install -Dm644 dev.tern.app.metainfo.xml /app/share/metainfo/dev.tern.app.metainfo.xml

@@ -68,6 +68,10 @@ async fn original(
     email_id: &str,
     thread_id: &str,
 ) -> Result<FullEmail, CommandError> {
+    // An encrypted message opened in the reader: its decrypted content (memory only).
+    if let Some(e) = crate::pgp::decrypted(account, email_id) {
+        return Ok(e);
+    }
     let k = key(svc, account).await?;
     let id = email_id.to_owned();
     if let Some(e) = with_db(svc.db(), move |s| s.body(&k, &id)).await? {
@@ -212,6 +216,8 @@ pub async fn new_draft(
     let mut draft = Draft {
         request_receipt: false,
         follow_up_at: None,
+        pgp_sign: false,
+        pgp_encrypt: false,
         id: new_id("d"),
         identity_id: ids.first().map(|i| i.id.clone()),
         to: vec![],
@@ -228,6 +234,12 @@ pub async fn new_draft(
     let context = match (kind, email_id, thread_id) {
         (Some(kind), Some(email_id), Some(thread_id)) => {
             let email = original(svc, source, &email_id, &thread_id).await?;
+            // Answering an encrypted message: encrypted too (so the quote
+            // never reaches the server in plain text).
+            if crate::pgp::decrypted(source, &email_id).is_some() {
+                draft.pgp_encrypt = true;
+                draft.pgp_sign = true;
+            }
             let mut own: HashSet<String> = ids.iter().map(|i| i.email.to_lowercase()).collect();
             if let Some((user, _)) = k.rsplit_once('@') {
                 own.insert(user.to_lowercase());
@@ -237,6 +249,9 @@ pub async fn new_draft(
                 // Attachments are blobs of the other account: not reusable from ours.
                 ctx.attachments.clear();
             }
+            // Decrypted attachments exist only in memory, not on the server.
+            ctx.attachments
+                .retain(|a| !a.blob_id.as_deref().is_some_and(crate::pgp::is_pseudo));
             // Answer from the identity the original was addressed to, if any.
             let addressed: HashSet<String> = email
                 .to
@@ -431,9 +446,10 @@ pub async fn send_draft(
         )
     })?;
     let (k, d) = (account.to_owned(), id.to_owned());
-    let recipients = with_db(svc.db(), move |s| s.draft(&k, &d))
-        .await?
-        .map(|d| [d.to, d.cc, d.bcc].concat())
+    let stored = with_db(svc.db(), move |s| s.draft(&k, &d)).await?;
+    let recipients = stored
+        .as_ref()
+        .map(|d| [d.to.clone(), d.cc.clone(), d.bcc.clone()].concat())
         .unwrap_or_default();
     let now = now_ms() / 1000;
     let undo = crate::settings::get(svc)
@@ -453,7 +469,15 @@ pub async fn send_draft(
         _ if undo > 0 => Hold::For(undo),
         _ => Hold::Now,
     };
-    let sent = engine.send_draft(id, hold).await?;
+    let sent = match &stored {
+        Some(d) if d.pgp_sign || d.pgp_encrypt => crate::pgp::send(svc, account, d, hold).await?,
+        _ => {
+            if let Some(from) = sender_address(svc, account, stored.as_ref()).await {
+                crate::pgp::prepare_plain_send(svc, account, &from).await;
+            }
+            engine.send_draft(id, hold).await?
+        }
+    };
     // Remembered for address suggestions.
     let k = account.to_owned();
     let _ = with_db(svc.db(), move |s| {
@@ -483,6 +507,20 @@ pub async fn send_draft(
     })
 }
 
+/// The address a draft is sent from (its identity, else the first one).
+async fn sender_address(
+    svc: &AccountService,
+    account: &str,
+    draft: Option<&Draft>,
+) -> Option<String> {
+    let k = key(svc, account).await.ok()?;
+    let ids = with_db(svc.db(), move |s| s.identities(&k)).await.ok()?;
+    ids.iter()
+        .find(|i| draft.is_some_and(|d| d.identity_id.as_ref() == Some(&i.id)))
+        .or_else(|| ids.first())
+        .map(|i| i.email.clone())
+}
+
 /// Stop a held message (undo send, or a scheduled one) and reopen it as a
 /// draft. Fails when it has already gone.
 pub async fn cancel_send(
@@ -505,7 +543,17 @@ pub async fn cancel_send(
             }
             other => other.into(),
         })?;
-    let draft = edit_server_draft(svc, account, email_id, thread_id).await?;
+    let draft = match crate::pgp::take_sent_draft(account, email_id) {
+        // A PGP message: the server copy is encrypted; reopen the local draft.
+        Some(mut local) => {
+            local.server_email_id = Some(email_id.to_owned());
+            local.updated_at = now_ms();
+            let (k, stored) = (key(svc, account).await?, local.clone());
+            with_db(svc.db(), move |s| s.save_draft(&k, &stored)).await?;
+            local
+        }
+        None => edit_server_draft(svc, account, email_id, thread_id).await?,
+    };
     svc.emit(AppEvent::Synced {
         account: account.to_owned(),
         mailboxes: true,
@@ -550,6 +598,7 @@ pub async fn edit_server_draft(
         return Ok(local);
     }
     let email = original(svc, account, email_id, thread_id).await?;
+    let was_encrypted = crate::pgp::decrypted(account, email_id).is_some();
     let ids = identities(svc, account).await.unwrap_or_default();
     let from = email.from.first().map(|a| a.email.to_lowercase());
     let identity_id = ids
@@ -584,6 +633,8 @@ pub async fn edit_server_draft(
     let draft = Draft {
         request_receipt: !email.receipt_to.is_empty(),
         follow_up_at: None,
+        pgp_sign: was_encrypted,
+        pgp_encrypt: was_encrypted,
         id: new_id("d"),
         identity_id,
         to: email.to.clone(),
@@ -599,7 +650,8 @@ pub async fn edit_server_draft(
         attachments: email
             .attachments
             .iter()
-            .filter(|(_, cid)| cid.is_none())
+            // Decrypted parts live in memory only: they can't be sent by blob id.
+            .filter(|(a, cid)| cid.is_none() && !crate::pgp::is_pseudo(&a.blob_id))
             .map(|(a, _)| DraftAttachment {
                 id: new_id("a"),
                 name: a.name.clone().unwrap_or_else(|| "attachment".into()),
@@ -822,6 +874,8 @@ mod tests {
             receipt_to: vec![],
             mdn_sent: false,
             receipt_report: None,
+            blob_id: None,
+            autocrypt: None,
             id: "e1".into(),
             thread_id: "t1".into(),
             message_id: vec!["m2@x".into()],

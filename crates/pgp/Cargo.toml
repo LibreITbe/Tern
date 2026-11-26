@@ -1,0 +1,23 @@
+[package]
+name = "tern-pgp"
+description = "OpenPGP for Tern: keys, PGP/MIME (RFC 3156), Autocrypt, WKD"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = "0.23.1"
+# OpenPGP (rPGP, pure Rust; approved). No bzip2: GnuPG and Thunderbird compress
+# with ZIP/ZLIB (or not at all); a bzip2-compressed message fails to open.
+pgp = { version = "0.21.1", default-features = false }
+# The RNG rPGP takes (rand 0.8 traits); already in the tree through rPGP.
+rand = "0.8"
+# SHA-1 for WKD's hashed local part (already used by tern-auth).
+ring = "0.17"
+serde = { version = "1", features = ["derive"] }
+tern-core.workspace = true
+thiserror = "2"

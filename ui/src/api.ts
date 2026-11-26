@@ -74,6 +74,7 @@ export type ErrorKind =
   | "notConnected"
   | "cancelled"
   | "rejected"
+  | "pgpLocked"
   | "internal";
 
 export interface CommandError {
@@ -309,6 +310,8 @@ export interface EmailView {
   linkWarnings?: number;
   /** Blob ids of attachments that can run code when opened. */
   riskyAttachments?: string[];
+  /** OpenPGP encryption / signature (see pgp.ts). */
+  pgp?: import("./pgp").PgpView | null;
 }
 
 /** A read receipt someone sent back. */
@@ -483,6 +486,9 @@ export interface Draft {
   requestReceipt?: boolean;
   /** Remind me if nobody replies by then (unix seconds). */
   followUpAt?: number | null;
+  /** OpenPGP: sign / encrypt (an encrypted draft stays on this device). */
+  pgpSign?: boolean;
+  pgpEncrypt?: boolean;
 }
 
 export type ComposeKind = "reply" | "replyAll" | "forward";
@@ -633,6 +639,8 @@ export interface Settings {
   auroraBackdrop: "" | "image" | "northern" | "sunset" | "deepSea";
   /** The welcome tour was shown on this device. */
   tourSeen: boolean;
+  /** Look for new versions on start and every 6 hours (this device). */
+  checkUpdates: boolean;
 }
 
 export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706"];

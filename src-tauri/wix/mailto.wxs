@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Registers Tern as a mail app (mailto: links) the way Windows expects, so it is
+  listed under Settings › Apps › Default apps and the user can pick it there.
+  Tern does not take over mailto: itself: Windows keeps the user's choice.
+  (Tauri's own deep-link registration would overwrite HKLM\Software\Classes\mailto,
+  which is why Tern doesn't use it; see CLAUDE.md, Packaging.)
+  The file id "Path" is Tauri's main executable in its WiX template.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="TernMailtoHandler" Guid="5B0E1A47-3F7C-4C8E-9C1D-2E6A8F4B7D21">
+        <!-- ProgID for mailto: links. -->
+        <RegistryKey Root="HKLM" Key="Software\Classes\Tern.Url.mailto">
+          <RegistryValue Type="string" Value="Tern mailto link" KeyPath="yes" />
+          <RegistryValue Type="string" Name="URL Protocol" Value="" />
+          <RegistryValue Type="string" Name="FriendlyTypeName" Value="Tern mailto link" />
+          <RegistryKey Key="DefaultIcon">
+            <RegistryValue Type="string" Value="&quot;[#Path]&quot;,0" />
+          </RegistryKey>
+          <RegistryKey Key="shell\open\command">
+            <RegistryValue Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" />
+          </RegistryKey>
+        </RegistryKey>
+        <!-- Capabilities: what Default apps lists for Tern. -->
+        <RegistryKey Root="HKLM" Key="Software\LibreIT\Tern\Capabilities">
+          <RegistryValue Type="string" Name="ApplicationName" Value="Tern" />
+          <RegistryValue Type="string" Name="ApplicationDescription" Value="Mail, calendar and contacts for JMAP servers" />
+          <RegistryValue Type="string" Name="ApplicationIcon" Value="&quot;[#Path]&quot;,0" />
+          <RegistryKey Key="URLAssociations">
+            <RegistryValue Type="string" Name="mailto" Value="Tern.Url.mailto" />
+          </RegistryKey>
+        </RegistryKey>
+        <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="Tern" Type="string" Value="Software\LibreIT\Tern\Capabilities" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

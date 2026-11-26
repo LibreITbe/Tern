@@ -107,6 +107,9 @@ pub struct Settings {
     pub aurora_backdrop: String,
     /// The welcome tour was shown (or skipped) on this device.
     pub tour_seen: bool,
+    /// Look for a new version of Tern on start and every 6 hours (this
+    /// device; Flatpak installs are updated by Flatpak instead).
+    pub check_updates: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -150,6 +153,7 @@ impl Default for Settings {
             reading_split: 0,
             aurora_backdrop: String::new(),
             tour_seen: false,
+            check_updates: true,
         }
     }
 }
@@ -214,6 +218,7 @@ mod tests {
         assert!(s.sync_settings, "settings sync is on by default");
         assert_eq!(s.reading_pane, "right");
         assert!(!s.tour_seen);
+        assert!(s.check_updates, "update checks are on by default");
     }
 
     #[test]

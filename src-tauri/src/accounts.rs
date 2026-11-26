@@ -340,6 +340,11 @@ impl AccountService {
         &self.db
     }
 
+    /// The OS keyring (also holds OpenPGP secret keys, see `pgp.rs`).
+    pub fn secrets(&self) -> &Arc<dyn SecretStore> {
+        &self.secrets
+    }
+
     /// All accounts in sidebar order. Does not touch the network.
     #[cfg(test)]
     pub async fn accounts(&self) -> Result<Vec<Account>, CommandError> {

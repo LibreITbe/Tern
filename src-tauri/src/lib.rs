@@ -18,7 +18,9 @@ mod gravatar;
 mod health;
 mod logo;
 mod mail;
+mod mailto;
 mod notify;
+mod pgp;
 mod print;
 mod receipts;
 mod remote;
@@ -31,6 +33,7 @@ mod templates;
 mod transfer;
 mod unified;
 mod unsubscribe;
+mod updates;
 mod webmenu;
 mod windows;
 
@@ -1310,7 +1313,12 @@ async fn save_attachment(
     blob_id: String,
     name: Option<String>,
 ) -> CmdResult<Option<String>> {
-    let engine = svc.engine_or_offline(&account)?;
+    // A decrypted message's part lives in memory only.
+    let decrypted = pgp::memory_blob(&account, &blob_id).map(|(_, data)| data);
+    let engine = match decrypted {
+        Some(_) => None,
+        None => Some(svc.engine_or_offline(&account)?),
+    };
     let file_name = mail::safe_file_name(name.as_deref());
     let dialog_app = app.clone();
     let Some(target) = tokio::task::spawn_blocking(move || {
@@ -1333,7 +1341,11 @@ async fn save_attachment(
         .into_path()
         .map_err(|e| CommandError::new(ErrorKind::Storage, e.to_string()))?;
 
-    let bytes = engine.server().download(&blob_id).await?;
+    let bytes = match (decrypted, engine) {
+        (Some(bytes), _) => bytes,
+        (None, Some(engine)) => engine.server().download(&blob_id).await?,
+        (None, None) => return Ok(None),
+    };
     let written = path.clone();
     tokio::task::spawn_blocking(move || std::fs::write(&written, bytes))
         .await?
@@ -1367,9 +1379,16 @@ fn open_external(url: &Url) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // First, so a second launch hands over its arguments (a mailto: link)
+        // before anything else starts.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            mailto::second_instance(app, argv);
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(mailto::PendingMailto::default())
         .manage(print::PrintDocs::default())
         .manage(transfer::Transfers::default())
         .register_uri_scheme_protocol(print::SCHEME, print::protocol)
@@ -1418,6 +1437,9 @@ pub fn run() {
             notify::run(app.handle().clone(), woken);
 
             app.manage(windows::OpenWindows::default());
+            mailto::from_start_args(&app.state::<mailto::PendingMailto>());
+            app.manage(updates::Updates::new(app.handle()));
+            updates::run(app.handle().clone());
 
             // Built here rather than in tauri.conf.json so we can police navigation.
             let main = windows::secure_window(app, "main", WebviewUrl::App("index.html".into()))
@@ -1449,6 +1471,26 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            pgp::commands::pgp_overview,
+            pgp::commands::pgp_generate,
+            pgp::commands::pgp_import_secret,
+            pgp::commands::pgp_delete_own,
+            pgp::commands::pgp_unlock,
+            pgp::commands::pgp_lock_all,
+            pgp::commands::pgp_export_public,
+            pgp::commands::pgp_save_public,
+            pgp::commands::pgp_save_secret,
+            pgp::commands::pgp_contact_keys,
+            pgp::commands::pgp_import_public,
+            pgp::commands::pgp_set_verified,
+            pgp::commands::pgp_delete_key,
+            pgp::commands::pgp_key_change,
+            pgp::commands::pgp_set_prefs,
+            pgp::commands::pgp_lookup_wkd,
+            pgp::commands::pgp_recipient_status,
+            pgp::commands::pgp_at_rest,
+            pgp::commands::pgp_enable_at_rest,
+            pgp::commands::pgp_disable_at_rest,
             app_info,
             create_mailbox,
             rename_mailbox,
@@ -1579,7 +1621,14 @@ pub fn run() {
             transfer::save_email_eml,
             transfer::cancel_transfer,
             health::server_health,
-            health::check_server_dns
+            health::check_server_dns,
+            mailto::take_mailto,
+            mailto::default_mail_app,
+            mailto::make_default_mail_app,
+            updates::update_status,
+            updates::check_for_update,
+            updates::restart_to_update,
+            updates::open_releases_page
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tern");

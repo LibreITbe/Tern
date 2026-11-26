@@ -746,6 +746,8 @@ async fn drafts_move_between_accounts_with_their_attachments() {
     let mut draft = tern_core::Draft {
         request_receipt: false,
         follow_up_at: None,
+        pgp_sign: false,
+        pgp_encrypt: false,
         id: "d1".into(),
         identity_id: None,
         to: vec![],

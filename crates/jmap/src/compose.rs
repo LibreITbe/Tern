@@ -287,7 +287,15 @@ impl JmapClient {
         let mut req = self.inner.build();
         let set = req.set_email();
         set.account_id(&self.mail_account_id);
-        Self::fill(set.create_with_id("msg"), msg, body, &drafts);
+        let created = set.create_with_id("msg");
+        Self::fill(created, msg, body, &drafts);
+        // Extra headers for sent mail only (e.g. Autocrypt), never on drafts.
+        for (name, value) in crate::pgp::send_headers(&msg.from.email) {
+            created.header(
+                jmap_client::email::Header::as_raw(name, false),
+                jmap_client::email::HeaderValue::AsText(value),
+            );
+        }
         if let Some(old) = replace {
             set.destroy([old]);
         }

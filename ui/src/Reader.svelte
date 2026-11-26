@@ -38,6 +38,8 @@
     type Mailbox,
   } from "./api";
   import Avatar from "./Avatar.svelte";
+  import PgpBadge from "./PgpBadge.svelte";
+  import { isDecryptedPart } from "./pgp";
   import { addressList, displayName, fileSize, longDate, shortDate } from "./format";
   import { prefs, theme } from "./settings.svelte";
   import Icon from "./Icon.svelte";
@@ -795,6 +797,7 @@
             </span>
           </div>
         {/if}
+        {#if open.pgp}<PgpBadge {account} view={open.pgp} onChanged={onRemoteAllowed} />{/if}
         {#if showCheck && open.senderCheck}
           {@const c = open.senderCheck}
           <div class="checks" role="region" aria-label={t("Sender checks")}>
@@ -890,7 +893,7 @@
                   {a.name ?? t("attachment")} <span class="size">{fileSize(a.size)}</span>
                   {#if isRisky(a)}<span class="risk-chip">{t("Can run programs")}</span>{/if}
                 </button>
-                {#if filesHere}
+                {#if filesHere && !isDecryptedPart(a.blobId)}
                   <button class="ghost to-files" title={t("Save to Files")} aria-label={t("Save {name} to Files", { name: a.name ?? t("attachment") })} onclick={() => (savingToFiles = a)}>
                     <Icon name="cloud" size={16} />
                   </button>

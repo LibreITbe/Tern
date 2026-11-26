@@ -171,6 +171,8 @@ async fn send_rich_mail_with_inline_image_and_attachment() {
     let draft = Draft {
         request_receipt: false,
         follow_up_at: None,
+        pgp_sign: false,
+        pgp_encrypt: false,
         id: "dtest1".into(),
         identity_id: None,
         to: vec![alice()],

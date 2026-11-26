@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- AppStream metadata for the Flatpak (and Flathub). Screenshots are placeholders:
+     replace them with real ones before submitting to Flathub. -->
+<component type="desktop-application">
+  <id>dev.tern.app</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Tern</name>
+  <summary>Fast, private mail, calendar and contacts for JMAP servers</summary>
+  <developer id="be.libreit">
+    <name>LibreIT</name>
+  </developer>
+  <description>
+    <p>
+      Tern is a desktop mail client built for JMAP servers such as Stalwart. Mail is cached
+      for offline use and arrives instantly through push; actions taken offline are sent
+      when you're back online.
+    </p>
+    <ul>
+      <li>Several accounts with unified inboxes, threaded conversations and fast offline search</li>
+      <li>Calendars with invitations and reminders, contacts, and your server's files</li>
+      <li>Remote images blocked by default; mail is sanitized before it is shown</li>
+      <li>Sign in with a password or through the browser (OAuth, including two-factor sign-in)</li>
+      <li>Out-of-office replies and mail filters, send later, undo send and snooze</li>
+    </ul>
+    <p>Tern sends no telemetry. Passwords and tokens are kept in your system keyring.</p>
+  </description>
+  <launchable type="desktop-id">dev.tern.app.desktop</launchable>
+  <url type="homepage">https://github.com/LibreITbe/Tern</url>
+  <url type="bugtracker">https://github.com/LibreITbe/Tern/issues</url>
+  <url type="vcs-browser">https://github.com/LibreITbe/Tern</url>
+  <categories>
+    <category>Network</category>
+    <category>Email</category>
+  </categories>
+  <keywords>
+    <keyword>mail</keyword>
+    <keyword>email</keyword>
+    <keyword>JMAP</keyword>
+    <keyword>Stalwart</keyword>
+    <keyword>calendar</keyword>
+    <keyword>contacts</keyword>
+  </keywords>
+  <provides>
+    <binary>tern</binary>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">720</display_length>
+  </requires>
+  <branding>
+    <color type="primary" scheme_preference="light">#c7d2fe</color>
+    <color type="primary" scheme_preference="dark">#312e81</color>
+  </branding>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://github.com/LibreITbe/Tern/raw/main/packaging/screenshots/mail.png</image>
+      <caption>Mail with the reading pane</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://github.com/LibreITbe/Tern/raw/main/packaging/screenshots/calendar.png</image>
+      <caption>Calendar week view</caption>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.1.0" date="2026-11-26">
+      <description>
+        <p>First release.</p>
+      </description>
+    </release>
+  </releases>
+  <!-- Flathub wants <update_contact>an address of the maintainers</update_contact> here. -->
+</component>

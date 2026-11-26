@@ -54,6 +54,13 @@ pub struct Draft {
     /// gets `$followup-<time>` and comes back to the Inbox if still unanswered.
     #[serde(default)]
     pub follow_up_at: Option<i64>,
+    /// Sign with the sender's OpenPGP key (PGP/MIME).
+    #[serde(default)]
+    pub pgp_sign: bool,
+    /// Encrypt to every recipient and the sender (PGP/MIME). Such a draft
+    /// stays on this device: it is never stored on the server in plain text.
+    #[serde(default)]
+    pub pgp_encrypt: bool,
 }
 
 /// A reusable message body ("quick reply"), stored on the server as an email
@@ -129,7 +136,7 @@ pub fn parse_addresses(input: &str) -> Result<Vec<Address>, AddressError> {
     Ok(out)
 }
 
-fn split_outside_quotes(input: &str) -> Vec<&str> {
+pub(crate) fn split_outside_quotes(input: &str) -> Vec<&str> {
     let mut parts = Vec::new();
     let (mut start, mut quoted, mut angle) = (0, false, false);
     for (i, c) in input.char_indices() {

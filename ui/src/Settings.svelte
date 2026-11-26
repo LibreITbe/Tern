@@ -22,7 +22,10 @@
   import RichEditor from "./RichEditor.svelte";
   import MailRules from "./MailRules.svelte";
   import SharingPane from "./SharingPane.svelte";
+  import EncryptionPane from "./EncryptionPane.svelte";
   import ServerHealth from "./ServerHealth.svelte";
+  import UpdatePanel from "./UpdatePanel.svelte";
+  import DefaultMailApp from "./DefaultMailApp.svelte";
   import { prefs, updatePrefs } from "./settings.svelte";
   import { refreshGravatars } from "./people.svelte";
   import { t } from "./i18n.svelte";
@@ -31,7 +34,7 @@
   import { startTour } from "./tour.svelte";
   import { openImport } from "./transfer.svelte";
 
-  type Tab = "appearance" | "reading" | "writing" | "vacation" | "rules" | "sharing" | "server" | "accounts" | "help";
+  type Tab = "appearance" | "reading" | "writing" | "vacation" | "rules" | "sharing" | "encryption" | "server" | "accounts" | "help";
 
   let {
     initialTab = "appearance",
@@ -78,6 +81,7 @@
     ["vacation", "Out of office", "clock"],
     ["rules", "Filters", "filter"],
     ["sharing", "Sharing", "contacts"],
+    ["encryption", "Encryption", "lock"],
     ["server", "Server", "shieldCheck"],
     ["accounts", accounts.list.length > 1 ? "Accounts" : "Account", "user"],
     ["help", "Help", "book"],
@@ -486,6 +490,7 @@
         {/if}
       {:else if tab === "writing"}
         <h3>{t("Writing")}</h3>
+        <DefaultMailApp />
         <div class="row">
           <label class="label" for="from">{t("Send from")}</label>
           <select id="from" value={defaultFrom} onchange={(e) => set({ defaultIdentity: e.currentTarget.value || null })}>
@@ -596,6 +601,9 @@
       {:else if tab === "sharing"}
         <h3>{t("Sharing")}</h3>
         <SharingPane />
+      {:else if tab === "encryption"}
+        <h3>{t("Encryption")}</h3>
+        <EncryptionPane />
       {:else if tab === "server"}
         <h3>{t("My server")}</h3>
         <ServerHealth account={healthAccount} />
@@ -608,6 +616,7 @@
           </div>
         </div>
         <p class="hint">{t("Press Ctrl+K for the command palette and ? for all keyboard shortcuts.")}</p>
+        <UpdatePanel />
       {:else}
         <h3>{several ? t("Accounts") : t("Account")}</h3>
         {#if syncCandidates.length}

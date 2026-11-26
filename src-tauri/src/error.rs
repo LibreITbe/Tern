@@ -26,6 +26,8 @@ pub enum ErrorKind {
     Cancelled,
     /// The server refused a change.
     Rejected,
+    /// An OpenPGP key needs its passphrase (the message ends in its fingerprint).
+    PgpLocked,
     Internal,
 }
 

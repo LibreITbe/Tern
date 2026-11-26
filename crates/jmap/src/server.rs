@@ -253,6 +253,22 @@ pub trait MailServer: Send + Sync {
         true
     }
 
+    /// Send a message built by Tern itself (PGP/MIME), see
+    /// [`JmapClient::send_raw`]. Servers that can't do that refuse.
+    #[allow(clippy::too_many_arguments)]
+    fn send_raw(
+        &self,
+        _raw: Vec<u8>,
+        _from: &str,
+        _rcpt: &[String],
+        _identity_id: &str,
+        _replace: Option<&str>,
+        _hold: Hold,
+        _follow_up_at: Option<i64>,
+    ) -> impl Future<Output = Result<Submitted, JmapError>> + Send {
+        async { Err(JmapError::Rejected("can't send this message".into())) }
+    }
+
     /// Move scheduled mail that went out to Sent and wake snoozed mail that is
     /// due. Returns how many messages moved.
     fn move_due_mail(&self, _now: i64) -> impl Future<Output = Result<u32, JmapError>> + Send {
@@ -571,6 +587,29 @@ impl MailServer for JmapClient {
 
     async fn move_due_mail(&self, now: i64) -> Result<u32, JmapError> {
         JmapClient::move_due_mail(self, now).await
+    }
+
+    async fn send_raw(
+        &self,
+        raw: Vec<u8>,
+        from: &str,
+        rcpt: &[String],
+        identity_id: &str,
+        replace: Option<&str>,
+        hold: Hold,
+        follow_up_at: Option<i64>,
+    ) -> Result<Submitted, JmapError> {
+        JmapClient::send_raw(
+            self,
+            raw,
+            from,
+            rcpt,
+            identity_id,
+            replace,
+            hold,
+            follow_up_at,
+        )
+        .await
     }
 
     async fn thread_senders(&self, thread_id: &str) -> Result<Vec<(Vec<String>, i64)>, JmapError> {

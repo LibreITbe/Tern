@@ -11,8 +11,10 @@ mod filters;
 pub mod health;
 mod later;
 mod mail;
+mod mailto;
 pub mod mbox;
 mod ops;
+mod pgp;
 mod search;
 mod secret;
 mod sender_check;
@@ -52,7 +54,9 @@ pub use mail::{
     Address, Attachment, BodyPart, EmailSummary, EmailView, FullEmail, InlinePart, Mailbox,
     MailboxRights, Thread, ThreadPage, check_mailbox_name,
 };
+pub use mailto::{MAX_MAILTO_LEN, Mailto, mailto_from_args, parse_mailto};
 pub use ops::{EmailOp, MailboxTarget, QueuedOp};
+pub use pgp::{PgpProblem, PgpSignature, PgpView};
 pub use search::{SearchQuery, parse_date, parse_search};
 pub use secret::Secret;
 pub use sender_check::{CheckResult, SenderCheck, SenderVerdict, sender_check};

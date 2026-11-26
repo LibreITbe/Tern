@@ -27,6 +27,17 @@ impl AccountKey {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Keyring entry for part `part` of an OpenPGP secret key of `account`:
+    /// `pgp:<account>:<fingerprint>` (part 0), then `…:<fingerprint>:<part>`
+    /// (Windows' Credential Manager holds at most 2.5 KB per entry).
+    pub fn pgp_secret(account: &str, fingerprint: &str, part: usize) -> Self {
+        if part == 0 {
+            Self(format!("pgp:{account}:{fingerprint}"))
+        } else {
+            Self(format!("pgp:{account}:{fingerprint}:{part}"))
+        }
+    }
 }
 
 impl fmt::Display for AccountKey {

@@ -32,6 +32,7 @@ const defaults: Settings = {
   readingSplit: 0,
   auroraBackdrop: "",
   tourSeen: false,
+  checkUpdates: true,
 };
 
 export const prefs = $state<{ value: Settings }>({ value: { ...defaults } });

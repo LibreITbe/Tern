@@ -64,6 +64,12 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         let drafts = with_db(&self.db, move |s| s.dirty_drafts(&account)).await?;
         let mut rejected = Vec::new();
         for draft in drafts {
+            if draft.pgp_encrypt {
+                // An encrypted message's draft is never stored on the server in
+                // plain text: it stays on this device (and an earlier server copy goes).
+                self.drop_server_copy(&draft).await?;
+                continue;
+            }
             let version = draft.updated_at;
             let result = match self.prepare(&draft).await {
                 Ok(msg) => {
@@ -121,6 +127,149 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         let (account, id) = (self.account.clone(), draft.id.clone());
         with_db(&self.db, move |s| s.delete_draft(&account, &id)).await?;
         Ok(sent)
+    }
+
+    /// Destroy a draft's server copy (it is being encrypted now) and forget it.
+    async fn drop_server_copy(&self, draft: &Draft) -> Result<(), SyncError> {
+        let Some(old) = draft.server_email_id.clone().filter(|id| !id.is_empty()) else {
+            return Ok(());
+        };
+        match self
+            .server
+            .apply_op(&tern_core::EmailOp::Destroy {
+                email_ids: vec![old.clone()],
+            })
+            .await
+        {
+            Ok(_) | Err(JmapError::Rejected(_)) => {}
+            Err(e) => return Err(e.into()),
+        }
+        let (account, id) = (self.account.clone(), draft.id.clone());
+        with_db(&self.db, move |s| {
+            if let Some(mut d) = s.draft(&account, &id)?
+                && d.server_email_id.as_deref() == Some(old.as_str())
+            {
+                d.server_email_id = None;
+                s.update_draft_metadata(&account, &d)?;
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    /// Send a draft as a message built by `build` (PGP/MIME: the server
+    /// can't build those). `build` gets the draft, its sending identity and
+    /// the message with every part as bytes (local attachment bytes, or
+    /// downloaded for forwarded ones; nothing is uploaded in plain text) and
+    /// returns the complete RFC 5322 message, or why it can't.
+    pub async fn send_draft_built<F>(
+        &self,
+        draft_id: &str,
+        hold: Hold,
+        build: F,
+    ) -> Result<Submitted, SyncError>
+    where
+        F: FnOnce(&Draft, &Identity, &OutgoingMessage) -> Result<Vec<u8>, String> + Send,
+    {
+        let _guard = self.lock.lock().await;
+        let (account, id) = (self.account.clone(), draft_id.to_owned());
+        let draft = with_db(&self.db, move |s| s.draft(&account, &id))
+            .await?
+            .ok_or_else(|| SyncError::Internal("the draft no longer exists".into()))?;
+        let mut rcpt: Vec<String> = Vec::new();
+        for a in draft.to.iter().chain(&draft.cc).chain(&draft.bcc) {
+            let e = a.email.trim().to_lowercase();
+            if !rcpt.contains(&e) {
+                rcpt.push(e);
+            }
+        }
+        if rcpt.is_empty() {
+            return Err(SyncError::Jmap(JmapError::Rejected(
+                "add at least one recipient".into(),
+            )));
+        }
+        let identity = self.identity_for(&draft).await?;
+        let msg = self.prepare_plain(&draft, &identity).await?;
+        let raw =
+            build(&draft, &identity, &msg).map_err(|e| SyncError::Jmap(JmapError::Rejected(e)))?;
+        let sent = self
+            .server
+            .send_raw(
+                raw,
+                &identity.email,
+                &rcpt,
+                &identity.id,
+                draft.server_email_id.as_deref().filter(|id| !id.is_empty()),
+                hold,
+                draft.follow_up_at,
+            )
+            .await?;
+        let (account, id) = (self.account.clone(), draft.id.clone());
+        with_db(&self.db, move |s| s.delete_draft(&account, &id)).await?;
+        Ok(sent)
+    }
+
+    /// The outgoing message with every part's bytes, for [`Self::send_draft_built`].
+    async fn prepare_plain(
+        &self,
+        draft: &Draft,
+        identity: &Identity,
+    ) -> Result<OutgoingMessage, SyncError> {
+        let mut attachments = Vec::with_capacity(draft.attachments.len());
+        for a in &draft.attachments {
+            let (account, draft_id, att_id) =
+                (self.account.clone(), draft.id.clone(), a.id.clone());
+            let local = with_db(&self.db, move |s| {
+                s.draft_attachment_data(&account, &draft_id, &att_id)
+            })
+            .await?;
+            let data = match (local, &a.blob_id) {
+                (Some(bytes), _) => bytes,
+                (None, Some(blob)) => self.server.download(blob).await?,
+                (None, None) => {
+                    return Err(SyncError::Internal(format!(
+                        "attachment missing: {}",
+                        a.name
+                    )));
+                }
+            };
+            attachments.push(OutgoingPart {
+                name: Some(a.name.clone()),
+                mime_type: a.mime_type.clone(),
+                cid: None,
+                content: PartContent::Bytes(data),
+            });
+        }
+        let own = tern_render::remote_image_urls(&identity.html_signature);
+        let clean = tern_render::sanitize_compose_keeping(&draft.html, &own);
+        let text = tern_render::html_to_text(&clean);
+        let (html, inline) = tern_render::extract_inline_images(&clean, &cid_domain(&draft.id));
+        Ok(OutgoingMessage {
+            request_receipt: draft.request_receipt,
+            follow_up_at: draft.follow_up_at,
+            from: Address {
+                name: (!identity.name.is_empty()).then(|| identity.name.clone()),
+                email: identity.email.clone(),
+            },
+            to: draft.to.clone(),
+            cc: draft.cc.clone(),
+            bcc: draft.bcc.clone(),
+            subject: draft.subject.clone(),
+            html: wrap_html(&html),
+            text,
+            inline: inline
+                .into_iter()
+                .map(|p| OutgoingPart {
+                    name: None,
+                    mime_type: p.mime_type,
+                    cid: Some(p.cid),
+                    content: PartContent::Bytes(p.data),
+                })
+                .collect(),
+            attachments,
+            in_reply_to: draft.in_reply_to.clone(),
+            references: draft.references.clone(),
+        })
     }
 
     async fn identity_for(&self, draft: &Draft) -> Result<Identity, SyncError> {

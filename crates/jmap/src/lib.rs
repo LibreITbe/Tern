@@ -18,6 +18,7 @@ pub mod health;
 mod later;
 mod mail;
 mod mdn;
+mod pgp;
 mod raw;
 mod server;
 mod sharing;
@@ -37,6 +38,7 @@ pub use error::JmapError;
 pub use feeds::{MAX_FEED, fetch_feed};
 pub use filters::FilterState;
 pub use mdn::Receipt;
+pub use pgp::{AtRest, set_send_headers};
 pub use raw::Quota;
 pub use server::{
     Changes, MailServer, OpOutcome, PageStart, QueryPage, Snapshot, StateChange, search_filter,

@@ -159,6 +159,9 @@ pub struct EmailView {
     /// scripts, macro documents, "invoice.pdf.exe").
     #[serde(default)]
     pub risky_attachments: Vec<String>,
+    /// OpenPGP encryption / signature of the message, if it has any.
+    #[serde(default)]
+    pub pgp: Option<crate::PgpView>,
 }
 
 // --- Raw (unsanitized) email for the reader pipeline and the body cache ---
@@ -230,6 +233,13 @@ pub struct FullEmail {
     /// with a disposition notification), for `MDN/parse`.
     #[serde(default)]
     pub receipt_report: Option<String>,
+    /// The whole message's blob (raw RFC 5322), to check a PGP/MIME
+    /// signature. Absent in bodies cached before PGP support.
+    #[serde(default)]
+    pub blob_id: Option<String>,
+    /// The `Autocrypt` header (sender's public key), if any.
+    #[serde(default)]
+    pub autocrypt: Option<String>,
 }
 
 /// A JMAP thread: the ids of its emails, oldest first.
