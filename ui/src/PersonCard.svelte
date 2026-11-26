@@ -71,7 +71,12 @@
           if (ev?.participants.some((p) => p.email.trim().toLowerCase() === e)) withThem.add(o.account + "|" + o.eventId);
         }),
       );
-      return occ.filter((o) => withThem.has(o.account + "|" + o.eventId)).slice(0, 4);
+      // The same meeting in two calendars (own + a shared one) shows once.
+      const seen = new Set<string>();
+      return occ
+        .filter((o) => withThem.has(o.account + "|" + o.eventId))
+        .filter((o) => !seen.has(o.startUtc + "|" + o.title) && !!seen.add(o.startUtc + "|" + o.title))
+        .slice(0, 4);
     } catch {
       return [];
     }

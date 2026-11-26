@@ -68,7 +68,7 @@
           <span>{t("your usual reply time")}{#if stats.replies}<small> · {tn("{n} reply", "{n} replies", stats.replies)}</small>{/if}</span>
         </div>
         <div class="tile">
-          <span class="big">{busiestDay !== null ? weekdayName(busiestDay) : "—"}</span>
+          <span class="big day-name">{busiestDay !== null ? weekdayName(busiestDay) : "—"}</span>
           <span>{busiestHour !== null ? t("busiest day · most mail around {hour}:00", { hour: busiestHour }) : t("busiest day")}</span>
         </div>
       </div>
@@ -94,8 +94,8 @@
           <div class="hours" aria-label={t("Mail received per hour (last 90 days)")}>
             {#each stats.hours as n, h (h)}
               <div class="hour" title={tn("{hour}:00 · {n} message", "{hour}:00 · {n} messages", n, { hour: h })}>
-                <span class="bar in" style:height="{(n / hourMax) * 100}%"></span>
-                {#if h % 6 === 0}<span class="axis">{h}</span>{/if}
+                <div class="bars"><span class="bar in" style:height="{(n / hourMax) * 100}%"></span></div>
+                <span class="axis">{h % 6 === 0 ? h : ""}</span>
               </div>
             {/each}
           </div>
@@ -105,7 +105,7 @@
           <div class="days">
             {#each stats.weekdays as n, d (d)}
               <div class="day" title={tn("{day} · {n} message", "{day} · {n} messages", n, { day: weekdayName(d) })}>
-                <span class="bar in" style:height="{(n / dayMax) * 100}%"></span>
+                <div class="bars"><span class="bar in" style:height="{(n / dayMax) * 100}%"></span></div>
                 <span class="axis">{weekdayShort(d)}</span>
               </div>
             {/each}
@@ -183,6 +183,8 @@
     font-size: 1.6rem;
     font-weight: 750;
     letter-spacing: -0.02em;
+  }
+  .big.day-name {
     text-transform: capitalize;
   }
   .card {
@@ -258,11 +260,6 @@
     flex: 1;
     min-height: 2px;
     border-radius: 3px 3px 0 0;
-  }
-  .hour .bar,
-  .day .bar {
-    width: 100%;
-    margin-top: auto;
   }
   .axis {
     height: 1.2rem;
