@@ -35,7 +35,7 @@
     type MailboxRights,
   } from "./api";
   import { mailboxName } from "./mailboxTree";
-  import { prefs } from "./settings.svelte";
+  import { prefs } from "./prefs.svelte";
   import { fileSize, usage } from "./format";
   import { ensureHealth, findingText, health } from "./health.svelte";
   import { t, tn } from "./i18n.svelte";

@@ -21,6 +21,12 @@ npm --prefix ui run check
 step "Frontend: translations"
 (cd ui && node scripts/check-i18n.mjs)
 
+# Windows' file system ignores case: "./settings.svelte" would resolve to the component
+# Settings.svelte instead of settings.svelte.ts. Module names must differ by more than case.
+step "Frontend: no file names that differ only by case"
+dupes=$(cd ui/src && find . -type f | sed -E 's/\.svelte\.ts$|\.svelte$|\.ts$//' | tr 'A-Z' 'a-z' | sort | uniq -d)
+if [ -n "$dupes" ]; then echo "clash on case-insensitive file systems: $dupes" >&2; exit 1; fi
+
 step "Frontend: build"
 npm --prefix ui run build
 

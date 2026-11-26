@@ -32,7 +32,7 @@
   import { accountLabel, accounts } from "./accounts.svelte";
   import { CALENDARS_CAPABILITY, searchAll, suggestAddresses, syncNow, type Row, type Settings, type Suggestion } from "./api";
   import { flattenMailboxes, mailboxName } from "./mailboxTree";
-  import { prefs, updatePrefs } from "./settings.svelte";
+  import { prefs, updatePrefs } from "./prefs.svelte";
   import { focusMode, setFocusMode } from "./focus.svelte";
   import { displayName, shortDate } from "./format";
   import { t } from "./i18n.svelte";

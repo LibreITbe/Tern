@@ -26,7 +26,7 @@
   import ServerHealth from "./ServerHealth.svelte";
   import UpdatePanel from "./UpdatePanel.svelte";
   import DefaultMailApp from "./DefaultMailApp.svelte";
-  import { prefs, updatePrefs } from "./settings.svelte";
+  import { prefs, updatePrefs } from "./prefs.svelte";
   import { refreshGravatars } from "./people.svelte";
   import { t } from "./i18n.svelte";
   import { FILES_CAPABILITY } from "./api";

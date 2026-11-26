@@ -63,7 +63,7 @@
   import Sidebar, { type LocalDraft, type Place } from "./Sidebar.svelte";
   import AttachmentsView from "./AttachmentsView.svelte";
   import type { AttachmentRow } from "./api";
-  import { prefs, updatePrefs } from "./settings.svelte";
+  import { prefs, updatePrefs } from "./prefs.svelte";
   import AgendaPanel from "./AgendaPanel.svelte";
   import ScreenerView from "./ScreenerView.svelte";
   import { t, tn, dateFormat } from "./i18n.svelte";

@@ -1,7 +1,7 @@
 // The Aurora look's own background (per device, never synced): a picture
 // stored by Rust (checked, given to us as a `data:` URL) or a built-in gradient.
 import { backdropImage, pickBackdrop, removeBackdrop } from "./api";
-import { prefs, updatePrefs } from "./settings.svelte";
+import { prefs, updatePrefs } from "./prefs.svelte";
 
 export const backdrop = $state<{ url: string | null; loaded: boolean }>({ url: null, loaded: false });
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { loadPrefs, prefs, updatePrefs } from "./settings.svelte";
+  import { loadPrefs, prefs, updatePrefs } from "./prefs.svelte";
   import { onDestroy } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { CALENDARS_CAPABILITY, CONTACTS_CAPABILITY, FILES_CAPABILITY, onAppEvent, startAccounts, toCommandError, windowParams, type Address, type ComposeKind } from "./api";

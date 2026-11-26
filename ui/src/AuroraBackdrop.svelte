@@ -3,7 +3,7 @@
   // strong enough that text on the canvas keeps WCAG AA even over a black or
   // white photo) or a built-in gradient, always under the aurora glows.
   // Static: no animation.
-  import { prefs } from "./settings.svelte";
+  import { prefs } from "./prefs.svelte";
   import { backdrop, loadBackdrop } from "./backdrop.svelte";
 
   const kind = $derived(prefs.value.style === "aurora" ? prefs.value.auroraBackdrop || "" : "");

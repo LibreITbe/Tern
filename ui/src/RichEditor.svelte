@@ -5,7 +5,7 @@
   import { onMount } from "svelte";
   import { cleanHtml as cleanForEditor, cleanPaste, imageDataUrl, pickInlineImage, signatureImage, toCommandError } from "./api";
   import Icon from "./Icon.svelte";
-  import { prefs, theme } from "./settings.svelte";
+  import { prefs, theme } from "./prefs.svelte";
   import { t } from "./i18n.svelte";
 
   let {

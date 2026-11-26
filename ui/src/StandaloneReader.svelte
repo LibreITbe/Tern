@@ -19,7 +19,7 @@
   } from "./api";
   import { accountOf, accounts, inboxOf, mailboxOf, refreshAccounts, refreshMailboxes, refreshStatuses } from "./accounts.svelte";
   import Reader, { type ReaderAction } from "./Reader.svelte";
-  import { prefs } from "./settings.svelte";
+  import { prefs } from "./prefs.svelte";
   import { t } from "./i18n.svelte";
 
   let { account, threadId, emailId = null, mailboxId = null }: {

@@ -1,7 +1,7 @@
 import { mount } from "svelte";
 import App from "./App.svelte";
 import "./app.css";
-import { loadPrefs } from "./settings.svelte";
+import { loadPrefs } from "./prefs.svelte";
 
 const target = document.getElementById("app");
 if (!target) throw new Error("#app element missing");

@@ -30,7 +30,7 @@
   import FollowUpButton from "./FollowUpButton.svelte";
   import TemplatesMenu from "./TemplatesMenu.svelte";
   import PgpToggles from "./PgpToggles.svelte";
-  import { prefs } from "./settings.svelte";
+  import { prefs } from "./prefs.svelte";
   import { accountLabel, accounts } from "./accounts.svelte";
   import { t } from "./i18n.svelte";
 

@@ -3,7 +3,7 @@
 // Gravatar setting, people without a contact photo may get a Gravatar picture
 // (Rust decides who is eligible: only people written to and contacts).
 import { contactPhoto, findPeople, gravatars, type Person } from "./api";
-import { prefs } from "./settings.svelte";
+import { prefs } from "./prefs.svelte";
 
 export const people = $state<{
   byEmail: Record<string, Person | null>;

@@ -3,7 +3,7 @@
   import { onMount } from "svelte";
   import { toCommandError, translateMessage } from "./api";
   import { dateFormat, t } from "./i18n.svelte";
-  import { prefs, updatePrefs } from "./settings.svelte";
+  import { prefs, updatePrefs } from "./prefs.svelte";
   import { checkForUpdate, openReleasesPage, restartToUpdate, updates, watchUpdates } from "./updates.svelte";
   import { fileSize } from "./format";
 

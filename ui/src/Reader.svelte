@@ -41,7 +41,7 @@
   import PgpBadge from "./PgpBadge.svelte";
   import { isDecryptedPart } from "./pgp";
   import { addressList, displayName, fileSize, longDate, shortDate } from "./format";
-  import { prefs, theme } from "./settings.svelte";
+  import { prefs, theme } from "./prefs.svelte";
   import Icon from "./Icon.svelte";
   import WhenMenu from "./WhenMenu.svelte";
   import { flattenMailboxes, mailboxName } from "./mailboxTree";

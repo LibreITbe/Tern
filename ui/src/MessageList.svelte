@@ -4,7 +4,7 @@
   import Avatar from "./Avatar.svelte";
   import { displayName, shortDate } from "./format";
   import Icon from "./Icon.svelte";
-  import { prefs } from "./settings.svelte";
+  import { prefs } from "./prefs.svelte";
   import { t, tn } from "./i18n.svelte";
   import { cubicInOut, cubicOut } from "svelte/easing";
   import { reducedMotion } from "./focus.svelte";
