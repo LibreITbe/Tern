@@ -560,8 +560,8 @@ export const listAttachments = (
 /** A small raster image attachment as a `data:` URL, or null. */
 /** An image attachment for the reader's gallery (checked raster `data:` URL, ≤ 10 MB). */
 /** Open a PDF attachment in Tern's viewer window (pdf.js; a window without commands). */
-export const viewPdf = (account: string, blobId: string, name: string | null, size: number, dark: boolean): Promise<void> =>
-  invoke<void>("view_pdf", { account, blobId, name, size, dark });
+export const viewPdf = (account: string, blobId: string, name: string | null, size: number, dark: boolean, lang: string): Promise<void> =>
+  invoke<void>("view_pdf", { request: { account, blobId, name, size, dark, lang } });
 
 export const galleryImage = (account: string, blobId: string, mediaType: string, size: number): Promise<string | null> =>
   invoke<string | null>("gallery_image", { account, blobId, mediaType, size });

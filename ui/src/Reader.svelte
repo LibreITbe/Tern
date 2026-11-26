@@ -58,7 +58,7 @@
   import MoreMenu from "./MoreMenu.svelte";
   import { printMessages, saveEml } from "./transfer.svelte";
   import type { SenderRuleKind } from "./SenderRuleDialog.svelte";
-  import { dateFormat, t, tn } from "./i18n.svelte";
+  import { dateFormat, t, tn, lang } from "./i18n.svelte";
 
   /** A translated sentence split around one placeholder (shown emphasized between the parts). */
   function around(text: string, placeholder: string): [string, string] {
@@ -536,7 +536,7 @@
   const isPdf = (a: Attachment) => a.mimeType.toLowerCase() === "application/pdf" || !!a.name?.toLowerCase().endsWith(".pdf");
   async function openPdf(a: Attachment) {
     try {
-      await viewPdf(account, a.blobId, a.name, a.size, theme.dark);
+      await viewPdf(account, a.blobId, a.name, a.size, theme.dark, lang.value);
     } catch (err) {
       notice = toCommandError(err).message;
     }

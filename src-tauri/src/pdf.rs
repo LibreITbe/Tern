@@ -159,17 +159,34 @@ async fn bytes(svc: &AccountService, account: &str, blob_id: &str) -> Option<Vec
     svc.engine(account)?.server().download(blob_id).await.ok()
 }
 
+/// What the reader asks to view.
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PdfRequest {
+    account: String,
+    blob_id: String,
+    name: Option<String>,
+    size: u64,
+    /// The viewer follows the app's theme and language (it can't ask: no commands).
+    dark: bool,
+    lang: Option<String>,
+}
+
 /// Open a PDF attachment in a viewer window.
 #[tauri::command]
 pub async fn view_pdf(
     app: AppHandle,
     svc: tauri::State<'_, AccountService>,
-    account: String,
-    blob_id: String,
-    name: Option<String>,
-    size: u64,
-    dark: bool,
+    request: PdfRequest,
 ) -> Result<(), CommandError> {
+    let PdfRequest {
+        account,
+        blob_id,
+        name,
+        size,
+        dark,
+        lang,
+    } = request;
     if size > MAX_PDF {
         return Err(CommandError::new(
             ErrorKind::InvalidInput,
@@ -204,7 +221,15 @@ pub async fn view_pdf(
         .query_pairs_mut()
         .append_pair("n", &n)
         .append_pair("name", &name)
-        .append_pair("dark", if dark { "1" } else { "0" });
+        .append_pair("dark", if dark { "1" } else { "0" })
+        .append_pair(
+            "lang",
+            if lang.as_deref() == Some("nl") {
+                "nl"
+            } else {
+                "en"
+            },
+        );
     let fragment = encoder.query().unwrap_or_default().to_owned();
     let page = page_url(&fragment);
     let label = format!("{PREFIX}{n}");

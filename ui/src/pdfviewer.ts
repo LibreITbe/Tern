@@ -11,6 +11,19 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const params = new URLSearchParams(location.hash.slice(1));
 const n = params.get("n") ?? "";
 const dark = params.get("dark") === "1";
+// No access to Tern here (no commands), so the few texts are translated in place.
+const nl = params.get("lang") === "nl";
+const text = {
+  page: nl ? "pagina" : "page",
+  pages: nl ? "pagina's" : "pages",
+  failed: nl
+    ? "Deze PDF kan niet getoond worden: het bestand is beschadigd of onvolledig. Bewaar het in Tern en open het met een ander programma."
+    : "This PDF can't be shown: the file is damaged or incomplete. Save it from Tern and open it with another program.",
+  locked: nl
+    ? "Deze PDF is beveiligd met een wachtwoord. Bewaar het in Tern en open het met een ander programma."
+    : "This PDF is protected with a password. Save it from Tern and open it with another program.",
+};
+document.documentElement.lang = nl ? "nl" : "en";
 const name = params.get("name") ?? "PDF";
 document.documentElement.dataset.theme = dark ? "dark" : "light";
 document.title = `${name} – Tern`;
@@ -35,7 +48,7 @@ async function load() {
     useSystemFonts: true,
     disableFontFace: false,
   }).promise;
-  pagesLabel.textContent = `${pdf.numPages} ${pdf.numPages === 1 ? "page" : "pages"}`;
+  pagesLabel.textContent = `${pdf.numPages} ${pdf.numPages === 1 ? text.page : text.pages}`;
   await layout();
 }
 
@@ -113,7 +126,10 @@ function currentFit(): number {
 }
 
 load().catch((e) => {
-  main.textContent = e instanceof Error ? e.message : String(e);
+  const name = e instanceof Error ? e.name : "";
+  const message = document.createElement("p");
+  message.textContent = name === "PasswordException" ? text.locked : text.failed;
+  main.replaceChildren(message);
   main.classList.add("failed");
 });
 
@@ -133,6 +149,7 @@ style.textContent = `
   #doc { flex: 1; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px 24px; }
   .page { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.25); flex-shrink: 0; }
   .page canvas { display: block; }
-  #doc.failed { justify-content: center; opacity: 0.8; }
+  #doc.failed { justify-content: center; }
+  #doc.failed p { max-width: 28rem; margin: 0; line-height: 1.5; text-align: center; opacity: 0.85; }
 `;
 document.head.append(style);
