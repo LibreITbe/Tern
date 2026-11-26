@@ -70,10 +70,11 @@ calendars, contacts and settings stay in sync.
 - Contacts with groups and vCard import/export; Files with upload, preview and
   save-to-Files from mail
 
-**For Stalwart admins**
-- A server health page: TLS certificate, storage, SPF/DKIM/DMARC/MX checks, and for admins
-  your domains' expected DNS records compared with the live ones, the outgoing queue and
-  reports
+**Your server at a glance**
+- A server page for every user: the TLS certificate, your storage, and SPF / DKIM / DMARC /
+  MX checks of your mail domain (public DNS only; Tern never changes anything)
+- Signed in as a Stalwart administrator, it also shows the outgoing queue, DMARC/TLS reports,
+  storage across all accounts, and your domains' expected DNS records compared with the live ones
 
 **Looks**
 - Five looks — Aurora, Glass, Business, Classic and Minimal — in light and dark, with your
