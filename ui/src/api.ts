@@ -114,7 +114,8 @@ export const windowMinimize = (): Promise<void> => invoke<void>("window_minimize
 export const windowToggleMaximize = (): Promise<void> => invoke<void>("window_toggle_maximize");
 export const windowClose = (): Promise<void> => invoke<void>("window_close");
 export const windowDrag = (): Promise<void> => invoke<void>("window_drag");
-export const windowMaximized = (): Promise<boolean> => invoke<boolean>("window_maximized");
+export const windowFrame = (): Promise<{ maximized: boolean; rounded: boolean }> =>
+  invoke<{ maximized: boolean; rounded: boolean }>("window_frame");
 export const titleBarLayout = (): Promise<{ left: WindowButton[]; right: WindowButton[] }> =>
   invoke<{ left: WindowButton[]; right: WindowButton[] }>("title_bar_layout");
 

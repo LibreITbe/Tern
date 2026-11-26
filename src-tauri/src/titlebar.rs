@@ -5,20 +5,41 @@
 //! area (`TitleBar.svelte`). The window actions go through these commands, so the
 //! webview needs no window permissions. Print windows always keep the desktop's
 //! title bar. Resizing at the edges of an undecorated window is done by Tauri.
+//!
+//! Rounded corners: Windows 11 rounds an undecorated window with a shadow itself.
+//! On Linux the window is built transparent (only possible when it is created) and
+//! the page rounds its own corners; windows built while the title bar was "system"
+//! stay square until they are opened again.
 
+use std::collections::HashSet;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
-/// Whether windows are built without the desktop's title bar.
+/// Whether windows are built without the desktop's title bar, and which windows
+/// were built transparent (they can round their corners).
 #[derive(Default)]
-pub struct TitleBar(AtomicBool);
+pub struct TitleBar(AtomicBool, Mutex<HashSet<String>>);
 
 impl TitleBar {
     pub fn new(settings: &tern_core::Settings) -> Self {
-        Self(AtomicBool::new(settings.title_bar == "integrated"))
+        Self(
+            AtomicBool::new(settings.title_bar == "integrated"),
+            Mutex::default(),
+        )
     }
+}
+
+/// Whether a window being built now should be transparent (Linux, integrated);
+/// remembers it for `window_frame`.
+pub fn transparent_for<R: Runtime>(app: &AppHandle<R>, label: &str) -> bool {
+    let on = cfg!(target_os = "linux") && integrated(app);
+    if on && let Ok(mut set) = app.state::<TitleBar>().1.lock() {
+        set.insert(label.to_owned());
+    }
+    on
 }
 
 pub fn integrated<R: Runtime>(app: &AppHandle<R>) -> bool {
@@ -70,9 +91,25 @@ pub fn window_drag(window: WebviewWindow) {
     let _ = window.start_dragging();
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowFrame {
+    pub maximized: bool,
+    /// The page should round its corners (a transparent Linux window).
+    pub rounded: bool,
+}
+
 #[tauri::command]
-pub fn window_maximized(window: WebviewWindow) -> bool {
-    window.is_maximized().unwrap_or(false)
+pub fn window_frame(window: WebviewWindow) -> WindowFrame {
+    let rounded = window
+        .state::<TitleBar>()
+        .1
+        .lock()
+        .is_ok_and(|set| set.contains(window.label()));
+    WindowFrame {
+        maximized: window.is_maximized().unwrap_or(false),
+        rounded,
+    }
 }
 
 /// Which window buttons go on which side, as the desktop arranges them.

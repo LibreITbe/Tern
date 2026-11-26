@@ -196,6 +196,7 @@ pub async fn open_window(
     let window = secure_window(&app, &label, url)
         .title(window_title(&request))
         .decorations(!crate::titlebar::integrated(&app))
+        .transparent(crate::titlebar::transparent_for(&app, &label))
         .inner_size(w, h)
         .min_inner_size(480.0, 400.0)
         .build()

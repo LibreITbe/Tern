@@ -1480,6 +1480,7 @@ pub fn run() {
             let main = windows::secure_window(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Tern")
                 .decorations(!titlebar::integrated(app.handle()))
+                .transparent(titlebar::transparent_for(app.handle(), "main"))
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(720.0, 480.0)
                 .build()?;
@@ -1534,7 +1535,7 @@ pub fn run() {
             titlebar::window_toggle_maximize,
             titlebar::window_close,
             titlebar::window_drag,
-            titlebar::window_maximized,
+            titlebar::window_frame,
             titlebar::title_bar_layout,
             create_mailbox,
             rename_mailbox,

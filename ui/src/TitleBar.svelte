@@ -4,7 +4,7 @@
   // strip moves the window, a double press maximises. Window actions go through
   // Rust commands (the webview has no window permissions).
   import { onMount } from "svelte";
-  import { titleBarLayout, windowClose, windowDrag, windowMaximized, windowMinimize, windowToggleMaximize, type WindowButton } from "./api";
+  import { titleBarLayout, windowClose, windowDrag, windowFrame, windowMinimize, windowToggleMaximize, type WindowButton } from "./api";
   import { t } from "./i18n.svelte";
 
   const windows = navigator.userAgent.includes("Windows");
@@ -12,7 +12,17 @@
   let right = $state<WindowButton[]>(["minimize", "maximize", "close"]);
   let maximized = $state(false);
 
-  const refresh = () => void windowMaximized().then((m) => (maximized = m)).catch(() => {});
+  // The page frames the window: rounded corners (transparent Linux windows) unless
+  // maximised; app.css reads these attributes.
+  const root = document.documentElement;
+  const refresh = () =>
+    void windowFrame()
+      .then((f) => {
+        maximized = f.maximized;
+        root.toggleAttribute("data-maximized", f.maximized);
+        root.toggleAttribute("data-rounded", f.rounded);
+      })
+      .catch(() => {});
 
   onMount(() => {
     titleBarLayout()
@@ -20,7 +30,11 @@
       .catch(() => {});
     refresh();
     addEventListener("resize", refresh);
-    return () => removeEventListener("resize", refresh);
+    return () => {
+      removeEventListener("resize", refresh);
+      root.removeAttribute("data-maximized");
+      root.removeAttribute("data-rounded");
+    };
   });
 
   function press(e: PointerEvent) {
@@ -65,41 +79,56 @@
     align-items: center;
     justify-content: space-between;
     height: var(--titlebar-h);
-    padding: 0 0.35rem;
+    padding: 0 0.55rem;
     user-select: none;
     -webkit-user-select: none;
-    color: var(--muted);
+    color: var(--fg);
   }
   .side {
     display: flex;
     align-items: center;
-    gap: 0.3rem;
+    gap: 0.4rem;
   }
-  /* Linux: round buttons like the desktop's (GNOME/KDE). */
+  /* Linux: round buttons. Colours come from the look (app.css --wb-* tokens). */
   .wb {
     display: grid;
     place-items: center;
-    width: 1.55rem;
-    height: 1.55rem;
+    width: 1.45rem;
+    height: 1.45rem;
     padding: 0;
+    border: 0;
     border-radius: 50%;
-    background: color-mix(in srgb, var(--fg) 9%, transparent);
-    color: var(--fg);
+    background: var(--wb-bg);
+    box-shadow: var(--wb-shadow, none);
+    color: var(--wb-fg, var(--fg));
+    transition:
+      background 0.15s var(--ease),
+      color 0.15s var(--ease),
+      box-shadow 0.15s var(--ease);
   }
   .wb:hover {
-    background: color-mix(in srgb, var(--fg) 16%, transparent);
+    background: var(--wb-hover);
+    box-shadow: var(--wb-hover-shadow, var(--wb-shadow, none));
+    color: var(--wb-hover-fg, var(--fg));
+  }
+  .wb.close:hover {
+    background: var(--wb-close);
+    box-shadow: var(--wb-close-shadow, none);
+    color: #fff;
   }
   .wb svg {
-    width: 0.6rem;
-    height: 0.6rem;
+    width: 0.55rem;
+    height: 0.55rem;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.2;
+    stroke-width: 1.4;
     stroke-linecap: round;
+    stroke-linejoin: round;
   }
-  /* Windows: flat caption buttons across the full strip height, red close. */
+  /* Windows: flat caption buttons across the full strip height; the close button
+     reaches the window's corner, as on Windows. */
   .win {
-    padding: 0;
+    padding: 0 0 0 0.55rem;
   }
   .win .side {
     gap: 0;
@@ -110,18 +139,20 @@
     height: 100%;
     border-radius: 0;
     background: transparent;
+    box-shadow: none;
   }
   .win .wb:hover {
-    background: color-mix(in srgb, var(--fg) 10%, transparent);
+    background: var(--wb-hover);
+    box-shadow: none;
   }
   .win .wb.close:hover {
     background: #c42b1c;
-    color: #fff;
   }
   .win .wb svg {
-    width: 0.65rem;
-    height: 0.65rem;
+    width: 0.62rem;
+    height: 0.62rem;
     stroke-width: 1;
     stroke-linecap: butt;
+    stroke-linejoin: miter;
   }
 </style>

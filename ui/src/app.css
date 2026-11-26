@@ -571,14 +571,79 @@ html,
 body {
   margin: 0;
 }
-/* The app is a fixed window: only its panes scroll. Without this WebView2
-   (Windows) let the whole page scroll by a few pixels. */
-/* Integrated title bar (TitleBar.svelte): full-height layouts leave room for it. */
+/* Integrated title bar (TitleBar.svelte): full-height layouts leave room for it,
+   and the app keeps a margin from the window's edges. */
 :root[data-titlebar="integrated"] {
-  --titlebar-h: 2.1rem;
-  --app-h: calc(100vh - var(--titlebar-h));
+  --titlebar-h: 2.2rem;
+  --win-inset: 0.5rem;
+  --app-h: calc(100vh - var(--titlebar-h) - var(--win-inset));
+  /* Window buttons (themed per look below). */
+  --wb-bg: color-mix(in srgb, var(--fg) 8%, transparent);
+  --wb-hover: color-mix(in srgb, var(--accent) 22%, transparent);
+  --wb-hover-fg: var(--fg);
+  --wb-close: #e5484d;
+}
+:root[data-titlebar="integrated"] main.full {
+  height: auto;
+  padding: 0 var(--win-inset) var(--win-inset);
+}
+:root[data-titlebar="integrated"][data-maximized] {
+  --win-inset: 0.25rem;
+}
+/* Rounded window (transparent Linux window, not maximised): the page draws the
+   corners and a fine edge; everything inside is clipped to them. */
+:root[data-rounded]:not([data-maximized]) {
+  /* A background *image* on html stops the body's background from painting the
+     whole window (CSS background propagation), so the corners stay see-through. */
+  background: linear-gradient(transparent, transparent);
+}
+:root[data-rounded]:not([data-maximized]) body {
+  border-radius: 12px;
+  clip-path: inset(0 round 12px);
+}
+:root[data-rounded]:not([data-maximized]) body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  pointer-events: none;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 16%, transparent);
+}
+/* Themed window buttons. */
+:root[data-titlebar="integrated"][data-style="aurora"] {
+  --wb-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.2));
+  --wb-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 0 0 1px rgba(255, 255, 255, 0.35), 0 1px 3px rgba(40, 30, 90, 0.12);
+  --wb-hover: linear-gradient(135deg, color-mix(in srgb, var(--accent) 85%, #22d3ee), color-mix(in srgb, var(--accent) 70%, #d946ef));
+  --wb-hover-fg: #fff;
+  --wb-hover-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 14px -4px color-mix(in srgb, var(--accent) 70%, transparent);
+  --wb-close: linear-gradient(135deg, #fb7185, #e11d48);
+  --wb-close-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 14px -4px rgba(225, 29, 72, 0.7);
+}
+:root[data-titlebar="integrated"][data-style="aurora"][data-resolved-theme="dark"] {
+  --wb-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.05));
+  --wb-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+:root[data-titlebar="integrated"][data-style="glass"] {
+  --wb-bg: color-mix(in srgb, var(--surface) 55%, transparent);
+  --wb-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fg) 8%, transparent), 0 1px 2px rgba(0, 0, 0, 0.08);
+  --wb-hover: var(--accent);
+  --wb-hover-fg: #fff;
+}
+:root[data-titlebar="integrated"][data-style="business"] {
+  --wb-bg: rgba(255, 255, 255, 0.08);
+  --wb-hover: rgba(255, 255, 255, 0.16);
+  --wb-hover-fg: #fff;
+  --wb-fg: #e8ebf0;
+  --wb-close: #e5484d;
+}
+:root[data-titlebar="integrated"][data-style="minimal"] {
+  --wb-bg: transparent;
+  --wb-hover: color-mix(in srgb, var(--fg) 9%, transparent);
 }
 
+/* The app is a fixed window: only its panes scroll. Without this WebView2
+   (Windows) let the whole page scroll by a few pixels. */
 html,
 body {
   height: 100%;
