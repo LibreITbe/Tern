@@ -61,6 +61,7 @@
   import Login from "./Login.svelte";
   import MessageList, { type QuickAction } from "./MessageList.svelte";
   import LabelMenu from "./LabelMenu.svelte";
+  import { displayName } from "./format";
   import Reader, { type ReaderAction } from "./Reader.svelte";
   import Settings from "./Settings.svelte";
   import Sidebar, { type LocalDraft, type Place } from "./Sidebar.svelte";
@@ -931,6 +932,11 @@
       } else items.push({ label: t("Delete"), icon: "trash", danger: true, onSelect: go({ kind: "delete" }) });
     }
     if (box && !inDrafts && !inScheduled) {
+      // Same as dragging the message onto the side panel (keyboard users get it here).
+      const mail = { account: row.account, subject: row.subject, sender: row.from[0] ? displayName(row.from[0]) : "", email: row.from[0]?.email ?? "" };
+      const make = (kind: "task" | "event") => () => dispatchEvent(new CustomEvent("tern-mail-drop", { detail: { kind, mail } }));
+      if (showAgenda && onEventFrom) items.push({ label: t("Make an event"), icon: "calendar", onSelect: make("event") });
+      if (showAgenda) items.push({ label: t("Make a task"), icon: "check", onSelect: make("task") });
       items.push({ label: t("Label…"), icon: "tag", onSelect: () => (labelMenu = { x, y, target, row, active: row.labels ?? [] }) });
       if (!shared && role === "junk") items.push({ label: t("Not spam"), icon: "inbox", onSelect: go({ kind: "spam", spam: false }) });
       else if (!shared && role !== "sent" && role !== "trash") items.push({ label: t("Report spam"), icon: "spam", onSelect: go({ kind: "spam", spam: true }) });

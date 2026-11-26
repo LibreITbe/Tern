@@ -21,7 +21,7 @@
   import { modal } from "./dialog";
   import FolderDialog from "./FolderDialog.svelte";
   import Icon from "./Icon.svelte";
-  import { MAIL_DRAG, type DraggedMail } from "./MessageList.svelte";
+  import { mailDrag, type DraggedMail, type DropKind } from "./maildrag.svelte";
   import { dateFormat, t } from "./i18n.svelte";
 
   let {
@@ -38,43 +38,12 @@
     onFindMail?: (query: string) => void;
   } = $props();
 
-  // --- Drag a message here: make a task or an event of it ---
-  let dragging = $state(false);
-  let dragDepth = 0;
-  const isMail = (e: DragEvent) => !!e.dataTransfer?.types.includes(MAIL_DRAG);
+  // --- Drag a message here (maildrag.svelte.ts): make a task or an event of it ---
   /** The first description line links back to the mail (plain text, readable in other apps too). */
   const MAIL_REF = /^Email: "(.*)" from (.*)$/m;
   const reference = (m: DraggedMail) => `Email: "${m.subject.replace(/"/g, "'")}" from ${m.email || m.sender}`;
 
-  function dragEnter(e: DragEvent) {
-    if (!isMail(e)) return;
-    // WebKit only treats this as a drop target (copy cursor, not "not allowed")
-    // when dragenter is cancelled as well as dragover.
-    e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
-    dragDepth++;
-    dragging = true;
-  }
-  function dragLeave(e: DragEvent) {
-    if (!isMail(e)) return;
-    dragDepth = Math.max(0, dragDepth - 1);
-    if (!dragDepth) dragging = false;
-  }
-  function dragOver(e: DragEvent) {
-    if (!isMail(e)) return;
-    e.preventDefault();
-    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
-  }
-  async function drop(e: DragEvent, kind: "task" | "event") {
-    e.preventDefault();
-    dragDepth = 0;
-    dragging = false;
-    let mail: DraggedMail;
-    try {
-      mail = JSON.parse(e.dataTransfer?.getData(MAIL_DRAG) ?? "");
-    } catch {
-      return;
-    }
+  async function drop(kind: DropKind, mail: DraggedMail) {
     const title = mail.subject || t("(no subject)");
     if (kind === "event") return onEventFrom?.(title, reference(mail));
     const account = calendarAccounts.find((a) => a.key === mail.account)?.key ?? calendarAccounts[0]?.key;
@@ -87,6 +56,12 @@
       error = toCommandError(err).message;
     }
   }
+  function onMailDrop(e: Event) {
+    const { kind, mail } = (e as CustomEvent<{ kind: DropKind; mail: DraggedMail }>).detail;
+    void drop(kind, mail);
+  }
+  addEventListener("tern-mail-drop", onMailDrop);
+  onDestroy(() => removeEventListener("tern-mail-drop", onMailDrop));
   function findMail(task: TaskRow) {
     const m = task.description.match(MAIL_REF);
     if (m) onFindMail?.(`subject:"${m[1]}" from:${m[2]}`);
@@ -311,16 +286,15 @@
   const colorOf = (account: string) => accountOf(account)?.color ?? "var(--accent)";
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<aside class="agenda" class:dragging aria-label={t("Calendar and tasks")} ondragenter={dragEnter} ondragleave={dragLeave} ondragover={dragOver}>
-  {#if dragging}
+<aside class="agenda" aria-label={t("Calendar and tasks")}>
+  {#if mailDrag.current}
     <div class="drop-zones">
       {#if onEventFrom}
-        <div class="zone" role="region" aria-label={t("Make an event")} ondragenter={dragOver} ondragover={dragOver} ondrop={(e) => void drop(e, "event")}>
+        <div class="zone" class:over={mailDrag.current.over === "event"} data-drop="event">
           <Icon name="calendar" size={22} /><span>{t("Make an event")}</span>
         </div>
       {/if}
-      <div class="zone" role="region" aria-label={t("Make a task")} ondragenter={dragOver} ondragover={dragOver} ondrop={(e) => void drop(e, "task")}>
+      <div class="zone" class:over={mailDrag.current.over === "task"} data-drop="task">
         <Icon name="check" size={22} /><span>{t("Make a task")}</span>
       </div>
     </div>
@@ -731,8 +705,9 @@
     color: var(--fg);
     font-weight: 600;
   }
-  .zone:hover,
-  .zone:has(:hover) {
-    background-color: color-mix(in srgb, var(--surface) 75%, var(--accent));
+  .zone.over {
+    border-style: solid;
+    border-color: var(--accent);
+    background-color: color-mix(in srgb, var(--surface) 70%, var(--accent));
   }
 </style>

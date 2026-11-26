@@ -1,10 +1,6 @@
 <script lang="ts" module>
   import type { IconName } from "./Icon.svelte";
 
-  /** Data type of a message dragged out of the list. */
-  export const MAIL_DRAG = "application/x-tern-mail";
-  export type DraggedMail = { account: string; subject: string; sender: string; email: string };
-
   /** A button in a row's hover bar (MailView decides which apply). */
   export type QuickAction = { icon: IconName; label: string; run: () => void; danger?: boolean };
 </script>
@@ -21,6 +17,7 @@
   import { reducedMotion } from "./focus.svelte";
   import { labelDef, labelName } from "./labels.svelte";
   import InboxZero from "./InboxZero.svelte";
+  import { mailDrag, startMailDrag } from "./maildrag.svelte";
 
   let {
     items,
@@ -88,13 +85,14 @@
   }
   const swipeX = (e: Row) => (swipe && swipe.key === key(e) ? swipe.x : 0);
 
-  /** Drag a message onto the side panel to make a task or an event of it (MAIL_DRAG). */
-  function dragRow(ev: DragEvent, e: Row) {
-    if (!ev.dataTransfer) return;
-    const sender = e.from[0] ? displayName(e.from[0]) : "";
-    ev.dataTransfer.effectAllowed = "copy";
-    ev.dataTransfer.setData(MAIL_DRAG, JSON.stringify({ account: e.account, subject: e.subject, sender, email: e.from[0]?.email ?? "" }));
-    ev.dataTransfer.setData("text/plain", e.subject);
+  /** Drag a message onto the side panel to make a task or an event of it. */
+  function dragRow(ev: PointerEvent, e: Row) {
+    startMailDrag(ev, { account: e.account, subject: e.subject, sender: e.from[0] ? displayName(e.from[0]) : "", email: e.from[0]?.email ?? "" });
+  }
+  /** Moves a node to <body> (fixed positioning, whatever the panes do). */
+  function portal(node: HTMLElement) {
+    document.body.append(node);
+    return { destroy: () => node.remove() };
   }
 
   const colors = $derived(Object.fromEntries(accounts.list.map((a) => [a.key, a.color])));
@@ -207,6 +205,13 @@
   }
 </script>
 
+{#if mailDrag.current}
+  <!-- The message being dragged follows the pointer. -->
+  <div class="drag-ghost" class:over={!!mailDrag.current.over} use:portal style:left="{mailDrag.current.x + 14}px" style:top="{mailDrag.current.y + 10}px" aria-hidden="true">
+    <Icon name="mail" size={14} /><span>{mailDrag.current.mail.subject || t("(no subject)")}</span>
+  </div>
+{/if}
+
 <!-- One Tab stop for the whole list; arrow keys move between messages. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <ul class="list" class:compact aria-label={t("Messages")} onkeydown={onListKey}>
@@ -230,8 +235,7 @@
         class:menu-for={isMenuFor(e)}
         aria-current={isSelected(e) ? "true" : undefined}
         onclick={() => onSelect(e)}
-        draggable="true"
-        ondragstart={(ev) => dragRow(ev, e)}
+        onpointerdown={(ev) => dragRow(ev, e)}
         oncontextmenu={(ev) => rowMenu(ev, e)}
         onkeydown={(ev) => rowKey(ev, e)}
       >
@@ -306,6 +310,31 @@
   }
   .list > li {
     position: relative;
+  }
+  .drag-ghost {
+    position: fixed;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    max-width: 18rem;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background-color: var(--surface);
+    color: var(--fg);
+    box-shadow: var(--shadow-lg);
+    font-size: 0.85em;
+    font-weight: 600;
+    pointer-events: none;
+  }
+  .drag-ghost span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .drag-ghost.over {
+    border-color: var(--accent);
   }
   /* Hover bar: in the row's top right corner, over the date (not the subject or
      preview); a solid surface so it stays readable on translucent looks. */

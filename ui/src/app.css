@@ -537,6 +537,17 @@
   letter-spacing: -0.02em;
 }
 
+/* Dragging a message (maildrag.svelte.ts): Tern's own cursor, "copy" over a drop zone. */
+:root.mail-dragging,
+:root.mail-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+:root.mail-dragging [data-drop],
+:root.mail-dragging [data-drop] * {
+  cursor: copy !important;
+}
+
 /* Pages that fill the list and reader columns (Today, Clean up; Attachments has its own). */
 .wide-view {
   grid-column: span 2;
