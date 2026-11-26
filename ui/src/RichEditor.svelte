@@ -1,7 +1,7 @@
 <script lang="ts">
   // Rich-text editing shared by the composer and the signature editor.
   // contenteditable + execCommand for formatting; inserted HTML always goes
-  // through Rust sanitizers and the Range API (see CLAUDE.md, milestone 6).
+  // through Rust sanitizers and the Range API (WebKitGTK bakes computed styles into execCommand inserts).
   import { onMount } from "svelte";
   import { cleanHtml as cleanForEditor, cleanPaste, imageDataUrl, pickInlineImage, signatureImage, toCommandError } from "./api";
   import Icon from "./Icon.svelte";

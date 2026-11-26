@@ -1,7 +1,7 @@
 //! Turns untrusted mail bodies into a self-contained, sanitized HTML document
 //! for Tern's reader.
 //!
-//! Security model (see CLAUDE.md):
+//! Security model:
 //! - Everything goes through `ammonia`: no scripts, event handlers, forms,
 //!   iframes, objects, meta refreshes, or relative URLs.
 //! - No network access: remote images are removed (and counted, so the UI can
@@ -33,7 +33,7 @@ pub use compose::{
 };
 pub use print::{PrintLabels, PrintMessage, print_document};
 
-/// CSP for the rendered document. Matches the rule in CLAUDE.md.
+/// CSP for the rendered document (no scripts, images only as data:/cid:).
 pub const MAIL_CSP: &str = "default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'";
 
 /// One displayable piece of a message body, in order.

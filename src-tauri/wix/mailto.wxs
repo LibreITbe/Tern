@@ -4,7 +4,7 @@
   listed under Settings › Apps › Default apps and the user can pick it there.
   Tern does not take over mailto: itself: Windows keeps the user's choice.
   (Tauri's own deep-link registration would overwrite HKLM\Software\Classes\mailto,
-  which is why Tern doesn't use it; see CLAUDE.md, Packaging.)
+  which is why Tern doesn't use it.)
   The file id "Path" is Tauri's main executable in its WiX template.
 -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">

@@ -119,8 +119,7 @@ Build installers: `cargo tauri build --bundles deb,rpm,appimage` (Linux) or
 - `scripts/integration.sh` runs the integration tests against a throwaway Stalwart in
   Podman/Docker; `scripts/demo.sh` starts one filled with demo mail, calendars and contacts.
   Never point tests at a production server.
-- Architecture, design decisions and verified Stalwart behaviour are documented in
-  [CLAUDE.md](CLAUDE.md); releasing is described in [docs/RELEASING.md](docs/RELEASING.md).
+- Releasing is described in [docs/RELEASING.md](docs/RELEASING.md).
 
 ```
 crates/   core · jmap · store · render · sync · auth · calendar · pgp
