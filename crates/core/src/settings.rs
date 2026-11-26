@@ -183,9 +183,15 @@ mod tests {
             .normalized()
             .style
         };
-        assert_eq!((style("minimal"), style("neon")), ("minimal".into(), "glass".into()));
+        assert_eq!(
+            (style("minimal"), style("neon")),
+            ("minimal".into(), "glass".into())
+        );
         let old: Settings = serde_json::from_str(r#"{"theme":"dark"}"#).unwrap();
-        assert_eq!(old.style, "glass", "settings saved before themes get the default");
+        assert_eq!(
+            old.style, "glass",
+            "settings saved before themes get the default"
+        );
     }
 
     #[test]
