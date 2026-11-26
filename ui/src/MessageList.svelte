@@ -125,7 +125,7 @@
         oncontextmenu={(ev) => rowMenu(ev, e)}
         onkeydown={(ev) => rowKey(ev, e)}
       >
-        {#if !compact}<Avatar address={outgoing ? (e.to[0] ?? e.from[0]) : e.from[0]} size={36} />{/if}
+        {#if !compact}<span class="ava"><Avatar address={outgoing ? (e.to[0] ?? e.from[0]) : e.from[0]} size={36} /></span>{/if}
         <span class="body">
           <span class="top">
             {#if !e.seen}<span class="dot" aria-label={t("unread")}></span>{/if}
@@ -212,6 +212,13 @@
     box-shadow:
       0 0 0 calc(var(--tag-ring) * 0.57) var(--surface),
       0 0 0 var(--tag-ring) var(--acc);
+  }
+  /* Wrapper for looks that decorate the avatar (Aurora: unread ring, account badge). */
+  .ava {
+    position: relative;
+    display: inline-grid;
+    flex-shrink: 0;
+    border-radius: 50%;
   }
   .body {
     display: grid;

@@ -167,15 +167,18 @@
   --well: var(--pane-bg);
   --radius: 22px;
   --radius-sm: 12px;
-  --nav-selected-bg: linear-gradient(90deg, color-mix(in srgb, var(--accent) 22%, white), rgba(255, 255, 255, 0.85));
+  /* Liquid glass (selected items): frosted, a bright top rim, a fine edge, a soft lift. */
+  --nav-selected-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.62));
   --nav-selected-fg: color-mix(in srgb, var(--accent) 80%, black);
-  --nav-selected-shadow: inset 3px 0 0 var(--accent), 0 6px 18px -8px color-mix(in srgb, var(--accent) 55%, transparent);
+  --nav-selected-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1), inset 0 -1px 1px rgba(60, 50, 120, 0.06), inset 0 0 0 1px rgba(255, 255, 255, 0.6),
+    0 1px 2px rgba(40, 30, 90, 0.08), 0 8px 22px -10px color-mix(in srgb, var(--accent) 55%, transparent);
   --count-bg: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 50%, #d946ef));
   --count-fg: #fff;
-  --row-selected-bg: linear-gradient(95deg, color-mix(in srgb, var(--accent) 20%, white), rgba(255, 255, 255, 0.7));
-  --row-selected-ring: color-mix(in srgb, var(--accent) 35%, transparent);
+  --row-selected-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.9), color-mix(in srgb, var(--accent) 9%, rgba(255, 255, 255, 0.6)));
+  --row-selected-ring: rgba(255, 255, 255, 0.7);
   --tag-bar: 0px;
-  --tag-ring: 3px;
+  --tag-ring: 0px;
   --primary-bg: linear-gradient(135deg, color-mix(in srgb, var(--accent) 90%, #22d3ee), var(--accent) 45%, color-mix(in srgb, var(--accent) 45%, #d946ef));
   --primary-hover: linear-gradient(135deg, color-mix(in srgb, var(--accent) 80%, #22d3ee), var(--accent-strong) 45%, color-mix(in srgb, var(--accent) 40%, #c026d3));
   --primary-glow: 0 10px 30px -6px color-mix(in srgb, var(--accent) 60%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
@@ -203,11 +206,13 @@
   --glass-fill: rgba(10, 11, 22, 0.5);
   --glass-edge: linear-gradient(160deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04) 40%, color-mix(in srgb, var(--accent) 45%, rgba(255, 255, 255, 0.06)));
   --pane-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  --nav-selected-bg: linear-gradient(90deg, color-mix(in srgb, var(--accent) 35%, transparent), rgba(255, 255, 255, 0.03));
+  --nav-selected-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.17), rgba(255, 255, 255, 0.05));
   --nav-selected-fg: #fff;
-  --nav-selected-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 60%, white), 0 0 24px -6px color-mix(in srgb, var(--accent) 70%, transparent);
-  --row-selected-bg: linear-gradient(95deg, color-mix(in srgb, var(--accent) 34%, transparent), rgba(255, 255, 255, 0.025));
-  --row-selected-ring: color-mix(in srgb, var(--accent) 45%, rgba(255, 255, 255, 0.1));
+  --nav-selected-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -1px 1px rgba(255, 255, 255, 0.06), inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 10px 26px -10px rgba(0, 0, 0, 0.6), 0 0 22px -8px color-mix(in srgb, var(--accent) 80%, transparent);
+  --row-selected-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.13), color-mix(in srgb, var(--accent) 10%, rgba(255, 255, 255, 0.03)));
+  --row-selected-ring: rgba(255, 255, 255, 0.12);
   --float-bg: rgba(20, 21, 34, 0.72);
   --shadow-lg: 0 30px 80px -20px rgba(0, 0, 0, 0.85);
   --divider: rgba(255, 255, 255, 0.1);
@@ -261,6 +266,87 @@
   border-left: 1px solid;
   border-image: linear-gradient(180deg, transparent, var(--divider) 18%, var(--divider) 82%, transparent) 1;
 }
+/* Liquid glass: selected items are frosted lenses over the aurora. */
+:root[data-style="aurora"] .rail button.active,
+:root[data-style="aurora"] .sidebar button.selected,
+:root[data-style="aurora"] .row.selected {
+  backdrop-filter: blur(14px) saturate(180%);
+}
+:root[data-style="aurora"] .row.selected {
+  box-shadow: var(--nav-selected-shadow);
+}
+:root[data-style="aurora"] .toast {
+  box-shadow: var(--nav-selected-shadow), var(--shadow-lg);
+}
+
+/* Spotlight: a soft light follows the pointer over the glass and catches the
+   edge (--mx/--my are set on the sheet by MailView, only while the mouse moves). */
+:root[data-style="aurora"] .layout > .sheet {
+  position: relative;
+  isolation: isolate;
+  background:
+    linear-gradient(var(--glass-fill), var(--glass-fill)) padding-box,
+    radial-gradient(22rem circle at var(--mx, -40rem) var(--my, -40rem), color-mix(in srgb, var(--accent) 55%, white), transparent 70%) border-box,
+    var(--glass-edge) border-box;
+}
+:root[data-style="aurora"] .layout > .sheet::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(38rem circle at var(--mx, -40rem) var(--my, -40rem), color-mix(in srgb, var(--accent) 6%, transparent), transparent 70%);
+}
+
+/* Unread: an aurora ring around the sender (like a story); account = tiny badge. */
+:root[data-style="aurora"] .row.unread .ava::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  background: conic-gradient(from 210deg, var(--accent), #e879f9, #22d3ee, #34d399, var(--accent));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+}
+:root[data-style="aurora"] .row.tagged .ava::after {
+  content: "";
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 0.62rem;
+  height: 0.62rem;
+  border-radius: 50%;
+  background: var(--acc);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+/* "New message": a light sweep on hover (a transition, not a loop). */
+:root[data-style="aurora"] .sidebar .new {
+  position: relative;
+  overflow: hidden;
+}
+:root[data-style="aurora"] .sidebar .new::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 255, 255, 0.45) 50%, transparent 65%);
+  transform: translateX(-120%);
+  transition: transform 0.7s var(--ease);
+  pointer-events: none;
+}
+:root[data-style="aurora"] .sidebar .new:hover::after {
+  transform: translateX(120%);
+}
+
+/* Empty reader: the icon floats in a soft aurora glow. */
+:root[data-style="aurora"] .reader-pane .empty-state {
+  background: radial-gradient(16rem circle at 50% 46%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 70%);
+}
+:root[data-style="aurora"] .reader-pane .empty-state :is(svg, .icon) {
+  filter: drop-shadow(0 0 18px color-mix(in srgb, var(--accent) 70%, transparent));
+  color: color-mix(in srgb, var(--accent) 45%, var(--fg));
+}
+
 /* Inside the sheet, surfaces are layers of the same glass, not new blocks. */
 :root[data-style="aurora"] .reader-pane .message,
 :root[data-style="aurora"] .reader-pane .collapsed {
