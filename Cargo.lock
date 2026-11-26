@@ -6089,7 +6089,7 @@ dependencies = [
 
 [[package]]
 name = "tern"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-util",
  "reqwest",
@@ -6120,7 +6120,7 @@ dependencies = [
 
 [[package]]
 name = "tern-auth"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "keyring",
@@ -6137,7 +6137,7 @@ dependencies = [
 
 [[package]]
 name = "tern-calendar"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -6148,7 +6148,7 @@ dependencies = [
 
 [[package]]
 name = "tern-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -6158,7 +6158,7 @@ dependencies = [
 
 [[package]]
 name = "tern-integration-tests"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "jmap-client",
@@ -6178,7 +6178,7 @@ dependencies = [
 
 [[package]]
 name = "tern-jmap"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-util",
  "jmap-client",
@@ -6193,7 +6193,7 @@ dependencies = [
 
 [[package]]
 name = "tern-pgp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.23.1",
  "pgp",
@@ -6206,7 +6206,7 @@ dependencies = [
 
 [[package]]
 name = "tern-render"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "ammonia",
  "base64 0.23.1",
@@ -6214,7 +6214,7 @@ dependencies = [
 
 [[package]]
 name = "tern-store"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6225,7 +6225,7 @@ dependencies = [
 
 [[package]]
 name = "tern-sync"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "futures-util",
  "serde_json",
