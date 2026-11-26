@@ -382,14 +382,17 @@
 
 <aside class="sidebar">
   <div class="brand">
-    <span class="brand-mark" aria-hidden="true">
+    <span class="brand-mark">
       <TernMark tile size={32} />
+      <!-- Connection status as a small badge on the mark's corner. -->
+      <span
+        class="conn {overall}"
+        role="img"
+        aria-label={several ? t("Connection (see each account below)") : first ? statusTitle(first.key) : ""}
+        title={several ? t("Connection (see each account below)") : first ? statusTitle(first.key) : ""}
+      ></span>
     </span>
-    Tern
-    <span
-      class="conn {overall}"
-      title={several ? t("Connection (see each account below)") : first ? statusTitle(first.key) : ""}
-    ></span>
+    <span class="word">Tern</span>
   </div>
   <button class="new" onclick={onCompose} title={t("New message") + " (c)"}><Icon name="compose" size={17} />{t("New message")}</button>
 
@@ -697,17 +700,24 @@
     overflow: hidden;
     background: var(--sidebar);
   }
+  /* Mark and word on the same left edge as "New message" (its 0.75rem margin). */
   .brand {
     display: flex;
     align-items: center;
-    gap: 0.55rem;
-    padding: 1rem 1.1rem 0.8rem;
-    font-weight: 700;
-    font-size: 1.1rem;
-    letter-spacing: -0.01em;
+    gap: 0.6rem;
+    padding: 1rem 0.75rem 0.85rem;
+  }
+  .word {
+    font-size: 1.15rem;
+    font-weight: 750;
+    letter-spacing: -0.02em;
+    /* Without descender room the word centres optically on the tile. */
+    line-height: 1;
+    padding-top: 1px;
   }
   /* The app's mark (not `.logo`: that's the account/server logo below). */
   .brand-mark {
+    position: relative;
     display: grid;
     place-items: center;
     width: 2rem;
@@ -717,11 +727,14 @@
     box-shadow: 0 4px 12px -3px rgba(79, 70, 229, 0.55);
   }
   .conn {
-    width: 0.5rem;
-    height: 0.5rem;
-    margin-left: auto;
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    width: 0.62rem;
+    height: 0.62rem;
     border-radius: 50%;
     background: #f59e0b;
+    box-shadow: 0 0 0 2px var(--surface);
   }
   .conn.online {
     background: var(--ok);
