@@ -36,7 +36,7 @@
   } from "./api";
   import Avatar from "./Avatar.svelte";
   import { addressList, displayName, fileSize, longDate, shortDate } from "./format";
-  import { prefs } from "./settings.svelte";
+  import { prefs, theme } from "./settings.svelte";
   import Icon from "./Icon.svelte";
   import WhenMenu from "./WhenMenu.svelte";
   import { flattenMailboxes, mailboxName } from "./mailboxTree";
@@ -58,6 +58,7 @@
     mailbox,
     onRemoteAllowed,
     onAction,
+    onPopOut,
   }: {
     /** The account the conversation belongs to. */
     account: string;
@@ -66,6 +67,8 @@
     mailbox: Mailbox | null;
     onRemoteAllowed: () => void;
     onAction: (a: ReaderAction) => void;
+    /** Show this conversation in a window of its own; no button when absent. */
+    onPopOut?: () => void;
   } = $props();
 
   let flagged = $derived(emails.some((e) => e.flagged));
@@ -292,11 +295,24 @@
   }
 
   /** The message document at the chosen text size (it is its own page). */
-  function scaled(doc: string): string {
+  // Dark theme: messages without colours of their own (plain text, simple HTML)
+  // are shown dark too; designed mail keeps its look on white. Per message,
+  // the reader can switch (kept for this session).
+  let lightOverride = $state<Record<string, boolean>>({});
+  const canDarken = $derived(theme.dark && prefs.value.darkMessages && !!open && !open.ownColors);
+  const darkBody = $derived(canDarken && !lightOverride[open?.id ?? ""]);
+  // Same colours as the dark theme's tokens (--surface, --fg, ...): the iframe can't read them.
+  const DARK_BODY =
+    "html{color-scheme:dark}body{background:#171a21;color:#e7e9ee}a{color:#a5b4fc}" +
+    "blockquote{border-color:#3a404c!important;color:#b4bac5}hr{border-color:#3a404c}";
+
+  /** The message document at the chosen text size (it is its own page), dark if wanted. */
+  function scaled(doc: string, dark = false): string {
     const z = (prefs.value.textScale || 100) / 100;
-    if (z === 1) return doc;
-    const style = `<style>html{zoom:${z}}</style>`;
-    return doc.includes("</head>") ? doc.replace("</head>", `${style}</head>`) : style + doc;
+    const style = (z === 1 ? "" : `html{zoom:${z}}`) + (dark ? DARK_BODY : "");
+    if (!style) return doc;
+    const tag = `<style>${style}</style>`;
+    return doc.includes("</head>") ? doc.replace("</head>", `${tag}</head>`) : tag + doc;
   }
 
   let showCheck = $state(false);
@@ -457,6 +473,11 @@
       aria-pressed={flagged}
       onclick={() => onAction({ kind: "flag", flagged: !flagged })}><Icon name="star" filled={flagged} /></button
     >
+    {#if onPopOut}
+      <button class="ghost" title={t("Open in new window (Shift+Enter)")} aria-label={t("Open in new window")} onclick={onPopOut}>
+        <Icon name="popOut" />
+      </button>
+    {/if}
   </div>
 
   <div class="scroll">
@@ -523,6 +544,15 @@
           <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "forward", emailId: open!.id })} title={t("Forward (f)")}>
             <Icon name="forward" size={16} />{t("Forward")}
           </button>
+          {#if canDarken}
+            <button
+              class="ghost body-theme"
+              aria-pressed={!darkBody}
+              title={darkBody ? t("Show this message on a light background") : t("Show this message in dark colours")}
+              aria-label={darkBody ? t("Show this message on a light background") : t("Show this message in dark colours")}
+              onclick={() => (lightOverride[open!.id] = darkBody)}><Icon name={darkBody ? "sun" : "moon"} size={16} /></button
+            >
+          {/if}
         </div>
 
         {#if receiptAsked === open.id && open.receiptRequested}
@@ -641,7 +671,8 @@
           title={t("Message body")}
           sandbox="allow-popups"
           referrerpolicy="no-referrer"
-          srcdoc={scaled(open.bodyDocument)}
+          class:dark={darkBody}
+          srcdoc={scaled(open.bodyDocument, darkBody)}
         ></iframe>
 
         {#if open.attachments.length}
@@ -1012,6 +1043,9 @@
     border-top: 1px solid var(--border);
     background: #fff;
   }
+  iframe.dark {
+    background: var(--surface);
+  }
   .attachments {
     display: flex;
     flex-wrap: wrap;
@@ -1044,6 +1078,9 @@
     flex-wrap: wrap;
     gap: 0.5rem;
     padding: 0 1.1rem 0.8rem;
+  }
+  .body-theme {
+    margin-left: auto;
   }
   .pill {
     border-radius: 999px;

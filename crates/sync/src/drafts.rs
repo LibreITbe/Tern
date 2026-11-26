@@ -9,16 +9,17 @@ use tern_jmap::{
 use crate::{SyncEngine, SyncError, with_db};
 
 impl<S: MailServer + 'static> SyncEngine<S> {
-    /// Fetch identities if none are cached yet (first sync).
-    pub(crate) async fn ensure_identities(&self) -> Result<(), SyncError> {
+    /// Re-read the sending identities on every sync, so signatures changed in
+    /// another app (e.g. a webmail) show up here. One small `Identity/get`.
+    /// Runs after `sync_signatures`, so local edits are on the server first.
+    /// Returns whether the cached identities changed.
+    pub(crate) async fn sync_identities(&self) -> Result<bool, SyncError> {
         let account = self.account.clone();
-        if !with_db(&self.db, move |s| s.identities(&account))
-            .await?
-            .is_empty()
-        {
-            return Ok(());
-        }
-        self.refresh_identities().await.map(|_| ())
+        let before = with_db(&self.db, move |s| s.identities(&account)).await?;
+        self.refresh_identities().await?;
+        let account = self.account.clone();
+        let after = with_db(&self.db, move |s| s.identities(&account)).await?;
+        Ok(after != before)
     }
 
     /// Fetch and cache the sending identities.

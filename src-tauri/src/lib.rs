@@ -17,12 +17,13 @@ mod search;
 mod settings;
 mod sharing;
 mod unified;
+mod webmenu;
+mod windows;
 
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
-use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Emitter, Manager, State, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, Url, WebviewUrl};
 use tauri_plugin_dialog::DialogExt;
 use tern_auth::KeyringStore;
 use tern_core::{
@@ -994,7 +995,7 @@ async fn save_attachment(
         if let Ok(dir) = path.download_dir().or_else(|_| path.home_dir()) {
             dialog = dialog.set_directory(dir);
         }
-        if let Some(window) = dialog_app.get_webview_window("main") {
+        if let Some(window) = windows::dialog_parent(&dialog_app) {
             dialog = dialog.set_parent(&window);
         }
         dialog.blocking_save_file()
@@ -1058,18 +1059,27 @@ pub fn run() {
             run_reminders(app.handle().clone());
             run_shared_discovery(app.handle().clone());
 
+            app.manage(windows::OpenWindows::default());
+
             // Built here rather than in tauri.conf.json so we can police navigation.
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+            let main = windows::secure_window(app, "main", WebviewUrl::App("index.html".into()))
                 .title("Tern")
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(720.0, 480.0)
-                .on_navigation(is_app_url)
-                .on_new_window(|url, _features| {
-                    open_external(&url);
-                    NewWindowResponse::Deny
-                })
                 .build()?;
+            webmenu::restrict(&main);
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                window
+                    .state::<windows::OpenWindows>()
+                    .window_closed(window.label());
+                // Closing the main window quits, even with message windows open.
+                if window.label() == "main" {
+                    window.app_handle().exit(0);
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
@@ -1161,7 +1171,12 @@ pub fn run() {
             parse_addresses,
             clean_html,
             signature_image,
-            clean_paste
+            clean_paste,
+            windows::open_window,
+            windows::claim_draft,
+            windows::release_draft,
+            windows::close_window,
+            windows::set_window_title
         ])
         .run(tauri::generate_context!())
         .expect("error while running Tern");

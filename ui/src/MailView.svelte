@@ -17,6 +17,10 @@
     listUnified,
     newDraft,
     onAppEvent,
+    claimDraft,
+    onSent,
+    openWindow,
+    releaseDraft,
     searchAll,
     searchMail,
     toCommandError,
@@ -168,7 +172,7 @@
     toastAction = null;
     try {
       const draft = await cancelSend(account, emailId, threadId, submissionId);
-      compose = { account, draft, context: null, kind: null };
+      await openDraft(account, draft);
       showToast(t("Not sent. It's back in the editor."), false);
     } catch (e) {
       showToast(toCommandError(e).message);
@@ -335,7 +339,7 @@
     if (!account) return;
     try {
       const nd = await newDraft(account, kind ?? undefined, emailId, emailId ? threadId : undefined);
-      compose = { ...nd, kind };
+      await openDraft(nd.account, nd.draft, nd.context, kind);
     } catch (e) {
       showToast(toCommandError(e).message);
     }
@@ -346,24 +350,76 @@
     try {
       const nd = await newDraft(account);
       nd.draft.to = [to];
-      compose = { ...nd, kind: null };
+      await openDraft(nd.account, nd.draft, nd.context);
     } catch (e) {
       showToast(toCommandError(e).message);
     }
   }
 
+  /** Show a draft in the inline composer, unless another window is writing it (that one comes to the front). */
+  async function openDraft(account: string, draft: Draft, context: ComposeContext | null = null, kind: ComposeKind | null = null) {
+    if (!(await claimDraft(draft.id).catch(() => true))) return;
+    compose = { account, draft, context, kind };
+  }
+
+  // The inline composer gives up its draft when it closes or switches to another one.
+  let claimed: string | null = null;
+  $effect(() => {
+    const id = compose?.draft.id ?? null;
+    if (claimed && claimed !== id) void releaseDraft(claimed).catch(() => {});
+    claimed = id;
+  });
+
+  /** Move the inline draft (just saved) into a window of its own. */
+  async function popOutCompose(account: string, draftId: string) {
+    const kind = compose?.kind ?? undefined;
+    const title = compose?.draft.subject;
+    try {
+      await releaseDraft(draftId);
+      await openWindow({ kind: "compose", account, draftId, compose: kind, title });
+      compose = null;
+      void refreshDrafts();
+    } catch (e) {
+      showToast(toCommandError(e).message);
+    }
+  }
+
+  /** A conversation (or, in single-message view, a message) in a window of its own. */
+  function popOut(target: Target, row: Row | undefined, subject?: string) {
+    const box = actionMailbox(row);
+    const request =
+      box?.role === "drafts" && row
+        ? { kind: "compose" as const, account: target.account, threadId: target.threadId, emailId: row.id, editServerDraft: true }
+        : {
+            kind: target.emailId ? ("email" as const) : ("thread" as const),
+            account: target.account,
+            threadId: target.threadId,
+            emailId: target.emailId,
+            mailboxId: box?.id,
+          };
+    void openWindow({ ...request, title: subject ?? row?.subject }).catch((e) => showToast(toCommandError(e).message));
+  }
+
+  function popOutOpen() {
+    if (!open) return;
+    popOut({ account: open.account, threadId: open.threadId, emailId: open.emailId }, openRow, thread?.[0]?.subject);
+  }
+
   function closeCompose(sent: SendResult | null) {
     const account = compose?.account;
     compose = null;
-    if (sent && account) {
-      const undo = { label: t("Undo"), run: () => void unsend(account, sent.emailId, sent.threadId, sent.submissionId) };
-      const left = sent.sendAt === null ? 0 : sent.sendAt * 1000 - Date.now();
-      if (sent.sendAt === null) showToast(t("Message sent."), false);
-      else if (left > 60_000) showToast(t("Scheduled for {when}.", { when: whenFmt().format(new Date(sent.sendAt * 1000)) }), false, undo, 10_000);
-      else showToast(t("Sending…"), false, undo, Math.max(left, 1000));
-    }
+    if (sent && account) sentToast(account, sent);
     void refreshDrafts();
     if (open) void loadThread(open.account, open.threadId, false);
+  }
+
+  /** "Sending…" with Undo (also for messages sent from another window). */
+  function sentToast(account: string, sent: SendResult) {
+    const undo = { label: t("Undo"), run: () => void unsend(account, sent.emailId, sent.threadId, sent.submissionId) };
+    const left = sent.sendAt === null ? 0 : sent.sendAt * 1000 - Date.now();
+    if (sent.sendAt === null) showToast(t("Message sent."), false);
+    else if (left > 60_000) showToast(t("Scheduled for {when}.", { when: whenFmt().format(new Date(sent.sendAt * 1000)) }), false, undo, 10_000);
+    else showToast(t("Sending…"), false, undo, Math.max(left, 1000));
   }
 
   /** What an action applies to: a conversation, or one message of it (single-message view). */
@@ -381,7 +437,7 @@
     if (a.kind === "cancelScheduled") return unsend(account, a.emailId, threadId, null);
     if (a.kind === "editDraft") {
       try {
-        compose = { account, draft: await editServerDraft(account, a.emailId, threadId), context: null, kind: null };
+        await openDraft(account, await editServerDraft(account, a.emailId, threadId));
       } catch (e) {
         showToast(toCommandError(e).message);
       }
@@ -447,6 +503,7 @@
     const items: MenuItem[] = [];
     if (inDrafts) items.push({ label: t("Edit draft"), icon: "drafts", onSelect: go({ kind: "editDraft", emailId: row.id }) });
     else items.push({ label: t("Open"), icon: "mail", onSelect: () => void selectThread(row) });
+    items.push({ label: t("Open in new window"), icon: "popOut", onSelect: () => popOut(target, row) });
     if (!inDrafts && !inScheduled) {
       items.push(
         { label: t("Reply"), icon: "reply", onSelect: go({ kind: "compose", compose: "reply", emailId: row.id }) },
@@ -571,8 +628,14 @@
       void refreshDrafts();
     }
   });
+  // Sent from a message window: the toast (and Undo) shows here.
+  const unlistenSent = onSent((n) => {
+    sentToast(n.account, n.sent);
+    void refreshDrafts();
+  });
   onDestroy(() => {
     unlisten.then((f) => f());
+    unlistenSent.then((f) => f());
     clearTimeout(toastTimer);
     clearTimeout(markReadTimer);
   });
@@ -607,6 +670,7 @@
     ["a", "Reply all"],
     ["f", "Forward"],
     ["j / k", "Next / previous conversation"],
+    ["Shift+Enter", "Open in new window"],
     ["e", "Archive"],
     ["b", "Snooze"],
     ["#  or  Delete", "Delete"],
@@ -663,6 +727,14 @@
       b: () => thread && reader?.snooze(),
       "/": () => searchInput?.focus(),
     };
+    if (e.key === "Enter" && e.shiftKey) {
+      // Shift+Enter: the open conversation in a window of its own.
+      if (!compose && open) {
+        e.preventDefault();
+        popOutOpen();
+      }
+      return;
+    }
     const handler = always[e.key] ?? (compose ? undefined : reading[e.key]);
     if (handler) {
       e.preventDefault();
@@ -690,7 +762,7 @@
     {unsynced}
     onPlace={selectPlace}
     onCompose={() => startCompose(null)}
-    onOpenDraft={(d) => (compose = { account: d.account, draft: d.draft, context: null, kind: null })}
+    onOpenDraft={(d) => void openDraft(d.account, d.draft)}
     onSettings={() => (settingsOpen = true)}
     onShortcuts={() => (shortcutsOpen = true)}
     onAddAccount={() => (signIn = { account: null })}
@@ -822,6 +894,7 @@
           kind={compose.kind}
           online={accounts.statuses[compose.account]?.state === "online"}
           onClose={closeCompose}
+          onPopOut={popOutCompose}
         />
       {/key}
     {:else if thread && open}
@@ -834,6 +907,7 @@
           mailbox={readerMailbox}
           onRemoteAllowed={() => open && loadThread(open.account, open.threadId, false)}
           onAction={onReaderAction}
+          onPopOut={popOutOpen}
         />
       {/key}
     {:else if threadLoading}

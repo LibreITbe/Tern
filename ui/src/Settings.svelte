@@ -294,6 +294,13 @@
             {/each}
           </div>
         </div>
+        <div class="row">
+          <span class="label">{t("Messages in the dark theme")}</span>
+          <label class="check">
+            <input type="checkbox" checked={p.darkMessages} onchange={(e) => set({ darkMessages: e.currentTarget.checked })} />
+            {t("Show simple messages and the editor dark too (designed mail keeps its own colours)")}
+          </label>
+        </div>
         {#if several}
           <div class="row">
             <span class="label">{t("Combined views")}</span>

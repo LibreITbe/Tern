@@ -294,3 +294,19 @@ fn fetched_remote_images_are_embedded_others_stay_blocked() {
     assert!(!b.contains("example"), "{b}");
     assert_eq!(r.remote_blocked, 2, "svg and unfetched image stay blocked");
 }
+
+#[test]
+fn knows_whether_a_message_brings_its_own_colours() {
+    assert!(!html("<p>Hi <b>there</b></p><blockquote>quoted</blockquote>").own_colors);
+    assert!(html(r##"<p style="color:#333">grey</p>"##).own_colors);
+    assert!(html(r##"<table bgcolor="#000"><tr><td>x</td></tr></table>"##).own_colors);
+    assert!(html(r#"<font color="red">x</font>"#).own_colors);
+    assert!(html("<style>.x{background:#fff}</style><p class=x>x</p>").own_colors);
+    assert!(!html("<style>p{margin:0}</style><p>The background story</p>").own_colors);
+    let plain = render(
+        &[BodyChunk::Text("hello".into())],
+        &HashMap::new(),
+        &HashMap::new(),
+    );
+    assert!(!plain.own_colors);
+}

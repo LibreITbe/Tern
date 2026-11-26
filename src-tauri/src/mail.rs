@@ -350,6 +350,7 @@ pub async fn render_email(
         flagged: email.flagged,
         body_document: rendered.document,
         remote_blocked: rendered.remote_blocked,
+        own_colors: rendered.own_colors,
         remote_allowed: allowed,
         truncated: email.truncated,
         sender_check: email.sender_check.clone(),

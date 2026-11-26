@@ -8,6 +8,7 @@
     discardDraft,
     listIdentities,
     moveDraft,
+    onAppEvent,
     parseAddresses,
     removeAttachment,
     saveDraft,
@@ -37,6 +38,7 @@
     kind = null,
     online = true,
     onClose,
+    onPopOut,
   }: {
     /** The account the draft starts in (moves if the sender changes account). */
     account: string;
@@ -46,6 +48,8 @@
     online?: boolean;
     /** The send result, or null when closed without sending. */
     onClose: (sent: SendResult | null) => void;
+    /** Move the (saved) draft into a window of its own; no button when absent. */
+    onPopOut?: (account: string, draftId: string) => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -141,7 +145,22 @@
     if (context) changed();
   });
 
+  // A signature changed elsewhere (another app, or Settings): refresh the
+  // sender list and, if this sender's signature is different, swap it in.
+  const unlistenIdentities = onAppEvent(async (e) => {
+    if (e.type !== "synced" || !e.identities) return;
+    const fresh = await listIdentities(e.account).catch(() => null);
+    if (!fresh) return;
+    const before = choices.find((c) => c.account === e.account && c.identity.id === draft.identityId)?.identity;
+    choices = [...choices.filter((c) => c.account !== e.account), ...fresh.map((identity) => ({ account: e.account, identity }))];
+    const after = fresh.find((i) => i.id === draft.identityId);
+    if (e.account === account && after && before && signatureHtml(after) !== signatureHtml(before)) {
+      await rich?.replaceSignature(signatureHtml(after), replyBelow);
+    }
+  });
+
   onDestroy(() => {
+    void unlistenIdentities.then((f) => f());
     clearTimeout(saveTimer);
     // Don't lose the last keystrokes when the composer closes.
     if (status === "dirty") void save();
@@ -292,8 +311,20 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section class="composer" aria-label={t("New message")} onkeydown={onKeydown}>
   <header class="head">
-    <h2>{kind === "forward" ? t("Forward") : context ? t("Reply") : t("New message")}</h2>
+    <h2>{kind === "forward" ? t("Forward") : context || kind ? t("Reply") : t("New message")}</h2>
     <span class="status" role="status">{statusText}</span>
+    {#if onPopOut}
+      <button
+        class="ghost"
+        title={t("Open in new window")}
+        aria-label={t("Open in new window")}
+        disabled={sending}
+        onclick={async () => {
+          await save();
+          if (status !== "error") onPopOut(account, draft.id);
+        }}><Icon name="popOut" size={17} /></button
+      >
+    {/if}
     <button
       class="ghost"
       title={t("Close (saved as a draft)")}

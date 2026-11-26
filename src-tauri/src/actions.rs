@@ -280,6 +280,7 @@ pub async fn perform(
             contacts: false,
             files: false,
             calendars: false,
+            identities: false,
         });
         svc.kick(account).await;
     }

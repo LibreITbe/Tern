@@ -7,7 +7,7 @@ use std::hash::{BuildHasher, RandomState};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
 use tern_core::{
     Address, BodyPart, ComposeContext, ComposeKind, Draft, DraftAttachment, EmailOp, FullEmail,
@@ -398,6 +398,7 @@ pub async fn discard_draft(
             contacts: false,
             files: false,
             calendars: false,
+            identities: false,
         });
         svc.kick(account).await;
     }
@@ -466,6 +467,7 @@ pub async fn send_draft(
         contacts: false,
         files: false,
         calendars: false,
+        identities: false,
     });
     svc.kick(account).await;
     Ok(SendResult {
@@ -511,6 +513,7 @@ pub async fn cancel_send(
         contacts: false,
         files: false,
         calendars: false,
+        identities: false,
     });
     svc.kick(account).await;
     Ok(draft)
@@ -664,7 +667,8 @@ pub(crate) fn pick_files(app: &AppHandle, images_only: bool) -> Vec<std::path::P
     if images_only {
         dialog = dialog.add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp"]);
     }
-    if let Some(window) = app.get_webview_window("main") {
+    // The composer may be in a window of its own: the dialog goes over that one.
+    if let Some(window) = crate::windows::dialog_parent(app) {
         dialog = dialog.set_parent(&window);
     }
     let picked = if images_only {

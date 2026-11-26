@@ -49,6 +49,8 @@ pub enum AppEvent {
         contacts: bool,
         files: bool,
         calendars: bool,
+        /// Sending identities / signatures changed (the composer swaps the signature).
+        identities: bool,
     },
     /// The server rejected the stored credentials; the session has stopped.
     /// The account and its cache stay: signing in again resumes it.
@@ -82,6 +84,7 @@ fn emit_report(events: &EventSink, account: &str, report: tern_sync::SyncReport)
             contacts: report.contacts,
             files: report.files,
             calendars: report.calendars,
+            identities: report.identities,
         });
     }
 }
@@ -579,6 +582,7 @@ impl AccountService {
             contacts: false,
             files: false,
             calendars: false,
+            identities: false,
         });
         self.start(&account).await
     }

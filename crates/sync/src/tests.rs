@@ -35,6 +35,8 @@ struct Fake {
     files: StdMutex<Option<FakeContacts>>,
     /// Calendar events (None: no calendars).
     events: StdMutex<Option<FakeContacts>>,
+    /// The identity's HTML signature on the server (changed by "another app").
+    signature: StdMutex<String>,
 }
 
 #[derive(Default)]
@@ -165,7 +167,7 @@ impl MailServer for Fake {
             name: "Alice".into(),
             email: "alice@example.com".into(),
             text_signature: String::new(),
-            html_signature: String::new(),
+            html_signature: self.signature.lock().unwrap().clone(),
         }])
     }
     fn supports_files(&self) -> bool {
@@ -519,6 +521,7 @@ async fn initial(fake: &Fake, engine: &SyncEngine<Fake>) {
             contacts: fake.contacts.lock().unwrap().is_some(),
             files: fake.files.lock().unwrap().is_some(),
             calendars: fake.events.lock().unwrap().is_some(),
+            identities: true,
             rejected: vec![],
         }
     );
@@ -585,6 +588,7 @@ async fn incremental_sync_applies_changes_and_follows_has_more() {
             contacts: false,
             files: false,
             calendars: false,
+            identities: false,
             rejected: vec![],
         }
     );
@@ -1280,6 +1284,22 @@ async fn edited_signatures_are_pushed_once() {
         .filter(|c| c.starts_with("Identity/set"))
         .collect();
     assert_eq!(pushes, ["Identity/set i1 \"Cheers, Alice\""]);
+}
+
+#[tokio::test]
+async fn signatures_changed_in_another_app_are_picked_up() {
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+    quiet_pull(&fake);
+    assert!(
+        !engine.sync_all().await.unwrap().identities,
+        "nothing changed"
+    );
+    *fake.signature.lock().unwrap() = "<p>Made in webmail</p>".into();
+    quiet_pull(&fake);
+    assert!(engine.sync_all().await.unwrap().identities);
+    let cached = db.lock().unwrap().identities(ACC).unwrap();
+    assert_eq!(cached[0].html_signature, "<p>Made in webmail</p>");
 }
 
 // --- contacts -------------------------------------------------------------------

@@ -2,7 +2,7 @@
 // through Rust; the UI only calls these.
 import { t } from "./i18n.svelte";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export interface AppInfo {
   name: string;
@@ -143,6 +143,8 @@ export type AppEvent =
       contacts: boolean;
       files: boolean;
       calendars: boolean;
+      /** Sending identities / signatures changed on the server. */
+      identities: boolean;
     }
   | { type: "authFailed"; account: string; error: CommandError }
   | { type: "actionFailed"; account: string; message: string }
@@ -256,6 +258,8 @@ export interface EmailView {
   references: string[];
   /** In Drafts: an unsent message (e.g. a reply being written). */
   isDraft: boolean;
+  /** Sets its own colours (designed mail): always shown on white. */
+  ownColors: boolean;
 }
 
 /** A read receipt someone sent back. */
@@ -481,6 +485,8 @@ export interface Settings {
   textScale: number;
   /** Mail sidebar width in px (0 = default). */
   sidebarWidth: number;
+  /** Dark theme: simple messages and the composer are dark too. */
+  darkMessages: boolean;
 }
 
 export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706"];
@@ -870,3 +876,46 @@ export const emptyEvent = (): CalendarEvent => ({
   status: "confirmed",
   busy: true,
 });
+
+// --- Windows ------------------------------------------------------------------
+
+/** What an extra window shows (see `src-tauri/src/windows.rs`). */
+export interface WindowRequest {
+  kind: "thread" | "email" | "compose";
+  account: string;
+  threadId?: string;
+  emailId?: string;
+  /** The folder the conversation is shown in. */
+  mailboxId?: string;
+  /** Compose: an existing local draft, a new reply/forward of `emailId`, or a server draft. */
+  draftId?: string;
+  compose?: ComposeKind;
+  editServerDraft?: boolean;
+  title?: string;
+}
+
+/** Open a conversation, message or draft in its own window (a draft open elsewhere is focused instead). */
+export const openWindow = (request: WindowRequest): Promise<void> => invoke<void>("open_window", { request });
+/** This window edits draft `id`; false (and the other window comes to the front) when another one does. */
+export const claimDraft = (id: string): Promise<boolean> => invoke<boolean>("claim_draft", { id });
+export const releaseDraft = (id: string): Promise<void> => invoke<void>("release_draft", { id });
+/** Close this window (extra windows only). */
+export const closeWindow = (): Promise<void> => invoke<void>("close_window");
+export const setWindowTitle = (title: string): Promise<void> => invoke<void>("set_window_title", { title });
+
+/** Read the window's parameters from its URL (`#window=…`); null for the main window. */
+export function windowParams(): { kind: "thread" | "email" | "compose"; params: URLSearchParams } | null {
+  const params = new URLSearchParams(location.hash.slice(1));
+  const kind = params.get("window");
+  return kind === "thread" || kind === "email" || kind === "compose" ? { kind, params } : null;
+}
+
+/** A message window sent something: the main window shows the toast (with Undo). */
+export const SENT_EVENT = "tern-sent";
+export interface SentNotice {
+  account: string;
+  sent: SendResult;
+}
+export const announceSent = (notice: SentNotice): Promise<void> => emitTo("main", SENT_EVENT, notice);
+export const onSent = (handler: (n: SentNotice) => void): Promise<UnlistenFn> =>
+  listen<SentNotice>(SENT_EVENT, (e) => handler(e.payload));

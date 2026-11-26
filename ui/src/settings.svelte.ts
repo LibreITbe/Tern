@@ -20,17 +20,22 @@ const defaults: Settings = {
   language: "system",
   textScale: 100,
   sidebarWidth: 0,
+  darkMessages: true,
 };
 
 export const prefs = $state<{ value: Settings }>({ value: { ...defaults } });
 
 const darkQuery = window.matchMedia("(prefers-color-scheme: dark)");
 
+/** The effective theme (system resolved), for components that render content themselves. */
+export const theme = $state({ dark: false });
+
 function apply(s: Settings) {
   const root = document.documentElement;
   root.dataset.theme = s.theme;
   // The effective theme, for styles that differ beyond the colour tokens.
   root.dataset.resolvedTheme = s.theme === "system" ? (darkQuery.matches ? "dark" : "light") : s.theme;
+  theme.dark = root.dataset.resolvedTheme === "dark";
   root.dataset.density = s.density;
   root.style.setProperty("--accent", s.accent);
   root.style.setProperty("--text-scale", String((s.textScale || 100) / 100));

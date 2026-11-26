@@ -4982,6 +4982,9 @@ dependencies = [
  "tern-store",
  "tern-sync",
  "tokio",
+ "webkit2gtk",
+ "webview2-com",
+ "windows",
  "wiremock",
 ]
 

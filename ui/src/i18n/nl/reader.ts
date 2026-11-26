@@ -201,4 +201,12 @@ export default {
   "You have an unsent reply in this conversation.": "Je hebt een niet-verzonden antwoord in dit gesprek.",
   "Continue writing": "Verder schrijven",
   "Message actions": "Berichtacties",
+  // Message and draft windows
+  "Open in new window": "Openen in nieuw venster",
+  "Open in new window (Shift+Enter)": "Openen in nieuw venster (Shift+Enter)",
+  "This conversation is no longer here.": "Dit gesprek is er niet meer.",
+  "This draft is no longer here.": "Dit concept is er niet meer.",
+  // Reader: dark theme per message
+  "Show this message on a light background": "Dit bericht op een lichte achtergrond tonen",
+  "Show this message in dark colours": "Dit bericht in donkere kleuren tonen",
 } satisfies Record<string, string>;

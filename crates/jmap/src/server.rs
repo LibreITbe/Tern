@@ -111,6 +111,8 @@ pub struct StateChange {
     pub contacts: bool,
     pub files: bool,
     pub calendars: bool,
+    /// Sending identities (signatures), e.g. edited in another app.
+    pub identities: bool,
 }
 
 pub trait MailServer: Send + Sync {
@@ -824,6 +826,8 @@ impl JmapClient {
                     DataType::FileNode,
                     DataType::Calendar,
                     DataType::CalendarEvent,
+                    // Signatures changed in another app (e.g. a webmail).
+                    DataType::Identity,
                 ]),
                 false,
                 Some(ping_seconds),
@@ -845,13 +849,15 @@ impl JmapClient {
                             files: types.contains(&DataType::FileNode),
                             calendars: types.contains(&DataType::Calendar)
                                 || types.contains(&DataType::CalendarEvent),
+                            identities: types.contains(&DataType::Identity),
                         };
                         (change.mailbox
                             || change.email
                             || change.thread
                             || change.contacts
                             || change.files
-                            || change.calendars)
+                            || change.calendars
+                            || change.identities)
                             .then_some(Ok(change))
                     })
                 }

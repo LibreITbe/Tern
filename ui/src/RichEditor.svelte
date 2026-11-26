@@ -5,6 +5,7 @@
   import { onMount } from "svelte";
   import { cleanHtml as cleanForEditor, cleanPaste, imageDataUrl, pickInlineImage, signatureImage, toCommandError } from "./api";
   import Icon from "./Icon.svelte";
+  import { prefs, theme } from "./settings.svelte";
   import { t } from "./i18n.svelte";
 
   let {
@@ -394,8 +395,11 @@
     </div>
   {/if}
 
+  <!-- Dark theme: the text is written dark-on-light-agnostic (no colours are
+       stored), so the editor can follow the theme; quoted designed mail stays on paper. -->
   <div
     class="editor"
+    class:dark={theme.dark && prefs.value.darkMessages}
     style:min-height={minHeight}
     bind:this={editor}
     contenteditable="true"
@@ -525,5 +529,27 @@
   }
   .editor :global(.tern-signature) {
     color: #555;
+  }
+  .editor.dark {
+    color-scheme: dark;
+    background: var(--surface);
+    color: var(--fg);
+  }
+  .editor.dark :global(a) {
+    color: #a5b4fc;
+  }
+  .editor.dark :global(blockquote) {
+    border-left-color: #3a404c;
+    color: #b4bac5;
+  }
+  .editor.dark :global(.tern-signature) {
+    color: var(--muted);
+  }
+  /* Quoted or pasted parts that bring their own colours keep them, on paper. */
+  .editor.dark :global(blockquote:has([style*="color"], [bgcolor], font[color])) {
+    padding: 0.6rem 0.8rem;
+    border-radius: 6px;
+    background: #fff;
+    color: #1b1f23;
   }
 </style>

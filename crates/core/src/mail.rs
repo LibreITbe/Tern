@@ -130,6 +130,9 @@ pub struct EmailView {
     /// The message lies in Drafts (e.g. an unsent reply in this conversation).
     #[serde(default)]
     pub is_draft: bool,
+    /// The message sets its own colours (designed mail): always shown on white.
+    #[serde(default)]
+    pub own_colors: bool,
 }
 
 // --- Raw (unsanitized) email for the reader pipeline and the body cache ---

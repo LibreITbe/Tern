@@ -58,6 +58,15 @@ pub struct Rendered {
     pub remote_blocked: u32,
     /// Content-IDs that the HTML referenced and that were embedded.
     pub used_cids: HashSet<String>,
+    /// The message sets colours or backgrounds of its own (designed mail): it
+    /// is shown as designed, on white. Without, a dark theme may restyle it.
+    pub own_colors: bool,
+}
+
+/// Does a style value set a colour or background?
+fn styles_colors(css: &str) -> bool {
+    let css = css.to_ascii_lowercase();
+    css.contains("color") || css.contains("background")
 }
 
 /// Content-IDs referenced via `cid:` in `<img src>` across the HTML chunks, so the
@@ -144,18 +153,25 @@ pub fn render(
             .collect(),
     );
 
+    let own_colors = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut body = String::new();
     for chunk in chunks {
         match chunk {
             BodyChunk::Html(html) => {
                 let mut builder = base_builder();
-                let (blocked, used, data_uris, remote_uris) = (
+                let (blocked, used, data_uris, remote_uris, colors) = (
                     blocked.clone(),
                     used.clone(),
                     data_uris.clone(),
                     remote_uris.clone(),
+                    own_colors.clone(),
                 );
                 builder.attribute_filter(move |element, attribute, value| {
+                    if matches!(attribute, "bgcolor" | "color" | "background" | "text")
+                        || (attribute == "style" && styles_colors(value))
+                    {
+                        colors.store(true, Ordering::Relaxed);
+                    }
                     let ctx = FilterCtx {
                         blocked: &blocked,
                         used: &used,
@@ -164,8 +180,17 @@ pub fn render(
                     };
                     filter_attribute(element, attribute, value, &ctx)
                 });
+                let clean = builder.clean(html).to_string();
+                // <style> blocks are kept: colours there count too.
+                if clean
+                    .split("<style")
+                    .skip(1)
+                    .any(|rest| styles_colors(rest.split("</style>").next().unwrap_or("")))
+                {
+                    own_colors.store(true, Ordering::Relaxed);
+                }
                 body.push_str("<div class=\"tern-part\">");
-                body.push_str(&builder.clean(html).to_string());
+                body.push_str(&clean);
                 body.push_str("</div>");
             }
             BodyChunk::Text(text) => {
@@ -188,6 +213,7 @@ pub fn render(
         document: wrap_document(&body),
         remote_blocked: blocked.load(Ordering::Relaxed),
         used_cids,
+        own_colors: own_colors.load(Ordering::Relaxed),
     }
 }
 

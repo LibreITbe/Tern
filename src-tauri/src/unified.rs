@@ -139,6 +139,7 @@ fn refresh_from_servers(svc: &AccountService, view: UnifiedView, inboxes: &[(Str
                     contacts: false,
                     files: false,
                     calendars: false,
+                    identities: false,
                 });
             }
         });

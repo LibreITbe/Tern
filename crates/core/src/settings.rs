@@ -75,6 +75,9 @@ pub struct Settings {
     pub text_scale: u16,
     /// Width of the mail sidebar in CSS pixels (0 = default; else 180–480).
     pub sidebar_width: u16,
+    /// In the dark theme, show messages without colours of their own (and the
+    /// composer) dark too. Designed mail always keeps its own look.
+    pub dark_messages: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -106,6 +109,7 @@ impl Default for Settings {
             language: "system".into(),
             text_scale: 100,
             sidebar_width: 0,
+            dark_messages: true,
         }
     }
 }

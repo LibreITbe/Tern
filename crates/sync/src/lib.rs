@@ -45,6 +45,8 @@ pub struct SyncReport {
     pub contacts: bool,
     pub files: bool,
     pub calendars: bool,
+    /// Sending identities (signatures) changed on the server, e.g. in another app.
+    pub identities: bool,
     /// Queued actions the server refused (already rolled back locally).
     pub rejected: Vec<String>,
 }
@@ -57,6 +59,7 @@ impl SyncReport {
             || self.contacts
             || self.files
             || self.calendars
+            || self.identities
             || !self.rejected.is_empty()
     }
 }
@@ -128,9 +131,9 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         }
         let mut rejected = self.flush_queue().await?;
         let rolled_back = !rejected.is_empty();
-        self.ensure_identities().await?;
-        rejected.extend(self.sync_drafts().await?);
         rejected.extend(self.sync_signatures().await?);
+        let identities = self.sync_identities().await?;
+        rejected.extend(self.sync_drafts().await?);
         // A rollback leaves the optimistic counters off: refetch them all.
         let mailboxes = if rolled_back {
             self.full_mailboxes().await?
@@ -151,6 +154,7 @@ impl<S: MailServer + 'static> SyncEngine<S> {
             contacts,
             files,
             calendars,
+            identities,
             rejected,
         })
     }

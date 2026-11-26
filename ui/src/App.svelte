@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { prefs, updatePrefs } from "./settings.svelte";
+  import { loadPrefs, prefs, updatePrefs } from "./settings.svelte";
   import { onDestroy } from "svelte";
-  import { CALENDARS_CAPABILITY, CONTACTS_CAPABILITY, FILES_CAPABILITY, onAppEvent, startAccounts, toCommandError, type Address } from "./api";
+  import { CALENDARS_CAPABILITY, CONTACTS_CAPABILITY, FILES_CAPABILITY, onAppEvent, startAccounts, toCommandError, windowParams, type Address, type ComposeKind } from "./api";
   import { accounts, refreshAccounts } from "./accounts.svelte";
   import CalendarView from "./CalendarView.svelte";
   import ContactsView from "./ContactsView.svelte";
@@ -9,11 +9,21 @@
   import Icon from "./Icon.svelte";
   import Login from "./Login.svelte";
   import MailView from "./MailView.svelte";
+  import StandaloneComposer from "./StandaloneComposer.svelte";
+  import StandaloneReader from "./StandaloneReader.svelte";
   import { forgetPeople } from "./people.svelte";
   import { t } from "./i18n.svelte";
 
   type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
   type Module = "mail" | "calendar" | "contacts" | "files";
+
+  /** A message or draft window (`#window=…`), or null in the main window. */
+  const extra = windowParams();
+  const param = (name: string) => extra?.params.get(name) ?? null;
+  const composeKind = (): ComposeKind | null => {
+    const k = param("compose");
+    return k === "reply" || k === "replyAll" || k === "forward" ? k : null;
+  };
 
   let view = $state<View>({ name: "loading" });
   let module = $state<Module>("mail");
@@ -85,13 +95,33 @@
     e.preventDefault();
   }
 
-  start();
+  // Extra windows don't start the accounts (the main window did); they pick up
+  // preference changes made elsewhere when they come to the front.
+  if (!extra) start();
 </script>
 
-<svelte:window onkeydown={onKeydown} oncontextmenu={onContextMenu} />
+<svelte:window onkeydown={onKeydown} oncontextmenu={onContextMenu} onfocus={() => extra && void loadPrefs()} />
 
-<main class:full={view.name === "main"}>
-  {#if view.name === "loading"}
+<main class:full={view.name === "main" || !!extra}>
+  {#if extra && param("account")}
+    {#if extra.kind === "compose"}
+      <StandaloneComposer
+        account={param("account")!}
+        draftId={param("draft")}
+        kind={composeKind()}
+        emailId={param("email")}
+        threadId={param("thread")}
+        serverDraft={param("serverDraft") === "1"}
+      />
+    {:else if param("thread")}
+      <StandaloneReader
+        account={param("account")!}
+        threadId={param("thread")!}
+        emailId={extra.kind === "email" ? param("email") : null}
+        mailboxId={param("mailbox")}
+      />
+    {/if}
+  {:else if view.name === "loading"}
     <p class="starting">{t("Starting…")}</p>
   {:else if view.name === "login"}
     <Login onLogin={signedIn} notice={view.notice} />

@@ -218,4 +218,7 @@ export default {
   "Completed ({n})": "Voltooid ({n})",
   "Text size": "Tekstgrootte",
   "Also with Ctrl + and Ctrl −; Ctrl 0 goes back to 100%.": "Ook met Ctrl + en Ctrl −; Ctrl 0 zet het terug op 100%.",
+  "Messages in the dark theme": "Berichten in het donkere thema",
+  "Show simple messages and the editor dark too (designed mail keeps its own colours)":
+    "Eenvoudige berichten en de editor ook donker tonen (opgemaakte mail houdt zijn eigen kleuren)",
 } satisfies Record<string, string>;

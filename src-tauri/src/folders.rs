@@ -109,6 +109,7 @@ fn changed(svc: &AccountService, account: &str) {
         contacts: false,
         files: false,
         calendars: false,
+        identities: false,
     });
 }
 
