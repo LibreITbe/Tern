@@ -40,6 +40,7 @@
     type Attachment,
     type EmailView,
     type Address,
+    viewPdf,
     type Mailbox,
   } from "./api";
   import Avatar from "./Avatar.svelte";
@@ -532,6 +533,15 @@
     }
   }
 
+  const isPdf = (a: Attachment) => a.mimeType.toLowerCase() === "application/pdf" || !!a.name?.toLowerCase().endsWith(".pdf");
+  async function openPdf(a: Attachment) {
+    try {
+      await viewPdf(account, a.blobId, a.name, a.size, theme.dark);
+    } catch (err) {
+      notice = toCommandError(err).message;
+    }
+  }
+
   const moreItems = $derived<MenuItem[]>([
     ...(open ? [{ label: t("Print…"), icon: "print", onSelect: () => void print(open) }] : []),
     ...(shown.length > 1
@@ -973,6 +983,11 @@
                   {a.name ?? t("attachment")} <span class="size">{fileSize(a.size)}</span>
                   {#if isRisky(a)}<span class="risk-chip">{t("Can run programs")}</span>{/if}
                 </button>
+                {#if isPdf(a)}
+                  <button class="ghost to-files" title={t("View in Tern")} aria-label={t("View {name}", { name: a.name ?? t("attachment") })} onclick={() => void openPdf(a)}>
+                    <Icon name="eye" size={16} />
+                  </button>
+                {/if}
                 {#if filesHere && !isDecryptedPart(a.blobId)}
                   <button class="ghost to-files" title={t("Save to Files")} aria-label={t("Save {name} to Files", { name: a.name ?? t("attachment") })} onclick={() => (savingToFiles = a)}>
                     <Icon name="cloud" size={16} />

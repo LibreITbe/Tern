@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PDF – Tern</title>
+  </head>
+  <body>
+    <!-- Tern's PDF viewer: opened in a window that can call no command (see
+         src-tauri/src/pdf.rs); the PDF itself comes from the tern-pdf scheme. -->
+    <div id="bar">
+      <span id="name"></span>
+      <span id="pages"></span>
+      <button id="out" aria-label="Zoom out">−</button>
+      <button id="fit" aria-label="Fit width">↔</button>
+      <button id="in" aria-label="Zoom in">+</button>
+    </div>
+    <main id="doc" aria-label="Document"></main>
+    <script type="module" src="/src/pdfviewer.ts"></script>
+  </body>
+</html>

@@ -15,5 +15,7 @@ export default defineConfig({
     target: process.env.TAURI_ENV_PLATFORM === "windows" ? "chrome105" : "safari13",
     minify: !process.env.TAURI_ENV_DEBUG,
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
+    // The app, and the PDF viewer page (its own window, no commands; pdf.rs).
+    rollupOptions: { input: { main: "index.html", pdf: "pdf.html" } },
   },
 });

@@ -29,6 +29,7 @@ mod logo;
 mod mail;
 mod mailto;
 mod notify;
+mod pdf;
 mod pgp;
 mod print;
 mod receipts;
@@ -232,6 +233,32 @@ fn integrate_desktop(add: bool) -> CmdResult<desktop_integration::IntegrationSta
         desktop_integration::remove()
     };
     result.map_err(|e| CommandError::new(ErrorKind::Internal, format!("desktop integration: {e}")))
+}
+
+/// Windows that may call Tern's own commands: the main window and message /
+/// compose windows. Print and PDF viewer windows (untrusted content) may not.
+fn may_invoke(label: &str) -> bool {
+    label == "main" || label.starts_with(windows::PREFIX)
+}
+
+/// Tern's commands, refused for every other window. Tauri checks app commands
+/// against the capabilities only for pages it doesn't consider local, and it
+/// counts the app's own URI schemes (`tern-print`, `tern-pdf`) as local; plugin
+/// commands are checked against the capabilities regardless (and none matches
+/// those windows).
+fn guarded<R: tauri::Runtime>(
+    handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if may_invoke(invoke.message.webview_ref().label()) {
+            handler(invoke)
+        } else {
+            invoke
+                .resolver
+                .reject("this window can't use Tern's commands");
+            true
+        }
+    }
 }
 
 /// Basic info about the app; also serves as a smoke test of the command bridge.
@@ -1583,8 +1610,10 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(mailto::PendingMailto::default())
         .manage(print::PrintDocs::default())
+        .manage(pdf::PdfDocs::default())
         .manage(transfer::Transfers::default())
         .register_uri_scheme_protocol(print::SCHEME, print::protocol)
+        .register_asynchronous_uri_scheme_protocol(pdf::SCHEME, pdf::protocol)
         .setup(|app| {
             // An integrated AppImage that was moved: point the menu entry at it again.
             desktop_integration::keep_current();
@@ -1669,7 +1698,7 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(guarded(tauri::generate_handler![
             pgp::commands::pgp_overview,
             pgp::commands::pgp_generate,
             pgp::commands::pgp_import_secret,
@@ -1695,6 +1724,7 @@ pub fn run() {
             integrate_desktop,
             inbox_senders,
             clear_sender,
+            pdf::view_pdf,
             gallery_image,
             mail_stats,
             their_morning,
@@ -1847,13 +1877,23 @@ pub fn run() {
             updates::check_for_update,
             updates::restart_to_update,
             updates::open_releases_page
-        ])
+        ]))
         .run(tauri::generate_context!())
         .expect("error while running Tern");
 }
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn only_app_windows_may_use_commands() {
+        assert!(super::may_invoke("main"));
+        assert!(super::may_invoke("view-3"));
+        for label in ["pdf-1", "print-2", "", "mainx", "other"] {
+            assert!(!super::may_invoke(label), "{label}");
+        }
+    }
+
     use super::*;
 
     #[test]
