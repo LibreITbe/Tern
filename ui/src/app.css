@@ -279,34 +279,16 @@
   box-shadow: var(--nav-selected-shadow), var(--shadow-lg);
 }
 
-/* Spotlight: a soft light follows the pointer over the glass and catches the
-   edge (--mx/--my are set on the sheet by MailView, only while the mouse moves). */
-:root[data-style="aurora"] .layout > .sheet {
-  position: relative;
-  isolation: isolate;
-  background:
-    linear-gradient(var(--glass-fill), var(--glass-fill)) padding-box,
-    radial-gradient(22rem circle at var(--mx, -40rem) var(--my, -40rem), color-mix(in srgb, var(--accent) 55%, white), transparent 70%) border-box,
-    var(--glass-edge) border-box;
-}
-:root[data-style="aurora"] .layout > .sheet::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: radial-gradient(38rem circle at var(--mx, -40rem) var(--my, -40rem), color-mix(in srgb, var(--accent) 6%, transparent), transparent 70%);
-}
-
 /* Unread: an aurora ring around the sender (like a story); account = tiny badge. */
 :root[data-style="aurora"] .row.unread .ava::before {
   content: "";
   position: absolute;
-  inset: -3px;
+  inset: -4px;
   border-radius: 50%;
   background: conic-gradient(from 210deg, var(--accent), #e879f9, #22d3ee, #34d399, var(--accent));
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  /* Sized to the circle (closest-side) with a 1px soft edge inside and out: smooth at any scale. */
+  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 3.5px), #000 calc(100% - 2.5px), #000 calc(100% - 1px), transparent 100%);
+  mask: radial-gradient(closest-side, transparent calc(100% - 3.5px), #000 calc(100% - 2.5px), #000 calc(100% - 1px), transparent 100%);
 }
 :root[data-style="aurora"] .row.tagged .ava::after {
   content: "";

@@ -68,27 +68,6 @@
   const hasCalendar = $derived(accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY)));
   const showAgenda = $derived(hasCalendar && prefs.value.agendaPanel);
 
-  // Aurora's spotlight: the pointer position on the sheet, as CSS variables on
-  // the sheet only (not :root, so only it restyles), at most once per frame.
-  const calmMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let spotFrame = 0;
-  function spotlight(e: PointerEvent) {
-    if (prefs.value.style !== "aurora" || calmMotion.matches || spotFrame) return;
-    const el = e.currentTarget as HTMLElement;
-    const { clientX, clientY } = e;
-    spotFrame = requestAnimationFrame(() => {
-      spotFrame = 0;
-      const r = el.getBoundingClientRect();
-      el.style.setProperty("--mx", `${clientX - r.left}px`);
-      el.style.setProperty("--my", `${clientY - r.top}px`);
-    });
-  }
-  function spotlightOff(e: PointerEvent) {
-    const el = e.currentTarget as HTMLElement;
-    el.style.removeProperty("--mx");
-    el.style.removeProperty("--my");
-  }
-
   // Sidebar width: dragged on the handle (or arrow keys), saved on release.
   let dragWidth = $state<number | null>(null);
   const sidebarWidth = $derived(dragWidth ?? prefs.value.sidebarWidth);
@@ -829,7 +808,7 @@
   ></div>
 
   <!-- One surface in looks that join the panes (Aurora); `display: contents` elsewhere. -->
-  <div class="sheet" role="presentation" onpointermove={spotlight} onpointerleave={spotlightOff}>
+  <div class="sheet">
   <section class="list-pane" aria-label={title ? t("{folder} messages", { folder: title }) : t("Messages")}>
     <form
       class="search"
