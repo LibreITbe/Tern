@@ -27,6 +27,8 @@ pub struct TitleBar(
     Mutex<HashSet<String>>,
     AtomicBool,
     Mutex<String>,
+    /// What Windows answered when Mica was applied (None = accepted), per window.
+    Mutex<std::collections::HashMap<String, Option<String>>>,
 );
 
 impl TitleBar {
@@ -36,6 +38,7 @@ impl TitleBar {
             Mutex::default(),
             AtomicBool::new(settings.mica),
             Mutex::new(settings.style.clone()),
+            Mutex::default(),
         )
     }
 }
@@ -71,7 +74,18 @@ pub fn apply_effects<R: Runtime>(window: &tauri::WebviewWindow<R>) {
                 .effect(tauri::window::Effect::Mica)
                 .build()
         });
-        let _ = window.set_effects(effects);
+        let on = effects.is_some();
+        let result = window.set_effects(effects);
+        if let Ok(mut answers) = app.state::<TitleBar>().4.lock() {
+            if on {
+                answers.insert(
+                    window.label().to_owned(),
+                    result.err().map(|e| e.to_string()),
+                );
+            } else {
+                answers.remove(window.label());
+            }
+        }
     }
     #[cfg(not(windows))]
     let _ = window;
@@ -142,6 +156,41 @@ pub fn window_close(window: WebviewWindow) {
 #[tauri::command]
 pub fn window_drag(window: WebviewWindow) {
     let _ = window.start_dragging();
+}
+
+/// Why Mica shows or not in this window (Settings › Appearance explains it):
+/// `unsupported` (not Windows), `off`, `system` (needs the integrated title bar),
+/// `look` (only Glass and Aurora), `restart` (the window was built without
+/// transparency), `active`, or `error: <what Windows said>`.
+#[tauri::command]
+pub fn mica_status(window: WebviewWindow) -> String {
+    let app = window.app_handle();
+    let state = app.state::<TitleBar>();
+    if !cfg!(windows) {
+        return "unsupported".into();
+    }
+    if !state.2.load(Ordering::Relaxed) {
+        return "off".into();
+    }
+    if !integrated(app) {
+        return "system".into();
+    }
+    if !mica_wanted(app) {
+        return "look".into();
+    }
+    if !is_transparent(app, window.label()) {
+        return "restart".into();
+    }
+    match state
+        .4
+        .lock()
+        .ok()
+        .and_then(|a| a.get(window.label()).cloned())
+    {
+        Some(None) => "active".into(),
+        Some(Some(e)) => format!("error: {e}"),
+        None => "restart".into(),
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

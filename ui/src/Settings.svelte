@@ -28,6 +28,7 @@
   import DesktopIntegration from "./DesktopIntegration.svelte";
   import AppPasswords from "./AppPasswords.svelte";
   import LabelSettings from "./LabelSettings.svelte";
+  import { micaStatus } from "./api";
   import DeliverySettings from "./DeliverySettings.svelte";
   import DefaultMailApp from "./DefaultMailApp.svelte";
   import { prefs, resolvedAccent, updatePrefs } from "./prefs.svelte";
@@ -250,6 +251,18 @@
     }
   }
 
+
+  // Windows: what Mica is doing in this window (asked again when the look or
+  // the title bar changes; saving reaches Rust a moment later).
+  let mica = $state<string | null>(null);
+  $effect(() => {
+    void p.mica;
+    void p.style;
+    void p.titleBar;
+    if (!navigator.userAgent.includes("Windows")) return;
+    const timer = setTimeout(() => void micaStatus().then((s) => (mica = s)).catch(() => {}), 400);
+    return () => clearTimeout(timer);
+  });
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -403,6 +416,23 @@
             {t("Let the desktop show through (Mica, Windows 11)")}
           </label>
           <p class="hint">{t("With the integrated title bar, in Glass and Aurora. Takes effect for new windows: restart Tern after turning it on.")}</p>
+          {#if mica}
+            <p class="hint mica-status" class:ok={mica === "active"} role="status">
+              {mica === "active"
+                ? t("Mica is on in this window.")
+                : mica === "restart"
+                  ? t("Restart Tern to apply it (this window was opened without it).")
+                  : mica === "look"
+                    ? t("Mica shows in the Glass and Aurora looks.")
+                    : mica === "system"
+                      ? t("Mica needs the integrated title bar.")
+                      : mica === "off"
+                        ? t("Off.")
+                        : mica.startsWith("error")
+                          ? t("Windows didn't apply Mica: {reason}", { reason: mica.slice(6).trim() })
+                          : ""}
+            </p>
+          {/if}
         {/if}
         <div class="row">
           <span class="label">{t("Messages in the dark theme")}</span>
@@ -1288,5 +1318,12 @@
     border-left: 1px solid #e5e7eb;
     border-right: 1px solid #e5e7eb;
     border-radius: 0;
+  }
+  .mica-status {
+    margin-top: -0.3rem;
+    font-weight: 600;
+  }
+  .mica-status.ok {
+    color: var(--ok, #16a34a);
   }
 </style>

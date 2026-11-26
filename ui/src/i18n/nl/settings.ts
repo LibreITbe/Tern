@@ -261,4 +261,11 @@ export default {
   Minimise: "Minimaliseren",
   Maximise: "Maximaliseren",
   Restore: "Herstellen",
+  // Mica status
+  "Mica is on in this window.": "Mica staat aan in dit venster.",
+  "Restart Tern to apply it (this window was opened without it).": "Start Tern opnieuw om het toe te passen (dit venster werd zonder geopend).",
+  "Mica shows in the Glass and Aurora looks.": "Mica is zichtbaar in de stijlen Glas en Aurora.",
+  "Mica needs the integrated title bar.": "Mica vraagt de geïntegreerde titelbalk.",
+  "Off.": "Uit.",
+  "Windows didn't apply Mica: {reason}": "Windows paste Mica niet toe: {reason}",
 } satisfies Record<string, string>;

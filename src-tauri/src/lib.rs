@@ -1739,6 +1739,7 @@ pub fn run() {
             titlebar::window_close,
             titlebar::window_drag,
             titlebar::window_frame,
+            titlebar::mica_status,
             titlebar::title_bar_layout,
             create_mailbox,
             rename_mailbox,

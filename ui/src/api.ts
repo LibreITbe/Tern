@@ -116,6 +116,8 @@ export const windowClose = (): Promise<void> => invoke<void>("window_close");
 export const windowDrag = (): Promise<void> => invoke<void>("window_drag");
 export const windowFrame = (): Promise<{ maximized: boolean; rounded: boolean; mica: boolean }> =>
   invoke<{ maximized: boolean; rounded: boolean; mica: boolean }>("window_frame");
+/** Why Mica shows or not: unsupported | off | system | look | restart | active | "error: …". */
+export const micaStatus = (): Promise<string> => invoke<string>("mica_status");
 /** The desktop's accent colour (`#rrggbb`), for the "Automatic" accent. */
 export const systemAccent = (): Promise<string | null> => invoke<string | null>("system_accent");
 export const titleBarLayout = (): Promise<{ left: WindowButton[]; right: WindowButton[] }> =>

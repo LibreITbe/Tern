@@ -1485,7 +1485,8 @@
     display: flex;
     align-items: center;
     gap: 0.4rem;
-    margin: 0.2rem 0 0.6rem;
+    /* In line with the banners and the header text. */
+    margin: 0 1.1rem 0.7rem;
     color: var(--muted);
     font-size: 0.82em;
   }
