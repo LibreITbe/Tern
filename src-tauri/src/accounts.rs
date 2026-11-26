@@ -283,11 +283,20 @@ impl AccountService {
     /// `limit: None`.
     pub async fn quota(&self, key: &str) -> Option<tern_jmap::Quota> {
         let engine = self.engine(key);
+        let job = format!("quota/{key}");
         if let Some(engine) = &engine
-            && self.throttle(&format!("quota/{key}"), QUOTA_EVERY)
-            && let Ok(q) = engine.server().quota().await
+            && self.throttle(&job, QUOTA_EVERY)
         {
-            self.quotas.lock().unwrap().insert(key.to_owned(), q);
+            match engine.server().quota().await {
+                Ok(q) => {
+                    self.quotas.lock().unwrap().insert(key.to_owned(), q);
+                }
+                // Typically right after start, while still connecting: ask again at the
+                // next sync instead of showing nothing for five minutes.
+                Err(_) => {
+                    self.last_run.lock().unwrap().remove(&job);
+                }
+            }
         }
         match self.quotas.lock().unwrap().get(key).copied() {
             Some(Some(q)) => return Some(q),
