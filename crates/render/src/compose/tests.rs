@@ -172,3 +172,67 @@ fn an_imported_html_document_keeps_only_its_body() {
         r#"<p style="color:#333">Jane Doe</p><a rel="noopener noreferrer">x</a>"#
     );
 }
+
+#[test]
+fn designed_signature_cards_keep_their_look() {
+    let html = r##"<table cellpadding="0" cellspacing="0"><tr><td bgcolor="#070B14" style="background:#070B14;border-radius:14px;padding:20px 22px"><b style="font:12px/1.8 Consolas,monospace;color:#F8FAFC">Ann Example</b><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" style="display:block;border-radius:50%"><a href="tel:+3212345678" style="text-decoration:none">call</a><span style="padding-left:24px;white-space:nowrap">x</span></td></tr></table>"##;
+    let out = sanitize_compose(html);
+    for kept in [
+        r##"bgcolor="#070B14""##,
+        "background:#070B14",
+        "border-radius:14px",
+        "font:12px / 1.8 Consolas , monospace",
+        "display:block",
+        r#"href="tel:+3212345678""#,
+        "padding-left:24px",
+        "white-space:nowrap",
+    ] {
+        assert!(out.contains(kept), "{kept} missing in {out}");
+    }
+}
+
+#[test]
+fn styles_and_colours_still_cannot_load_anything() {
+    let out = sanitize_compose(
+        r#"<td bgcolor="url(https://x.test/a)" style="background:url(https://x.test/b)">t</td><a href="javascript:alert(1)">j</a>"#,
+    );
+    assert!(!out.contains("x.test"), "{out}");
+    assert!(!out.contains("javascript"), "{out}");
+}
+
+#[test]
+fn signatures_keep_web_images_written_mail_only_its_own() {
+    let sig = r#"<p>Ann</p><img src="https://example.com/logo.png" width="120"><img src="http://example.com/x.png">"#;
+    let clean = sanitize_signature(sig);
+    assert!(
+        clean.contains(r#"src="https://example.com/logo.png""#),
+        "{clean}"
+    );
+    assert!(
+        !clean.contains("http://example.com/x.png"),
+        "plain http stays out: {clean}"
+    );
+    let own = remote_image_urls(&clean);
+    assert_eq!(own, vec!["https://example.com/logo.png".to_owned()]);
+
+    let mail = format!(
+        r#"<p>Hi</p><div class="tern-signature">{clean}</div><blockquote><img src="https://tracker.test/p.gif"></blockquote>"#
+    );
+    let out = sanitize_compose_keeping(&mail, &own);
+    assert!(out.contains("https://example.com/logo.png"), "{out}");
+    assert!(
+        !out.contains("tracker.test"),
+        "other web images are dropped: {out}"
+    );
+    assert!(!sanitize_compose(&mail).contains("example.com/logo.png"));
+}
+
+#[test]
+fn vetted_web_images_survive_inline_extraction() {
+    let (html, parts) = extract_inline_images(
+        r#"<img src="https://example.com/logo.png"><img src="cid:x@y">"#,
+        "d",
+    );
+    assert!(html.contains("https://example.com/logo.png"), "{html}");
+    assert!(parts.is_empty());
+}

@@ -438,7 +438,10 @@ export const parseAddresses = (input: string): Promise<Address[]> =>
 export const cleanPaste = (html: string): Promise<string> => invoke<string>("clean_paste", { html });
 
 /** Sanitize HTML before it enters the editor. */
-export const cleanHtml = (html: string): Promise<string> => invoke<string>("clean_html", { html });
+/** Sanitize HTML for the editor; `signature`: the signature editor (web images allowed). */
+export const cleanHtml = (html: string, signature = false): Promise<string> => invoke<string>("clean_html", { html, signature });
+/** A signature's web image as a `data:` URL for the editor's preview (null if it can't be fetched). */
+export const signatureImage = (url: string): Promise<string | null> => invoke<string | null>("signature_image", { url });
 
 // --- Search -------------------------------------------------------------------
 

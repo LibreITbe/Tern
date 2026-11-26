@@ -947,9 +947,25 @@ fn parse_addresses(input: String) -> CmdResult<Vec<tern_core::Address>> {
 }
 
 /// Sanitize HTML before it enters the editor (loaded content, quotes, tables).
+/// `signature`: the signature editor, where any https image may be added.
 #[tauri::command]
-fn clean_html(html: String) -> String {
-    tern_render::sanitize_compose(&html)
+async fn clean_html(
+    svc: State<'_, AccountService>,
+    html: String,
+    signature: Option<bool>,
+) -> CmdResult<String> {
+    if signature == Some(true) {
+        return Ok(tern_render::sanitize_signature(&html));
+    }
+    let own = settings::own_signature_images(&svc, None).await;
+    Ok(tern_render::sanitize_compose_keeping(&html, &own))
+}
+
+/// A signature's web image as a `data:` URL for the editor's preview (the
+/// webview never loads remote content itself). `None` if it can't be fetched.
+#[tauri::command]
+async fn signature_image(url: String) -> Option<String> {
+    crate::remote::preview(&url).await
 }
 
 /// Sanitize pasted/dropped HTML: structure only, no styles (see `sanitize_paste`).
@@ -1144,6 +1160,7 @@ pub fn run() {
             add_attachment_bytes,
             parse_addresses,
             clean_html,
+            signature_image,
             clean_paste
         ])
         .run(tauri::generate_context!())

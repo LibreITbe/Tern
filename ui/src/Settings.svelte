@@ -434,6 +434,7 @@
               <RichEditor
                 bind:this={sigEditor}
                 compact
+                signature
                 minHeight="8rem"
                 initialHtml={sigCurrent?.identity.htmlSignature ||
                   (sigCurrent?.identity.textSignature ?? "")
@@ -474,7 +475,7 @@
             {/if}
           </div>
           <p class="hint">
-            {t("Importing replaces the signature above; check it before saving. Images from the web are removed, and the server keeps signatures under 2 KB, so mostly text and formatting fit.")}
+            {t("Importing replaces the signature above; check it before saving. Images from the web are sent as links (recipients' mail apps may ask before showing them); embedded images don't fit, since the server keeps signatures under 2 KB.")}
           </p>
         {/if}
       {:else if tab === "vacation"}

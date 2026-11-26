@@ -23,6 +23,36 @@ pub async fn save(svc: &AccountService, settings: Settings) -> Result<Settings, 
 /// as a failed background sync: refuse it here.
 const SIGNATURE_MAX_BYTES: usize = 2047;
 
+/// The `https` images in the user's own signatures (one account, or all): the
+/// only remote images kept in written mail (see `sanitize_compose_keeping`).
+pub async fn own_signature_images(svc: &AccountService, key: Option<&str>) -> Vec<String> {
+    let key = key.map(str::to_owned);
+    let sigs = with_db(svc.db(), move |s| {
+        let keys = match key {
+            Some(k) => vec![k],
+            None => s
+                .accounts()?
+                .into_iter()
+                .map(|a| a.key.as_str().to_owned())
+                .collect(),
+        };
+        let mut out = Vec::new();
+        for k in keys {
+            out.extend(s.identities(&k)?.into_iter().map(|i| i.html_signature));
+        }
+        Ok(out)
+    })
+    .await
+    .unwrap_or_default();
+    let mut urls: Vec<String> = sigs
+        .iter()
+        .flat_map(|h| tern_render::remote_image_urls(h))
+        .collect();
+    urls.sort();
+    urls.dedup();
+    urls
+}
+
 /// Set an identity's signature (sanitized HTML; plain text derived from it).
 /// Saved locally at once and pushed to the server by the session.
 pub async fn set_signature(
@@ -32,7 +62,7 @@ pub async fn set_signature(
     html: &str,
 ) -> Result<(), CommandError> {
     let key = svc.require(account).await?.key.as_str().to_owned();
-    let html = tern_render::sanitize_compose(html);
+    let html = tern_render::sanitize_signature(html);
     let text = tern_render::html_to_text(&html);
     if html.len() > SIGNATURE_MAX_BYTES || text.len() > SIGNATURE_MAX_BYTES {
         return Err(CommandError::new(

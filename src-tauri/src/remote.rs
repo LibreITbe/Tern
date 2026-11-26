@@ -76,6 +76,31 @@ async fn fetch_one(client: &reqwest::Client, url: &str) -> Option<InlineImage> {
     Some(InlineImage { mime_type, data })
 }
 
+/// One image (e.g. a signature's logo) as a `data:` URL for the editor's preview,
+/// with the same checks as message images. Kept in memory for the session.
+pub async fn preview(url: &str) -> Option<String> {
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(hit) = cache.lock().ok()?.get(url) {
+        return Some(hit.clone());
+    }
+    if !url
+        .get(..8)
+        .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+    {
+        return None;
+    }
+    let img = fetch_one(&client()?, url).await?;
+    let data_url = tern_render::data_url(&img.mime_type, &img.data);
+    let mut map = cache.lock().ok()?;
+    if map.len() > 50 {
+        map.clear();
+    }
+    map.insert(url.to_owned(), data_url.clone());
+    Some(data_url)
+}
+
 /// Fetch the given URLs (already deduplicated and capped by the renderer).
 /// Failures are skipped: those images simply stay blocked.
 pub async fn fetch_images(urls: Vec<String>) -> HashMap<String, InlineImage> {

@@ -50,23 +50,50 @@ const TAGS: &[&str] = &[
     "ul",
 ];
 
+/// Inline styles kept in written mail (signatures are often designed cards).
+/// None of these can fetch anything: values with `url(` are dropped below.
 const STYLE_PROPERTIES: &[&str] = &[
+    "background",
     "background-color",
     "border",
+    "border-bottom",
     "border-collapse",
+    "border-color",
+    "border-left",
+    "border-radius",
+    "border-right",
+    "border-spacing",
+    "border-style",
+    "border-top",
+    "border-width",
     "color",
+    "display",
+    "font",
     "font-family",
     "font-size",
     "font-style",
+    "font-variant",
     "font-weight",
     "height",
+    "letter-spacing",
     "line-height",
     "margin",
+    "margin-bottom",
     "margin-left",
+    "margin-right",
+    "margin-top",
+    "max-width",
+    "min-width",
     "padding",
+    "padding-bottom",
+    "padding-left",
+    "padding-right",
+    "padding-top",
     "text-align",
     "text-decoration",
+    "text-transform",
     "vertical-align",
+    "white-space",
     "width",
 ];
 
@@ -87,9 +114,12 @@ fn builder_with(src: Arc<SrcFilter>, styles: bool) -> ammonia::Builder<'static> 
         })
         .add_tag_attributes("a", ["href"])
         .add_tag_attributes("img", ["src", "alt", "width", "height"])
-        .add_tag_attributes("td", ["colspan", "rowspan", "width"])
-        .add_tag_attributes("th", ["colspan", "rowspan", "width"])
-        .add_tag_attributes("table", ["border", "cellpadding", "cellspacing", "width"])
+        .add_tag_attributes("td", ["colspan", "rowspan", "width", "valign", "bgcolor"])
+        .add_tag_attributes("th", ["colspan", "rowspan", "width", "valign", "bgcolor"])
+        .add_tag_attributes(
+            "table",
+            ["border", "cellpadding", "cellspacing", "width", "bgcolor"],
+        )
         .add_tag_attributes(
             "font",
             if styles {
@@ -104,7 +134,9 @@ fn builder_with(src: Arc<SrcFilter>, styles: bool) -> ammonia::Builder<'static> 
         // Marks the signature block so the composer can swap it when the sender changes.
         .add_allowed_classes("div", ["tern-signature"])
         .filter_style_properties(STYLE_PROPERTIES.iter().copied().collect())
-        .url_schemes(HashSet::from(["http", "https", "mailto", "cid", "data"]))
+        .url_schemes(HashSet::from([
+            "http", "https", "mailto", "tel", "cid", "data",
+        ]))
         .url_relative(ammonia::UrlRelative::Deny)
         .link_rel(Some("noopener noreferrer"))
         .strip_comments(true)
@@ -114,11 +146,16 @@ fn builder_with(src: Arc<SrcFilter>, styles: bool) -> ammonia::Builder<'static> 
                 ("img", "src") => src(value.trim()).map(Into::into),
                 ("a", "href") => (lower.starts_with("http:")
                     || lower.starts_with("https:")
-                    || lower.starts_with("mailto:"))
+                    || lower.starts_with("mailto:")
+                    || lower.starts_with("tel:"))
                 .then(|| value.into()),
                 // Style values were already reduced to the allowed properties;
                 // drop anything that could still reference a URL.
                 (_, "style") if lower.contains("url(") || lower.contains('\\') => None,
+                // Colours only (e.g. #070B14 or a name), nothing that could load.
+                (_, "bgcolor") if !lower.chars().all(|c| c.is_ascii_alphanumeric() || c == '#') => {
+                    None
+                }
                 _ => Some(value.into()),
             }
         });
@@ -148,10 +185,58 @@ fn keep_safe_images(src: &str) -> Option<String> {
 }
 
 /// Sanitize HTML for the composer (pasted content, loaded drafts, quotes) and
-/// before saving or sending. No scripts or handlers; links http/https/mailto;
+/// before saving or sending. No scripts or handlers; links http/https/mailto/tel;
 /// images only as safe `data:` rasters or `cid:` references (never remote).
 pub fn sanitize_compose(html: &str) -> String {
-    drop_empty_images(builder(Arc::new(keep_safe_images)).clean(html).to_string())
+    sanitize_compose_keeping(html, &[])
+}
+
+/// [`sanitize_compose`], but `https` images whose exact URL is in `own_images`
+/// (the images of the user's own signatures, see [`remote_image_urls`]) are kept:
+/// they go out as links, like other mail programs send designed signatures.
+/// Any other remote image (e.g. in quoted mail) is still removed.
+pub fn sanitize_compose_keeping(html: &str, own_images: &[String]) -> String {
+    let own: HashSet<String> = own_images.iter().cloned().collect();
+    let filter = move |src: &str| {
+        keep_safe_images(src).or_else(|| own.contains(src).then(|| src.to_owned()))
+    };
+    drop_empty_images(builder(Arc::new(filter)).clean(html).to_string())
+}
+
+/// Sanitize a signature the user writes or imports: like [`sanitize_compose`],
+/// but any `https` image is kept (a link to the user's own logo or photo).
+pub fn sanitize_signature(html: &str) -> String {
+    let filter =
+        |src: &str| keep_safe_images(src).or_else(|| is_https_image(src).then(|| src.to_owned()));
+    drop_empty_images(builder(Arc::new(filter)).clean(html).to_string())
+}
+
+fn is_https_image(src: &str) -> bool {
+    src.len() <= 2048
+        && src
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+        && !src
+            .chars()
+            .any(|c| c.is_whitespace() || c == '"' || c == '\\')
+}
+
+/// The `https` image URLs in a signature (after [`sanitize_signature`]'s rules).
+pub fn remote_image_urls(html: &str) -> Vec<String> {
+    let found = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let sink = found.clone();
+    let filter = move |src: &str| {
+        if is_https_image(src) {
+            let mut list = sink.lock().unwrap_or_else(|e| e.into_inner());
+            if !list.iter().any(|u| u == src) {
+                list.push(src.to_owned());
+            }
+        }
+        None
+    };
+    let _ = builder(Arc::new(filter)).clean(html).to_string();
+    let list = found.lock().unwrap_or_else(|e| e.into_inner());
+    list.clone()
 }
 
 /// Sanitize pasted or dropped HTML: like [`sanitize_compose`], but without
@@ -205,7 +290,9 @@ pub fn extract_inline_images(html: &str, cid_domain: &str) -> (String, Vec<Inlin
     let domain = cid_domain.to_owned();
     let (p, seen) = (parts.clone(), by_url.clone());
     let filter = move |src: &str| -> Option<String> {
-        if src.to_ascii_lowercase().starts_with("cid:") {
+        // cid: stays; https links were already vetted by `sanitize_compose_keeping`
+        // (the sender's own signature images) and go out as links.
+        if src.to_ascii_lowercase().starts_with("cid:") || is_https_image(src) {
             return Some(src.to_owned());
         }
         let mut seen = seen.lock().unwrap();

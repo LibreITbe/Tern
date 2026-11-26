@@ -24,7 +24,8 @@ use base64::Engine as _;
 mod compose;
 pub use compose::{
     InlinePart, MAX_INLINE_IMAGE, decode_data_image, extract_inline_images, html_to_text,
-    quote_body, sanitize_compose, sanitize_paste,
+    quote_body, remote_image_urls, sanitize_compose, sanitize_compose_keeping, sanitize_paste,
+    sanitize_signature,
 };
 
 /// CSP for the rendered document. Matches the rule in CLAUDE.md.

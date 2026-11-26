@@ -177,7 +177,9 @@ impl<S: MailServer + 'static> SyncEngine<S> {
             self.remember_uploads(&draft.id, uploaded).await?;
         }
 
-        let clean = tern_render::sanitize_compose(&draft.html);
+        // The sender's own signature images (https links) go out as they are.
+        let own = tern_render::remote_image_urls(&identity.html_signature);
+        let clean = tern_render::sanitize_compose_keeping(&draft.html, &own);
         let text = tern_render::html_to_text(&clean);
         let (html, inline) = tern_render::extract_inline_images(&clean, &cid_domain(&draft.id));
         Ok(OutgoingMessage {

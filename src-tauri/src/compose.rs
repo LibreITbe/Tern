@@ -273,7 +273,8 @@ pub async fn save_draft(
     mut draft: Draft,
 ) -> Result<Draft, CommandError> {
     let k = key(svc, account).await?;
-    draft.html = tern_render::sanitize_compose(&draft.html);
+    let own = crate::settings::own_signature_images(svc, Some(&k)).await;
+    draft.html = tern_render::sanitize_compose_keeping(&draft.html, &own);
     draft.updated_at = now_ms().max(draft.updated_at + 1);
     let total: u64 = draft.attachments.iter().map(|a| a.size).sum();
     if total > MAX_ATTACHMENTS {
@@ -584,7 +585,10 @@ pub async fn edit_server_draft(
         cc: email.cc.clone(),
         bcc: email.bcc.clone(),
         subject: email.subject.clone(),
-        html: tern_render::sanitize_compose(&html),
+        html: tern_render::sanitize_compose_keeping(
+            &html,
+            &crate::settings::own_signature_images(svc, None).await,
+        ),
         in_reply_to: vec![],
         references: email.references.clone(),
         attachments: email

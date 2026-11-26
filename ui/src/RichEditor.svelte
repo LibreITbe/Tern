@@ -3,7 +3,7 @@
   // contenteditable + execCommand for formatting; inserted HTML always goes
   // through Rust sanitizers and the Range API (see CLAUDE.md, milestone 6).
   import { onMount } from "svelte";
-  import { cleanHtml, cleanPaste, imageDataUrl, pickInlineImage, toCommandError } from "./api";
+  import { cleanHtml as cleanForEditor, cleanPaste, imageDataUrl, pickInlineImage, signatureImage, toCommandError } from "./api";
   import Icon from "./Icon.svelte";
   import { t } from "./i18n.svelte";
 
@@ -15,10 +15,13 @@
     onFiles,
     onAttach,
     onError,
+    signature = false,
   }: {
     initialHtml?: string;
     /** Fewer tools (signature editor). */
     compact?: boolean;
+    /** The signature editor: images from the web (https) may be added. */
+    signature?: boolean;
     minHeight?: string;
     onChange: () => void;
     /** Non-image files pasted or dropped (the composer attaches them). */
@@ -41,18 +44,44 @@
     ["6", "Huge"],
   ];
 
+  const cleanHtml = (html: string) => cleanForEditor(html, signature);
+
+  // Web images (only ever the user's own signature images: the sanitizer drops
+  // others) can't load in the webview. Show a copy fetched by Rust and remember
+  // the real link, which is what getHtml() returns and what gets sent.
+  const REMOTE = "data-tern-remote";
+  async function previewImages() {
+    const images = [...(editor?.querySelectorAll<HTMLImageElement>('img[src^="https://"]') ?? [])];
+    await Promise.all(
+      images.map(async (img) => {
+        const url = img.getAttribute("src")!;
+        img.setAttribute(REMOTE, url);
+        const preview = await signatureImage(url).catch(() => null);
+        if (preview && img.getAttribute(REMOTE) === url) img.setAttribute("src", preview);
+      }),
+    );
+  }
+
   const fail = (e: unknown) => onError?.(typeof e === "string" ? e : toCommandError(e).message);
 
   // --- API for the parent ---------------------------------------------------------
 
   export function getHtml(): string {
-    return editor?.innerHTML ?? "";
+    if (!editor) return "";
+    if (!editor.querySelector(`[${REMOTE}]`)) return editor.innerHTML;
+    const copy = editor.cloneNode(true) as HTMLElement;
+    for (const img of copy.querySelectorAll(`img[${REMOTE}]`)) {
+      img.setAttribute("src", img.getAttribute(REMOTE)!);
+      img.removeAttribute(REMOTE);
+    }
+    return copy.innerHTML;
   }
 
   /** Replace the editor's content (sanitized) and put the caret at the start. */
   export async function setHtml(html: string) {
     if (!editor) return;
     editor.innerHTML = await cleanHtml(html);
+    void previewImages();
     focusStart();
   }
 
@@ -97,6 +126,7 @@
       if (anchor) anchor.after(template.content);
       else editor.append(template.content);
     }
+    void previewImages();
     onChange();
   }
 
@@ -151,6 +181,7 @@
       sel.removeAllRanges();
       sel.addRange(range);
     }
+    void previewImages();
     rememberSelection();
     onChange();
   }
@@ -243,7 +274,10 @@
     editor?.addEventListener("drop", onDrop, { capture: true });
     editor?.addEventListener("beforeinput", onBeforeInput, { capture: true });
     document.execCommand("styleWithCSS", false, "false");
-    if (editor && initialHtml) editor.innerHTML = await cleanHtml(initialHtml);
+    if (editor && initialHtml) {
+      editor.innerHTML = await cleanHtml(initialHtml);
+      void previewImages();
+    }
   });
 
   const select = (e: Event) => e.currentTarget as HTMLSelectElement;
