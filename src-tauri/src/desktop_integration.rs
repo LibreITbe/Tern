@@ -24,6 +24,7 @@ pub struct IntegrationStatus {
 /// The program the desktop should start for "Tern": the `.AppImage` file when
 /// running from one (the running binary lives in a temporary mount), else the
 /// executable itself.
+#[cfg(target_os = "linux")] // used by the Linux mailto check only
 pub fn running_program() -> Option<PathBuf> {
     if let Some(path) = appimage() {
         return Some(path);
