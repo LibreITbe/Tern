@@ -59,9 +59,14 @@
   import Reader, { type ReaderAction } from "./Reader.svelte";
   import Settings from "./Settings.svelte";
   import Sidebar, { type LocalDraft, type Place } from "./Sidebar.svelte";
+  import AttachmentsView from "./AttachmentsView.svelte";
+  import type { AttachmentRow } from "./api";
   import { prefs, updatePrefs } from "./settings.svelte";
   import AgendaPanel from "./AgendaPanel.svelte";
+  import ScreenerView from "./ScreenerView.svelte";
   import { t, tn, dateFormat } from "./i18n.svelte";
+  import { focusMode, setFocusMode } from "./focus.svelte";
+  import type { ComponentProps } from "svelte";
 
   let {
     active = true,
@@ -70,7 +75,7 @@
   }: { active?: boolean; onNoAccounts: () => void; onOpenCalendar?: () => void } = $props();
 
   const hasCalendar = $derived(accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY)));
-  const showAgenda = $derived(hasCalendar && prefs.value.agendaPanel);
+  const showAgenda = $derived(hasCalendar && prefs.value.agendaPanel && !focusMode.on);
 
   // Sidebar width: dragged on the handle (or arrow keys), saved on release.
   let dragWidth = $state<number | null>(null);
@@ -133,7 +138,8 @@
   let searchInput = $state<HTMLInputElement | null>(null);
   let settingsOpen = $state(false);
   /** Where Settings opens (e.g. the out-of-office tab of one account). */
-  let settingsAt = $state<{ tab: "vacation"; account: string } | null>(null);
+  let settingsAt = $state<{ tab: SettingsTab; account?: string } | null>(null);
+  type SettingsTab = NonNullable<ComponentProps<typeof Settings>["initialTab"]>;
   let shortcutsOpen = $state(false);
   /** Add an account, or sign in again to one (prefilled). */
   let signIn = $state<{ account: string | null } | null>(null);
@@ -255,6 +261,17 @@
     return inbox ? { kind: "mailbox", account: first.key, mailboxId: inbox.id } : null;
   }
 
+  /** "Open conversation" in the attachments view: its folder (Inbox if it's there), with the thread open. */
+  function openAttachment(r: AttachmentRow) {
+    const boxes = r.mailboxIds.map((id) => mailboxOf(r.account, id)).filter((m): m is Mailbox => !!m);
+    const mb =
+      boxes.find((m) => m.role === "inbox") ?? boxes.find((m) => m.role !== "trash" && m.role !== "junk") ?? inboxOf(r.account);
+    if (!mb) return;
+    selectPlace({ kind: "mailbox", account: r.account, mailboxId: mb.id });
+    open = { account: r.account, threadId: r.threadId, emailId: prefs.value.threaded ? undefined : r.emailId };
+    void loadThread(r.account, r.threadId, true);
+  }
+
   function selectPlace(p: Place) {
     place = p;
     search = null;
@@ -284,7 +301,7 @@
   let threadToken = 0;
 
   async function fetchPage(position: number, limit: number): Promise<{ items: Row[]; total: number | null }> {
-    if (!place) return { items: [], total: 0 };
+    if (!place || place.kind === "attachments") return { items: [], total: 0 };
     if (search) {
       if (search.scope === "all" || place.kind === "unified") {
         const r = await searchAll(search.query, position, limit);
@@ -418,6 +435,83 @@
       showToast(toCommandError(e).message);
     }
   }
+
+  // --- command palette (App.svelte) ---------------------------------------------------
+
+  /** What the open conversation allows (null: none open, or writing). Same rules as the shortcuts and the row menu. */
+  export function paletteState() {
+    if (compose || !open || !thread) return { open: null };
+    const role = readerMailbox?.role ?? null;
+    const inDrafts = role === "drafts";
+    const inScheduled = role === "scheduled";
+    return {
+      open: {
+        flagged: thread.some((m) => m.flagged),
+        seen: thread.every((m) => m.seen),
+        canReply: !inDrafts && !inScheduled && !!reader?.openEmailId(),
+        canArchive: !openShared && !inDrafts && !inScheduled && role !== "archive",
+        canSnooze: !openShared && !inDrafts && !inScheduled,
+        forever: openShared || role === "trash",
+      },
+    };
+  }
+
+  /** Run an action on the open conversation, as its shortcut does. */
+  export function command(c: "reply" | "replyAll" | "forward" | "archive" | "delete" | "read" | "unread" | "flag" | "snooze") {
+    if (!open || !thread) return;
+    const openId = reader?.openEmailId() ?? null;
+    if (c === "reply" || c === "replyAll" || c === "forward") return openId ? startCompose(c, open.account, openId) : undefined;
+    if (c === "snooze") return reader?.snooze();
+    if (c === "flag") return onReaderAction({ kind: "flag", flagged: !thread.some((m) => m.flagged) });
+    if (c === "delete" && (openShared || actionMailbox(openRow)?.role === "trash")) {
+      confirmFor = {
+        title: t("Delete forever?"),
+        message: t("This can't be undone."),
+        action: t("Delete forever"),
+        onSubmit: async () => void (await onReaderAction({ kind: "delete" })),
+      };
+      return;
+    }
+    return onReaderAction({ kind: c });
+  }
+
+  export const goTo = (p: Place) => selectPlace(p);
+
+  /** Open a message found by the palette: in its folder (its inbox, if it's there). */
+  export async function openMessage(row: Row) {
+    const boxes = row.mailboxIds.map((id) => mailboxOf(row.account, id)).filter((m): m is Mailbox => !!m);
+    const box = boxes.find((m) => m.role === "inbox") ?? boxes[0];
+    if (box && !(place?.kind === "mailbox" && place.account === row.account && place.mailboxId === box.id && !search)) {
+      selectPlace({ kind: "mailbox", account: row.account, mailboxId: box.id });
+    }
+    await selectThread(row);
+  }
+
+  export function openSettings(tab?: SettingsTab) {
+    settingsAt = tab ? { tab } : null;
+    settingsOpen = true;
+  }
+
+  export const showShortcuts = () => (shortcutsOpen = true);
+
+  /** A new message to `to` from the account a blank message would use. */
+  export function writeTo(to: Address) {
+    const account = composeAccount();
+    if (account) void composeTo(account, to);
+  }
+
+  // Leaving focus mode brings the panes back with a short fade.
+  let leavingFocus = $state(false);
+  let wasFocus = false;
+  $effect(() => {
+    const on = focusMode.on;
+    const left = wasFocus && !on;
+    wasFocus = on;
+    if (!left) return void (leavingFocus = false);
+    leavingFocus = true;
+    const timer = setTimeout(() => (leavingFocus = false), 260);
+    return () => clearTimeout(timer);
+  });
 
   /** Show a draft in the inline composer, unless another window is writing it (that one comes to the front). */
   async function openDraft(account: string, draft: Draft, context: ComposeContext | null = null, kind: ComposeKind | null = null) {
@@ -653,7 +747,7 @@
       if (place) void loadPage(0);
       return;
     }
-    const shows = place.kind === "unified" || place.account === account || search?.scope === "all";
+    const shows = place.kind === "unified" || (place.kind === "mailbox" && place.account === account) || search?.scope === "all";
     if (emailsChanged && shows) await loadPage(0, Math.max(PAGE, items.length));
     if (emailsChanged && open?.account === account) await loadThread(account, open.threadId, false);
   }
@@ -758,6 +852,8 @@
     ["Ctrl+1 / 2 / 3 / 4", "Mail / Calendar / Contacts / Files"],
     ["Ctrl + / − / 0", "Text size"],
     [",", "Settings"],
+    ["Ctrl+K  or  Ctrl+P", "Command palette"],
+    ["z", "Focus mode"],
     ["?", "This list"],
   ];
 
@@ -776,6 +872,7 @@
   function onKeydown(e: KeyboardEvent) {
     if (e.key === "Escape") {
       if (shortcutsOpen) shortcutsOpen = false;
+      else if (focusMode.on && active && !e.defaultPrevented && !settingsOpen && !signIn && !snoozeFor && !moveFor && !confirmFor && !rowMenu) setFocusMode(false);
       return;
     }
     if (!active || settingsOpen || signIn || snoozeFor || moveFor || confirmFor || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
@@ -786,6 +883,7 @@
       // Not while writing: a stray key must never swap the open draft for a new one.
       ...(compose ? {} : { c: () => startCompose(null) }),
       ",": () => (settingsOpen = true),
+      z: () => setFocusMode(),
       "?": () => (shortcutsOpen = !shortcutsOpen),
     };
     const reading: Record<string, () => unknown> = {
@@ -832,7 +930,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="layout" class:with-agenda={showAgenda} class:resizing={dragWidth !== null} bind:this={layoutEl} style:--sidebar-w={sidebarWidth ? `${sidebarWidth}px` : null}>
+<div class="layout" class:with-agenda={showAgenda} class:focus={focusMode.on} class:focus-reading={focusMode.on && (!!compose || !!open)} class:leaving-focus={leavingFocus} class:resizing={dragWidth !== null} bind:this={layoutEl} style:--sidebar-w={sidebarWidth ? `${sidebarWidth}px` : null}>
   <Sidebar
     {place}
     {unsynced}
@@ -866,6 +964,9 @@
 
   <!-- One surface in looks that join the panes (Aurora); `display: contents` elsewhere. -->
   <div class="sheet">
+  {#if place?.kind === "attachments" && !compose}
+    <AttachmentsView onOpenConversation={openAttachment} />
+  {:else}
   <section class="list-pane" aria-label={title ? t("{folder} messages", { folder: title }) : t("Messages")}>
     <form
       class="search"
@@ -950,6 +1051,9 @@
       </p>
     {/if}
     <div class="scroll">
+      {#if !search && place?.kind === "mailbox" && currentMailbox && accounts.screener[place.account] === currentMailbox.id}
+        <ScreenerView account={place.account} mailboxId={currentMailbox.id} selected={open} onOpen={selectThread} />
+      {:else}
       <MessageList
         {items}
         {total}
@@ -962,6 +1066,7 @@
         menuFor={rowMenu?.row ?? null}
         onLoadMore={() => loadPage(items.length)}
       />
+      {/if}
     </div>
   </section>
 
@@ -1004,6 +1109,7 @@
       </div>
     {/if}
   </section>
+  {/if}
   {#if showAgenda}
     <AgendaPanel {onOpenCalendar} onClose={() => void updatePrefs({ agendaPanel: false })} />
   {/if}
@@ -1125,6 +1231,89 @@
   }
   .sheet {
     display: contents;
+  }
+  /* Focus mode: no sidebar or side panel; while reading or writing, only that pane,
+     centred at a comfortable width. */
+  .layout.focus {
+    grid-template-columns: minmax(18rem, 26rem) 1fr;
+  }
+  .layout.focus-reading {
+    grid-template-columns: 1fr;
+  }
+  .layout.focus > :global(.sidebar),
+  .layout.focus > .resize,
+  .layout.focus-reading .list-pane {
+    display: none;
+  }
+  .layout.focus .list-pane {
+    margin-left: var(--pane-gap);
+  }
+  .layout.focus-reading .reader-pane {
+    justify-self: center;
+    width: calc(100% - 2 * var(--pane-gap));
+    max-width: 52rem;
+    margin: var(--pane-gap) auto;
+  }
+  :global([data-style="classic"]) .layout.focus-reading .reader-pane {
+    margin: 0.5rem auto;
+    border-radius: var(--radius);
+  }
+  :global([data-style="minimal"]) .layout.focus-reading .reader-pane {
+    margin: 0 auto;
+    border-right: 1px solid var(--border);
+  }
+  /* Aurora: the one sheet spans the layout, centred while reading. */
+  :global([data-style="aurora"]) .layout.focus > .sheet {
+    grid-column: 1 / -1;
+    margin-left: 0.7rem;
+  }
+  :global([data-style="aurora"]) .layout.focus-reading > .sheet {
+    justify-self: center;
+    width: calc(100% - 1.4rem);
+    max-width: 52rem;
+    margin: 0.7rem auto;
+  }
+  :global([data-style="aurora"]) .layout.focus-reading .reader-pane {
+    width: auto;
+    max-width: none;
+    margin: 0;
+    border-left: 0;
+    border-image: none;
+  }
+  .layout.focus .reader-pane,
+  .layout.focus .list-pane {
+    animation: focus-in 0.22s var(--ease);
+  }
+  /* Another name, so the reader (already animated) plays it again. */
+  .layout.leaving-focus > :global(.sidebar),
+  .layout.leaving-focus .list-pane,
+  .layout.leaving-focus .reader-pane {
+    animation: focus-out 0.22s var(--ease);
+  }
+  @keyframes focus-out {
+    from {
+      opacity: 0.35;
+      transform: scale(0.99);
+    }
+  }
+  @keyframes focus-in {
+    from {
+      opacity: 0.35;
+      transform: scale(0.99);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  /* Switching conversations: the new one fades in (no animation with reduced motion, see app.css). */
+  .reader-pane > :global(*) {
+    animation: swap-in 0.14s var(--ease);
+  }
+  @keyframes swap-in {
+    from {
+      opacity: 0;
+    }
   }
   .layout.resizing {
     cursor: col-resize;

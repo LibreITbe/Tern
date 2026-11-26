@@ -2,6 +2,7 @@
 //! identities, and small security-relevant value types.
 
 mod account;
+mod attachments;
 mod category;
 mod compose;
 mod contact;
@@ -17,6 +18,10 @@ mod server_url;
 mod settings;
 
 pub use account::{Account, AccountKey, AuthMethod};
+pub use attachments::{
+    AttachmentFilter, AttachmentItem, AttachmentKind, LOGO_MAX_SIZE, classify_attachment,
+    is_inline_decoration,
+};
 pub use category::{
     ListHeaders, MailCategory, Unsubscribe, UnsubscribeMethod, classify, is_automated_sender,
     unsubscribe_info, unsubscribe_method,
@@ -31,8 +36,9 @@ pub use contact::{
 };
 pub use files::{FileNode, check_file_name, numbered_name, parse_utc};
 pub use filters::{
-    Action as FilterAction, Condition, Field, Filters, Op, Rule, SCRIPT_NAME, Vacation,
-    filters_from_script, sieve_script, validate as validate_filters,
+    Action as FilterAction, Condition, Field, Filters, Op, Rule, SCREENER_FOLDER, SCRIPT_NAME,
+    Screener, SenderEntry, Vacation, filters_from_script, sender_entry, sieve_script,
+    sieve_script_fitting, sieve_script_with, validate as validate_filters,
 };
 pub use later::{
     FOLLOW_UP, FOLLOW_UP_PREFIX, SNOOZE_PREFIX, follow_up_due, follow_up_keyword, format_utc,

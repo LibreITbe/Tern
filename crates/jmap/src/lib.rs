@@ -5,6 +5,7 @@
 //! Handles session discovery (`/.well-known/jmap`); method batching and push
 //! come with later milestones.
 
+mod attachments;
 mod calendars;
 mod compose;
 mod contacts;
@@ -25,6 +26,7 @@ use std::time::Duration;
 use jmap_client::client::Client;
 use tern_core::{Account, AccountKey, Secret, ServerUrl};
 
+pub use attachments::AttachmentPage;
 pub use compose::{Hold, OutgoingMessage, OutgoingPart, PartContent, Submitted};
 pub use contacts::{CardSet, CardSetResult};
 pub use error::JmapError;

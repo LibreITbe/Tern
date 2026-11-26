@@ -67,6 +67,10 @@ pub enum AppEvent {
     AccountsChanged,
     /// New Gravatar pictures were fetched (or one went away).
     AvatarsChanged,
+    /// The attachments view's cache of this account was refreshed.
+    AttachmentsChanged {
+        account: String,
+    },
 }
 
 /// Tell the UI what a sync changed and which actions failed.
@@ -800,6 +804,13 @@ impl AccountService {
     /// try reconnecting now) instead of waiting for the next sync.
     pub async fn kick(&self, key: &str) {
         if let Some(session) = self.sessions.lock().await.get(key) {
+            session.wake.notify_one();
+        }
+    }
+
+    /// `kick` for every account (the "Sync now" command).
+    pub async fn kick_all(&self) {
+        for session in self.sessions.lock().await.values() {
             session.wake.notify_one();
         }
     }

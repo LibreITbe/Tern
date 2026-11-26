@@ -41,7 +41,7 @@ impl CategoryCounts {
 /// Lower-cased addresses whose mail is always `people`: contacts and people
 /// written to (any account), own identities, recipients of this account's
 /// cached Sent mail.
-fn known_addresses(tx: &Transaction<'_>, account: &str) -> Result<HashSet<String>> {
+pub(super) fn known_addresses(tx: &Connection, account: &str) -> Result<HashSet<String>> {
     let mut out = HashSet::new();
     let mut stmt = tx.prepare_cached("SELECT addresses FROM contact WHERE deleted = 0")?;
     for row in stmt.query_map([], |r| r.get::<_, String>(0))? {

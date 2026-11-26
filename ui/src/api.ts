@@ -150,7 +150,9 @@ export type AppEvent =
   | { type: "actionFailed"; account: string; message: string }
   | { type: "accountsChanged" }
   /** New Gravatar pictures were fetched. */
-  | { type: "avatarsChanged" };
+  | { type: "avatarsChanged" }
+  /** The attachments view's cache of this account was refreshed. */
+  | { type: "attachmentsChanged"; account: string };
 
 export const connectionStatuses = (): Promise<Record<string, ConnStatus>> =>
   invoke<Record<string, ConnStatus>>("connection_statuses");
@@ -387,10 +389,55 @@ export const emailAction = (account: string, action: Action, emailIds?: string[]
 /** Actions not yet confirmed by the server. */
 /** Actions not yet confirmed by the server, per account key. */
 export const pendingActions = (): Promise<Record<string, number>> => invoke<Record<string, number>>("pending_actions");
+/** Sync every account now (push and the periodic sync do it anyway). */
+export const syncNow = (): Promise<void> => invoke<void>("sync_now");
 
 /** Resolves to the saved path, or null if the user cancelled the dialog. */
 export const saveAttachment = (account: string, blobId: string, name: string | null): Promise<string | null> =>
   invoke<string | null>("save_attachment", { account, blobId, name });
+
+// --- Attachments view ----------------------------------------------------------
+
+export type AttachmentKind = "image" | "pdf" | "document" | "spreadsheet" | "archive" | "other";
+
+/** One attachment of one email (Rust `AttachmentRow`). */
+export interface AttachmentRow {
+  account: string;
+  emailId: string;
+  threadId: string;
+  partId: string;
+  blobId: string;
+  name: string | null;
+  mediaType: string;
+  size: number;
+  kind: AttachmentKind;
+  from: Address | null;
+  subject: string;
+  /** Unix seconds. */
+  receivedAt: number;
+  mailboxIds: string[];
+}
+
+export interface AttachmentList {
+  items: AttachmentRow[];
+  /** Matching attachments cached so far. */
+  total: number;
+  /** Older mail not cached yet (asking past `total` fetches it). */
+  more: boolean;
+}
+
+/** `account` null = all accounts; `query` uses the search syntax (from:, subject:, before:/after:). */
+export const listAttachments = (
+  account: string | null,
+  query: string,
+  kind: AttachmentKind | null,
+  position: number,
+  limit: number,
+): Promise<AttachmentList> => invoke<AttachmentList>("list_attachments", { account, query, kind, position, limit });
+
+/** A small raster image attachment as a `data:` URL, or null. */
+export const attachmentThumbnail = (account: string, blobId: string, mediaType: string, size: number): Promise<string | null> =>
+  invoke<string | null>("attachment_thumbnail", { account, blobId, mediaType, size });
 
 // --- Writing mail -------------------------------------------------------------
 
@@ -757,6 +804,7 @@ export interface Filters {
   rules: FilterRule[];
   vacation: Vacation;
   extra: string;
+  screener: Screener;
 }
 
 export interface FilterState {
@@ -769,6 +817,33 @@ export interface FilterState {
 export const getFilters = (account: string): Promise<FilterState> => invoke<FilterState>("get_filters", { account });
 export const saveFilters = (account: string, filters: Filters): Promise<FilterState> =>
   invoke<FilterState>("save_filters", { account, filters });
+
+/** First-time senders wait in a Screener folder until let in or blocked (stored with the filters). */
+export interface Screener {
+  enabled: boolean;
+  /** Addresses or whole domains (`example.com`). */
+  allowed: string[];
+  /** Same forms; their mail goes to Trash. */
+  blocked: string[];
+  /** The Screener folder (filled in by the server side when saving). */
+  mailboxId: string;
+  mailboxName: string;
+}
+
+/** A sender with mail waiting in the Screener folder. */
+export interface ScreenedSender {
+  address: string;
+  name: string | null;
+  count: number;
+  latest: EmailSummary;
+  emailIds: string[];
+}
+
+export const screenedSenders = (account: string, mailboxId: string): Promise<ScreenedSender[]> =>
+  invoke<ScreenedSender[]>("screened_senders", { account, mailboxId });
+/** Let in (`allow`) or block a sender; their waiting mail moves to the Inbox / Trash. */
+export const screenSender = (account: string, address: string, allow: boolean): Promise<FilterState> =>
+  invoke<FilterState>("screen_sender", { account, address, allow });
 
 // --- Files --------------------------------------------------------------------------
 

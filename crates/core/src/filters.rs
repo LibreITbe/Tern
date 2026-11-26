@@ -8,6 +8,9 @@
 
 use serde::{Deserialize, Serialize};
 
+mod screener;
+pub use screener::{SCREENER_FOLDER, Screener, SenderEntry, sender_entry};
+
 /// Name of the script Tern manages on the server.
 pub const SCRIPT_NAME: &str = "tern";
 const MARKER: &str = "# tern-filters: ";
@@ -104,13 +107,17 @@ pub struct Filters {
     pub vacation: Vacation,
     /// Hand-written Sieve appended after the rules (advanced).
     pub extra: String,
+    /// First-time senders wait in a Screener folder; blocked senders go to Trash.
+    pub screener: Screener,
 }
 
 impl Filters {
     /// Whether a script is needed at all (otherwise the server's standard
     /// out-of-office setting is enough).
     pub fn needs_script(&self) -> bool {
-        self.rules.iter().any(|r| r.enabled && r.is_complete()) || !self.extra.trim().is_empty()
+        self.rules.iter().any(|r| r.enabled && r.is_complete())
+            || !self.extra.trim().is_empty()
+            || self.screener.needs_script()
     }
 }
 
@@ -163,6 +170,12 @@ pub fn validate(filters: &Filters) -> Result<(), String> {
         && a > b
     {
         return Err("Out of office: the last day is before the first".into());
+    }
+    let s = &filters.screener;
+    for e in s.allowed.iter().chain(&s.blocked) {
+        if sender_entry(e).is_none() {
+            return Err(format!("Screener: not an address or domain: {e}"));
+        }
     }
     Ok(())
 }
@@ -234,6 +247,7 @@ struct Requires {
     body: bool,
     vacation: bool,
     date: bool,
+    variables: bool,
 }
 
 impl Requires {
@@ -249,6 +263,7 @@ impl Requires {
             (self.date, "relational"),
             (self.special_use, "special-use"),
             (self.vacation, "vacation"),
+            (self.variables, "variables"),
         ] {
             if on {
                 list.push(name.to_owned());
@@ -258,7 +273,9 @@ impl Requires {
     }
 }
 
-fn rule_block(rule: &Rule, req: &mut Requires) -> Option<String> {
+/// `mark_filed`: rules that file the mail (or forward it away) set a variable,
+/// so the screener leaves it alone.
+fn rule_block(rule: &Rule, req: &mut Requires, mark_filed: bool) -> Option<String> {
     if !rule.enabled || !rule.is_complete() {
         return None;
     }
@@ -324,6 +341,17 @@ fn rule_block(rule: &Rule, req: &mut Requires) -> Option<String> {
             Action::Stop => "stop;".to_owned(),
         });
     }
+    let files = actions.iter().any(|a| {
+        matches!(
+            a,
+            Action::Move { .. } | Action::Delete | Action::Forward { keep: false, .. }
+        )
+    });
+    if mark_filed && files {
+        req.variables = true;
+        let at = body.iter().position(|l| l == "stop;").unwrap_or(body.len());
+        body.insert(at, format!("set \"{}\" \"1\";", screener::FILED_VAR));
+    }
     let label = rule.name.replace(['\n', '\r'], " ");
     Some(format!(
         "# {}\nif {cond} {{\n{}\n}}",
@@ -374,15 +402,28 @@ fn vacation_block(v: &Vacation, own_addresses: &[String], req: &mut Requires) ->
     ))
 }
 
-/// The complete script. `own_addresses` are the account's sending addresses
-/// (the out-of-office reply only answers mail sent to them).
+/// The complete script without known people (see [`sieve_script_with`]).
 pub fn sieve_script(filters: &Filters, own_addresses: &[String]) -> String {
+    sieve_script_with(filters, own_addresses, &[])
+}
+
+/// The complete script. `own_addresses` are the account's sending addresses
+/// (the out-of-office reply only answers mail sent to them; the screener lets
+/// them in). `known`: people the screener lets in besides the allow-list
+/// (contacts, people written to), not stored in the JSON.
+///
+/// Order: blocked senders (Trash, nothing else runs, no out-of-office reply),
+/// out of office, the rules (a rule that files or stops wins over the
+/// screener), the screener, then the hand-written part.
+pub fn sieve_script_with(filters: &Filters, own_addresses: &[String], known: &[String]) -> String {
     let mut req = Requires::default();
+    let blocked = screener::block_block(&filters.screener, &mut req);
     let vacation = vacation_block(&filters.vacation, own_addresses, &mut req);
+    let screen = screener::screen_block(&filters.screener, known, own_addresses, &mut req);
     let rules: Vec<String> = filters
         .rules
         .iter()
-        .filter_map(|r| rule_block(r, &mut req))
+        .filter_map(|r| rule_block(r, &mut req, screen.is_some()))
         .collect();
     // The extra part declares its own `require`s; Sieve allows several.
     let json = serde_json::to_string(filters).expect("filters serialize");
@@ -402,7 +443,12 @@ pub fn sieve_script(filters: &Filters, own_addresses: &[String]) -> String {
         out.push_str(l.trim());
         out.push('\n');
     }
-    for block in vacation.into_iter().chain(rules) {
+    for block in blocked
+        .into_iter()
+        .chain(vacation)
+        .chain(rules)
+        .chain(screen)
+    {
         out.push('\n');
         out.push_str(&block);
         out.push('\n');
@@ -414,6 +460,32 @@ pub fn sieve_script(filters: &Filters, own_addresses: &[String]) -> String {
         out.push('\n');
     }
     out
+}
+
+/// [`sieve_script_with`] within `max_size` bytes (the server's limit): known
+/// people are dropped from the end of the list (callers put the most
+/// relevant first) until it fits. Returns the script and how many known
+/// people it holds.
+pub fn sieve_script_fitting(
+    filters: &Filters,
+    own_addresses: &[String],
+    known: &[String],
+    max_size: usize,
+) -> (String, usize) {
+    let mut n = known.len();
+    loop {
+        let script = sieve_script_with(filters, own_addresses, &known[..n]);
+        if script.len() <= max_size || n == 0 {
+            return (script, n);
+        }
+        // Each entry costs its length plus quotes and ", ".
+        let over = script.len() - max_size;
+        let mut freed = 0;
+        while n > 0 && freed < over {
+            n -= 1;
+            freed += known[n].len() + 4;
+        }
+    }
 }
 
 /// The filters stored in a script Tern wrote (None for other scripts).

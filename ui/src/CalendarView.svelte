@@ -319,6 +319,9 @@
     return pick ? { account: pick.account, calendarId: pick.id } : null;
   }
 
+  /** A new event in the default calendar (command palette). */
+  export const startNewEvent = () => newEvent();
+
   function newEvent(at?: Date, allDay = false, durationSecs?: number) {
     const target = defaultTarget();
     if (!target) {

@@ -1,11 +1,17 @@
-//! Mail filters and out-of-office reply (stored on the server; online only).
+//! Mail filters, out-of-office reply and the screener (stored on the server;
+//! online only).
 
-use tern_core::Filters;
+use tern_core::{EmailOp, Filters, MailboxTarget, sender_entry};
 use tern_jmap::FilterState;
+use tern_store::ScreenedSender;
 use tern_sync::with_db;
 
-use crate::accounts::AccountService;
+use crate::accounts::{AccountService, AppEvent};
 use crate::error::{CommandError, ErrorKind};
+
+/// At most this many known people (contacts, people written to) go into the
+/// screener's script; the script is trimmed further to the server's limit.
+const MAX_KNOWN: usize = 5000;
 
 fn offline() -> CommandError {
     CommandError::new(
@@ -29,12 +35,108 @@ pub async fn save(
     tern_core::validate_filters(&filters)
         .map_err(|m| CommandError::new(ErrorKind::InvalidInput, m))?;
     let engine = svc.engine(account).ok_or_else(offline)?;
-    // The out-of-office reply only answers mail sent to this account's addresses.
-    let own: Vec<String> = with_db(svc.db(), move |s| s.identities(&key))
-        .await?
-        .into_iter()
-        .map(|i| i.email)
-        .collect();
-    engine.server().save_filters(&filters, &own).await?;
+    // The out-of-office reply only answers mail sent to this account's
+    // addresses; the screener lets them and the known people in.
+    let screening = filters.screener.enabled;
+    let (own, known) = with_db(svc.db(), move |s| {
+        let own: Vec<String> = s.identities(&key)?.into_iter().map(|i| i.email).collect();
+        let known = if screening {
+            s.screener_known(&key, MAX_KNOWN)?
+        } else {
+            vec![]
+        };
+        Ok((own, known))
+    })
+    .await?;
+    engine
+        .server()
+        .save_filters_with(&filters, &own, &known)
+        .await?;
     Ok(engine.server().load_filters().await?)
+}
+
+/// Senders waiting in the Screener folder (from the cache, works offline).
+pub async fn screened(
+    svc: &AccountService,
+    account: &str,
+    mailbox_id: String,
+) -> Result<Vec<ScreenedSender>, CommandError> {
+    let key = svc.require(account).await?.key.as_str().to_owned();
+    Ok(with_db(svc.db(), move |s| s.screened_senders(&key, &mailbox_id)).await?)
+}
+
+/// Let a sender in (allow-list; their waiting mail moves to the Inbox) or
+/// block them (block-list; their mail moves to Trash, marked read). Saves the
+/// filters first (online only), then moves the mail (queued).
+pub async fn screen_sender(
+    svc: &AccountService,
+    account: &str,
+    address: String,
+    allow: bool,
+) -> Result<FilterState, CommandError> {
+    if sender_entry(&address).is_none() {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            format!("Screener: not an address or domain: {address}"),
+        ));
+    }
+    let key = svc.require(account).await?.key.as_str().to_owned();
+    let mut filters = load(svc, account).await?.filters;
+    let mailbox = filters.screener.mailbox_id.clone();
+    filters.screener.decide(&address, allow);
+    let saved = save(svc, account, filters).await?;
+    let address = address.trim().to_lowercase();
+    let queued = with_db(svc.db(), move |s| {
+        let ids: Vec<String> = s
+            .screened_senders(&key, &mailbox)?
+            .into_iter()
+            .filter(|x| x.address == address)
+            .flat_map(|x| x.email_ids)
+            .collect();
+        if ids.is_empty() {
+            return Ok(false);
+        }
+        if !allow {
+            s.enqueue(
+                &key,
+                &EmailOp::SetKeyword {
+                    email_ids: ids.clone(),
+                    keyword: "$seen".into(),
+                    value: true,
+                },
+            )?;
+        }
+        let (role, name) = if allow {
+            ("inbox", "Inbox")
+        } else {
+            ("trash", "Trash")
+        };
+        s.enqueue(
+            &key,
+            &EmailOp::Move {
+                email_ids: ids,
+                from: mailbox,
+                to: MailboxTarget::Role {
+                    role: role.into(),
+                    name: name.into(),
+                },
+            },
+        )?;
+        Ok(true)
+    })
+    .await?;
+    if queued {
+        svc.emit(AppEvent::Synced {
+            account: account.to_owned(),
+            mailboxes: true,
+            emails: true,
+            threads: false,
+            contacts: false,
+            files: false,
+            calendars: false,
+            identities: false,
+        });
+        svc.kick(account).await;
+    }
+    Ok(saved)
 }

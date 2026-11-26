@@ -9,7 +9,7 @@
     type FilterState,
     type Filters,
   } from "./api";
-  import { accountLabel, accounts, isAway } from "./accounts.svelte";
+  import { accountLabel, accounts, isAway, noteScreener } from "./accounts.svelte";
   import Icon from "./Icon.svelte";
   import { flattenMailboxes, mailboxName } from "./mailboxTree";
   import { t } from "./i18n.svelte";
@@ -44,6 +44,7 @@
       const got = await getFilters(account);
       stored = got;
       accounts.away[account] = isAway(got.filters.vacation);
+      noteScreener(account, got.filters);
       draft = structuredClone(got.filters);
       showExtra = !!got.filters.extra.trim();
     } catch (e) {
@@ -69,6 +70,7 @@
       const got = await saveFilters(account, $state.snapshot(draft) as Filters);
       stored = got;
       accounts.away[account] = isAway(got.filters.vacation);
+      noteScreener(account, got.filters);
       draft = structuredClone(got.filters);
       saved = true;
     } catch (e) {
@@ -136,6 +138,25 @@
     [draft.rules[i], draft.rules[j]] = [draft.rules[j], draft.rules[i]];
   }
 
+  // --- screener ------------------------------------------------------------------
+
+  let newSender = $state("");
+  /** An address, or a domain (`example.com` / `@example.com`). */
+  const validSender = (s: string) => {
+    const v = s.trim().toLowerCase().replace(/^@/, "");
+    return /^[^\s@"]+@[^\s@"]+\.[^\s@"]+$/.test(v) || /^[\p{L}\p{N}-]+(\.[\p{L}\p{N}-]+)+$/u.test(v);
+  };
+
+  function addSender(allow: boolean) {
+    if (!draft || !validSender(newSender)) return;
+    const v = newSender.trim().toLowerCase().replace(/^@/, "");
+    const s = draft.screener;
+    s.allowed = s.allowed.filter((x) => x.toLowerCase() !== v);
+    s.blocked = s.blocked.filter((x) => x.toLowerCase() !== v);
+    (allow ? s.allowed : s.blocked).push(v);
+    newSender = "";
+  }
+
   const missingFolder = (a: FilterAction) =>
     a.type === "move" && !!a.mailboxId && !folders.some((f) => f.mailbox.id === a.mailboxId);
 </script>
@@ -191,6 +212,51 @@
         })}
       </p>
     {/if}
+    <section class="screener" aria-labelledby="screener-title">
+      <h3 id="screener-title">{t("Screener")}</h3>
+      <label class="switch">
+        <input type="checkbox" bind:checked={draft.screener.enabled} />
+        <span>{t("Screen first-time senders")}</span>
+      </label>
+      <p class="hint">
+        {t("Mail from people you haven't written to and who aren't in your contacts waits in a Screener folder until you let them in or block them. Your rules below run first; spam still goes to Junk.")}
+      </p>
+      <div class="senders">
+        <div>
+          <h4>{t("Let in")}</h4>
+          {#each draft.screener.allowed as a, i (a)}
+            <div class="sender">
+              <span>{a}</span>
+              <button class="ghost" aria-label={t("Remove {sender}", { sender: a })} title={t("Remove")} onclick={() => draft!.screener.allowed.splice(i, 1)}><Icon name="close" size={14} /></button>
+            </div>
+          {:else}
+            <p class="empty">{t("Nobody yet.")}</p>
+          {/each}
+        </div>
+        <div>
+          <h4>{t("Blocked (mail goes to Trash)")}</h4>
+          {#each draft.screener.blocked as a, i (a)}
+            <div class="sender">
+              <span>{a}</span>
+              <button class="ghost" aria-label={t("Remove {sender}", { sender: a })} title={t("Remove")} onclick={() => draft!.screener.blocked.splice(i, 1)}><Icon name="close" size={14} /></button>
+            </div>
+          {:else}
+            <p class="empty">{t("Nobody yet.")}</p>
+          {/each}
+        </div>
+      </div>
+      <div class="add-sender">
+        <input
+          bind:value={newSender}
+          placeholder={t("Address or domain, e.g. example.com")}
+          aria-label={t("Address or domain")}
+          onkeydown={(e) => e.key === "Enter" && addSender(true)}
+        />
+        <button class="secondary small" disabled={!validSender(newSender)} onclick={() => addSender(true)}>{t("Let in")}</button>
+        <button class="secondary small" disabled={!validSender(newSender)} onclick={() => addSender(false)}>{t("Block")}</button>
+      </div>
+    </section>
+    <h3>{t("Rules")}</h3>
     {#each draft.rules as rule, i (i)}
       <section class="rule" class:off={!rule.enabled}>
         <header>
@@ -440,5 +506,54 @@
   }
   .save .ok {
     margin: 0;
+  }
+  h3 {
+    margin: 0 0 0.6rem;
+    font-size: 1em;
+  }
+  h4 {
+    margin: 0 0 0.35rem;
+    color: var(--muted);
+    font-size: 0.88em;
+    font-weight: 500;
+  }
+  .screener {
+    margin-bottom: 1.2rem;
+    padding-bottom: 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .senders {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+  }
+  .senders .empty {
+    margin: 0;
+    font-size: 0.9em;
+  }
+  .sender {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+  .sender span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .sender button {
+    padding: 0.1rem 0.3rem;
+  }
+  .add-sender {
+    display: flex;
+    gap: 0.4rem;
+    margin-top: 0.7rem;
+  }
+  .add-sender input {
+    flex: 1;
+    min-width: 0;
   }
 </style>

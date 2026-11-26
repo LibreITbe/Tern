@@ -10,6 +10,8 @@
   import Icon from "./Icon.svelte";
   import Login from "./Login.svelte";
   import MailView from "./MailView.svelte";
+  import CommandPalette from "./CommandPalette.svelte";
+  import { focusMode } from "./focus.svelte";
   import StandaloneComposer from "./StandaloneComposer.svelte";
   import StandaloneReader from "./StandaloneReader.svelte";
   import { forgetPeople, refreshGravatars } from "./people.svelte";
@@ -29,12 +31,22 @@
   let view = $state<View>({ name: "loading" });
   let module = $state<Module>("mail");
   let mail = $state<MailView | null>(null);
+  let calendar = $state<CalendarView | null>(null);
+  let paletteOpen = $state(false);
 
   const hasCalendar = $derived(accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY)));
   const hasContacts = $derived(accounts.list.some((a) => a.capabilities.includes(CONTACTS_CAPABILITY)));
   const hasFiles = $derived(accounts.list.some((a) => a.capabilities.includes(FILES_CAPABILITY)));
   /** The rail shows once a server offers more than mail. */
   const showRail = $derived(hasCalendar || hasContacts || hasFiles);
+  /** Focus mode (Mail) hides the rail too. */
+  const railShown = $derived(showRail && !(focusMode.on && module === "mail"));
+  const paletteModules = $derived([
+    { id: "mail" as Module, label: t("Mail"), icon: "mail", hint: "Ctrl+1" },
+    ...(hasCalendar ? [{ id: "calendar" as Module, label: t("Calendar"), icon: "calendar", hint: "Ctrl+2" }] : []),
+    ...(hasContacts ? [{ id: "contacts" as Module, label: t("Contacts"), icon: "contacts", hint: "Ctrl+3" }] : []),
+    ...(hasFiles ? [{ id: "files" as Module, label: t("Files"), icon: "cloud", hint: "Ctrl+4" }] : []),
+  ]);
 
   async function start() {
     try {
@@ -83,6 +95,13 @@
       return;
     }
     if (view.name !== "main" || !e.ctrlKey || e.altKey || e.metaKey) return;
+    // Command palette: Ctrl+K (or Ctrl+P), not over another dialog.
+    if (!e.shiftKey && (e.key === "k" || e.key === "K" || e.key === "p" || e.key === "P")) {
+      e.preventDefault();
+      if (paletteOpen) paletteOpen = false;
+      else if (!document.querySelector('[aria-modal="true"]')) paletteOpen = true;
+      return;
+    }
     if (e.key === "1") module = "mail";
     else if (e.key === "2" && hasCalendar) module = "calendar";
     else if (e.key === "3" && hasContacts) module = "contacts";
@@ -136,8 +155,8 @@
   {:else if view.name === "login"}
     <Login onLogin={signedIn} notice={view.notice} />
   {:else}
-    <div class="shell" class:with-rail={showRail}>
-      {#if showRail}
+    <div class="shell" class:with-rail={railShown}>
+      {#if railShown}
         <nav class="rail" aria-label={t("Apps")}>
           <button class:active={module === "mail"} aria-current={module === "mail" ? "page" : undefined} title={t("Mail") + " (Ctrl+1)"} onclick={() => (module = "mail")}>
             <Icon name="mail" size={20} /><span>{t("Mail")}</span>
@@ -185,7 +204,7 @@
       </div>
       {#if hasCalendar}
         <div class="module" class:hidden={module !== "calendar"}>
-          <CalendarView active={module === "calendar"} />
+          <CalendarView bind:this={calendar} active={module === "calendar"} />
         </div>
       {/if}
       {#if hasContacts}
@@ -201,6 +220,10 @@
     </div>
   {/if}
 </main>
+
+{#if paletteOpen && view.name === "main" && !extra}
+  <CommandPalette {mail} {calendar} {module} modules={paletteModules} onModule={(m) => (module = m)} onClose={() => (paletteOpen = false)} />
+{/if}
 
 <style>
   main {

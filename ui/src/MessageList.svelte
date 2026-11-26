@@ -6,6 +6,8 @@
   import Icon from "./Icon.svelte";
   import { prefs } from "./settings.svelte";
   import { t, tn } from "./i18n.svelte";
+  import { flip } from "svelte/animate";
+  import { reducedMotion } from "./focus.svelte";
 
   let {
     items,
@@ -39,6 +41,30 @@
   const colors = $derived(Object.fromEntries(accounts.list.map((a) => [a.key, a.color])));
   const isSelected = (e: Row) =>
     !!selected && e.account === selected.account && e.threadId === selected.threadId && (!selected.emailId || e.id === selected.emailId);
+
+  // Motion only for a few rows leaving or arriving within the same list (archive,
+  // delete, new mail); never for a new folder, a search, paging or the first render.
+  const key = (e: Row) => e.account + "/" + e.id;
+  let motion = false;
+  let before: string[] = [];
+  $effect.pre(() => {
+    const now = items.map(key);
+    const was = new Set(before);
+    const is = new Set(now);
+    const removed = before.filter((k) => !is.has(k)).length;
+    const added = now.filter((k) => !was.has(k));
+    // Paging appends after the last row shown before.
+    const appended = added.length > 0 && now.slice(now.length - added.length).every((k) => !was.has(k)) && removed === 0;
+    motion = before.length > 0 && now.length > 0 && removed + added.length > 0 && removed <= 5 && added.length <= 5 && !appended && !reducedMotion();
+    before = now;
+  });
+  const leave = (node: Element) => {
+    if (!motion) return { duration: 0 };
+    const w = node.getBoundingClientRect().width;
+    return { duration: 180, css: (p: number) => `opacity: ${p}; transform: translateX(${(1 - p) * -Math.min(w * 0.25, 48)}px)` };
+  };
+  const arrive = (_node: Element) => (motion ? { duration: 200, delay: 60, css: (p: number) => `opacity: ${p}` } : { duration: 0 });
+  const move = (node: Element, rects: { from: DOMRect; to: DOMRect }) => flip(node, rects, { duration: motion ? 180 : 0 });
 
   let hasMore = $derived(total === null ? false : items.length < total);
   let sentinel = $state<HTMLElement | null>(null);
@@ -110,8 +136,8 @@
 <!-- One Tab stop for the whole list; arrow keys move between messages. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <ul class="list" class:compact aria-label={t("Messages")} onkeydown={onListKey}>
-  {#each items as e, i (e.account + "/" + e.id)}
-    <li>
+  {#each items as e, i (key(e))}
+    <li animate:move in:arrive out:leave>
       <button
         class="row"
         class:unread={!e.seen}

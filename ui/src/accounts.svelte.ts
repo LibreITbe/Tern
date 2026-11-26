@@ -12,6 +12,7 @@ import {
   type AccountInfo,
   type Quota,
   type Vacation,
+  type Filters,
   type CommandError,
   type ConnStatus,
   type Mailbox,
@@ -29,7 +30,28 @@ export const accounts = $state<{
   authFailed: Record<string, CommandError>;
   /** The mail server's logo (`data:` URL, SVG or raster: only ever in an `<img>`). */
   logos: Record<string, string | null>;
-}>({ list: [], statuses: {}, mailboxes: {}, pending: {}, quotas: {}, away: {}, authFailed: {}, logos: {} });
+  /** The Screener folder's id where the screener is on (from the server's filters;
+   * remembered on this device so the sidebar shows it offline too). */
+  screener: Record<string, string>;
+}>({
+  list: [],
+  statuses: {},
+  mailboxes: {},
+  pending: {},
+  quotas: {},
+  away: {},
+  authFailed: {},
+  logos: {},
+  screener: JSON.parse(localStorage.getItem("tern.screener") ?? "{}"),
+});
+
+/** Record whether the screener is on (after loading or saving the filters). */
+export function noteScreener(key: string, filters: Filters) {
+  const s = filters.screener;
+  if (s?.enabled && s.mailboxId) accounts.screener[key] = s.mailboxId;
+  else delete accounts.screener[key];
+  localStorage.setItem("tern.screener", JSON.stringify(accounts.screener));
+}
 
 export function accountOf(key: string | null | undefined): AccountInfo | undefined {
   return accounts.list.find((a) => a.key === key);
@@ -47,6 +69,7 @@ export async function refreshAccounts() {
   for (const k of Object.keys(accounts.mailboxes)) if (!keys.has(k)) delete accounts.mailboxes[k];
   for (const k of Object.keys(accounts.authFailed)) if (!keys.has(k)) delete accounts.authFailed[k];
   for (const k of Object.keys(accounts.logos)) if (!keys.has(k)) delete accounts.logos[k];
+  for (const k of Object.keys(accounts.screener)) if (!keys.has(k)) delete accounts.screener[k];
   for (const a of accounts.list) void refreshLogo(a.key);
 }
 
@@ -82,7 +105,9 @@ export function isAway(v: Vacation): boolean {
 /** Ask the server (needs a connection; failures leave it unknown). */
 export async function refreshAway(key: string) {
   try {
-    accounts.away[key] = isAway((await getFilters(key)).filters.vacation);
+    const { filters } = await getFilters(key);
+    accounts.away[key] = isAway(filters.vacation);
+    noteScreener(key, filters);
   } catch {
     // Offline or unsupported: unknown.
   }

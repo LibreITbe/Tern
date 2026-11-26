@@ -1,0 +1,21 @@
+// Dutch for the attachments view (AttachmentsView, its Sidebar entry).
+export default {
+  "Mail views": "Mailweergaven",
+  Images: "Afbeeldingen",
+  PDFs: "PDF's",
+  Documents: "Documenten",
+  Spreadsheets: "Spreadsheets",
+  Archives: "Archieven",
+  "Search files, senders, subjects": "Zoek bestanden, afzenders, onderwerpen",
+  "Words, or from: and subject:": "Woorden, of from: en subject:",
+  "Search attachments": "Bijlagen zoeken",
+  "File type": "Bestandstype",
+  "Offline: showing saved attachments.": "Offline: opgeslagen bijlagen worden getoond.",
+  "No attachments match.": "Geen bijlagen gevonden.",
+  "Looking for attachments…": "Bijlagen zoeken…",
+  "No attachments yet.": "Nog geen bijlagen.",
+  "{name} from {sender}, {date}": "{name} van {sender}, {date}",
+  "Save…": "Opslaan…",
+  "Open conversation": "Gesprek openen",
+  "Unknown sender": "Onbekende afzender",
+} satisfies Record<string, string>;

@@ -300,6 +300,35 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE email ADD COLUMN category TEXT NOT NULL DEFAULT 'people';
     ALTER TABLE email ADD COLUMN unsubscribe TEXT;
     "#,
+    // attachments view: `Email/query hasAttachment` results, newest first.
+    // `attachment_email` holds every email fetched (also those whose parts
+    // were all inline logos): its count is the position on the server's list.
+    // `search` / `sender_search` are lower-cased for case-insensitive search.
+    r#"
+    CREATE TABLE attachment_email (
+        account TEXT NOT NULL,
+        email_id TEXT NOT NULL,
+        received_at INTEGER NOT NULL,
+        PRIMARY KEY (account, email_id)
+    );
+    CREATE TABLE attachment (
+        account TEXT NOT NULL,
+        email_id TEXT NOT NULL,
+        part_id TEXT NOT NULL,
+        data TEXT NOT NULL,        -- JSON tern_core::AttachmentItem
+        kind TEXT NOT NULL,
+        received_at INTEGER NOT NULL,
+        search TEXT NOT NULL,
+        sender_search TEXT NOT NULL,
+        subject_search TEXT NOT NULL,
+        PRIMARY KEY (account, email_id, part_id)
+    );
+    CREATE INDEX attachment_by_date ON attachment (received_at DESC);
+    CREATE TABLE attachment_scan (
+        account TEXT PRIMARY KEY,
+        complete INTEGER NOT NULL  -- the whole server list is cached
+    );
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -510,6 +539,9 @@ impl Store {
             "draft",
             "draft_attachment",
             "account_logo",
+            "attachment",
+            "attachment_email",
+            "attachment_scan",
         ] {
             tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [key])?;
         }
@@ -690,6 +722,8 @@ impl Store {
                 ("email", "id"),
                 ("email_mailbox", "email_id"),
                 ("body", "email_id"),
+                ("attachment", "email_id"),
+                ("attachment_email", "email_id"),
             ] {
                 tx.execute(
                     &format!(
@@ -1053,6 +1087,9 @@ impl Store {
             "body",
             "blob",
             "mailbox_page",
+            "attachment",
+            "attachment_email",
+            "attachment_scan",
         ] {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE account = ?1"),
@@ -1131,6 +1168,7 @@ fn upsert_mailboxes(
     Ok(())
 }
 
+mod attachments;
 mod avatars;
 mod calendar;
 mod contacts;
@@ -1138,12 +1176,14 @@ mod drafts;
 mod files;
 mod followup;
 mod logo;
+mod screener;
 mod search;
 mod split;
 mod unified;
 pub use avatars::{CachedAvatar, GRAVATAR_MAX_AGE_SECS};
 pub use contacts::{PendingContact, Suggestion};
 pub use logo::CachedLogo;
+pub use screener::ScreenedSender;
 pub use search::fts_match;
 pub use split::{CategoryCounts, TabCount};
 pub use unified::UnifiedView;

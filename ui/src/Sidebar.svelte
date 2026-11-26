@@ -3,7 +3,11 @@
   import { translateMessage } from "./api";
 
   /** What the message list shows. */
-  export type Place = { kind: "unified"; view: UnifiedView } | { kind: "mailbox"; account: string; mailboxId: string };
+  export type Place =
+    | { kind: "unified"; view: UnifiedView }
+    | { kind: "mailbox"; account: string; mailboxId: string }
+    /** Every attachment, across accounts (AttachmentsView). */
+    | { kind: "attachments" };
 
   export interface LocalDraft {
     account: string;
@@ -289,6 +293,14 @@
         {/each}
       </ul>
     {/if}
+    <ul class="unified" aria-label={t("Mail views")}>
+      <li>
+        <button class:selected={place?.kind === "attachments"} aria-current={place?.kind === "attachments" ? "true" : undefined} onclick={() => onPlace({ kind: "attachments" })}>
+          <Icon name="paperclip" size={17} />
+          <span class="name">{t("Attachments")}</span>
+        </button>
+      </li>
+    </ul>
 
     {#each accounts.list.filter((a) => !a.sharedFrom || (accounts.mailboxes[a.key]?.length ?? 0) > 0) as account (account.key)}
       {@const failed = accounts.authFailed[account.key]}
@@ -350,8 +362,23 @@
           </button>
         {/if}
         {#if !several || !collapsed[account.key]}
+          {@const screenerId = accounts.screener[account.key]}
+          {@const screenerBox = screenerId ? accounts.mailboxes[account.key]?.find((m) => m.id === screenerId) : undefined}
+          {#if screenerBox}
+            {@const active = place?.kind === "mailbox" && place.account === account.key && place.mailboxId === screenerBox.id}
+            <!-- The screener (when on): first-time senders, instead of the plain folder. -->
+            <ul class="unified screener-place" aria-label={t("Screener")}>
+              <li>
+                <button class:selected={active} aria-current={active ? "true" : undefined} onclick={() => onPlace({ kind: "mailbox", account: account.key, mailboxId: screenerBox.id })}>
+                  <Icon name="shield" size={17} />
+                  <span class="name">{t("Screener")}</span>
+                  {#if screenerBox.totalEmails > 0}<span class="count" title={tn("{n} message waiting", "{n} messages waiting", screenerBox.totalEmails)}>{screenerBox.totalEmails}</span>{/if}
+                </button>
+              </li>
+            </ul>
+          {/if}
           <MailboxList
-            mailboxes={accounts.mailboxes[account.key] ?? []}
+            mailboxes={(accounts.mailboxes[account.key] ?? []).filter((m) => m.id !== screenerBox?.id)}
             selectedId={place?.kind === "mailbox" && place.account === account.key ? place.mailboxId : null}
             onSelect={(m) => onPlace({ kind: "mailbox", account: account.key, mailboxId: m.id })}
             onMenu={(m, x, y) => openFolderMenu(account, m, x, y)}
@@ -487,6 +514,12 @@
     overflow-y: auto;
     padding-bottom: 0.5rem;
   }
+  /* Consecutive view lists share one divider. */
+  .unified:has(+ .unified) {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
   .unified {
     list-style: none;
     margin: 0 0 0.4rem;
@@ -515,6 +548,11 @@
     color: var(--nav-selected-fg);
     box-shadow: var(--nav-selected-shadow);
     font-weight: 600;
+  }
+  .screener-place {
+    margin: 0;
+    padding-bottom: 0.1rem;
+    border-bottom: 0;
   }
   .unified .name {
     flex: 1;

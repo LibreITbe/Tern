@@ -13,13 +13,16 @@
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use tern_core::{Filters, SCRIPT_NAME, Vacation, filters_from_script, sieve_script};
+use tern_core::{
+    Filters, SCREENER_FOLDER, SCRIPT_NAME, Vacation, filters_from_script, sieve_script_fitting,
+};
 
 use crate::{JmapClient, JmapError};
 
 const CORE: &str = "urn:ietf:params:jmap:core";
 const SIEVE: &str = "urn:ietf:params:jmap:sieve";
 const VACATION: &str = "urn:ietf:params:jmap:vacationresponse";
+const MAIL: &str = "urn:ietf:params:jmap:mail";
 
 /// Filters as stored on the server, for the settings screen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -155,18 +158,93 @@ impl JmapClient {
         filters: &Filters,
         own_addresses: &[String],
     ) -> Result<(), JmapError> {
+        self.save_filters_with(filters, own_addresses, &[])
+            .await
+            .map(|_| ())
+    }
+
+    /// The Screener folder: the stored id if it still exists, else a top-level
+    /// folder of that name, else a new one. Returns (id, name).
+    async fn screener_mailbox(&self, id: &str) -> Result<(String, String), JmapError> {
+        let boxes = crate::MailServer::mailboxes(self).await?.list;
+        if let Some(m) = boxes
+            .iter()
+            .find(|m| !id.is_empty() && m.id == id)
+            .or_else(|| {
+                boxes.iter().find(|m| {
+                    m.parent_id.is_none()
+                        && m.role.is_none()
+                        && m.name.eq_ignore_ascii_case(SCREENER_FOLDER)
+                })
+            })
+        {
+            return Ok((m.id.clone(), m.name.clone()));
+        }
+        let r = self
+            .raw_call(
+                &[CORE, MAIL],
+                vec![(
+                    "Mailbox/set",
+                    json!({"accountId": self.mail_account_id,
+                        "create": {"scr": {"name": SCREENER_FOLDER, "parentId": null}}}),
+                )],
+            )
+            .await?;
+        let created = r[0]["created"]["scr"]["id"]
+            .as_str()
+            // Created meanwhile by another device?
+            .or_else(|| r[0]["notCreated"]["scr"]["existingId"].as_str());
+        match created {
+            Some(id) => Ok((id.to_owned(), SCREENER_FOLDER.to_owned())),
+            None => Err(JmapError::Rejected(set_failure(&r[0]).unwrap_or_else(
+                || "the Screener folder couldn't be created".into(),
+            ))),
+        }
+    }
+
+    /// The server's script size limit (`maxSizeScript`; Stalwart: 512 KiB, verified).
+    async fn max_script_size(&self) -> usize {
+        let fallback = 64 * 1024;
+        match self.raw_get(self.inner.session_url()).await {
+            Ok(session) => session["accounts"][&self.mail_account_id]["accountCapabilities"][SIEVE]
+                ["maxSizeScript"]
+                .as_u64()
+                .map_or(fallback, |n| n as usize),
+            Err(_) => fallback,
+        }
+    }
+
+    /// [`Self::save_filters`] with the screener's known people (contacts,
+    /// people written to; most relevant first, trimmed to fit the server's
+    /// size limit). Creates the Screener folder when the screener is on.
+    /// Returns the filters as saved (with the folder filled in).
+    pub async fn save_filters_with(
+        &self,
+        filters: &Filters,
+        own_addresses: &[String],
+        known: &[String],
+    ) -> Result<Filters, JmapError> {
+        let mut filters = filters.clone();
+        if filters.screener.enabled && self.has(SIEVE) {
+            let (id, name) = self.screener_mailbox(&filters.screener.mailbox_id).await?;
+            filters.screener.mailbox_id = id;
+            filters.screener.mailbox_name = name;
+        }
+        let filters = &filters;
         if !self.has(SIEVE) {
             if filters.needs_script() {
                 return Err(JmapError::Rejected(
                     "this server doesn't support filters".into(),
                 ));
             }
-            return self.set_vacation(&filters.vacation).await;
+            self.set_vacation(&filters.vacation).await?;
+            return Ok(filters.clone());
         }
         let scripts = self.scripts().await?;
         let ours = scripts.iter().find(|s| s.name == SCRIPT_NAME);
         let active = filters.needs_script();
-        let text = sieve_script(filters, own_addresses);
+        let max = self.max_script_size().await;
+        let (text, _) = sieve_script_fitting(filters, own_addresses, known, max);
         let blob = self.upload(text.into_bytes(), "application/sieve").await?;
         let mut args = json!({ "accountId": self.mail_account_id });
         match ours {
@@ -189,6 +267,6 @@ impl JmapClient {
             // Stalwart activates its script when switched on).
             self.set_vacation(&filters.vacation).await?;
         }
-        Ok(())
+        Ok(filters.clone())
     }
 }

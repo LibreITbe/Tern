@@ -3,6 +3,7 @@
 
 mod accounts;
 mod actions;
+mod attachments;
 mod calendar;
 mod compose;
 mod contacts;
@@ -328,6 +329,27 @@ async fn save_filters(
     filters::save(&svc, &account, filters).await
 }
 
+/// Senders waiting in the Screener folder, one row each (cache, offline too).
+#[tauri::command]
+async fn screened_senders(
+    svc: State<'_, AccountService>,
+    account: String,
+    mailbox_id: String,
+) -> CmdResult<Vec<tern_store::ScreenedSender>> {
+    filters::screened(&svc, &account, mailbox_id).await
+}
+
+/// Let a screened sender in (`allow`) or block them; moves their waiting mail.
+#[tauri::command]
+async fn screen_sender(
+    svc: State<'_, AccountService>,
+    account: String,
+    address: String,
+    allow: bool,
+) -> CmdResult<tern_jmap::FilterState> {
+    filters::screen_sender(&svc, &account, address, allow).await
+}
+
 // --- calendar ------------------------------------------------------------------
 
 /// All accounts' calendars.
@@ -565,6 +587,32 @@ async fn preview_file(
     files::preview(&svc, &account, &id).await
 }
 
+/// The attachments view: cached attachments matching the search box and
+/// type chip (`account` None = all accounts), refreshed from the servers.
+#[tauri::command]
+async fn list_attachments(
+    svc: State<'_, AccountService>,
+    account: Option<String>,
+    query: String,
+    kind: Option<String>,
+    position: u32,
+    limit: u32,
+) -> CmdResult<attachments::AttachmentList> {
+    attachments::list(&svc, account, &query, kind, position, limit.min(200)).await
+}
+
+/// A card's thumbnail: small raster image attachments only (sniffed `data:` URL).
+#[tauri::command]
+async fn attachment_thumbnail(
+    svc: State<'_, AccountService>,
+    account: String,
+    blob_id: String,
+    media_type: String,
+    size: u64,
+) -> CmdResult<Option<String>> {
+    Ok(attachments::thumbnail(&svc, &account, &blob_id, &media_type, size).await)
+}
+
 /// Save a mail attachment into Files (reuses its blob on the server).
 #[tauri::command]
 async fn save_attachment_to_files(
@@ -767,6 +815,13 @@ async fn email_action(
     email_ids: Option<Vec<String>>,
 ) -> CmdResult<()> {
     actions::perform(&svc, &account, action, email_ids).await
+}
+
+/// Sync every account now (instead of waiting for push or the periodic sync).
+#[tauri::command]
+async fn sync_now(svc: State<'_, AccountService>) -> CmdResult<()> {
+    svc.kick_all().await;
+    Ok(())
 }
 
 /// Number of actions not yet confirmed by the server.
@@ -1225,6 +1280,7 @@ pub fn run() {
             allow_remote_content,
             email_action,
             pending_actions,
+            sync_now,
             search_mail,
             list_unified,
             search_all,
@@ -1255,9 +1311,13 @@ pub fn run() {
             download_file,
             preview_file,
             save_attachment_to_files,
+            list_attachments,
+            attachment_thumbnail,
             attach_from_files,
             get_filters,
             save_filters,
+            screened_senders,
+            screen_sender,
             list_address_books,
             list_contacts,
             get_contact,
