@@ -126,6 +126,9 @@
         {#each templates as tpl (tpl.id)}
           <li>
             <span class="name">{tpl.name || t("(no name)")}</span>
+            {#if tpl.name.trim()}
+              <code class="shortcut" title={t("Type this in the message, then a space")}>;{tpl.name.trim().toLowerCase().replace(/\s+/g, "-").replace(/[^\p{L}\p{N}_-]/gu, "")}</code>
+            {/if}
             {#if confirmDelete === tpl.id}
               <button class="danger" onclick={() => remove(tpl.id)}>{t("Delete")}</button>
               <button class="secondary" onclick={() => (confirmDelete = null)}>{t("Keep")}</button>
@@ -205,5 +208,10 @@
   .actions {
     display: flex;
     justify-content: flex-end;
+  }
+  .shortcut {
+    flex-shrink: 0;
+    color: var(--muted);
+    font-size: 0.8em;
   }
 </style>

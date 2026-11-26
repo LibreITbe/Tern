@@ -17,6 +17,7 @@
     onAttach,
     onError,
     signature = false,
+    shortcuts,
   }: {
     initialHtml?: string;
     /** Fewer tools (signature editor). */
@@ -29,6 +30,8 @@
     onFiles?: (files: File[]) => void;
     /** Shows the attach button. */
     onAttach?: () => void;
+    /** Text shortcuts: `;name` + space / Tab / Enter becomes this HTML (templates). */
+    shortcuts?: () => Record<string, string>;
     onError?: (message: string) => void;
   } = $props();
 
@@ -84,6 +87,29 @@
     editor.innerHTML = await cleanHtml(html);
     void previewImages();
     focusStart();
+  }
+
+  /** `;name` right before the caret + space / Tab / Enter: replace it with the template. */
+  function expandShortcut(e: KeyboardEvent) {
+    if (!shortcuts || !(e.key === " " || e.key === "Tab" || e.key === "Enter") || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+    const sel = getSelection();
+    if (!sel || !sel.isCollapsed || !sel.rangeCount) return;
+    const node = sel.anchorNode;
+    if (!node || node.nodeType !== Node.TEXT_NODE || !editor?.contains(node)) return;
+    const before = (node.textContent ?? "").slice(0, sel.anchorOffset);
+    const m = before.match(/(?:^|\s);([\p{L}\p{N}][\p{L}\p{N}_-]*)$/u);
+    if (!m) return;
+    const html = shortcuts()[m[1].toLowerCase()];
+    if (!html) return;
+    e.preventDefault();
+    const range = document.createRange();
+    range.setStart(node, sel.anchorOffset - m[1].length - 1);
+    range.setEnd(node, sel.anchorOffset);
+    range.deleteContents();
+    sel.removeAllRanges();
+    sel.addRange(range);
+    rememberSelection();
+    void insertHtml(html);
   }
 
   /** Insert HTML (e.g. a template) at the caret, sanitized on the way in. */
@@ -413,6 +439,7 @@
     aria-label={t("Message")}
     tabindex="0"
     oninput={onChange}
+    onkeydown={expandShortcut}
     onkeyup={rememberSelection}
     onmouseup={rememberSelection}
     onblur={rememberSelection}

@@ -172,4 +172,5 @@ export default {
   "Reply later (h)": "Later beantwoorden (h)",
   "Remove from Reply later": "Uit Later beantwoorden halen",
   "Remove from Reply later (h)": "Uit Later beantwoorden halen (h)",
+  "Type this in the message, then a space": "Typ dit in het bericht, gevolgd door een spatie",
 } satisfies Record<string, string>;

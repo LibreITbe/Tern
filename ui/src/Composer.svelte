@@ -20,6 +20,7 @@
     type Draft,
     type SendResult,
     type Identity,
+    listTemplates,
   } from "./api";
   import { addressList, escapeHtml, fileSize, longDate } from "./format";
   import Icon from "./Icon.svelte";
@@ -86,6 +87,15 @@
   let confirmDiscard = $state(false);
   let pickingFiles = $state(false);
   let templatesMenu = $state<TemplatesMenu | null>(null);
+  // Text shortcuts: `;name` + space becomes the template named "Name" (cached list, refreshed in the background).
+  let templateShortcuts = $state<Record<string, string>>({});
+  const shortcutName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, "-").replace(/[^\p{L}\p{N}_-]/gu, "");
+  $effect(() => {
+    const acc = account;
+    void listTemplates(acc)
+      .then((list) => (templateShortcuts = Object.fromEntries(list.map((x) => [shortcutName(x.name), x.html]))))
+      .catch(() => {});
+  });
   let pgpBox = $state<PgpToggles | null>(null);
   // svelte-ignore state_referenced_locally
   const freshDraft = !initial.serverEmailId && !initial.html.trim() && !initial.pgpSign && !initial.pgpEncrypt;
@@ -463,6 +473,7 @@
     onFiles={attachFiles}
     onAttach={attach}
     onError={(m) => (message = m)}
+    shortcuts={() => templateShortcuts}
   />
 
 
