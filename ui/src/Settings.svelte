@@ -290,7 +290,7 @@
         <div class="row">
           <div class="label">{t("Look")}</div>
           <div class="looks" role="radiogroup" aria-label={t("Look")}>
-            {#each [["aurora", "Aurora", "Deep colour and light, glass panels with lit edges"], ["glass", "Glass", "Floating panels on a soft, tinted background"], ["business", "Business", "Neutral and crisp, colour only where it matters"], ["classic", "Classic", "The original Tern look"], ["minimal", "Minimal", "One calm surface, hardly any colour"]] as [v, l, d] (v)}
+            {#each [["aurora", "Aurora", "Deep colour and light, glass panels with lit edges"], ["glass", "Glass", "Floating panels on a soft, tinted background"], ["business", "Business", "Ink side column, one crisp work sheet"], ["classic", "Classic", "The original Tern look"], ["minimal", "Minimal", "One calm surface, hardly any colour"]] as [v, l, d] (v)}
               <button class="look look-{v}" role="radio" aria-checked={(p.style || "glass") === v} title={t(d)} onclick={() => set({ style: v as typeof p.style })}>
                 <span class="mini" aria-hidden="true"><span class="mini-side"></span><span class="mini-list"></span><span class="mini-read"></span></span>
                 <span class="look-name">{t(l)}</span>
@@ -782,11 +782,11 @@
     height: min(50rem, 100%);
     overflow: hidden;
     border-radius: calc(var(--radius) + 2px);
-    /* Nearly opaque: a blur inside the blurred backdrop doesn't work in WebKit,
-       and settings text must stay readable over anything. */
+    /* Opaque: settings text must stay readable over anything (a "96 %" surface
+       let the mail behind show through clearly in WebKit). */
     background:
       linear-gradient(180deg, color-mix(in srgb, var(--accent) 5%, transparent), transparent 40%),
-      color-mix(in srgb, var(--surface) 96%, transparent);
+      var(--surface);
     border: 1px solid var(--border);
     box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     animation: fade-in 0.22s var(--ease);
@@ -1180,21 +1180,26 @@
     box-shadow: 0 2px 6px rgba(30, 35, 60, 0.12);
   }
   .look-business .mini {
-    background: #eef0f3;
-    border: 1px solid #e2e4e8;
+    background: linear-gradient(180deg, #121a2b, #0b111d);
   }
   .look-business .mini-side {
     background: transparent;
-    box-shadow: inset 0 0.55rem 0 -0.35rem #d7dae0;
+    box-shadow: inset 0 0.55rem 0 -0.35rem rgba(255, 255, 255, 0.35);
   }
   .look-business .mini-list,
   .look-business .mini-read {
     background: #ffffff;
-    border: 1px solid #e2e4e8;
-    border-radius: 3px;
+    border: 0;
+    border-radius: 0;
   }
   .look-business .mini-list {
+    background: #f6f7f9;
+    border-radius: 3px 0 0 3px;
     box-shadow: inset 2px 0.7rem 0 -0.45rem #2563eb;
+  }
+  .look-business .mini-read {
+    border-left: 1px solid #e6e8ec;
+    border-radius: 0 3px 3px 0;
   }
   .look-aurora .mini {
     background:

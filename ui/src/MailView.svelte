@@ -1457,17 +1457,17 @@
     border-right: 1px solid var(--border);
   }
   /* Aurora: the one sheet spans the layout, centred while reading. */
-  :global([data-style="aurora"]) .layout.focus > .sheet {
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.focus > .sheet {
     grid-column: 1 / -1;
     margin-left: 0.7rem;
   }
-  :global([data-style="aurora"]) .layout.focus-reading > .sheet {
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.focus-reading > .sheet {
     justify-self: center;
     width: calc(100% - 1.4rem);
     max-width: 52rem;
     margin: 0.7rem auto;
   }
-  :global([data-style="aurora"]) .layout.focus-reading .reader-pane {
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.focus-reading .reader-pane {
     width: auto;
     max-width: none;
     margin: 0;
@@ -1646,48 +1646,48 @@
   }
 
   /* Aurora: in these layouts the sheet has its own rows/areas (no subgrid). */
-  :global([data-style="aurora"]) .layout.pane-bottom > .sheet,
-  :global([data-style="aurora"]) .layout.pane-off > .sheet {
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.pane-bottom > .sheet,
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.pane-off > .sheet {
     grid-row: 1 / -1;
     grid-template-columns: minmax(0, 1fr);
   }
-  :global([data-style="aurora"]) .layout.pane-bottom.with-agenda > .sheet,
-  :global([data-style="aurora"]) .layout.pane-off.with-agenda > .sheet {
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.pane-bottom.with-agenda > .sheet,
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.pane-off.with-agenda > .sheet {
     grid-template-columns: minmax(0, 1fr) minmax(14rem, 17rem);
   }
-  :global([data-style="aurora"]) .layout.pane-bottom > .sheet {
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.pane-bottom > .sheet {
     grid-template-rows: var(--list-h) minmax(0, 1fr);
     grid-template-areas: "list" "reader";
   }
-  :global([data-style="aurora"]) .layout.pane-bottom.with-agenda > .sheet {
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.pane-bottom.with-agenda > .sheet {
     grid-template-areas: "list agenda" "reader agenda";
   }
-  :global([data-style="aurora"]) .layout.pane-bottom.focus-reading > .sheet {
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.pane-bottom.focus-reading > .sheet {
     grid-template-rows: minmax(0, 1fr);
     grid-template-areas: "reader";
   }
-  :global([data-style="aurora"]) .layout.pane-off > .sheet {
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.pane-off > .sheet {
     grid-template-rows: minmax(0, 1fr);
     grid-template-areas: "main";
   }
-  :global([data-style="aurora"]) .layout.pane-off.with-agenda > .sheet {
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.pane-off.with-agenda > .sheet {
     grid-template-areas: "main agenda";
   }
-  :global([data-style="aurora"]) .layout.pane-bottom .reader-pane {
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.pane-bottom .reader-pane {
     margin: 0;
     border-left: 0;
     border-top: 1px solid;
     border-image: linear-gradient(90deg, transparent, var(--divider) 12%, var(--divider) 88%, transparent) 1;
   }
-  :global([data-style="aurora"]) .layout.pane-off .reader-pane {
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.pane-off .reader-pane {
     margin: 0;
     border-left: 0;
     border-image: none;
   }
-  :global([data-style="aurora"]) .layout.pane-bottom .split {
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.pane-bottom .split {
     margin-top: -0.3rem;
   }
-  :global([data-style="aurora"]) .layout.pane-bottom.focus-reading .reader-pane {
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.pane-bottom.focus-reading .reader-pane {
     border-top: 0;
   }
 
