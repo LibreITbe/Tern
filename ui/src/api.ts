@@ -714,6 +714,12 @@ export interface Settings {
   newMailSound: boolean;
   /** Two-finger swipe on a row: left archives, right snoozes. */
   swipeActions: boolean;
+  /** Important people (lower-case addresses): their mail never waits for a delivery time. */
+  vips: string[];
+  /** Notify only for VIPs. */
+  vipNotifyOnly: boolean;
+  /** Batched delivery: new mail shows at these times ("HH:MM"); empty = as it arrives. */
+  deliveryTimes: string[];
   /** Windows 11: Mica (the desktop shows through) in Glass and Aurora. Per device. */
   mica: boolean;
   /** Inbox tabs: All / People / Newsletters / Notifications. */

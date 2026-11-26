@@ -77,4 +77,22 @@ export default {
   "Make a task": "Taak maken",
   "Make an event": "Afspraak maken",
   "Find the email": "De e-mail zoeken",
+  // Batched delivery and VIPs
+  "Delivery times": "Bezorgtijden",
+  "Deliver new mail only at set times": "Nieuwe mail alleen op vaste tijden bezorgen",
+  "New mail appears (and notifies) at these times, so it doesn't interrupt you in between. Mail from VIPs always comes through at once.":
+    "Nieuwe mail verschijnt (met melding) op deze tijden, zodat ze je tussendoor niet stoort. Mail van VIP's komt altijd meteen door.",
+  "Add a delivery time": "Een bezorgtijd toevoegen",
+  VIPs: "VIP's",
+  "Important people: a VIP badge, their own view in the sidebar, and their mail never waits for a delivery time.":
+    "Belangrijke mensen: een VIP-label, een eigen weergave in de zijbalk, en hun mail wacht nooit op een bezorgtijd.",
+  "Notify me only for mail from VIPs": "Alleen meldingen voor mail van VIP's",
+  "name@example.com": "naam@voorbeeld.be",
+  "Add a VIP": "Een VIP toevoegen",
+  "Remove from VIPs": "Uit VIP's verwijderen",
+  "Mark sender as VIP": "Afzender als VIP markeren",
+  "{n} new message arrives at {time}.": "{n} nieuw bericht komt om {time}.",
+  "{n} new messages arrive at {time}.": "{n} nieuwe berichten komen om {time}.",
+  "Show now": "Nu tonen",
+  VIP: "VIP",
 };

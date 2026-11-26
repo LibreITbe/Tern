@@ -17,6 +17,7 @@
   import { reducedMotion } from "./focus.svelte";
   import { labelDef, labelName, shownLabels } from "./labels.svelte";
   import InboxZero from "./InboxZero.svelte";
+  import { rowIsVip } from "./vip.svelte";
   import { mailDrag, startMailDrag } from "./maildrag.svelte";
 
   let {
@@ -244,6 +245,7 @@
           <span class="top">
             {#if !e.seen}<span class="dot" aria-label={t("unread")}></span>{/if}
             <span class="from">{senders(e)}</span>
+            {#if !outgoing && rowIsVip(e)}<span class="vip" title={t("VIP")}>VIP</span>{/if}
             {#if e.threadSize > 1 && prefs.value.threaded}<span class="badge" aria-label={tn("{n} message", "{n} messages", e.threadSize)}>{e.threadSize}</span>{/if}
             <time>{shortDate(e.receivedAt)}</time>
           </span>
@@ -377,6 +379,17 @@
   }
   .quick button.danger:hover {
     color: var(--danger);
+  }
+  .vip {
+    flex-shrink: 0;
+    padding: 0 0.35rem;
+    border-radius: 4px;
+    font-size: 0.62em;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    line-height: 1.6;
+    background: color-mix(in srgb, #f59e0b 22%, transparent);
+    color: color-mix(in srgb, #b45309 70%, var(--fg));
   }
   .label-chip {
     flex-shrink: 1;

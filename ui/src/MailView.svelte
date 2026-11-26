@@ -62,6 +62,7 @@
   import MessageList, { type QuickAction } from "./MessageList.svelte";
   import LabelMenu from "./LabelMenu.svelte";
   import { REPLY_LATER, isReplyLater } from "./labels.svelte";
+  import { isVip, lastDelivery, nextDelivery, rowIsVip, toggleVip } from "./vip.svelte";
   import { displayName } from "./format";
   import Reader, { type ReaderAction } from "./Reader.svelte";
   import Settings from "./Settings.svelte";
@@ -223,6 +224,21 @@
   const placeAccount = $derived(place?.kind === "mailbox" ? place.account : null);
   const currentMailbox = $derived(place?.kind === "mailbox" ? mailboxOf(place.account, place.mailboxId) : undefined);
   const spansAccounts = $derived(several && (place?.kind === "unified" || search?.scope === "all"));
+
+  // --- Batched delivery: mail received after the last delivery time waits (VIPs don't) ---
+  let clock = $state(new Date());
+  const clockTimer = setInterval(() => (clock = new Date()), 30_000);
+  onDestroy(() => clearInterval(clockTimer));
+  /** "Show now" was clicked: held mail shows until this (the next delivery time). */
+  let showHeldUntil = $state(0);
+  const holds = $derived(
+    !search && (currentMailbox?.role === "inbox" || (place?.kind === "unified" && (place.view === "inboxes" || place.view === "unread"))),
+  );
+  const release = $derived(holds && clock.getTime() >= showHeldUntil ? lastDelivery(prefs.value.deliveryTimes, clock) : null);
+  const visibleItems = $derived(release ? items.filter((r) => r.receivedAt * 1000 <= release.getTime() || rowIsVip(r)) : items);
+  const heldCount = $derived(items.length - visibleItems.length);
+  const nextDeliveryAt = $derived(nextDelivery(prefs.value.deliveryTimes, clock));
+
 
   // --- smart inbox split: tabs over inboxes (and "All inboxes"); the choice
   // lasts for this session.
@@ -788,8 +804,8 @@
     let next: Row | null = null;
     if (leaves && isOpenTarget) {
       // The open conversation leaves this list: open the next one.
-      const i = items.findIndex(isOpen);
-      next = items[i + 1] ?? items[i - 1] ?? null;
+      const i = visibleItems.findIndex(isOpen);
+      next = visibleItems[i + 1] ?? visibleItems[i - 1] ?? null;
       open = null;
       thread = null;
     }
@@ -945,6 +961,13 @@
       else if (!shared && role !== "sent" && role !== "trash") items.push({ label: t("Report spam"), icon: "spam", onSelect: go({ kind: "spam", spam: true }) });
     }
     const sender = row.from[0]?.email;
+    if (sender && !inDrafts && !inScheduled && role !== "sent") {
+      items.push(
+        isVip(sender)
+          ? { label: t("Remove from VIPs"), title: sender, icon: "star", onSelect: () => void toggleVip(sender) }
+          : { label: t("Mark sender as VIP"), title: sender, icon: "star", onSelect: () => void toggleVip(sender) },
+      );
+    }
     if (sender && !shared && !inDrafts && !inScheduled && role !== "sent") {
       const rule = (kind: SenderRuleKind) => () => (ruleFor = { account: row.account, sender, kind });
       items.push(
@@ -1104,9 +1127,9 @@
   }
 
   function moveSelection(step: number) {
-    if (!items.length) return;
-    const i = items.findIndex(isOpen);
-    const next = items[i < 0 ? 0 : Math.min(Math.max(i + step, 0), items.length - 1)];
+    if (!visibleItems.length) return;
+    const i = visibleItems.findIndex(isOpen);
+    const next = visibleItems[i < 0 ? 0 : Math.min(Math.max(i + step, 0), visibleItems.length - 1)];
     if (next && !isOpen(next)) void selectThread(next);
   }
 
@@ -1333,8 +1356,15 @@
       {#if !search && place?.kind === "mailbox" && currentMailbox && accounts.screener[place.account] === currentMailbox.id}
         <ScreenerView account={place.account} mailboxId={currentMailbox.id} selected={open} onOpen={selectThread} />
       {:else}
+      {#if heldCount > 0 && nextDeliveryAt}
+        <div class="held" role="status">
+          <Icon name="clock" size={15} />
+          <span>{tn("{n} new message arrives at {time}.", "{n} new messages arrive at {time}.", heldCount, { time: dateFormat({ hour: "numeric", minute: "2-digit" }).format(nextDeliveryAt) })}</span>
+          <button class="small secondary" onclick={() => (showHeldUntil = nextDeliveryAt.getTime())}>{t("Show now")}</button>
+        </div>
+      {/if}
       <MessageList
-        {items}
+        items={visibleItems}
         {total}
         loading={listLoading}
         selected={open}
@@ -1956,6 +1986,20 @@
     align-items: center;
     gap: 0.5rem;
     padding: 0.55rem 0.75rem 0.4rem 1.1rem;
+  }
+  .held {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 0.75rem 0.4rem;
+    padding: 0.45rem 0.7rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    color: var(--fg);
+    font-size: 0.88em;
+  }
+  .held span {
+    flex: 1;
   }
   .save-search {
     display: flex;

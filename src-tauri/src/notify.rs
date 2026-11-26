@@ -140,7 +140,10 @@ pub fn tooltip(unread: u32, lang: Lang) -> String {
 }
 
 /// What one check needs from the cache.
+#[derive(Clone)]
 struct Snapshot {
+    /// The account whose inbox this is.
+    key: Option<String>,
     settings: Settings,
     /// None: unknown or shared account (not announced).
     inbox: Option<Vec<EmailSummary>>,
@@ -151,6 +154,7 @@ struct Snapshot {
 }
 
 async fn snapshot(svc: &AccountService, key: Option<String>) -> Option<Snapshot> {
+    let wanted = key.clone();
     with_db(svc.db(), move |s| {
         let settings = s.settings()?;
         let accounts = s.accounts()?;
@@ -185,6 +189,7 @@ async fn snapshot(svc: &AccountService, key: Option<String>) -> Option<Snapshot>
             }
         }
         Ok(Snapshot {
+            key: wanted,
             settings,
             inbox,
             own,
@@ -219,6 +224,8 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
         }
         let mut announced: HashMap<String, HashSet<String>> = HashMap::new();
         let mut last_tooltip = String::new();
+        // Batched delivery: the delivery time last acted on.
+        let mut last_release: Option<i64> = None;
         loop {
             let key = tokio::select! {
                 k = wake.recv() => match k {
@@ -239,32 +246,71 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
                 }
                 last_tooltip = tip;
             }
-            let (Some(key), Some(inbox)) = (key, snap.inbox) else {
-                continue;
-            };
-            let first = *since.entry(key.clone()).or_insert_with(now);
-            let seen = announced.entry(key).or_default();
-            let new = select_new(&inbox, first.max(now() - MAX_AGE_SECS), seen, &snap.own);
-            if new.is_empty() {
-                continue;
+            // A delivery time just passed: announce what waited, for every account.
+            let release = tern_calendar::last_slot(&snap.settings.delivery_times, now());
+            let mut keys: Vec<String> = key.into_iter().collect();
+            if release.is_some() && release != last_release {
+                if last_release.is_some() || keys.is_empty() {
+                    keys = since.keys().cloned().collect();
+                }
+                last_release = release;
             }
-            seen.extend(new.iter().map(|e| e.id.clone()));
-            if !snap.settings.notify_new_mail || main_window_focused(&app) {
-                continue;
-            }
-            let label = (snap.own_accounts > 1).then_some(snap.label.as_str());
-            let (title, body) = wording(&new, label, lang);
-            let mut note = app.notification().builder().title(title).body(body);
-            if snap.settings.new_mail_sound {
-                // The desktop's own new-mail sound (freedesktop sound theme / Windows "Mail").
-                note = note.sound(if cfg!(windows) {
-                    "Mail"
+            for key in keys {
+                let Some(snap) = (if snap.key.as_deref() == Some(key.as_str()) {
+                    Some(snap.clone())
                 } else {
-                    "message-new-email"
-                });
-            }
-            if let Err(e) = note.show() {
-                eprintln!("new-mail notification: {e}");
+                    snapshot(&svc, Some(key.clone())).await
+                }) else {
+                    continue;
+                };
+                let Some(inbox) = snap.inbox.as_ref() else {
+                    continue;
+                };
+                let first = *since.entry(key.clone()).or_insert_with(now);
+                let seen = announced.entry(key).or_default();
+                // Batched: held mail waits for the delivery time (VIPs never wait), so the
+                // window is the whole session instead of the last ten minutes.
+                let window = if release.is_some() {
+                    first
+                } else {
+                    first.max(now() - MAX_AGE_SECS)
+                };
+                let vips = &snap.settings.vips;
+                let is_vip = |e: &EmailSummary| {
+                    e.from
+                        .iter()
+                        .any(|a| vips.contains(&a.email.to_lowercase()))
+                };
+                let new: Vec<&EmailSummary> = select_new(inbox, window, seen, &snap.own)
+                    .into_iter()
+                    .filter(|e| is_vip(e) || release.is_none_or(|r| e.received_at <= r))
+                    .collect();
+                if new.is_empty() {
+                    continue;
+                }
+                seen.extend(new.iter().map(|e| e.id.clone()));
+                let new: Vec<&EmailSummary> = if snap.settings.vip_notify_only {
+                    new.into_iter().filter(|e| is_vip(e)).collect()
+                } else {
+                    new
+                };
+                if new.is_empty() || !snap.settings.notify_new_mail || main_window_focused(&app) {
+                    continue;
+                }
+                let label = (snap.own_accounts > 1).then_some(snap.label.as_str());
+                let (title, body) = wording(&new, label, lang);
+                let mut note = app.notification().builder().title(title).body(body);
+                if snap.settings.new_mail_sound {
+                    // The desktop's own new-mail sound (freedesktop sound theme / Windows "Mail").
+                    note = note.sound(if cfg!(windows) {
+                        "Mail"
+                    } else {
+                        "message-new-email"
+                    });
+                }
+                if let Err(e) = note.show() {
+                    eprintln!("new-mail notification: {e}");
+                }
             }
         }
     });

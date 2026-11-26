@@ -42,6 +42,9 @@ pub const SYNCED: &[&str] = &[
     "savedSearches",
     "newMailSound",
     "swipeActions",
+    "vips",
+    "vipNotifyOnly",
+    "deliveryTimes",
     "notifyNewMail",
     "readingPane",
 ];

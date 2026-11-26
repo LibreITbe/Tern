@@ -20,6 +20,10 @@ pub struct SearchQuery {
     pub flagged: bool,
     /// `label:`/`tag:` names as typed; `resolve_labels` turns them into keywords.
     pub labels: Vec<String>,
+    /// `is:vip`: from any of the VIPs (`resolve_vips` fills `any_from`).
+    pub vip: bool,
+    /// From any of these addresses (one condition, OR).
+    pub any_from: Vec<String>,
     /// Unix seconds (UTC): received before / at-or-after.
     pub before: Option<i64>,
     pub after: Option<i64>,
@@ -28,6 +32,18 @@ pub struct SearchQuery {
 impl SearchQuery {
     pub fn is_empty(&self) -> bool {
         self == &SearchQuery::default()
+    }
+
+    /// `is:vip` → the VIP addresses (an `is:vip` without VIPs matches nothing).
+    pub fn resolve_vips(mut self, vips: &[String]) -> Self {
+        if self.vip {
+            self.any_from = if vips.is_empty() {
+                vec!["\u{0}nobody".into()]
+            } else {
+                vips.to_vec()
+            };
+        }
+        self
     }
 
     /// Label names → keywords (by the user's label definitions).
@@ -107,6 +123,7 @@ pub fn parse_search(input: &str) -> SearchQuery {
             ("is", "unread") => q.seen = Some(false),
             ("is", "read") => q.seen = Some(true),
             ("is", "flagged" | "starred") => q.flagged = true,
+            ("is", "vip") => q.vip = true,
             ("label" | "tag", _) => q.labels.push(value),
             ("before", _) if parse_date(&value).is_some() => q.before = parse_date(&value),
             ("after", _) if parse_date(&value).is_some() => q.after = parse_date(&value),

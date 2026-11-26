@@ -73,6 +73,17 @@ impl Store {
         if q.flagged {
             conditions.push("e.flagged = 1".into());
         }
+        if !q.any_from.is_empty() {
+            let parts: Vec<String> = q
+                .any_from
+                .iter()
+                .map(|a| {
+                    let p = arg(Box::new(a.to_lowercase()), &mut args);
+                    format!("instr(lower(e.sender), {p}) > 0")
+                })
+                .collect();
+            conditions.push(format!("({})", parts.join(" OR ")));
+        }
         for label in &q.labels {
             let p = arg(Box::new(json(label)), &mut args);
             conditions.push(format!("instr(e.labels, {p}) > 0"));

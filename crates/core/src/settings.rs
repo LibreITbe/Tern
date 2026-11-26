@@ -116,6 +116,12 @@ pub struct Settings {
     pub new_mail_sound: bool,
     /// Two-finger horizontal swipe on a message row archives (left) or snoozes (right).
     pub swipe_actions: bool,
+    /// Important people (addresses, lower-case): their mail bypasses batched delivery.
+    pub vips: Vec<String>,
+    /// New-mail notifications only for VIPs.
+    pub vip_notify_only: bool,
+    /// Batched delivery: new mail shows and notifies only at these times (`HH:MM`); empty = off.
+    pub delivery_times: Vec<String>,
     /// Windows 11: the desktop shows through the window (Mica) in Glass and Aurora
     /// with the integrated title bar. Per device.
     pub mica: bool,
@@ -186,6 +192,9 @@ impl Default for Settings {
             saved_searches: Vec::new(),
             new_mail_sound: false,
             swipe_actions: true,
+            vips: Vec::new(),
+            vip_notify_only: false,
+            delivery_times: Vec::new(),
             mica: true,
             notify_new_mail: true,
             close_to_tray: false,
@@ -243,6 +252,29 @@ impl Settings {
             s.query = s.query.trim().chars().take(500).collect();
         }
         self.saved_searches.truncate(30);
+        let mut vips: Vec<String> = self
+            .vips
+            .iter()
+            .map(|v| v.trim().to_lowercase())
+            .filter(|v| v.contains('@') && v.len() <= 254)
+            .collect();
+        vips.sort();
+        vips.dedup();
+        vips.truncate(500);
+        self.vips = vips;
+        let mut times: Vec<String> = self
+            .delivery_times
+            .iter()
+            .filter_map(|t| {
+                let (h, m) = t.trim().split_once(':')?;
+                let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+                (h < 24 && m < 60).then(|| format!("{h:02}:{m:02}"))
+            })
+            .collect();
+        times.sort();
+        times.dedup();
+        times.truncate(8);
+        self.delivery_times = times;
         let hex = self.accent.trim_start_matches('#');
         // "auto": the system's accent colour (resolved by the app; `#rrggbb` otherwise).
         if self.accent != "auto" && !(hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))

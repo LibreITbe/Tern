@@ -19,33 +19,43 @@ type EmailFilter = jmap_client::core::query::Filter<email::query::Filter>;
 /// The JMAP Email filter for a search: every part must match.
 pub fn search_filter(q: &SearchQuery, mailbox: Option<&str>) -> EmailFilter {
     use email::query::Filter as F;
-    let mut all: Vec<F> = Vec::new();
-    all.extend(q.text.iter().map(|t| F::text(t.clone())));
-    all.extend(q.from.iter().map(|t| F::from(t.clone())));
-    all.extend(q.to.iter().map(|t| F::to(t.clone())));
-    all.extend(q.subject.iter().map(|t| F::subject(t.clone())));
+    use jmap_client::core::query::Filter as Q;
+    let mut all: Vec<Q<F>> = Vec::new();
+    let mut add = |f: F| all.push(f.into());
+    q.text.iter().for_each(|t| add(F::text(t.clone())));
+    q.from.iter().for_each(|t| add(F::from(t.clone())));
+    q.to.iter().for_each(|t| add(F::to(t.clone())));
+    q.subject.iter().for_each(|t| add(F::subject(t.clone())));
     if q.has_attachment {
-        all.push(F::has_attachment(true));
+        add(F::has_attachment(true));
     }
     match q.seen {
-        Some(true) => all.push(F::has_keyword("$seen")),
-        Some(false) => all.push(F::not_keyword("$seen")),
+        Some(true) => add(F::has_keyword("$seen")),
+        Some(false) => add(F::not_keyword("$seen")),
         None => {}
     }
     if q.flagged {
-        all.push(F::has_keyword("$flagged"));
+        add(F::has_keyword("$flagged"));
     }
-    all.extend(q.labels.iter().map(|k| F::has_keyword(k.clone())));
+    q.labels.iter().for_each(|k| add(F::has_keyword(k.clone())));
     if let Some(t) = q.before {
-        all.push(F::before(t));
+        add(F::before(t));
     }
     if let Some(t) = q.after {
-        all.push(F::after(t));
+        add(F::after(t));
     }
     if let Some(mb) = mailbox {
-        all.push(F::in_mailbox(mb));
+        add(F::in_mailbox(mb));
     }
-    jmap_client::core::query::Filter::and(all)
+    if !q.any_from.is_empty() {
+        all.push(Q::or(
+            q.any_from
+                .iter()
+                .map(|a| F::from(a.clone()))
+                .collect::<Vec<_>>(),
+        ));
+    }
+    Q::and(all)
 }
 
 use crate::{Hold, OutgoingMessage, Submitted};

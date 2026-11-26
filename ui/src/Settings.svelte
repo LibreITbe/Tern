@@ -28,6 +28,7 @@
   import DesktopIntegration from "./DesktopIntegration.svelte";
   import AppPasswords from "./AppPasswords.svelte";
   import LabelSettings from "./LabelSettings.svelte";
+  import DeliverySettings from "./DeliverySettings.svelte";
   import DefaultMailApp from "./DefaultMailApp.svelte";
   import { prefs, resolvedAccent, updatePrefs } from "./prefs.svelte";
   import { refreshGravatars } from "./people.svelte";
@@ -480,6 +481,7 @@
           {t("Swipe with two fingers on the touchpad")}
         </label>
         <p class="hint">{t("Over a message: swipe left to archive, right to snooze.")}</p>
+        <DeliverySettings />
         <h4>{t("Notifications")}</h4>
         <label class="check">
           <input type="checkbox" checked={p.notifyNewMail} onchange={(e) => set({ notifyNewMail: e.currentTarget.checked })} />

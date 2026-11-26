@@ -415,6 +415,14 @@
           <span class="name">{t("Today")}</span>
         </button>
       </li>
+      {#if onSearch && prefs.value.vips.length}
+        <li>
+          <button class:selected={searchTitle === t("VIP")} onclick={() => onSearch("is:vip", t("VIP"))}>
+            <Icon name="star" size={17} />
+            <span class="name">{t("VIP")}</span>
+          </button>
+        </li>
+      {/if}
       {#if onSearch}
         <li>
           <button class:selected={searchTitle === t("Reply later")} onclick={() => onSearch("label:$replylater", t("Reply later"))}>

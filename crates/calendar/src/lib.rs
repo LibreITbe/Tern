@@ -10,6 +10,7 @@
 //!   (`chrono-tz`), daylight-saving changes included.
 
 mod alerts;
+mod batch;
 mod duration;
 mod expand;
 mod freebusy;
@@ -19,6 +20,7 @@ mod model;
 mod task;
 
 pub use alerts::{DueAlert, due_alerts};
+pub use batch::{last_slot, parse_slot};
 pub use duration::{format_duration, parse_duration};
 pub use expand::{Occurrence, occurrences, utc_of};
 pub use freebusy::{

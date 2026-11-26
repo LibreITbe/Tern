@@ -35,6 +35,9 @@ const defaults: Settings = {
   savedSearches: [],
   newMailSound: false,
   swipeActions: true,
+  vips: [],
+  vipNotifyOnly: false,
+  deliveryTimes: [],
   mica: true,
   // Rust decides the real default per platform (loaded before the UI mounts).
   titleBar: navigator.userAgent.includes("Windows") ? "integrated" : "system",
