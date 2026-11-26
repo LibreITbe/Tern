@@ -18,6 +18,11 @@ pub async fn save(svc: &AccountService, settings: Settings) -> Result<Settings, 
     Ok(settings)
 }
 
+/// Stalwart (v1.2, verified) refuses `htmlSignature` / `textSignature` of
+/// 2048 bytes or more (`invalidProperties`), which would only show up later
+/// as a failed background sync: refuse it here.
+const SIGNATURE_MAX_BYTES: usize = 2047;
+
 /// Set an identity's signature (sanitized HTML; plain text derived from it).
 /// Saved locally at once and pushed to the server by the session.
 pub async fn set_signature(
@@ -29,6 +34,12 @@ pub async fn set_signature(
     let key = svc.require(account).await?.key.as_str().to_owned();
     let html = tern_render::sanitize_compose(html);
     let text = tern_render::html_to_text(&html);
+    if html.len() > SIGNATURE_MAX_BYTES || text.len() > SIGNATURE_MAX_BYTES {
+        return Err(CommandError::new(
+            crate::error::ErrorKind::InvalidInput,
+            "the signature is too long for the mail server (at most 2 KB including formatting)",
+        ));
+    }
     let id = identity_id.to_owned();
     let found = with_db(svc.db(), move |s| {
         s.set_identity_signature(&key, &id, &html, &text)

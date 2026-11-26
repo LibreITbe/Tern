@@ -1470,6 +1470,8 @@ fn the_file_tree_is_cached_and_updated() {
         ["Documents", "Taxes"]
     );
     assert!(s.file_children(B, None).unwrap().is_empty(), "per account");
+    assert_eq!(s.files_size(A).unwrap(), 9, "three files of 3 bytes");
+    assert_eq!(s.files_size(B).unwrap(), 0);
 
     // Moved and renamed, one deleted.
     s.apply_file_node_changes(

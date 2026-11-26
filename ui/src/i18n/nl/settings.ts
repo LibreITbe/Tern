@@ -76,6 +76,12 @@ export default {
   "Signature for": "Handtekening voor",
   "Saving…": "Opslaan…",
   "Save signature": "Handtekening opslaan",
+  "Import HTML file…": "HTML-bestand importeren…",
+  "That file is too large for a signature (at most 64 KB).": "Dat bestand is te groot voor een handtekening (maximaal 64 KB).",
+  "This signature is {size} including formatting; the mail server accepts at most 2 KB. Shorten it or remove images before saving.":
+    "Deze handtekening is {size} inclusief opmaak; de mailserver accepteert maximaal 2 KB. Maak hem korter of verwijder afbeeldingen voordat je opslaat.",
+  "Importing replaces the signature above; check it before saving. Images from the web are removed, and the server keeps signatures under 2 KB, so mostly text and formatting fit.":
+    "Importeren vervangt de handtekening hierboven; controleer hem voordat je opslaat. Afbeeldingen van internet worden verwijderd, en de server staat handtekeningen tot 2 KB toe, dus er past vooral tekst met opmaak in.",
   "Saved.": "Opgeslagen.",
   "Saved on this device; it reaches the server when you're online.":
     "Opgeslagen op dit apparaat; het gaat naar de server zodra je online bent.",
@@ -90,6 +96,7 @@ export default {
   "browser sign-in ({host})": "inloggen via browser ({host})",
   "password in your system keyring": "wachtwoord in de sleutelbos van je systeem",
   "Storage: {usage} ({percent}%)": "Opslag: {usage} ({percent}%)",
+  "Storage: {size} used (mail and files; no limit set)": "Opslag: {size} gebruikt (mail en bestanden; geen limiet ingesteld)",
   "Move up": "Omhoog",
   "Move down": "Omlaag",
   "Colour of {account}": "Kleur van {account}",

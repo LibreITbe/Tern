@@ -103,6 +103,8 @@ export default {
   "images in the message body can be at most 5 MB": "afbeeldingen in het bericht mogen maximaal 5 MB zijn",
   "only PNG, JPEG, GIF and WebP images can be inserted": "alleen PNG-, JPEG-, GIF- en WebP-afbeeldingen kunnen worden ingevoegd",
   "unknown sending address": "onbekend afzenderadres",
+  "the signature is too long for the mail server (at most 2 KB including formatting)":
+    "de handtekening is te lang voor de mailserver (maximaal 2 KB inclusief opmaak)",
   "no sending address": "geen afzenderadres",
 
   // Sharing

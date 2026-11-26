@@ -38,9 +38,9 @@ export function fileSize(bytes: number): string {
   return `${v < 10 ? v.toFixed(1) : Math.round(v)} ${units[i]}`;
 }
 
-/** "1.2 GB of 5 GB" style usage text. */
-export function usage(used: number, limit: number): string {
-  return t("{used} of {limit}", { used: fileSize(used), limit: fileSize(limit) });
+/** "1.2 GB of 5 GB" style usage text (just "1.2 GB" without a limit). */
+export function usage(used: number, limit: number | null): string {
+  return limit ? t("{used} of {limit}", { used: fileSize(used), limit: fileSize(limit) }) : fileSize(used);
 }
 
 /** Escape text for inclusion in HTML. */

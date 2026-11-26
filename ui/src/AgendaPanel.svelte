@@ -3,17 +3,23 @@
   import { onDestroy } from "svelte";
   import {
     CALENDARS_CAPABILITY,
+    deleteEvent,
     deleteTask,
+    listCalendars,
     listOccurrences,
     listTasks,
     onAppEvent,
     saveTask,
     toCommandError,
+    type CalendarInfo,
     type OccurrenceRow,
     type TaskRow,
   } from "./api";
   import { accountOf, accounts } from "./accounts.svelte";
-  import { addDays, dayTitle, fromUnix, sameDay, startOfDay, timeLabel, unix, weekdayShort, ymd } from "./caltime";
+  import { addDays, dayTitle, fromUnix, localTimeZone, sameDay, startOfDay, timeLabel, unix, weekdayShort, ymd } from "./caltime";
+  import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import { modal } from "./dialog";
+  import FolderDialog from "./FolderDialog.svelte";
   import Icon from "./Icon.svelte";
   import { dateFormat, t } from "./i18n.svelte";
 
@@ -21,7 +27,11 @@
 
   let rows = $state<OccurrenceRow[]>([]);
   let tasks = $state<TaskRow[]>([]);
+  let calendars = $state<CalendarInfo[]>([]);
   let title = $state("");
+  /** Optional due date ("YYYY-MM-DD") and time ("HH:MM") of the task being added. */
+  let newDate = $state("");
+  let newTime = $state("");
   let error = $state<string | null>(null);
   let showDone = $state(false);
   let now = $state(new Date());
@@ -32,7 +42,7 @@
   async function load() {
     const from = startOfDay(new Date());
     try {
-      [rows, tasks] = await Promise.all([listOccurrences(unix(from), unix(addDays(from, 7))), listTasks()]);
+      [rows, tasks, calendars] = await Promise.all([listOccurrences(unix(from), unix(addDays(from, 7))), listTasks(), listCalendars()]);
     } catch (e) {
       error = toCommandError(e).message;
     }
@@ -66,7 +76,17 @@
   const dueKey = (task: TaskRow) => task.due ?? "9999";
   const open = $derived(tasks.filter((task) => !task.done).sort((a, b) => dueKey(a).localeCompare(dueKey(b)) || a.title.localeCompare(b.title)));
   const done = $derived(tasks.filter((task) => task.done));
-  const overdue = (task: TaskRow) => !!task.due && new Date(task.due).getTime() < now.getTime();
+  // A due date without a time is stored as midnight and means "that day".
+  const dateOnly = (due: string) => due.endsWith("T00:00:00");
+  const overdue = (task: TaskRow) =>
+    !!task.due && (dateOnly(task.due) ? task.due.slice(0, 10) < ymd(now) : new Date(task.due).getTime() < now.getTime());
+
+  /** Date and optional time fields → the task's `due` (local, in the computer's zone). */
+  const toDue = (date: string, time: string): string | null => (date ? `${date}T${time ? `${time}:00` : "00:00:00"}` : null);
+  function fromDue(due: string | null): { date: string; time: string } {
+    if (!due) return { date: "", time: "" };
+    return { date: due.slice(0, 10), time: dateOnly(due) ? "" : due.slice(11, 16) };
+  }
 
   function dueLabel(task: TaskRow): string {
     if (!task.due) return "";
@@ -78,7 +98,7 @@
         : sameDay(d, addDays(now, -1))
           ? t("Yesterday")
           : dateFormat({ weekday: "short", day: "numeric", month: "short" }).format(d);
-    return task.due.endsWith("T00:00:00") ? day : `${day} ${timeLabel(d)}`;
+    return dateOnly(task.due) ? day : `${day} ${timeLabel(d)}`;
   }
 
   async function toggle(task: TaskRow) {
@@ -97,9 +117,12 @@
     const account = calendarAccounts[0]?.key;
     if (!title.trim() || !account) return;
     error = null;
+    const due = toDue(newDate, newTime);
     try {
-      await saveTask(account, { id: "", calendarId: "", title, due: null, timeZone: null, done: false, description: "" });
+      await saveTask(account, { id: "", calendarId: "", title: title.trim(), due, timeZone: due ? localTimeZone() : null, done: false, description: "" });
       title = "";
+      newDate = "";
+      newTime = "";
       await load();
     } catch (err) {
       error = toCommandError(err).message;
@@ -112,6 +135,108 @@
       tasks = tasks.filter((x) => x !== task);
     } catch (e) {
       error = toCommandError(e).message;
+    }
+  }
+
+  async function update(task: TaskRow, change: Partial<TaskRow>) {
+    error = null;
+    await saveTask(task.account, { ...task, ...change });
+    Object.assign(task, change);
+  }
+
+  // --- context menus ----------------------------------------------------------
+
+  let menu = $state<{ x: number; y: number; label: string; items: MenuItem[] } | null>(null);
+  let dialog = $state<{
+    title: string;
+    message?: string;
+    name?: string;
+    action: string;
+    danger?: boolean;
+    onSubmit: (name: string) => Promise<void>;
+  } | null>(null);
+  /** "Set due date…": the task and the fields. */
+  let dueFor = $state<{ task: TaskRow; date: string; time: string; error: string | null } | null>(null);
+
+  /** Right click (at the mouse), or the menu key / Shift+F10 (below the element). */
+  function at(e: MouseEvent | KeyboardEvent, open: (x: number, y: number) => void) {
+    if (e instanceof KeyboardEvent) {
+      if (!(e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) return;
+      e.stopPropagation();
+    }
+    e.preventDefault();
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    if (e instanceof MouseEvent && (e.clientX !== 0 || e.clientY !== 0)) open(e.clientX, e.clientY);
+    else open(r.left + 24, r.bottom);
+  }
+
+  /** Own, single (not repeating) events you organise can be deleted from here. */
+  function canDelete(r: OccurrenceRow): boolean {
+    const own = !accountOf(r.account)?.sharedFrom;
+    const writable = calendars.some((c) => c.account === r.account && c.id === r.calendarId && c.mayWrite);
+    return own && writable && !r.recurring && r.myStatus === null;
+  }
+
+  function eventMenu(r: OccurrenceRow, x: number, y: number) {
+    const name = r.title || t("(no title)");
+    const items: MenuItem[] = [{ label: t("Open in calendar"), icon: "calendar", onSelect: onOpenCalendar }];
+    if (canDelete(r)) {
+      items.push({
+        label: t("Delete event…"),
+        icon: "trash",
+        danger: true,
+        onSelect: () =>
+          (dialog = {
+            title: t("Delete “{name}”?", { name }),
+            message: t("This can't be undone."),
+            action: t("Delete"),
+            danger: true,
+            onSubmit: async () => {
+              await deleteEvent(r.account, r.eventId, null, true);
+              await load();
+            },
+          }),
+      });
+    }
+    menu = { x, y, label: t("Event “{name}”", { name }), items };
+  }
+
+  function taskMenu(task: TaskRow, x: number, y: number) {
+    const items: MenuItem[] = [
+      task.done
+        ? { label: t("Mark not done"), icon: "close", onSelect: () => void toggle(task) }
+        : { label: t("Mark done"), icon: "check", onSelect: () => void toggle(task) },
+      { label: t("Set due date…"), icon: "clock", onSelect: () => (dueFor = { task, ...fromDue(task.due), error: null }) },
+      {
+        label: t("Rename…"),
+        icon: "compose",
+        onSelect: () =>
+          (dialog = {
+            title: t("Rename task"),
+            name: task.title,
+            action: t("Rename"),
+            onSubmit: (name) => update(task, { title: name }),
+          }),
+      },
+      { label: t("Delete"), icon: "trash", danger: true, onSelect: () => void remove(task) },
+    ];
+    menu = { x, y, label: t("Task “{name}”", { name: task.title }), items };
+  }
+
+  async function saveDue(e: Event, clear = false) {
+    e.preventDefault();
+    if (!dueFor) return;
+    const { task, date, time } = dueFor;
+    const due = clear ? null : toDue(date, time);
+    if (!clear && !due) {
+      dueFor.error = t("Choose a date.");
+      return;
+    }
+    try {
+      await update(task, { due, timeZone: due ? localTimeZone() : null });
+      dueFor = null;
+    } catch (err) {
+      if (dueFor) dueFor.error = toCommandError(err).message;
     }
   }
 
@@ -136,7 +261,12 @@
         <ul>
           {#each list as r (r.account + r.eventId + (r.recurrenceId ?? ""))}
             <li style:--c={colorOf(r.account)}>
-              <button class="event" onclick={onOpenCalendar}>
+              <button
+                class="event"
+                onclick={onOpenCalendar}
+                oncontextmenu={(e) => at(e, (x, y) => eventMenu(r, x, y))}
+                onkeydown={(e) => at(e, (x, y) => eventMenu(r, x, y))}
+              >
                 <span class="bar"></span>
                 <span class="time">{r.allDay ? t("All day") : timeLabel(fromUnix(r.startUtc))}</span>
                 <span class="what">{r.title || t("(no title)")}{#if r.location}<small>{r.location}</small>{/if}</span>
@@ -154,15 +284,24 @@
   <section class="half" aria-labelledby="agenda-tasks">
     <h3 id="agenda-tasks">{t("Tasks")}</h3>
     {#if calendarAccounts.length}
-      <form onsubmit={add}>
-        <Icon name="plus" size={16} />
-        <input bind:value={title} placeholder={t("Add a task")} aria-label={t("New task")} />
+      <form class="add" onsubmit={add}>
+        <div class="add-row">
+          <input bind:value={title} placeholder={t("Add a task")} aria-label={t("New task")} />
+          <button type="submit" class="ghost add-button" disabled={!title.trim()} aria-label={t("Add task")} title={t("Add task")}>
+            <Icon name="plus" size={16} />
+          </button>
+        </div>
+        <div class="add-row due">
+          <input type="date" bind:value={newDate} aria-label={t("Due date (optional)")} title={t("Due date (optional)")} />
+          <input type="time" bind:value={newTime} disabled={!newDate} aria-label={t("Due time (optional)")} title={t("Due time (optional)")} />
+        </div>
       </form>
     {/if}
     <div class="scroll">
     <ul class="tasks">
       {#each open as task (task.account + task.id)}
-        <li style:--c={colorOf(task.account)}>
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <li style:--c={colorOf(task.account)} oncontextmenu={(e) => at(e, (x, y) => taskMenu(task, x, y))} onkeydown={(e) => at(e, (x, y) => taskMenu(task, x, y))}>
           <input type="checkbox" checked={false} aria-label={t("Done: {title}", { title: task.title })} onchange={() => toggle(task)} />
           <span class="task-title">
             {task.title}
@@ -180,7 +319,8 @@
       {#if showDone}
         <ul class="tasks done">
           {#each done as task (task.account + task.id)}
-            <li>
+            <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+            <li oncontextmenu={(e) => at(e, (x, y) => taskMenu(task, x, y))} onkeydown={(e) => at(e, (x, y) => taskMenu(task, x, y))}>
               <input type="checkbox" checked aria-label={t("Not done: {title}", { title: task.title })} onchange={() => toggle(task)} />
               <span class="task-title">{task.title}</span>
               <button class="ghost tiny" aria-label={t("Delete {title}", { title: task.title })} title={t("Delete")} onclick={() => remove(task)}><Icon name="close" size={13} /></button>
@@ -193,6 +333,43 @@
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   </section>
 </aside>
+
+{#if menu}
+  <ContextMenu x={menu.x} y={menu.y} label={menu.label} items={menu.items} onClose={() => (menu = null)} />
+{/if}
+
+{#if dialog}
+  <FolderDialog {...dialog} onClose={() => (dialog = null)} />
+{/if}
+
+{#if dueFor}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (dueFor = null)} onkeydown={(e) => e.stopPropagation()}>
+    <div class="box" role="dialog" aria-modal="true" aria-labelledby="due-dialog-title" use:modal={{ onClose: () => (dueFor = null) }}>
+      <form onsubmit={(e) => saveDue(e)}>
+        <h2 id="due-dialog-title">{t("Due date for “{name}”", { name: dueFor.task.title })}</h2>
+        <div class="fields">
+          <label>
+            <span>{t("Date")}</span>
+            <input type="date" bind:value={dueFor.date} />
+          </label>
+          <label>
+            <span>{t("Time (optional)")}</span>
+            <input type="time" bind:value={dueFor.time} disabled={!dueFor.date} />
+          </label>
+        </div>
+        {#if dueFor.error}<p class="error" role="alert">{dueFor.error}</p>{/if}
+        <div class="actions">
+          <button type="submit" disabled={!dueFor.date}>{t("Save")}</button>
+          {#if dueFor.task.due}
+            <button type="button" class="secondary" onclick={(e) => saveDue(e, true)}>{t("Remove due date")}</button>
+          {/if}
+          <button type="button" class="ghost" onclick={() => (dueFor = null)}>{t("Cancel")}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}
 
 <style>
   .agenda {
@@ -284,17 +461,72 @@
     display: block;
     color: var(--muted);
   }
-  form {
+  .add {
+    display: grid;
+    gap: 0.3rem;
+    margin-bottom: 0.3rem;
+  }
+  .add-row {
     display: flex;
     align-items: center;
-    gap: 0.4rem;
-    margin-bottom: 0.3rem;
-    color: var(--muted);
+    gap: 0.3rem;
   }
-  form input {
+  .add-row input {
     flex: 1;
     min-width: 0;
     padding: 0.35rem 0.5rem;
+  }
+  .add-row.due input {
+    font-size: 0.85em;
+    padding: 0.25rem 0.4rem;
+  }
+  .add-button {
+    padding: 0.3rem;
+  }
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-items: center;
+    background: rgba(10, 12, 18, 0.45);
+    backdrop-filter: blur(3px);
+  }
+  .box {
+    width: min(24rem, 92vw);
+    padding: 1.3rem 1.4rem;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-lg);
+    animation: fade-in 0.2s var(--ease);
+  }
+  .box form {
+    display: grid;
+    gap: 0.8rem;
+  }
+  .box h2 {
+    font-size: 1.1rem;
+  }
+  .fields {
+    display: flex;
+    gap: 0.6rem;
+  }
+  .fields label {
+    display: grid;
+    flex: 1;
+    gap: 0.3rem;
+    font-size: 0.9em;
+    font-weight: 500;
+  }
+  .box .error {
+    margin: 0;
+    color: var(--danger);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
   }
   .tasks li {
     display: flex;

@@ -15,6 +15,8 @@
     showAccount = false,
     outgoing = false,
     onSelect,
+    onMenu,
+    menuFor = null,
     onLoadMore,
   }: {
     items: Row[];
@@ -27,6 +29,10 @@
     /** Sent, Drafts, Scheduled: show who it's to, not who it's from. */
     outgoing?: boolean;
     onSelect: (e: Row) => void;
+    /** Open the context menu for a row at a point (right click, menu key, Shift+F10). */
+    onMenu?: (e: Row, x: number, y: number) => void;
+    /** The row whose context menu is open. */
+    menuFor?: Row | null;
     onLoadMore: () => void;
   } = $props();
 
@@ -76,6 +82,25 @@
     onSelect(items[next]);
   }
 
+  function rowMenu(ev: MouseEvent, e: Row) {
+    if (!onMenu) return;
+    ev.preventDefault();
+    if (ev.clientX === 0 && ev.clientY === 0) {
+      const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+      onMenu(e, r.left + 24, r.bottom);
+    } else onMenu(e, ev.clientX, ev.clientY);
+  }
+
+  function rowKey(ev: KeyboardEvent, e: Row) {
+    if (!onMenu || !(ev.key === "ContextMenu" || (ev.key === "F10" && ev.shiftKey))) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    onMenu(e, r.left + 24, r.bottom);
+  }
+
+  const isMenuFor = (e: Row) => !!menuFor && menuFor.account === e.account && menuFor.id === e.id;
+
   function senders(e: Row): string {
     if (outgoing) return e.to.length ? t("To {names}", { names: e.to.map(displayName).join(", ") }) : t("(no recipients)");
     return e.from.length ? e.from.map(displayName).join(", ") : t("(no sender)");
@@ -94,8 +119,11 @@
         class:tagged={showAccount}
         tabindex={i === focusIndex ? 0 : -1}
         style:--acc={colors[e.account]}
+        class:menu-for={isMenuFor(e)}
         aria-current={isSelected(e) ? "true" : undefined}
         onclick={() => onSelect(e)}
+        oncontextmenu={(ev) => rowMenu(ev, e)}
+        onkeydown={(ev) => rowKey(ev, e)}
       >
         {#if !compact}<Avatar address={outgoing ? (e.to[0] ?? e.from[0]) : e.from[0]} size={36} />{/if}
         <span class="body">
@@ -161,6 +189,10 @@
   }
   .row:active {
     transform: none;
+  }
+  .row.menu-for {
+    outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+    outline-offset: -2px;
   }
   .row.tagged {
     box-shadow: inset 3px 0 0 var(--acc);

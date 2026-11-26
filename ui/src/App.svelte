@@ -71,10 +71,24 @@
     e.preventDefault();
   }
 
+  /** The webview's own menu (Back, Reload, …) only where it helps: editing text and copying a selection. */
+  function onContextMenu(e: MouseEvent) {
+    if (e.defaultPrevented) return;
+    const el = e.target as HTMLElement | null;
+    const editable =
+      !!el &&
+      (el.isContentEditable ||
+        el.tagName === "TEXTAREA" ||
+        (el.tagName === "INPUT" && !["checkbox", "radio", "button", "submit", "reset", "range", "color", "file"].includes((el as HTMLInputElement).type)));
+    const selection = window.getSelection();
+    if (editable || (selection && !selection.isCollapsed && selection.toString().trim())) return;
+    e.preventDefault();
+  }
+
   start();
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydown={onKeydown} oncontextmenu={onContextMenu} />
 
 <main class:full={view.name === "main"}>
   {#if view.name === "loading"}

@@ -112,7 +112,7 @@
     <button
       role="menuitem"
       tabindex="-1"
-      class:danger={item.danger}
+      class:destructive={item.danger}
       disabled={item.disabled}
       title={item.title}
       onclick={() => choose(item)}
@@ -164,7 +164,7 @@
     color: var(--faint);
     cursor: default;
   }
-  button.danger:not(:disabled) {
+  button.destructive:not(:disabled) {
     color: var(--danger);
   }
 </style>

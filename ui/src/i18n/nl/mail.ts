@@ -89,6 +89,8 @@ export default {
   "Change the out-of-office reply": "Afwezigheidsbericht wijzigen",
   "Out-of-office reply is on": "Afwezigheidsbericht staat aan",
   "Storage used on the server: {usage}": "Opslag gebruikt op de server: {usage}",
+  "Storage used on the server, mail and files added up: {size}. No storage limit is set for this account.":
+    "Opslag gebruikt op de server, mail en bestanden bij elkaar: {size}. Voor dit account is geen opslaglimiet ingesteld.",
   "Saved on this device; they reach the server's Drafts when you're online":
     "Opgeslagen op dit apparaat; ze komen in Concepten op de server zodra je online bent",
   "Not yet synced": "Nog niet gesynchroniseerd",
@@ -134,4 +136,10 @@ export default {
   // MailView: sidebar resize handle
   "Sidebar width": "Breedte zijbalk",
   "Drag to resize, double-click to reset": "Sleep om de breedte te wijzigen, dubbelklik om te herstellen",
+
+  // MailView: context menu on a message
+  "Message “{subject}”": "Bericht “{subject}”",
+  "Snooze…": "Uitstellen…",
+  "Delete forever…": "Definitief verwijderen…",
+  "This can't be undone.": "Dit kan niet ongedaan worden gemaakt.",
 } satisfies Record<string, string>;

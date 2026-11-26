@@ -16,8 +16,18 @@ const QUOTA: &str = "urn:ietf:params:jmap:quota";
 #[serde(rename_all = "camelCase")]
 pub struct Quota {
     pub used: u64,
-    pub limit: u64,
+    /// None: the server sets no limit, and `used` is Tern's estimate
+    /// (mail + files, see [`JmapClient::mail_size`]).
+    pub limit: Option<u64>,
 }
+
+/// Emails per `Email/query` page when adding up mail sizes (capped by the
+/// session's `maxObjectsInGet`; Stalwart: 500).
+const SIZE_PAGE: u64 = 1000;
+/// Query + get pairs per request (capped by `maxCallsInRequest`; Stalwart: 16).
+const SIZE_PAGES_PER_REQUEST: u64 = 4;
+/// Stop adding up after this many emails (an estimate, not an audit).
+const SIZE_MAX_EMAILS: u64 = 2_000_000;
 
 impl JmapClient {
     /// Send method calls (name, arguments) in one request; returns each
@@ -121,6 +131,100 @@ impl JmapClient {
             .await?;
         Ok(pick_quota(&out.remove(0)))
     }
+
+    /// The total size of all mail in the account (bytes, as the server counts
+    /// `size`): every email, paged `Email/query` + `Email/get` of `size` via a
+    /// back-reference, several pages per request. None for shared accounts.
+    /// For "used" when the server sets no quota (Stalwart's `Quota/get` then
+    /// returns an empty list).
+    pub async fn mail_size(&self) -> Result<Option<u64>, JmapError> {
+        if self.mail_only {
+            return Ok(None);
+        }
+        let (max_get, max_calls) = match self
+            .inner
+            .session()
+            .capability(jmap_client::URI::Core.as_ref())
+        {
+            Some(jmap_client::core::session::Capabilities::Core(core)) => (
+                core.max_objects_in_get() as u64,
+                core.max_calls_in_request() as u64,
+            ),
+            _ => (SIZE_PAGE, 2),
+        };
+        let mut walk = SizeWalk::new(SIZE_PAGE.min(max_get).max(1));
+        let per_request = SIZE_PAGES_PER_REQUEST.min(max_calls / 2).max(1);
+        while !walk.done && walk.covered < SIZE_MAX_EMAILS {
+            let mut calls = Vec::new();
+            for k in 0..per_request {
+                calls.push((
+                    "Email/query",
+                    json!({
+                        "accountId": self.mail_account_id,
+                        "position": walk.covered + k * walk.page,
+                        "limit": walk.page,
+                        "calculateTotal": true,
+                    }),
+                ));
+                calls.push((
+                    "Email/get",
+                    json!({
+                        "accountId": self.mail_account_id,
+                        "#ids": {"resultOf": format!("c{}", 2 * k), "name": "Email/query", "path": "/ids"},
+                        "properties": ["size"],
+                    }),
+                ));
+            }
+            let out = self.raw_call(&[CORE, crate::CAP_MAIL], calls).await?;
+            walk.add(&out);
+        }
+        Ok(Some(walk.bytes))
+    }
+}
+
+/// Progress of [`JmapClient::mail_size`]: emails counted so far, their bytes.
+#[derive(Debug, PartialEq)]
+struct SizeWalk {
+    covered: u64,
+    bytes: u64,
+    page: u64,
+    done: bool,
+}
+
+impl SizeWalk {
+    fn new(page: u64) -> Self {
+        Self {
+            covered: 0,
+            bytes: 0,
+            page,
+            done: false,
+        }
+    }
+
+    /// Add one request's responses (query, get, query, get, …), pages
+    /// starting at `covered`, `covered + page`, … A short page ends the walk,
+    /// unless the query's `total` says there's more (the server capped the
+    /// page size): then continue from there with that smaller page, and drop
+    /// the later pages of this request (they started at the wrong positions).
+    fn add(&mut self, responses: &[Value]) {
+        for pair in responses.chunks(2) {
+            let [query, get] = pair else { break };
+            let n = query["ids"].as_array().map_or(0, Vec::len) as u64;
+            self.bytes += get["list"]
+                .as_array()
+                .map_or(0, |l| l.iter().filter_map(|e| e["size"].as_u64()).sum());
+            self.covered += n;
+            if n < self.page {
+                let more = query["total"].as_u64().is_some_and(|t| t > self.covered);
+                if n == 0 || !more {
+                    self.done = true;
+                } else {
+                    self.page = n;
+                }
+                return;
+            }
+        }
+    }
 }
 
 fn parse_responses(bytes: &[u8], expected: usize) -> Result<Vec<Value>, JmapError> {
@@ -171,7 +275,7 @@ fn pick_quota(get: &Value) -> Option<Quota> {
                 .or_else(|| q["softLimit"].as_u64())?;
             Some(Quota {
                 used: q["used"].as_u64().unwrap_or(0),
-                limit,
+                limit: Some(limit),
             })
         })
         .min_by_key(|q| q.limit)
@@ -193,10 +297,64 @@ mod tests {
             pick_quota(&get),
             Some(Quota {
                 used: 3158,
-                limit: 40_000_000
+                limit: Some(40_000_000)
             })
         );
         assert_eq!(pick_quota(&json!({"list": []})), None, "no limit set");
+    }
+
+    fn page(ids: usize, total: u64, size: u64) -> [Value; 2] {
+        let ids: Vec<String> = (0..ids).map(|i| format!("e{i}")).collect();
+        let list: Vec<Value> = ids
+            .iter()
+            .map(|id| json!({"id": id, "size": size}))
+            .collect();
+        [
+            json!({"ids": ids, "total": total, "position": 0}),
+            json!({"list": list, "notFound": []}),
+        ]
+    }
+
+    #[test]
+    fn mail_sizes_are_added_up_page_by_page() {
+        let mut walk = SizeWalk::new(3);
+        // Two full pages in one request: not done yet.
+        walk.add(&[page(3, 7, 10), page(3, 7, 10)].concat());
+        assert_eq!((walk.covered, walk.bytes, walk.done), (6, 60, false));
+        // A short page that reaches the total ends it; later pages are ignored.
+        walk.add(&[page(1, 7, 5), page(3, 7, 99)].concat());
+        assert_eq!((walk.covered, walk.bytes, walk.done), (7, 65, true));
+
+        // No total (calculateTotal unsupported): a short page ends it too.
+        let mut walk = SizeWalk::new(3);
+        walk.add(&[json!({"ids": ["a"]}), json!({"list": [{"size": 4}]})]);
+        assert_eq!((walk.covered, walk.bytes, walk.done), (1, 4, true));
+
+        // An empty account.
+        let mut walk = SizeWalk::new(3);
+        walk.add(&page(0, 0, 0));
+        assert_eq!((walk.covered, walk.bytes, walk.done), (0, 0, true));
+    }
+
+    #[test]
+    fn a_capped_page_size_continues_with_the_smaller_page() {
+        let mut walk = SizeWalk::new(5);
+        // The server returned 2 of 5 asked for, with 6 in total: the second
+        // page (asked at position 5) would leave a gap, so it's dropped.
+        walk.add(&[page(2, 6, 1), page(2, 6, 1)].concat());
+        assert_eq!(
+            walk,
+            SizeWalk {
+                covered: 2,
+                bytes: 2,
+                page: 2,
+                done: false
+            }
+        );
+        walk.add(&[page(2, 6, 1), page(2, 6, 1)].concat());
+        assert_eq!((walk.covered, walk.bytes, walk.done), (6, 6, false));
+        walk.add(&page(0, 6, 0));
+        assert!(walk.done);
     }
 
     #[test]

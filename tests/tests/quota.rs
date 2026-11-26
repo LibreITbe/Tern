@@ -54,12 +54,18 @@ async fn set_alice_quota(quotas: Value) {
 #[ignore = "needs Stalwart: scripts/integration.sh"]
 async fn quota_is_reported_when_the_server_sets_one() {
     let c = alice().await;
+    set_alice_quota(json!({})).await;
+    // Stalwart: no limit → `Quota/get` returns an empty list.
     assert_eq!(c.quota().await.unwrap(), None, "no limit by default");
+    // Tern then adds up the mail itself.
+    let mail = c.mail_size().await.unwrap().expect("own account");
+    assert!(mail > 0, "seeded mail takes space");
 
     set_alice_quota(json!({"maxDiskQuota": 50_000_000})).await;
     let q: Quota = c.quota().await.unwrap().expect("limit set");
-    assert_eq!(q.limit, 50_000_000);
+    assert_eq!(q.limit, Some(50_000_000));
     assert!(q.used > 0, "seeded mail takes space");
+    eprintln!("quota used {} bytes, mail sizes add up to {mail}", q.used);
 
     // Leave the seeded account as it was.
     set_alice_quota(json!({})).await;

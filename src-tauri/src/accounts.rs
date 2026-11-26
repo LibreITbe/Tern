@@ -128,6 +128,8 @@ struct OAuthTokens {
 
 /// How often the storage quota is asked from the server.
 const QUOTA_EVERY: std::time::Duration = std::time::Duration::from_secs(300);
+/// How often mail sizes are added up when the server sets no quota.
+const USAGE_EVERY: std::time::Duration = std::time::Duration::from_secs(1800);
 
 /// Renew this long before the access token expires.
 const RENEW_MARGIN_SECS: i64 = 120;
@@ -230,6 +232,8 @@ pub struct AccountService {
     last_run: StdMutex<HashMap<String, std::time::Instant>>,
     /// Last known storage quota per account (None inside: no limit).
     quotas: StdMutex<HashMap<String, Option<tern_jmap::Quota>>>,
+    /// Last added-up size of all mail per account, for accounts without a quota.
+    mail_sizes: StdMutex<HashMap<String, u64>>,
     /// How each own account signs in, reused by the mail others share with it
     /// (one token holder per login: OAuth refresh tokens rotate).
     auths: StdMutex<HashMap<String, SessionAuth>>,
@@ -257,19 +261,55 @@ impl AccountService {
             pending_login: StdMutex::new(None),
             last_run: StdMutex::new(HashMap::new()),
             quotas: StdMutex::new(HashMap::new()),
+            mail_sizes: StdMutex::new(HashMap::new()),
         }
     }
 
     /// The account's storage quota: asked from the server at most every
-    /// five minutes (when connected), otherwise the last known value.
+    /// five minutes (when connected), otherwise the last known value. When
+    /// the server says there's no limit: an estimate of what's used (all
+    /// mail, added up at most every 30 minutes, plus the cached files) with
+    /// `limit: None`.
     pub async fn quota(&self, key: &str) -> Option<tern_jmap::Quota> {
-        if let Some(engine) = self.engine(key)
+        let engine = self.engine(key);
+        if let Some(engine) = &engine
             && self.throttle(&format!("quota/{key}"), QUOTA_EVERY)
             && let Ok(q) = engine.server().quota().await
         {
             self.quotas.lock().unwrap().insert(key.to_owned(), q);
         }
-        self.quotas.lock().unwrap().get(key).copied().flatten()
+        match self.quotas.lock().unwrap().get(key).copied() {
+            Some(Some(q)) => return Some(q),
+            Some(None) => {}     // no limit: estimate below
+            None => return None, // not known yet (offline, or the request failed)
+        }
+        let job = format!("usage/{key}");
+        if let Some(engine) = &engine
+            && self.throttle(&job, USAGE_EVERY)
+        {
+            match engine.server().mail_size().await {
+                Ok(Some(bytes)) => {
+                    self.mail_sizes
+                        .lock()
+                        .unwrap()
+                        .insert(key.to_owned(), bytes);
+                }
+                Ok(None) => {}
+                // Try again next time rather than in 30 minutes.
+                Err(_) => {
+                    self.last_run.lock().unwrap().remove(&job);
+                }
+            }
+        }
+        let mail = self.mail_sizes.lock().unwrap().get(key).copied()?;
+        let k = key.to_owned();
+        let files = with_db(&self.db, move |s| s.files_size(&k))
+            .await
+            .unwrap_or(0);
+        Some(tern_jmap::Quota {
+            used: mail + files,
+            limit: None,
+        })
     }
 
     /// True (and remember now) if `job` didn't run within `every`.

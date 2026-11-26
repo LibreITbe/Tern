@@ -123,6 +123,16 @@ impl Store {
         Ok(out)
     }
 
+    /// The total size of the cached files (bytes; folders count 0).
+    pub fn files_size(&self, account: &str) -> Result<u64> {
+        let total: i64 = self.conn.query_row(
+            "SELECT COALESCE(SUM(json_extract(data, '$.size')), 0) FROM file_node WHERE account = ?1",
+            [account],
+            |r| r.get(0),
+        )?;
+        Ok(total.max(0) as u64)
+    }
+
     /// Every folder (for "move to" / "save to" pickers).
     pub fn file_folders(&self, account: &str) -> Result<Vec<FileNode>> {
         Ok(self

@@ -516,10 +516,11 @@ export const searchAll = (query: string, position: number, limit: number): Promi
 
 export interface Quota {
   used: number;
-  limit: number;
+  /** null: the server sets no limit; `used` is then Tern's estimate (all mail + files). */
+  limit: number | null;
 }
 
-/** Storage use and limit of the account (null: no limit, or not known yet). */
+/** Storage use and limit of the account (null: not known yet, or a shared account). */
 export const getQuota = (account: string): Promise<Quota | null> => invoke<Quota | null>("get_quota", { account });
 
 /** The sending address now belongs to another account: move the draft there. */

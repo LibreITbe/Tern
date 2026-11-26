@@ -16,7 +16,7 @@
     type Identity,
   } from "./api";
   import { accountLabel, accountOf, accounts } from "./accounts.svelte";
-  import { usage } from "./format";
+  import { fileSize, usage } from "./format";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
   import RichEditor from "./RichEditor.svelte";
@@ -53,6 +53,9 @@
   let sigIdentity = $state<string | null>(null);
   let sigEditor = $state<RichEditor | null>(null);
   let sigState = $state<"clean" | "dirty" | "saving" | "saved">("clean");
+  /** Size of the signature as edited (bytes of HTML), checked against the server's limit. */
+  let sigBytes = $state(0);
+  let sigFile = $state<HTMLInputElement | null>(null);
   let error = $state<string | null>(null);
   /** Account with a pending confirmation ("reset" or "remove"). */
   let confirm = $state<{ account: string; what: "reset" | "remove" } | null>(null);
@@ -102,6 +105,35 @@
       senders[account] = (senders[account] ?? []).filter((s) => s !== sender);
     } catch (e) {
       error = toCommandError(e).message;
+    }
+  }
+
+  /** Stalwart refuses signatures of 2 KB or more (also checked in Rust). */
+  const SIGNATURE_MAX_BYTES = 2047;
+  /** Larger files can't be a signature anyway; don't read them. */
+  const SIGNATURE_FILE_MAX = 64 * 1024;
+
+  function sigChanged() {
+    sigState = "dirty";
+    sigBytes = new TextEncoder().encode(sigEditor?.getHtml() ?? "").length;
+  }
+
+  /** Load an .html file into the editor (sanitized in Rust by `setHtml`); saved as usual. */
+  async function importSignature(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || !sigEditor) return;
+    error = null;
+    if (file.size > SIGNATURE_FILE_MAX) {
+      error = t("That file is too large for a signature (at most 64 KB).");
+      return;
+    }
+    try {
+      await sigEditor.setHtml(await file.text());
+      sigChanged();
+    } catch (err) {
+      error = toCommandError(err).message;
     }
   }
 
@@ -390,7 +422,7 @@
               class="identity"
               aria-label={t("Signature for")}
               bind:value={sigIdentity}
-              onchange={() => (sigState = "clean")}
+              onchange={() => ((sigState = "clean"), (sigBytes = 0))}
             >
               {#each identities as i (i.value)}
                 <option value={i.value}>{label(i.identity)}{several ? ` (${accountLabel(accountOf(i.account))})` : ""}</option>
@@ -408,15 +440,31 @@
                     .split("\n")
                     .map((l) => l.replaceAll("&", "&amp;").replaceAll("<", "&lt;"))
                     .join("<br>")}
-                onChange={() => (sigState = "dirty")}
+                onChange={sigChanged}
                 onError={(m) => (error = m)}
               />
             {/key}
           </div>
+          {#if sigBytes > SIGNATURE_MAX_BYTES}
+            <p class="error" role="alert">
+              {t("This signature is {size} including formatting; the mail server accepts at most 2 KB. Shorten it or remove images before saving.", {
+                size: fileSize(sigBytes),
+              })}
+            </p>
+          {/if}
           <div class="actions">
             <button onclick={saveSignature} disabled={sigState !== "dirty"}>
               {sigState === "saving" ? t("Saving…") : t("Save signature")}
             </button>
+            <button class="ghost" onclick={() => sigFile?.click()}>{t("Import HTML file…")}</button>
+            <input
+              bind:this={sigFile}
+              type="file"
+              accept=".html,.htm,text/html"
+              hidden
+              aria-label={t("Import HTML file…")}
+              onchange={importSignature}
+            />
             {#if sigState === "saved"}
               <span class="ok" role="status">
                 {sigCurrent && accounts.statuses[sigCurrent.account]?.state === "online"
@@ -425,6 +473,9 @@
               </span>
             {/if}
           </div>
+          <p class="hint">
+            {t("Importing replaces the signature above; check it before saving. Images from the web are removed, and the server keeps signatures under 2 KB, so mostly text and formatting fit.")}
+          </p>
         {/if}
       {:else if tab === "vacation"}
         <h3>{t("Out of office")}</h3>
@@ -457,7 +508,11 @@
                 {#if accounts.quotas[a.key]}
                   {@const q = accounts.quotas[a.key]!}
                   <div class="muted small-text">
-                    {t("Storage: {usage} ({percent}%)", { usage: usage(q.used, q.limit), percent: Math.round((q.used / q.limit) * 100) })}
+                    {#if q.limit}
+                      {t("Storage: {usage} ({percent}%)", { usage: usage(q.used, q.limit), percent: Math.round((q.used / q.limit) * 100) })}
+                    {:else}
+                      {t("Storage: {size} used (mail and files; no limit set)", { size: fileSize(q.used) })}
+                    {/if}
                   </div>
                 {/if}
               </div>

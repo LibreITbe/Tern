@@ -191,4 +191,21 @@ export default {
   "Select a file to see it here.": "Kies een bestand om het hier te zien.",
   "Move {name}": "{name} verplaatsen",
   "Move here": "Hierheen verplaatsen",
+
+  // AgendaPanel: context menus, adding tasks with a due date
+  "Open in calendar": "Openen in agenda",
+  "Delete event…": "Afspraak verwijderen…",
+  "Event “{name}”": "Afspraak “{name}”",
+  "Mark not done": "Markeren als niet klaar",
+  "Mark done": "Markeren als klaar",
+  "Set due date…": "Deadline instellen…",
+  "Rename task": "Naam van taak wijzigen",
+  "Task “{name}”": "Taak “{name}”",
+  "Choose a date.": "Kies een datum.",
+  "Add task": "Taak toevoegen",
+  "Due date (optional)": "Deadline (optioneel)",
+  "Due time (optional)": "Tijd van deadline (optioneel)",
+  "Due date for “{name}”": "Deadline voor “{name}”",
+  "Time (optional)": "Tijd (optioneel)",
+  "Remove due date": "Deadline verwijderen",
 } satisfies Record<string, string>;

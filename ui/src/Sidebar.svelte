@@ -30,7 +30,7 @@
   } from "./api";
   import { mailboxName } from "./mailboxTree";
   import { prefs } from "./settings.svelte";
-  import { usage } from "./format";
+  import { fileSize, usage } from "./format";
   import { t, tn } from "./i18n.svelte";
 
   let {
@@ -293,6 +293,7 @@
     {#each accounts.list.filter((a) => !a.sharedFrom || (accounts.mailboxes[a.key]?.length ?? 0) > 0) as account (account.key)}
       {@const failed = accounts.authFailed[account.key]}
       {@const state = accounts.statuses[account.key]?.state}
+      {@const quota = accounts.quotas[account.key]}
       <section class="account-section" style:--acc={account.color}>
         {#if several}
           <button
@@ -314,6 +315,23 @@
             {/if}
           </button>
         {/if}
+        {#if quota}
+          {#if quota.limit}
+            {@const share = Math.min(quota.used / quota.limit, 1)}
+            <div class="quota" class:under-head={several} title={t("Storage used on the server: {usage}", { usage: usage(quota.used, quota.limit) })}>
+              <div class="bar"><span class:full={share > 0.9} style:width="{Math.max(share * 100, 1.5)}%"></span></div>
+              <span class="quota-text">{usage(quota.used, quota.limit)}</span>
+            </div>
+          {:else}
+            <div
+              class="quota"
+              class:under-head={several}
+              title={t("Storage used on the server, mail and files added up: {size}. No storage limit is set for this account.", { size: fileSize(quota.used) })}
+            >
+              <span class="quota-text">{t("{usage} used", { usage: fileSize(quota.used) })}</span>
+            </div>
+          {/if}
+        {/if}
         {#if failed}
           <div class="signin">
             <span>{several ? t("Sign-in expired.") : translateMessage(failed.message)}</span>
@@ -332,14 +350,6 @@
             onSelect={(m) => onPlace({ kind: "mailbox", account: account.key, mailboxId: m.id })}
             onMenu={(m, x, y) => openFolderMenu(account, m, x, y)}
           />
-          {@const quota = accounts.quotas[account.key]}
-          {#if quota}
-            {@const share = Math.min(quota.used / quota.limit, 1)}
-            <div class="quota" title={t("Storage used on the server: {usage}", { usage: usage(quota.used, quota.limit) })}>
-              <div class="bar"><span class:full={share > 0.9} style:width="{Math.max(share * 100, 1.5)}%"></span></div>
-              <span class="quota-text">{usage(quota.used, quota.limit)}</span>
-            </div>
-          {/if}
         {/if}
       </section>
     {/each}
@@ -609,12 +619,19 @@
     font-size: 0.88em;
   }
   .quota {
-    display: grid;
-    gap: 0.25rem;
-    margin: 0.2rem 1.3rem 0.5rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.1rem 1.1rem 0.3rem;
+  }
+  /* Under the account name: line up with the label (after the chevron and dot). */
+  .quota.under-head {
+    margin: 0 1.1rem 0.25rem 2.95rem;
   }
   .bar {
-    height: 4px;
+    flex: 1;
+    min-width: 2rem;
+    height: 3px;
     border-radius: 999px;
     background: var(--hover);
     overflow: hidden;
@@ -629,8 +646,10 @@
     background: var(--danger);
   }
   .quota-text {
-    font-size: 0.72em;
+    flex-shrink: 0;
+    font-size: 0.7em;
     color: var(--faint);
+    white-space: nowrap;
   }
   .local-drafts {
     padding: 0.5rem 0.6rem;

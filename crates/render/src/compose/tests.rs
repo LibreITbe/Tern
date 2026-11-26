@@ -161,3 +161,14 @@ fn only_the_signature_marker_class_survives() {
     );
     assert_eq!(out, r#"<div class="tern-signature">sig</div><p>x</p>"#);
 }
+
+#[test]
+fn an_imported_html_document_keeps_only_its_body() {
+    let file = r#"<!DOCTYPE html><html><head><meta charset="utf-8"><title>My signature</title>
+<style>p { color: red }</style><script>alert(1)</script></head>
+<body><p style="color: #333">Jane Doe</p><img src="https://track.example/logo.png"><a href="javascript:x()">x</a></body></html>"#;
+    assert_eq!(
+        sanitize_compose(file).trim(),
+        r#"<p style="color:#333">Jane Doe</p><a rel="noopener noreferrer">x</a>"#
+    );
+}

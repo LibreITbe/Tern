@@ -99,6 +99,8 @@ fn builder_with(src: Arc<SrcFilter>, styles: bool) -> ammonia::Builder<'static> 
             },
         )
         .add_tag_attributes("ol", ["start"])
+        // Whole documents (imported signature files): the head's text isn't content.
+        .clean_content_tags(HashSet::from(["head", "title", "script", "style"]))
         // Marks the signature block so the composer can swap it when the sender changes.
         .add_allowed_classes("div", ["tern-signature"])
         .filter_style_properties(STYLE_PROPERTIES.iter().copied().collect())

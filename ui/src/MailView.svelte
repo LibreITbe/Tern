@@ -1,6 +1,9 @@
 <script lang="ts">
   import { modal } from "./dialog";
-  import { mailboxName } from "./mailboxTree";
+  import { flattenMailboxes, mailboxName, type MailboxNode } from "./mailboxTree";
+  import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import FolderDialog from "./FolderDialog.svelte";
+  import WhenMenu from "./WhenMenu.svelte";
   import { onDestroy, untrack } from "svelte";
   import {
     CALENDARS_CAPABILITY,
@@ -41,7 +44,7 @@
     refreshStatuses,
   } from "./accounts.svelte";
   import Composer from "./Composer.svelte";
-  import Icon from "./Icon.svelte";
+  import Icon, { iconForRole } from "./Icon.svelte";
   import Login from "./Login.svelte";
   import MessageList from "./MessageList.svelte";
   import Reader, { type ReaderAction } from "./Reader.svelte";
@@ -328,10 +331,10 @@
     return placeAccount ?? accounts.list[0]?.key;
   }
 
-  async function startCompose(kind: ComposeKind | null, account = composeAccount(), emailId?: string) {
+  async function startCompose(kind: ComposeKind | null, account = composeAccount(), emailId?: string, threadId = open?.threadId) {
     if (!account) return;
     try {
-      const nd = await newDraft(account, kind ?? undefined, emailId, emailId ? open?.threadId : undefined);
+      const nd = await newDraft(account, kind ?? undefined, emailId, emailId ? threadId : undefined);
       compose = { ...nd, kind };
     } catch (e) {
       showToast(toCommandError(e).message);
@@ -363,28 +366,36 @@
     if (open) void loadThread(open.account, open.threadId, false);
   }
 
-  async function onReaderAction(a: ReaderAction) {
+  /** What an action applies to: a conversation, or one message of it (single-message view). */
+  type Target = { account: string; threadId: string; emailId?: string };
+
+  function onReaderAction(a: ReaderAction) {
     if (!open) return;
-    const account = open.account;
-    if (a.kind === "compose") return startCompose(a.compose, account, a.emailId);
-    if (a.kind === "cancelScheduled") return unsend(account, a.emailId, open.threadId, null);
+    return act({ account: open.account, threadId: open.threadId, emailId: open.emailId }, openRow, a);
+  }
+
+  /** Runs a reader or context-menu action on `target` (`row`: its list row, if known). */
+  async function act(target: Target, row: Row | undefined, a: ReaderAction) {
+    const { account, threadId } = target;
+    if (a.kind === "compose") return startCompose(a.compose, account, a.emailId, threadId);
+    if (a.kind === "cancelScheduled") return unsend(account, a.emailId, threadId, null);
     if (a.kind === "editDraft") {
       try {
-        compose = { account, draft: await editServerDraft(account, a.emailId, open.threadId), context: null, kind: null };
+        compose = { account, draft: await editServerDraft(account, a.emailId, threadId), context: null, kind: null };
       } catch (e) {
         showToast(toCommandError(e).message);
       }
       return;
     }
-    const box = actionMailbox(openRow);
+    const box = actionMailbox(row);
     if (!box) return;
     if (box.role === "scheduled" && ["archive", "delete", "move", "snooze"].includes(a.kind)) {
       showToast(t('Moving a scheduled message won\'t stop it. Use "Cancel sending" first.'));
       return;
     }
-    const base = { threadIds: [open.threadId], mailboxId: box.id };
-    // Captured now: `open` is cleared below when the message leaves the list.
-    const only = open.emailId ? [open.emailId] : undefined;
+    const base = { threadIds: [threadId], mailboxId: box.id };
+    const only = target.emailId ? [target.emailId] : undefined;
+    const isOpenTarget = !!open && open.account === account && open.threadId === threadId && open.emailId === target.emailId;
     const leaves =
       a.kind === "archive" ||
       a.kind === "delete" ||
@@ -392,8 +403,8 @@
       a.kind === "snooze" ||
       (a.kind === "flag" && !a.flagged && place?.kind === "unified" && place.view === "flagged");
     let next: Row | null = null;
-    if (leaves) {
-      // The conversation leaves this list: open the next one.
+    if (leaves && isOpenTarget) {
+      // The open conversation leaves this list: open the next one.
       const i = items.findIndex(isOpen);
       next = items[i + 1] ?? items[i - 1] ?? null;
       open = null;
@@ -407,11 +418,79 @@
       showToast(t("Snoozed until {when}.", { when: whenFmt().format(new Date(a.until * 1000)) }), false);
     }
     else if (a.kind === "unread") {
-      clearTimeout(markReadTimer);
+      if (isOpenTarget) clearTimeout(markReadTimer);
       await run(account, { type: "markRead", ...base, seen: false }, only);
     } else if (a.kind === "read") await run(account, { type: "markRead", ...base, seen: true }, only);
     else if (a.kind === "flag") await run(account, { type: "flag", ...base, flagged: a.flagged }, only);
     if (next) await selectThread(next);
+  }
+
+  // --- context menu on a message row ------------------------------------------------
+
+  let rowMenu = $state<{ x: number; y: number; row: Row; items: MenuItem[] } | null>(null);
+  /** Second steps of a menu choice: pick a time, a folder, or confirm. */
+  let snoozeFor = $state<{ target: Target; row: Row } | null>(null);
+  let moveFor = $state<{ target: Target; row: Row; mailboxes: MailboxNode[] } | null>(null);
+  let confirmFor = $state<{ title: string; message: string; action: string; onSubmit: () => Promise<void> } | null>(null);
+
+  function openRowMenu(row: Row, x: number, y: number) {
+    const target: Target = { account: row.account, threadId: row.threadId, emailId: prefs.value.threaded ? undefined : row.id };
+    const go = (a: ReaderAction) => () => void act(target, row, a);
+    const box = actionMailbox(row);
+    const role = box?.role ?? null;
+    // Same rules as the reader's toolbar.
+    const shared = !!accountOf(row.account)?.sharedFrom;
+    const inDrafts = role === "drafts";
+    const inScheduled = role === "scheduled";
+    const forever = role === "trash" || shared;
+    const inbox = inboxOf(row.account);
+    const items: MenuItem[] = [];
+    if (inDrafts) items.push({ label: t("Edit draft"), icon: "drafts", onSelect: go({ kind: "editDraft", emailId: row.id }) });
+    else items.push({ label: t("Open"), icon: "mail", onSelect: () => void selectThread(row) });
+    if (!inDrafts && !inScheduled) {
+      items.push(
+        { label: t("Reply"), icon: "reply", onSelect: go({ kind: "compose", compose: "reply", emailId: row.id }) },
+        { label: t("Reply all"), icon: "replyAll", onSelect: go({ kind: "compose", compose: "replyAll", emailId: row.id }) },
+        { label: t("Forward"), icon: "forward", onSelect: go({ kind: "compose", compose: "forward", emailId: row.id }) },
+      );
+    }
+    if (inScheduled) items.push({ label: t("Cancel sending"), icon: "close", onSelect: go({ kind: "cancelScheduled", emailId: row.id }) });
+    items.push(
+      row.seen
+        ? { label: t("Mark unread"), icon: "mail", onSelect: go({ kind: "unread" }) }
+        : { label: t("Mark read"), icon: "check", onSelect: go({ kind: "read" }) },
+      { label: row.flagged ? t("Unflag") : t("Flag"), icon: "star", onSelect: go({ kind: "flag", flagged: !row.flagged }) },
+    );
+    if (box && !inScheduled) {
+      if (!inDrafts && !shared) items.push({ label: t("Snooze…"), icon: "snooze", onSelect: () => (snoozeFor = { target, row }) });
+      if (role === "snoozed" && inbox) items.push({ label: t("Back to Inbox"), icon: "inbox", onSelect: go({ kind: "move", to: inbox.id }) });
+      if (!inDrafts && !shared && role !== "archive") items.push({ label: t("Archive"), icon: "archive", onSelect: go({ kind: "archive" }) });
+      items.push({
+        label: t("Move to…"),
+        icon: "move",
+        onSelect: () =>
+          (moveFor = {
+            target,
+            row,
+            mailboxes: flattenMailboxes(accounts.mailboxes[row.account] ?? []).filter((n) => n.mailbox.id !== box.id),
+          }),
+      });
+      if (forever) {
+        items.push({
+          label: t("Delete forever…"),
+          icon: "trash",
+          danger: true,
+          onSelect: () =>
+            (confirmFor = {
+              title: t("Delete forever?"),
+              message: t("This can't be undone."),
+              action: t("Delete forever"),
+              onSubmit: () => act(target, row, { kind: "delete" }),
+            }),
+        });
+      } else items.push({ label: t("Delete"), icon: "trash", danger: true, onSelect: go({ kind: "delete" }) });
+    }
+    rowMenu = { x, y, row, items };
   }
 
   async function loadThread(account: string, id: string, showSpinner: boolean) {
@@ -559,7 +638,7 @@
       if (shortcutsOpen) shortcutsOpen = false;
       return;
     }
-    if (!active || settingsOpen || signIn || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+    if (!active || settingsOpen || signIn || snoozeFor || moveFor || confirmFor || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
     const openId = reader?.openEmailId() ?? null;
     const flagged = thread?.some((m) => m.flagged) ?? false;
     const acc = open?.account;
@@ -726,6 +805,8 @@
         showAccount={spansAccounts}
         outgoing={!search && ["sent", "drafts", "scheduled"].includes(currentMailbox?.role ?? "")}
         onSelect={selectThread}
+        onMenu={openRowMenu}
+        menuFor={rowMenu?.row ?? null}
         onLoadMore={() => loadPage(items.length)}
       />
     </div>
@@ -772,6 +853,60 @@
     <AgendaPanel {onOpenCalendar} onClose={() => void updatePrefs({ agendaPanel: false })} />
   {/if}
 </div>
+
+{#if rowMenu}
+  <ContextMenu
+    x={rowMenu.x}
+    y={rowMenu.y}
+    label={t("Message “{subject}”", { subject: rowMenu.row.subject || t("(no subject)") })}
+    items={rowMenu.items}
+    onClose={() => (rowMenu = null)}
+  />
+{/if}
+
+{#if snoozeFor}
+  {@const { target, row } = snoozeFor}
+  <WhenMenu
+    title={t("Snooze until")}
+    pickLabel={t("Snooze")}
+    onPick={(until) => {
+      snoozeFor = null;
+      void act(target, row, { kind: "snooze", until });
+    }}
+    onCancel={() => (snoozeFor = null)}
+  />
+{/if}
+
+{#if moveFor}
+  {@const { target, row, mailboxes } = moveFor}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (moveFor = null)} onkeydown={(e) => e.stopPropagation()}>
+    <div class="move-dialog" role="dialog" aria-modal="true" aria-labelledby="move-dialog-title" use:modal={{ onClose: () => (moveFor = null) }}>
+      <h2 id="move-dialog-title">{t("Move to folder")}</h2>
+      <ul>
+        {#each mailboxes as { mailbox: m, depth } (m.id)}
+          <li>
+            <button
+              class="folder"
+              style:padding-left="{0.6 + depth * 1.1}rem"
+              onclick={() => {
+                moveFor = null;
+                void act(target, row, { kind: "move", to: m.id });
+              }}
+            >
+              <Icon name={iconForRole[m.role ?? ""] ?? "folder"} size={16} /><span>{mailboxName(m)}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+      <button class="secondary cancel" onclick={() => (moveFor = null)}>{t("Cancel")}</button>
+    </div>
+  </div>
+{/if}
+
+{#if confirmFor}
+  <FolderDialog {...confirmFor} danger onClose={() => (confirmFor = null)} />
+{/if}
 
 {#if settingsOpen}
   <Settings
@@ -1025,6 +1160,51 @@
   .shortcuts dd {
     margin: 0;
     color: var(--muted);
+  }
+  .move-dialog {
+    display: grid;
+    gap: 0.6rem;
+    width: min(22rem, 92vw);
+    max-height: 80vh;
+    padding: 1rem 1.1rem;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-lg);
+    animation: fade-in 0.15s var(--ease);
+  }
+  .move-dialog h2 {
+    margin: 0;
+    font-size: 1.05rem;
+  }
+  .move-dialog ul {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-y: auto;
+  }
+  .move-dialog .folder {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.6rem;
+    width: 100%;
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
+    padding-right: 0.6rem;
+    background: transparent;
+    color: var(--fg);
+    font-weight: 500;
+    text-align: left;
+  }
+  .move-dialog .folder:hover,
+  .move-dialog .folder:focus-visible {
+    background: var(--hover);
+  }
+  .move-dialog .cancel {
+    justify-self: end;
   }
   .login-backdrop {
     overflow-y: auto;
