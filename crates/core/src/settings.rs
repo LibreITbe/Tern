@@ -73,6 +73,8 @@ pub struct Settings {
     pub language: String,
     /// Text size in percent (80–150).
     pub text_scale: u16,
+    /// Width of the mail sidebar in CSS pixels (0 = default; else 180–480).
+    pub sidebar_width: u16,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -103,6 +105,7 @@ impl Default for Settings {
             agenda_panel: false,
             language: "system".into(),
             text_scale: 100,
+            sidebar_width: 0,
         }
     }
 }
@@ -114,6 +117,9 @@ impl Settings {
         self.mark_read_delay = self.mark_read_delay.clamp(1, 30);
         self.undo_send_secs = self.undo_send_secs.min(30);
         self.text_scale = self.text_scale.clamp(80, 150);
+        if self.sidebar_width != 0 {
+            self.sidebar_width = self.sidebar_width.clamp(180, 480);
+        }
         if !matches!(self.language.as_str(), "system" | "en" | "nl") {
             self.language = "system".into();
         }
@@ -154,6 +160,22 @@ mod tests {
         }
         .normalized();
         assert_eq!((s.text_scale, s.language.as_str()), (80, "nl"));
+    }
+
+    #[test]
+    fn sidebar_width_is_default_or_in_range() {
+        let width = |w| {
+            Settings {
+                sidebar_width: w,
+                ..Settings::default()
+            }
+            .normalized()
+            .sidebar_width
+        };
+        assert_eq!(
+            (width(0), width(50), width(300), width(2000)),
+            (0, 180, 300, 480)
+        );
     }
 
     #[test]

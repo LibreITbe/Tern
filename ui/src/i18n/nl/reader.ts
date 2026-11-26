@@ -197,4 +197,8 @@ export default {
   "No files yet.": "Nog geen bestanden.",
   Attach: "Bijvoegen",
   "Attach {n} ({size})": "{n} bijvoegen ({size})",
+  // Reader: unsent reply in a conversation
+  "You have an unsent reply in this conversation.": "Je hebt een niet-verzonden antwoord in dit gesprek.",
+  "Continue writing": "Verder schrijven",
+  "Message actions": "Berichtacties",
 } satisfies Record<string, string>;

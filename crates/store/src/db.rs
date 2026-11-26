@@ -259,6 +259,12 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (account, key)
     );
     "#,
+    // v11: folder rights (`myRights`, JSON MailboxRights). Forgetting the
+    // mailbox state refetches every folder once, so the rights get filled in.
+    r#"
+    ALTER TABLE mailbox ADD COLUMN rights TEXT;
+    DELETE FROM sync_state WHERE kind = 'Mailbox';
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -557,7 +563,7 @@ impl Store {
     pub fn mailboxes(&self, account: &str) -> Result<Vec<Mailbox>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, parent_id, role, sort_order, total_emails, unread_emails,
-                    total_threads, unread_threads
+                    total_threads, unread_threads, rights
              FROM mailbox WHERE account = ?1",
         )?;
         let rows = stmt.query_map([account], |r| {
@@ -571,6 +577,9 @@ impl Store {
                 unread_emails: r.get(6)?,
                 total_threads: r.get(7)?,
                 unread_threads: r.get(8)?,
+                rights: r
+                    .get::<_, Option<String>>(9)?
+                    .and_then(|j| serde_json::from_str(&j).ok()),
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -1024,13 +1033,13 @@ fn upsert_mailboxes(
     for m in mailboxes {
         tx.execute(
             "INSERT INTO mailbox (account, id, name, parent_id, role, sort_order, total_emails,
-                                  unread_emails, total_threads, unread_threads)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                                  unread_emails, total_threads, unread_threads, rights)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT (account, id) DO UPDATE SET
                 name = excluded.name, parent_id = excluded.parent_id, role = excluded.role,
                 sort_order = excluded.sort_order, total_emails = excluded.total_emails,
                 unread_emails = excluded.unread_emails, total_threads = excluded.total_threads,
-                unread_threads = excluded.unread_threads",
+                unread_threads = excluded.unread_threads, rights = excluded.rights",
             params![
                 account,
                 m.id,
@@ -1041,7 +1050,8 @@ fn upsert_mailboxes(
                 m.total_emails,
                 m.unread_emails,
                 m.total_threads,
-                m.unread_threads
+                m.unread_threads,
+                m.rights.as_ref().map(json)
             ],
         )?;
     }

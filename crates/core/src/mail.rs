@@ -15,6 +15,36 @@ pub struct Mailbox {
     pub unread_emails: u32,
     pub total_threads: u32,
     pub unread_threads: u32,
+    /// What the user may do with the folder (`myRights`); `None` = unknown
+    /// (cached before rights were stored).
+    #[serde(default)]
+    pub rights: Option<MailboxRights>,
+}
+
+/// A folder name as typed, trimmed and checked. `/` is refused: IMAP
+/// clients of the same server show it as a folder separator.
+pub fn check_mailbox_name(name: &str) -> Result<String, String> {
+    let n = name.trim();
+    if n.is_empty() {
+        return Err("give it a name".into());
+    }
+    if let Some(c) = n.chars().find(|c| *c == '/' || c.is_control()) {
+        return Err(format!("names can't contain this character: {c}"));
+    }
+    if n.chars().count() > 255 {
+        return Err("that name is too long".into());
+    }
+    Ok(n.to_owned())
+}
+
+/// The parts of a mailbox's `myRights` that Tern acts on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MailboxRights {
+    pub may_set_seen: bool,
+    pub may_create_child: bool,
+    pub may_rename: bool,
+    pub may_delete: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +122,14 @@ pub struct EmailView {
     pub receipt_requested: Option<Address>,
     /// This message is a read receipt (parse it with `read_receipt`).
     pub is_receipt: bool,
+    /// `Message-ID` and `References` (without `<>`): the conversation's reply tree.
+    #[serde(default)]
+    pub message_id: Option<String>,
+    #[serde(default)]
+    pub references: Vec<String>,
+    /// The message lies in Drafts (e.g. an unsent reply in this conversation).
+    #[serde(default)]
+    pub is_draft: bool,
 }
 
 // --- Raw (unsanitized) email for the reader pipeline and the body cache ---

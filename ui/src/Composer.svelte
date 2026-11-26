@@ -305,6 +305,38 @@
     >
   </header>
 
+  <div class="actions" role="toolbar" aria-label={t("Message actions")}>
+    <div class="send-group">
+      <button class="send" onclick={() => send()} disabled={sending} title={t("Send (Ctrl+Enter)")}>
+        <Icon name="sent" size={16} />{sending ? t("Sending…") : t("Send")}
+      </button>
+      <button
+        class="send-more"
+        disabled={sending || !online}
+        aria-label={t("Send later")}
+        title={online ? t("Send later") : t("Send later needs a connection")}
+        onclick={() => (later = true)}><Icon name="clock" size={16} /></button
+      >
+    </div>
+    <label class="receipt" title={t("Ask the recipients to confirm when they've opened it (they may decline)")}>
+      <input type="checkbox" checked={!!draft.requestReceipt} onchange={(e) => ((draft.requestReceipt = e.currentTarget.checked), changed())} />
+      {t("Read receipt")}
+    </label>
+    {#if hasFiles}
+      <button class="ghost" title={t("Attach from Files")} onclick={() => (pickingFiles = true)}><Icon name="cloud" size={17} />{t("From Files")}</button>
+    {/if}
+    {#if message}<span class="error" role="alert">{message}</span>{/if}
+    <span class="spacer"></span>
+    {#if confirmDiscard}
+      <button class="danger" onclick={discard}>{t("Discard draft?")}</button>
+      <button class="secondary" onclick={() => (confirmDiscard = false)}>{t("Keep")}</button>
+    {:else}
+      <button class="ghost" title={t("Discard draft")} aria-label={t("Discard draft")} onclick={() => (confirmDiscard = true)}
+        ><Icon name="trash" size={18} /></button
+      >
+    {/if}
+  </div>
+
   <div class="fields">
     <label>
       <span>{t("From")}</span>
@@ -344,14 +376,6 @@
     </label>
   </div>
 
-  <RichEditor
-    bind:this={rich}
-    onChange={changed}
-    onFiles={attachFiles}
-    onAttach={attach}
-    onError={(m) => (message = m)}
-  />
-
   {#if draft.attachments.length}
     <ul class="attachments" aria-label={t("Attachments")}>
       {#each draft.attachments as a (a.id)}
@@ -364,37 +388,15 @@
     </ul>
   {/if}
 
-  <footer>
-    <div class="send-group">
-      <button class="send" onclick={() => send()} disabled={sending} title={t("Send (Ctrl+Enter)")}>
-        <Icon name="sent" size={16} />{sending ? t("Sending…") : t("Send")}
-      </button>
-      <button
-        class="send-more"
-        disabled={sending || !online}
-        aria-label={t("Send later")}
-        title={online ? t("Send later") : t("Send later needs a connection")}
-        onclick={() => (later = true)}><Icon name="clock" size={16} /></button
-      >
-    </div>
-    <label class="receipt" title={t("Ask the recipients to confirm when they've opened it (they may decline)")}>
-      <input type="checkbox" checked={!!draft.requestReceipt} onchange={(e) => ((draft.requestReceipt = e.currentTarget.checked), changed())} />
-      {t("Read receipt")}
-    </label>
-    {#if hasFiles}
-      <button class="ghost" title={t("Attach from Files")} onclick={() => (pickingFiles = true)}><Icon name="cloud" size={17} />{t("From Files")}</button>
-    {/if}
-    {#if message}<span class="error" role="alert">{message}</span>{/if}
-    <span class="spacer"></span>
-    {#if confirmDiscard}
-      <button class="danger" onclick={discard}>{t("Discard draft?")}</button>
-      <button class="secondary" onclick={() => (confirmDiscard = false)}>{t("Keep")}</button>
-    {:else}
-      <button class="ghost" title={t("Discard draft")} aria-label={t("Discard draft")} onclick={() => (confirmDiscard = true)}
-        ><Icon name="trash" size={18} /></button
-      >
-    {/if}
-  </footer>
+  <RichEditor
+    bind:this={rich}
+    onChange={changed}
+    onFiles={attachFiles}
+    onAttach={attach}
+    onError={(m) => (message = m)}
+  />
+
+
   {#if later}
     <WhenMenu title={t("Send later")} pickLabel={t("Schedule")} onPick={(at) => send(at)} onCancel={() => (later = false)} />
   {/if}
@@ -464,7 +466,7 @@
     margin: 0;
     padding: 0.6rem 1.25rem;
     list-style: none;
-    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
     font-size: 0.9em;
   }
   .attachments li {
@@ -505,14 +507,14 @@
     border-top-left-radius: 0;
     border-bottom-left-radius: 0;
   }
-  footer {
+  .actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.6rem;
-    padding: 0.7rem 1.25rem;
-    border-top: 1px solid var(--border);
+    padding: 0.3rem 1.25rem 0.6rem;
   }
-  footer > button:first-child {
+  .actions > button:first-child {
     padding: 0.55rem 1.3rem;
     border-radius: 999px;
   }

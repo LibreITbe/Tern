@@ -130,4 +130,8 @@ export default {
 
   // format.ts
   "{used} of {limit}": "{used} van {limit}",
+
+  // MailView: sidebar resize handle
+  "Sidebar width": "Breedte zijbalk",
+  "Drag to resize, double-click to reset": "Sleep om de breedte te wijzigen, dubbelklik om te herstellen",
 } satisfies Record<string, string>;

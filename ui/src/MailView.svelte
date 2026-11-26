@@ -60,6 +60,37 @@
   const hasCalendar = $derived(accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY)));
   const showAgenda = $derived(hasCalendar && prefs.value.agendaPanel);
 
+  // Sidebar width: dragged on the handle (or arrow keys), saved on release.
+  let dragWidth = $state<number | null>(null);
+  const sidebarWidth = $derived(dragWidth ?? prefs.value.sidebarWidth);
+  let layoutEl = $state<HTMLElement | null>(null);
+  const clampWidth = (w: number) => Math.round(Math.min(480, Math.max(180, w)));
+  function currentSidebarWidth(): number {
+    return (layoutEl?.firstElementChild as HTMLElement | null)?.getBoundingClientRect().width ?? 248;
+  }
+  function resizeStart(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    dragWidth = currentSidebarWidth();
+  }
+  function resizeMove(e: PointerEvent) {
+    if (dragWidth === null || !layoutEl) return;
+    dragWidth = clampWidth(e.clientX - layoutEl.getBoundingClientRect().left);
+  }
+  function resizeEnd() {
+    if (dragWidth === null) return;
+    const w = dragWidth;
+    void updatePrefs({ sidebarWidth: w }).finally(() => (dragWidth = null));
+  }
+  function resizeKey(e: KeyboardEvent) {
+    const step = e.key === "ArrowLeft" ? -16 : e.key === "ArrowRight" ? 16 : 0;
+    if (e.key === "Home") void updatePrefs({ sidebarWidth: 0 });
+    if (!step) return;
+    e.preventDefault();
+    void updatePrefs({ sidebarWidth: clampWidth(currentSidebarWidth() + step) });
+  }
+
   const PAGE = 50;
 
   let place = $state<Place | null>(null);
@@ -574,7 +605,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="layout" class:with-agenda={showAgenda}>
+<div class="layout" class:with-agenda={showAgenda} class:resizing={dragWidth !== null} bind:this={layoutEl} style:--sidebar-w={sidebarWidth ? `${sidebarWidth}px` : null}>
   <Sidebar
     {place}
     {unsynced}
@@ -587,6 +618,24 @@
     onSignInAgain={(account) => (signIn = { account })}
     onOutOfOffice={(account) => ((settingsAt = { tab: "vacation", account }), (settingsOpen = true))}
   />
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+  <div
+    class="resize"
+    role="separator"
+    aria-orientation="vertical"
+    aria-label={t("Sidebar width")}
+    aria-valuemin={180}
+    aria-valuemax={480}
+    aria-valuenow={sidebarWidth || undefined}
+    title={t("Drag to resize, double-click to reset")}
+    tabindex="0"
+    onpointerdown={resizeStart}
+    onpointermove={resizeMove}
+    onpointerup={resizeEnd}
+    onpointercancel={resizeEnd}
+    ondblclick={() => void updatePrefs({ sidebarWidth: 0 })}
+    onkeydown={resizeKey}
+  ></div>
 
   <section class="list-pane" aria-label={title ? t("{folder} messages", { folder: title }) : t("Messages")}>
     <form
@@ -773,20 +822,57 @@
 
 <style>
   .layout {
+    --sidebar-w: 15.5rem;
+    position: relative;
     display: grid;
-    grid-template-columns: minmax(12rem, 15.5rem) minmax(18rem, 26rem) 1fr;
+    grid-template-columns: var(--sidebar-w) minmax(18rem, 26rem) 1fr;
     height: 100vh;
     background: var(--bg);
   }
   .layout.with-agenda {
-    grid-template-columns: minmax(12rem, 15.5rem) minmax(16rem, 24rem) 1fr minmax(14rem, 17rem);
+    grid-template-columns: var(--sidebar-w) minmax(16rem, 24rem) 1fr minmax(14rem, 17rem);
+  }
+  .layout.resizing {
+    cursor: col-resize;
+    user-select: none;
+  }
+  /* Drag handle on the gap between the sidebar and the list. */
+  .resize {
+    position: absolute;
+    z-index: 5;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--sidebar-w) - 2px);
+    width: 0.5rem;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .resize::after {
+    content: "";
+    position: absolute;
+    top: 0.5rem;
+    bottom: 0.5rem;
+    left: calc(0.25rem - 1px);
+    width: 2px;
+    border-radius: 2px;
+    background: transparent;
+    transition: background 0.15s var(--ease);
+  }
+  .resize:hover::after,
+  .resize:focus-visible::after,
+  .layout.resizing .resize::after {
+    background: var(--accent);
+  }
+  .resize:focus-visible {
+    outline: none;
   }
 
   .list-pane {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     min-height: 0;
-    margin: 0.5rem 0 0.5rem;
+    margin: 0.5rem 0 0.5rem 0.5rem;
     border: 1px solid var(--border);
     border-right: 0;
     border-radius: var(--radius) 0 0 var(--radius);

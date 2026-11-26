@@ -418,6 +418,7 @@ fn mailbox(id: &str, total_threads: u32) -> Mailbox {
         unread_emails: 0,
         total_threads,
         unread_threads: 0,
+        rights: None,
     }
 }
 

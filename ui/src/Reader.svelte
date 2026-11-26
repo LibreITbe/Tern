@@ -105,25 +105,35 @@
     select.value = "";
   }
 
+  // Unsent replies (drafts) aren't part of the conversation: they show as a
+  // "continue" note instead. In Drafts itself they are the point.
+  const shown = $derived(inDrafts ? emails : emails.filter((e) => !e.isDraft));
+  const drafts = $derived(inDrafts ? [] : emails.filter((e) => e.isDraft));
+
   // Open the oldest unread message, or else the newest one.
   function initialOpen(list: EmailView[]): string | null {
     return (list.find((e) => !e.seen) ?? list.at(-1))?.id ?? null;
   }
   // svelte-ignore state_referenced_locally
-  let openId = $state<string | null>(initialOpen(emails));
+  let openId = $state<string | null>(initialOpen(inDrafts ? emails : emails.filter((e) => !e.isDraft)));
   let notice = $state<string | null>(null);
 
   // If the open message left the conversation (e.g. a discarded reply draft),
   // fall back to the default one instead of showing nothing.
-  let openIndex = $derived.by(() => {
-    const i = emails.findIndex((e) => e.id === openId);
-    if (i >= 0) return i;
-    const fallback = initialOpen(emails);
-    return emails.findIndex((e) => e.id === fallback);
+  const open = $derived(shown.find((e) => e.id === openId) ?? shown.find((e) => e.id === initialOpen(shown)) ?? null);
+
+  /** Reply depth per message: its parent is the last of its References in this conversation. */
+  const depth = $derived.by(() => {
+    const byMessageId = new Map(shown.filter((e) => e.messageId).map((e) => [e.messageId!, e.id]));
+    const out = new Map<string, number>();
+    for (const e of shown) {
+      const parent = [...e.references].reverse().map((r) => byMessageId.get(r)).find((id) => id && id !== e.id);
+      out.set(e.id, parent !== undefined ? Math.min((out.get(parent) ?? 0) + 1, 4) : 0);
+    }
+    return out;
   });
-  let before = $derived(emails.slice(0, Math.max(openIndex, 0)));
-  let open = $derived(openIndex >= 0 ? emails[openIndex] : null);
-  let after = $derived(openIndex >= 0 ? emails.slice(openIndex + 1) : []);
+  /** Newest first. */
+  const ordered = $derived([...shown].reverse());
 
   // "Add to contacts" for the sender of the open message.
   const sender = $derived(open?.from[0]);
@@ -414,13 +424,20 @@
   <div class="scroll">
     <h2>{emails[0]?.subject || t("(no subject)")}</h2>
 
-    {#if before.length}
-      <div class="others">
-        {#each before as e (e.id)}{@render collapsed(e)}{/each}
+    {#each drafts as d (d.id)}
+      <div class="draft-note" role="status">
+        <Icon name="drafts" size={16} />
+        <span>{t("You have an unsent reply in this conversation.")}</span>
+        <button class="small secondary" onclick={() => onAction({ kind: "editDraft", emailId: d.id })}>{t("Continue writing")}</button>
       </div>
-    {/if}
+    {/each}
 
-    {#if open}
+    <div class="thread">
+    {#each ordered as e (e.id)}
+      <div class="item" class:child={(depth.get(e.id) ?? 0) > 0} style:--depth={depth.get(e.id) ?? 0}>
+    {#if e.id !== open?.id}
+      {@render collapsed(e)}
+    {:else if open}
       <section class="message" aria-label={t("Message from {name}", { name: open.from.map(displayName).join(", ") })}>
         <header>
           <Avatar address={open.from[0]} size={40} />
@@ -455,6 +472,17 @@
           </div>
           <time title={longDate(open.sentAt ?? open.receivedAt)}>{longDate(open.sentAt ?? open.receivedAt)}</time>
         </header>
+        <div class="reply-bar">
+          <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "reply", emailId: open!.id })} title={t("Reply (r)")}>
+            <Icon name="reply" size={16} />{t("Reply")}
+          </button>
+          <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "replyAll", emailId: open!.id })} title={t("Reply all (a)")}>
+            <Icon name="replyAll" size={16} />{t("Reply all")}
+          </button>
+          <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "forward", emailId: open!.id })} title={t("Forward (f)")}>
+            <Icon name="forward" size={16} />{t("Forward")}
+          </button>
+        </div>
 
         {#if receiptAsked === open.id && open.receiptRequested}
           <div class="banner" role="status">
@@ -594,25 +622,12 @@
         {/if}
         {#if notice}<p class="notice" role="status">{notice}</p>{/if}
 
-        <div class="reply-bar">
-          <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "reply", emailId: open!.id })} title={t("Reply (r)")}>
-            <Icon name="reply" size={16} />{t("Reply")}
-          </button>
-          <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "replyAll", emailId: open!.id })} title={t("Reply all (a)")}>
-            <Icon name="replyAll" size={16} />{t("Reply all")}
-          </button>
-          <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "forward", emailId: open!.id })} title={t("Forward (f)")}>
-            <Icon name="forward" size={16} />{t("Forward")}
-          </button>
-        </div>
+
       </section>
     {/if}
-
-    {#if after.length}
-      <div class="others">
-        {#each after as e (e.id)}{@render collapsed(e)}{/each}
       </div>
-    {/if}
+    {/each}
+    </div>
   </div>
 </article>
 
@@ -673,6 +688,7 @@
   .scroll {
     flex: 1;
     min-height: 0;
+    overflow-x: hidden;
     overflow-y: auto;
     padding: 0 1.5rem 1.5rem;
     display: flex;
@@ -685,19 +701,49 @@
     line-height: 1.25;
     overflow-wrap: anywhere;
   }
-  .others {
+  /* Newest first; replies indented under what they answer. */
+  .thread {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.4rem;
-    margin-bottom: 0.4rem;
+    flex: 1 0 auto;
   }
-  .others:last-child {
-    margin: 0.4rem 0 0;
+  .item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin-left: calc(var(--depth) * 1.25rem);
+  }
+  /* A reply: a line in the gutter marks how deep it sits in the conversation. */
+  .item.child::before {
+    content: "";
+    position: absolute;
+    left: -0.75rem;
+    top: 0.3rem;
+    bottom: 0.3rem;
+    border-left: 2px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+    border-radius: 2px;
+  }
+  .draft-note {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-bottom: 0.6rem;
+    padding: 0.5rem 0.9rem;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    color: var(--muted);
+  }
+  .draft-note span {
+    flex: 1;
   }
   .collapsed {
     display: flex;
     align-items: center;
     gap: 0.7rem;
     width: 100%;
+    min-width: 0;
     padding: 0.55rem 0.9rem;
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -929,9 +975,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    padding: 0.8rem 1.1rem;
-    border-top: 1px solid var(--border);
-    background: var(--surface-2);
+    padding: 0 1.1rem 0.8rem;
   }
   .pill {
     border-radius: 999px;

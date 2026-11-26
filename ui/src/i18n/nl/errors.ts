@@ -150,4 +150,13 @@ export default {
   "write the reply text": "schrijf de tekst van het antwoord",
   "not a date (YYYY-MM-DD)": "geen datum (JJJJ-MM-DD)",
   "the last day is before the first": "de laatste dag ligt voor de eerste",
+  // Mail folders (src-tauri folders.rs, tern-jmap folders.rs)
+  "folders are changed on your mail server: connect to change them":
+    "mappen worden op je mailserver gewijzigd: maak verbinding om ze te wijzigen",
+  "you aren't allowed to change this folder": "je mag deze map niet wijzigen",
+  "a folder with that name already exists here": "hier staat al een map met die naam",
+  "that folder no longer exists": "die map bestaat niet meer",
+  "the folder has subfolders": "de map heeft submappen",
+  "could not change the folder": "kon de map niet wijzigen",
+  "could not mark the mail as read": "kon de mail niet als gelezen markeren",
 } satisfies Record<string, string>;

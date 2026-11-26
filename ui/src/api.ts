@@ -169,7 +169,27 @@ export interface Mailbox {
   unreadEmails: number;
   totalThreads: number;
   unreadThreads: number;
+  /** `myRights`; null when not known (cached before rights were stored). */
+  rights: MailboxRights | null;
 }
+
+export interface MailboxRights {
+  maySetSeen: boolean;
+  mayCreateChild: boolean;
+  mayRename: boolean;
+  mayDelete: boolean;
+}
+
+/** New folder below `parent` (null = top level); resolves with its id. Online only. */
+export const createMailbox = (account: string, parent: string | null, name: string): Promise<string> =>
+  invoke<string>("create_mailbox", { account, parent, name });
+export const renameMailbox = (account: string, mailboxId: string, name: string): Promise<void> =>
+  invoke<void>("rename_mailbox", { account, mailboxId, name });
+/** Deletes the folder, its subfolders and the mail in them. Online only. */
+export const deleteMailbox = (account: string, mailboxId: string): Promise<void> =>
+  invoke<void>("delete_mailbox", { account, mailboxId });
+export const markMailboxRead = (account: string, mailboxId: string): Promise<void> =>
+  invoke<void>("mark_mailbox_read", { account, mailboxId });
 
 export interface Address {
   name: string | null;
@@ -231,6 +251,11 @@ export interface EmailView {
   receiptRequested: Address | null;
   /** This message is a read receipt: see `readReceipt`. */
   isReceipt: boolean;
+  /** Message-ID and References (without <>), for the reply tree. */
+  messageId: string | null;
+  references: string[];
+  /** In Drafts: an unsent message (e.g. a reply being written). */
+  isDraft: boolean;
 }
 
 /** A read receipt someone sent back. */
@@ -451,6 +476,8 @@ export interface Settings {
   language: "system" | "en" | "nl";
   /** Text size in percent (80–150). */
   textScale: number;
+  /** Mail sidebar width in px (0 = default). */
+  sidebarWidth: number;
 }
 
 export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706"];

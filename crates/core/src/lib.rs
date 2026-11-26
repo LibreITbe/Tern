@@ -31,8 +31,8 @@ pub use filters::{
 };
 pub use later::{SNOOZE_PREFIX, format_utc, snooze_keyword, snooze_until};
 pub use mail::{
-    Address, Attachment, BodyPart, EmailSummary, EmailView, FullEmail, InlinePart, Mailbox, Thread,
-    ThreadPage,
+    Address, Attachment, BodyPart, EmailSummary, EmailView, FullEmail, InlinePart, Mailbox,
+    MailboxRights, Thread, ThreadPage, check_mailbox_name,
 };
 pub use ops::{EmailOp, MailboxTarget, QueuedOp};
 pub use search::{SearchQuery, parse_date, parse_search};

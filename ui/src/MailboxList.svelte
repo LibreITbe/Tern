@@ -8,9 +8,39 @@
     mailboxes,
     selectedId,
     onSelect,
-  }: { mailboxes: Mailbox[]; selectedId: string | null; onSelect: (m: Mailbox) => void } = $props();
+    onMenu,
+  }: {
+    mailboxes: Mailbox[];
+    selectedId: string | null;
+    onSelect: (m: Mailbox) => void;
+    /** Open the folder's context menu at this point (right-click, the
+     * context-menu key or Shift+F10). */
+    onMenu?: (m: Mailbox, x: number, y: number) => void;
+  } = $props();
 
   let nodes = $derived(flattenMailboxes(mailboxes));
+
+  function atElement(m: Mailbox, el: HTMLElement) {
+    const r = el.getBoundingClientRect();
+    onMenu?.(m, r.left + 24, r.bottom);
+  }
+
+  function contextMenu(e: MouseEvent, m: Mailbox) {
+    if (!onMenu) return;
+    e.preventDefault();
+    // A keyboard-triggered event has no mouse position.
+    if (e.clientX === 0 && e.clientY === 0) atElement(m, e.currentTarget as HTMLElement);
+    else onMenu(m, e.clientX, e.clientY);
+  }
+
+  function keydown(e: KeyboardEvent, m: Mailbox) {
+    if (!onMenu) return;
+    if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+      e.preventDefault();
+      e.stopPropagation();
+      atElement(m, e.currentTarget as HTMLElement);
+    }
+  }
 </script>
 
 <nav aria-label={t("Folders")}>
@@ -22,6 +52,8 @@
           aria-current={mailbox.id === selectedId ? "true" : undefined}
           style:padding-left="{0.7 + depth * 0.9}rem"
           onclick={() => onSelect(mailbox)}
+          oncontextmenu={(e) => contextMenu(e, mailbox)}
+          onkeydown={(e) => keydown(e, mailbox)}
         >
           <Icon name={iconForRole[mailbox.role ?? ""] ?? "folder"} size={17} />
           <span class="name">{mailboxName(mailbox)}</span>

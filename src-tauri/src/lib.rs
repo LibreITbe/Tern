@@ -9,6 +9,7 @@ mod contacts;
 mod error;
 mod files;
 mod filters;
+mod folders;
 mod mail;
 mod receipts;
 mod remote;
@@ -648,6 +649,47 @@ async fn allow_remote_content(
     mail::allow_remote(&svc, &account, &email_id, sender.as_deref()).await
 }
 
+/// New mail folder below `parent` (None = top level); online only.
+#[tauri::command]
+async fn create_mailbox(
+    svc: State<'_, AccountService>,
+    account: String,
+    parent: Option<String>,
+    name: String,
+) -> CmdResult<String> {
+    folders::create(&svc, &account, parent, &name).await
+}
+
+#[tauri::command]
+async fn rename_mailbox(
+    svc: State<'_, AccountService>,
+    account: String,
+    mailbox_id: String,
+    name: String,
+) -> CmdResult<()> {
+    folders::rename(&svc, &account, &mailbox_id, &name).await
+}
+
+/// Delete a folder with its subfolders and the mail in them; online only.
+#[tauri::command]
+async fn delete_mailbox(
+    svc: State<'_, AccountService>,
+    account: String,
+    mailbox_id: String,
+) -> CmdResult<()> {
+    folders::delete(&svc, &account, &mailbox_id).await
+}
+
+/// Mark every message in a folder as read (queued; works offline for cached mail).
+#[tauri::command]
+async fn mark_mailbox_read(
+    svc: State<'_, AccountService>,
+    account: String,
+    mailbox_id: String,
+) -> CmdResult<()> {
+    folders::mark_read(&svc, &account, &mailbox_id).await
+}
+
 /// Mark read/unread, flag, move, archive or delete threads. Applied to the
 /// cache at once and queued for the server (works offline).
 #[tauri::command]
@@ -1015,6 +1057,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
+            create_mailbox,
+            rename_mailbox,
+            delete_mailbox,
+            mark_mailbox_read,
             list_accounts,
             set_account_color,
             set_account_order,

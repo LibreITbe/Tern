@@ -16,6 +16,19 @@
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
   import MailboxList from "./MailboxList.svelte";
+  import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
+  import FolderDialog from "./FolderDialog.svelte";
+  import {
+    createMailbox,
+    deleteMailbox,
+    markMailboxRead,
+    renameMailbox,
+    toCommandError,
+    type AccountInfo,
+    type Mailbox,
+    type MailboxRights,
+  } from "./api";
+  import { mailboxName } from "./mailboxTree";
   import { prefs } from "./settings.svelte";
   import { usage } from "./format";
   import { t, tn } from "./i18n.svelte";
@@ -78,6 +91,172 @@
     if (s.state === "stopped") return t("Not connected");
     return t("Connected");
   }
+
+  // --- Folder management (context menu on folders and account headers) -------
+
+  let menu = $state<{ x: number; y: number; label: string; items: MenuItem[] } | null>(null);
+  let dialog = $state<{
+    title: string;
+    message?: string;
+    name?: string;
+    action: string;
+    danger?: boolean;
+    cancel?: boolean;
+    onSubmit: (name: string) => Promise<void>;
+  } | null>(null);
+
+  const ALL: MailboxRights = { maySetSeen: true, mayCreateChild: true, mayRename: true, mayDelete: true };
+  const NONE: MailboxRights = { maySetSeen: false, mayCreateChild: false, mayRename: false, mayDelete: false };
+
+  /** Known rights decide; unknown ones mean read-only in a shared account. */
+  function rightsOf(account: AccountInfo, m: Mailbox): MailboxRights {
+    return m.rights ?? (account.sharedFrom ? { ...NONE, maySetSeen: true } : ALL);
+  }
+
+  const online = (key: string) => accounts.statuses[key]?.state === "online";
+
+  /** The folder and everything below it. */
+  function subtree(key: string, id: string): Set<string> {
+    const all = accounts.mailboxes[key] ?? [];
+    const out = new Set([id]);
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const m of all) {
+        if (m.parentId && out.has(m.parentId) && !out.has(m.id)) {
+          out.add(m.id);
+          grew = true;
+        }
+      }
+    }
+    return out;
+  }
+
+  function askName(account: AccountInfo, parent: Mailbox | null) {
+    dialog = {
+      title: parent ? t("New folder in “{name}”", { name: mailboxName(parent) }) : t("New folder"),
+      name: "",
+      action: t("Create"),
+      onSubmit: async (name) => void (await createMailbox(account.key, parent?.id ?? null, name)),
+    };
+  }
+
+  function topLevelItem(account: AccountInfo): MenuItem | null {
+    if (account.sharedFrom) return null;
+    return {
+      label: t("New folder…"),
+      icon: "plus",
+      disabled: !online(account.key),
+      title: online(account.key) ? undefined : t("Connect to change folders"),
+      onSelect: () => askName(account, null),
+    };
+  }
+
+  function openAccountMenu(account: AccountInfo, x: number, y: number) {
+    const item = topLevelItem(account);
+    if (item) menu = { x, y, label: accountLabel(account), items: [item] };
+  }
+
+  function accountContextMenu(e: MouseEvent, account: AccountInfo) {
+    e.preventDefault();
+    if (e.clientX === 0 && e.clientY === 0) {
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      openAccountMenu(account, r.left + 24, r.bottom);
+    } else openAccountMenu(account, e.clientX, e.clientY);
+  }
+
+  function accountKeydown(e: KeyboardEvent, account: AccountInfo) {
+    if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+      e.preventDefault();
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      openAccountMenu(account, r.left + 24, r.bottom);
+    }
+  }
+
+  function openFolderMenu(account: AccountInfo, m: Mailbox, x: number, y: number) {
+    const rights = rightsOf(account, m);
+    const up = online(account.key);
+    const offlineTitle = up ? undefined : t("Connect to change folders");
+    const name = mailboxName(m);
+    const items: MenuItem[] = [];
+    if (rights.mayCreateChild) {
+      items.push({
+        label: t("New subfolder…"),
+        icon: "plus",
+        disabled: !up,
+        title: offlineTitle,
+        onSelect: () => askName(account, m),
+      });
+    }
+    const top = topLevelItem(account);
+    if (top) items.push({ ...top, label: t("New top-level folder…") });
+    if (!m.role && rights.mayRename) {
+      items.push({
+        label: t("Rename…"),
+        icon: "compose",
+        disabled: !up,
+        title: offlineTitle,
+        onSelect: () =>
+          (dialog = {
+            title: t("Rename “{name}”", { name }),
+            name: m.name,
+            action: t("Rename"),
+            onSubmit: (n) => renameMailbox(account.key, m.id, n),
+          }),
+      });
+    }
+    if (rights.maySetSeen) {
+      items.push({
+        label: t("Mark all as read"),
+        icon: "check",
+        disabled: m.unreadEmails === 0,
+        onSelect: () =>
+          void markMailboxRead(account.key, m.id).catch(
+            (e) =>
+              (dialog = {
+                title: t("Couldn't mark the folder as read"),
+                message: toCommandError(e).message,
+                action: t("Close"),
+                cancel: false,
+                onSubmit: async () => {},
+              }),
+          ),
+      });
+    }
+    if (!m.role && rights.mayDelete) {
+      const below = subtree(account.key, m.id);
+      const subfolders = below.size - 1;
+      items.push({
+        label: t("Delete…"),
+        icon: "trash",
+        danger: true,
+        disabled: !up,
+        title: offlineTitle,
+        onSelect: () =>
+          (dialog = {
+            title: t("Delete “{name}”?", { name }),
+            message:
+              subfolders === 0
+                ? t("The folder and the mail in it will be deleted. This can't be undone.")
+                : tn(
+                    "The folder, its subfolder and the mail in them will be deleted. This can't be undone.",
+                    "The folder, its {n} subfolders and the mail in them will be deleted. This can't be undone.",
+                    subfolders,
+                  ),
+            action: t("Delete"),
+            danger: true,
+            onSubmit: async () => {
+              await deleteMailbox(account.key, m.id);
+              // Don't stay in a folder that's gone.
+              if (place?.kind === "mailbox" && place.account === account.key && below.has(place.mailboxId)) {
+                const inbox = inboxOf(account.key);
+                if (inbox) onPlace({ kind: "mailbox", account: account.key, mailboxId: inbox.id });
+              }
+            },
+          }),
+      });
+    }
+    if (items.length) menu = { x, y, label: t("Folder “{name}”", { name }), items };
+  }
 </script>
 
 <aside class="sidebar">
@@ -120,6 +299,8 @@
             class="account-head"
             aria-expanded={!collapsed[account.key]}
             onclick={() => (collapsed[account.key] = !collapsed[account.key])}
+            oncontextmenu={(e) => accountContextMenu(e, account)}
+            onkeydown={(e) => accountKeydown(e, account)}
             title={statusTitle(account.key)}
           >
             <span class="chev" class:closed={collapsed[account.key]}><Icon name="chevron" size={13} /></span>
@@ -149,6 +330,7 @@
             mailboxes={accounts.mailboxes[account.key] ?? []}
             selectedId={place?.kind === "mailbox" && place.account === account.key ? place.mailboxId : null}
             onSelect={(m) => onPlace({ kind: "mailbox", account: account.key, mailboxId: m.id })}
+            onMenu={(m, x, y) => openFolderMenu(account, m, x, y)}
           />
           {@const quota = accounts.quotas[account.key]}
           {#if quota}
@@ -216,13 +398,21 @@
       <Icon name="settings" size={18} />
     </button>
   </footer>
+  {#if menu}
+    <ContextMenu x={menu.x} y={menu.y} label={menu.label} items={menu.items} onClose={() => (menu = null)} />
+  {/if}
+  {#if dialog}
+    <FolderDialog {...dialog} onClose={() => (dialog = null)} />
+  {/if}
 </aside>
 
 <style>
   .sidebar {
     display: flex;
     flex-direction: column;
+    min-width: 0;
     min-height: 0;
+    overflow: hidden;
     background: var(--sidebar);
   }
   .brand {
@@ -267,6 +457,7 @@
   }
   .folders {
     flex: 1;
+    overflow-x: hidden;
     overflow-y: auto;
     padding-bottom: 0.5rem;
   }

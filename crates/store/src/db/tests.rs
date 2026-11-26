@@ -16,6 +16,7 @@ fn mailbox(id: &str, name: &str, role: Option<&str>) -> Mailbox {
         unread_emails: 0,
         total_threads: 0,
         unread_threads: 0,
+        rights: None,
     }
 }
 
@@ -396,6 +397,35 @@ fn enqueue_applies_keyword_locally_and_adjusts_unread() {
     s.enqueue(A, &seen(&["e1"], true)).unwrap();
     assert_eq!(counters(&s, "inbox"), (2, 0));
     assert_eq!(s.pending_count(A).unwrap(), 2);
+}
+
+#[test]
+fn unread_in_mailbox_lists_cached_unread_mail_newest_first() {
+    let mut s = queue_store();
+    assert_eq!(s.unread_in_mailbox(A, "inbox").unwrap(), ["e2", "e1"]);
+    assert!(s.unread_in_mailbox(A, "trash").unwrap().is_empty());
+    assert!(s.unread_in_mailbox(B, "inbox").unwrap().is_empty());
+    s.enqueue(A, &seen(&["e2"], true)).unwrap();
+    assert_eq!(s.unread_in_mailbox(A, "inbox").unwrap(), ["e1"]);
+    s.enqueue(A, &seen(&["e1"], true)).unwrap();
+    assert!(s.unread_in_mailbox(A, "inbox").unwrap().is_empty());
+    assert_eq!(counters(&s, "inbox"), (2, 0));
+}
+
+#[test]
+fn mailbox_rights_are_cached() {
+    let mut s = store();
+    let mut shared = mailbox("x", "Shared", None);
+    shared.rights = Some(tern_core::MailboxRights {
+        may_set_seen: true,
+        may_create_child: false,
+        may_rename: false,
+        may_delete: false,
+    });
+    s.replace_mailboxes(A, &[shared.clone(), mailbox("y", "Old", None)], "m1")
+        .unwrap();
+    assert_eq!(s.mailbox(A, "x").unwrap().unwrap(), shared);
+    assert_eq!(s.mailbox(A, "y").unwrap().unwrap().rights, None);
 }
 
 #[test]

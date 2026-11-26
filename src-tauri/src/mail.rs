@@ -135,7 +135,20 @@ pub async fn load_thread(
     // Cached bodies keep the flags from when they were fetched; the list data
     // has the current ones (including optimistic local changes).
     let (k, t) = (key.clone(), vec![thread_id.to_owned()]);
-    let current = with_db(svc.db(), move |s| s.emails_for_threads(&k, &t, None)).await?;
+    let (current, drafts) = with_db(svc.db(), move |s| {
+        let drafts = s
+            .mailboxes(&k)?
+            .into_iter()
+            .find(|m| m.role.as_deref() == Some("drafts"))
+            .map(|m| m.id);
+        Ok((s.emails_for_threads(&k, &t, None)?, drafts))
+    })
+    .await?;
+    let is_draft = |id: &str| {
+        current
+            .iter()
+            .any(|c| c.id == id && drafts.as_ref().is_some_and(|d| c.mailbox_ids.contains(d)))
+    };
     for email in &mut emails {
         if let Some(now) = current.iter().find(|c| c.id == email.id) {
             email.seen = now.seen;
@@ -145,7 +158,10 @@ pub async fn load_thread(
 
     let mut views = Vec::with_capacity(emails.len());
     for email in emails {
-        views.push(render_email(svc, account, &key, email).await?);
+        let draft = is_draft(&email.id);
+        let mut view = render_email(svc, account, &key, email).await?;
+        view.is_draft = draft;
+        views.push(view);
     }
     Ok(views)
 }
@@ -338,6 +354,9 @@ pub async fn render_email(
         truncated: email.truncated,
         sender_check: email.sender_check.clone(),
         attachments,
+        message_id: email.message_id.first().cloned(),
+        references: email.references,
+        is_draft: false,
     })
 }
 

@@ -127,8 +127,9 @@
     <button class="ghost" aria-label={t("Hide this panel")} title={t("Hide this panel")} onclick={onClose}><Icon name="close" size={16} /></button>
   </header>
 
-  <section aria-labelledby="agenda-coming">
+  <section class="half" aria-labelledby="agenda-coming">
     <h3 id="agenda-coming">{t("Coming up")}</h3>
+    <div class="scroll">
     {#each days as { day, list } (ymd(day))}
       <div class="day">
         <div class="day-name">{sameDay(day, now) ? t("Today") : sameDay(day, addDays(now, 1)) ? t("Tomorrow") : `${weekdayShort(day)} ${day.getDate()}`}</div>
@@ -147,9 +148,10 @@
     {:else}
       <p class="empty">{t("Nothing in the next 7 days.")}</p>
     {/each}
+    </div>
   </section>
 
-  <section aria-labelledby="agenda-tasks">
+  <section class="half" aria-labelledby="agenda-tasks">
     <h3 id="agenda-tasks">{t("Tasks")}</h3>
     {#if calendarAccounts.length}
       <form onsubmit={add}>
@@ -157,6 +159,7 @@
         <input bind:value={title} placeholder={t("Add a task")} aria-label={t("New task")} />
       </form>
     {/if}
+    <div class="scroll">
     <ul class="tasks">
       {#each open as task (task.account + task.id)}
         <li style:--c={colorOf(task.account)}>
@@ -186,6 +189,7 @@
         </ul>
       {/if}
     {/if}
+    </div>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   </section>
 </aside>
@@ -198,10 +202,28 @@
     min-height: 0;
     margin: 0.5rem 0.5rem 0.5rem 0;
     padding: 0.8rem 0.9rem;
-    overflow-y: auto;
+    overflow: hidden;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
+  }
+  /* Calendar and tasks each get half of the height and scroll on their own. */
+  .half {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .half + .half {
+    padding-top: 0.8rem;
+    border-top: 1px solid var(--border);
+  }
+  .scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    margin-right: -0.5rem;
+    padding-right: 0.5rem;
   }
   header {
     display: flex;

@@ -41,6 +41,20 @@ impl Store {
         Ok(out)
     }
 
+    /// Ids of the cached unread emails in a mailbox (for "mark all as read").
+    pub fn unread_in_mailbox(&self, account: &str, mailbox: &str) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT m.email_id FROM email_mailbox m
+             JOIN email e ON e.account = m.account AND e.id = m.email_id
+             WHERE m.account = ?1 AND m.mailbox_id = ?2 AND e.seen = 0
+             ORDER BY m.received_at DESC, m.email_id",
+        )?;
+        let ids = stmt
+            .query_map(params![account, mailbox], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(ids)
+    }
+
     /// Apply `op` to the cache and queue it for the server, atomically.
     pub fn enqueue(&mut self, account: &str, op: &EmailOp) -> Result<i64> {
         let tx = self.conn.transaction()?;

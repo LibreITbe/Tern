@@ -419,6 +419,7 @@ async fn actions_apply_locally_and_queue_even_when_offline() {
             unread_emails: 1,
             total_threads: 1,
             unread_threads: 1,
+            rights: None,
         };
         s.replace_mailboxes(&key, &[inbox], "m0").unwrap();
         let email = tern_core::EmailSummary {
@@ -843,6 +844,7 @@ async fn unified_inbox_and_search_span_accounts() {
                 unread_emails: 0,
                 total_threads: 0,
                 unread_threads: 0,
+                rights: None,
             };
             s.replace_mailboxes(key, &[inbox], "m0").unwrap();
             s.apply_email_changes(key, &emails, &[], None).unwrap();

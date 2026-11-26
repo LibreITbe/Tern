@@ -19,6 +19,7 @@ const defaults: Settings = {
   agendaPanel: false,
   language: "system",
   textScale: 100,
+  sidebarWidth: 0,
 };
 
 export const prefs = $state<{ value: Settings }>({ value: { ...defaults } });

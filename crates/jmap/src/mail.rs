@@ -112,6 +112,12 @@ pub(crate) fn convert_mailbox(m: &jmap_client::mailbox::Mailbox) -> Mailbox {
         unread_emails: m.unread_emails() as u32,
         total_threads: m.total_threads() as u32,
         unread_threads: m.unread_threads() as u32,
+        rights: m.my_rights().map(|r| tern_core::MailboxRights {
+            may_set_seen: r.may_set_seen(),
+            may_create_child: r.may_create_child(),
+            may_rename: r.may_rename(),
+            may_delete: r.may_delete(),
+        }),
     }
 }
 

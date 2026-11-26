@@ -11,6 +11,7 @@ mod contacts;
 mod error;
 mod files;
 mod filters;
+mod folders;
 mod later;
 mod mail;
 mod mdn;
