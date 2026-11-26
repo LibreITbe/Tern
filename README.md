@@ -42,8 +42,13 @@ calendars, contacts and settings stay in sync.
 - Screener for first-time senders (server-side Sieve, so it works with Tern closed)
 - Undo for archive/delete/move, send later, undo send, snooze, follow-up reminders
 - **Report spam / Not spam**, which also trains Stalwart's spam filter
-- Templates, rich-text composer, signatures shared with your server (designed HTML
-  signatures with your own logo included)
+- **Reply later** stack, **VIPs**, and **delivery times** (new mail only at set times; VIPs
+  always come through)
+- **Person card**: click a sender for recent mail, attachments and meetings together
+- View **PDF attachments** in Tern and **image attachments** as a gallery
+- Templates (also as `;shortcuts` while typing), rich-text composer, signatures shared with your
+  server (designed HTML signatures with your own logo included), send later at the recipient's
+  morning
 - Rules from a message ("always move mail from …"), full filter editor, out of office
 - Read receipts, shared folders, attachments view across all mail, print / save as PDF
 - Drag a message onto the side panel to turn it into a **task or calendar event**
@@ -53,7 +58,8 @@ calendars, contacts and settings stay in sync.
 
 **Privacy and security**
 - Remote images blocked by default; mail is sanitized in Rust and shown in a sandboxed,
-  script-free frame
+  script-free frame; tracking pixels are named and never loaded, links lose their tracking
+  parameters
 - Sender verification (SPF / DKIM / DMARC) and phishing warnings for deceptive links and
   dangerous attachments
 - OpenPGP: sign, encrypt, decrypt and verify (Autocrypt, WKD), plus Stalwart's encryption at
@@ -64,15 +70,21 @@ calendars, contacts and settings stay in sync.
 - Gravatar pictures only if you switch them on, and only for people you write to
 
 **Calendar, contacts, files**
-- Calendar with month/week/day/agenda, invitations, reminders, tasks, shared calendars,
-  .ics import/export, subscriptions and free/busy
+- Calendar with month/week/day/agenda, quick add in plain English or Dutch ("lunch with Carol
+  friday 12:30"), invitations, reminders, tasks, shared calendars, .ics import/export,
+  subscriptions and free/busy
 - A side panel next to your mail with the coming week and your tasks
 - Contacts with groups and vCard import/export; Files with upload, preview and
   save-to-Files from mail
 
+**Statistics**
+- How much mail comes and goes, your busiest hours and days, who writes most and how fast you
+  usually reply: computed on your own computer, nothing is sent anywhere
+
 **Your server at a glance**
 - A server page for every user: the TLS certificate, your storage, and SPF / DKIM / DMARC /
-  MX checks of your mail domain (public DNS only; Tern never changes anything)
+  MX checks of your mail domain (public DNS only; Tern never changes anything); Stalwart's
+  spam score and rules for each message
 - Signed in as a Stalwart administrator, it also shows the outgoing queue, DMARC/TLS reports,
   storage across all accounts, and your domains' expected DNS records compared with the live ones
 
