@@ -261,8 +261,9 @@
       {/each}
     </nav>
 
+    <!-- Outside the scrolling content: nothing in a tab can cover or scroll it away. -->
+    <button class="ghost close" aria-label={t("Close settings")} title={t("Close settings")} onclick={onClose}><Icon name="close" /></button>
     <section class="content">
-      <button class="ghost close" aria-label={t("Close settings")} onclick={onClose}><Icon name="close" /></button>
 
       {#if tab === "appearance"}
         <h3>{t("Appearance")}</h3>
@@ -775,8 +776,8 @@
     position: relative;
     display: grid;
     grid-template-columns: 13.5rem 1fr;
-    width: min(62rem, 100%);
-    height: min(44rem, 100%);
+    width: min(72rem, 100%);
+    height: min(50rem, 100%);
     overflow: hidden;
     border-radius: calc(var(--radius) + 2px);
     /* Nearly opaque: a blur inside the blurred backdrop doesn't work in WebKit,
@@ -829,10 +830,15 @@
   /* Pinned to the window (not the scrolling content), above the sticky title. */
   .close {
     position: absolute;
-    z-index: 3;
+    z-index: 10;
     top: 1rem;
     right: 1rem;
     border-radius: 999px;
+    color: var(--fg);
+    background: color-mix(in srgb, var(--surface) 70%, transparent);
+  }
+  .close:hover {
+    background: var(--hover);
   }
   /* The topic title stays at the top while the section scrolls, on a frosted strip. */
   .content > h3 {

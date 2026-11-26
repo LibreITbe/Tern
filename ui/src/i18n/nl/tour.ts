@@ -18,7 +18,7 @@ export default {
   "Almost everything has a key: J and K move through your mail, E archives, R replies. Press ? to see them all.":
     "Bijna alles heeft een toets: J en K bladeren door je mail, E archiveert, R beantwoordt. Druk op ? om ze allemaal te zien.",
   "Step {n} of {total}": "Stap {n} van {total}",
-  "Skip the tour": "Rondleiding overslaan",
+  Skip: "Overslaan",
   Back: "Terug",
   "Show the welcome tour": "Welkomstrondleiding tonen",
 

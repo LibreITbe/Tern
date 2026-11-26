@@ -152,7 +152,7 @@
       {#each STEPS as _, i (i)}<span class:on={i === index}></span>{/each}
     </div>
     <div class="buttons">
-      <button class="ghost skip" onclick={onClose}>{last ? t("Close") : t("Skip the tour")}</button>
+      <button class="ghost skip" onclick={onClose}>{last ? t("Close") : t("Skip")}</button>
       {#if index > 0}
         <button class="secondary" onclick={() => go(index - 1)}><Icon name="left" size={15} />{t("Back")}</button>
       {/if}
@@ -190,7 +190,7 @@
   }
   .card {
     position: fixed;
-    width: min(22rem, calc(100vw - 2rem));
+    width: min(26rem, calc(100vw - 2rem));
     padding: 1.1rem 1.2rem 1rem;
     border: 1px solid var(--pane-border, var(--border));
     border-radius: var(--radius);
@@ -238,19 +238,26 @@
   .dots span.on {
     background: var(--accent);
   }
+  /* Wraps (Skip on its own row) rather than overflowing when the
+     translations are long ("Rondleiding overslaan"). */
   .buttons {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: 0.5rem;
     margin-top: 0.7rem;
   }
   .buttons .skip {
     margin-right: auto;
+    padding-left: 0.4rem;
+    padding-right: 0.4rem;
   }
   .buttons button {
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
+    white-space: nowrap;
   }
   @keyframes fade-in {
     from {

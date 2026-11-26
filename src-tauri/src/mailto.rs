@@ -41,6 +41,7 @@ pub fn from_start_args(pending: &PendingMailto) {
 }
 
 /// Another `tern` was started: show this one, and open its link if any.
+#[cfg_attr(debug_assertions, allow(dead_code))] // single-instance is release-only
 pub fn second_instance(app: &AppHandle, argv: Vec<String>) {
     crate::notify::show_main(app);
     if let Some(m) = tern_core::mailto_from_args(argv.iter().skip(1)) {

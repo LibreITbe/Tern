@@ -278,7 +278,8 @@
   main {
     display: grid;
     place-items: center;
-    min-height: 100vh;
+    height: 100vh;
+    overflow: auto;
     padding: 2rem;
     box-sizing: border-box;
     background:
@@ -295,6 +296,7 @@
        which would shrink-wrap and center the mail layout. */
     place-items: normal;
     padding: 0;
+    overflow: hidden;
     background: var(--bg);
   }
   .shell {
@@ -303,7 +305,7 @@
     height: 100vh;
   }
   .shell.with-rail {
-    grid-template-columns: 4.25rem 1fr;
+    grid-template-columns: 5.2rem 1fr;
   }
   .module {
     min-width: 0;
@@ -327,16 +329,25 @@
   :global([data-style="minimal"]) .rail {
     border-right-color: transparent;
   }
+  /* Wide enough for the longest translated label ("Bestanden", "Contacten");
+     anything longer shrinks with an ellipsis instead of leaving the button. */
   .rail button {
     display: grid;
     justify-items: center;
     gap: 0.15rem;
-    width: 3.4rem;
-    padding: 0.5rem 0.2rem 0.4rem;
+    width: 4.6rem;
+    min-width: 0;
+    padding: 0.5rem 0.15rem 0.4rem;
     background: transparent;
     color: var(--muted);
-    font-size: 0.7rem;
+    font-size: 0.68rem;
     font-weight: 600;
+  }
+  .rail button span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .rail button:hover {
     background: var(--hover);

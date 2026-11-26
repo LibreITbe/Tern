@@ -1378,12 +1378,16 @@ fn open_external(url: &Url) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        // First, so a second launch hands over its arguments (a mailto: link)
-        // before anything else starts.
-        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            mailto::second_instance(app, argv);
-        }))
+    let builder = tauri::Builder::default();
+    // First, so a second launch hands over its arguments (a mailto: link) before
+    // anything else starts. Release builds only: the lock is per app identifier,
+    // so a development build would otherwise hand itself to an installed Tern
+    // and quit (the dev build can't run next to it).
+    #[cfg(not(debug_assertions))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+        mailto::second_instance(app, argv);
+    }));
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())

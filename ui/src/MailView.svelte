@@ -825,9 +825,9 @@
     if (sender && !shared && !inDrafts && !inScheduled && role !== "sent") {
       const rule = (kind: SenderRuleKind) => () => (ruleFor = { account: row.account, sender, kind });
       items.push(
-        { label: t("Always move mail from {sender} to…", { sender }), icon: "filter", onSelect: rule("move") },
-        { label: t("Always mark mail from {sender} as read", { sender }), icon: "filter", onSelect: rule("markRead") },
-        { label: t("Always delete mail from {sender}", { sender }), icon: "filter", onSelect: rule("delete") },
+        { label: t("Rule: always move to…"), title: t("Always move mail from {sender} to…", { sender }), icon: "filter", onSelect: rule("move") },
+        { label: t("Rule: always mark as read"), title: t("Always mark mail from {sender} as read", { sender }), icon: "filter", onSelect: rule("markRead") },
+        { label: t("Rule: always delete"), title: t("Always delete mail from {sender}", { sender }), icon: "filter", onSelect: rule("delete") },
       );
     }
     rowMenu = { x, y, row, items };

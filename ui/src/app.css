@@ -228,11 +228,11 @@
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  opacity: 0.05;
+  opacity: 0.025; /* just enough to dither gradient banding; more reads as "pixels" */
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 :root[data-style="aurora"][data-resolved-theme="dark"] body::before {
-  opacity: 0.09;
+  opacity: 0.035;
 }
 :root[data-style="aurora"] .rail {
   background: transparent !important;
@@ -397,8 +397,14 @@ html,
 body {
   margin: 0;
 }
+/* The app is a fixed window: only its panes scroll. Without this WebView2
+   (Windows) let the whole page scroll by a few pixels. */
+html,
 body {
-  min-height: 100vh;
+  height: 100%;
+  overflow: hidden;
+}
+body {
   background: var(--canvas);
   background-attachment: fixed;
 }

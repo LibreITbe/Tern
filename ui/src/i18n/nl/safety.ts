@@ -38,4 +38,8 @@ export default {
   "couldn't undo": "ongedaan maken lukte niet",
   "it's too late": "het is te laat",
   "this account has no Inbox": "dit account heeft geen Postvak IN",
+  // Short menu labels (the full sentence with the sender is the tooltip)
+  "Rule: always move to…": "Regel: altijd verplaatsen naar…",
+  "Rule: always mark as read": "Regel: altijd als gelezen markeren",
+  "Rule: always delete": "Regel: altijd verwijderen",
 } satisfies Record<string, string>;

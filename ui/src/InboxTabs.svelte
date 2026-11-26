@@ -24,14 +24,14 @@
   const unread = (tab: MailCategory | null) => (counts ? counts[tab ?? "all"].unread : 0);
 </script>
 
-<div class="tabs segmented" role="group" aria-label={t("Inbox tabs")}>
+<div class="tabs" role="group" aria-label={t("Inbox tabs")}>
   {#each tabs as [tab, label] (tab ?? "all")}
     <button
       aria-pressed={value === tab}
       onclick={() => onChange(tab)}
       title={unread(tab) ? t("{label}: {n} unread", { label: t(label), n: unread(tab) }) : t(label)}
     >
-      {t(label)}
+      <span class="label">{t(label)}</span>
       {#if unread(tab)}
         <span class="count" aria-hidden="true">{unread(tab) > 999 ? "999+" : unread(tab)}</span>
         <span class="sr-only">{t("{n} unread", { n: unread(tab) })}</span>
@@ -41,20 +41,56 @@
 </div>
 
 <style>
+  /* Light text tabs with an accent underline (no filled bar): calm in every look,
+     and one row even with longer translations — a tab that doesn't fit shrinks
+     with an ellipsis, the row never wraps. */
   .tabs {
-    margin: 0 0.75rem 0.5rem;
     display: flex;
-    flex-wrap: wrap;
+    gap: 0.1rem;
+    margin: 0 0.75rem 0.4rem;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   }
   .tabs button {
-    flex: 1 1 auto;
+    position: relative;
+    flex: 0 1 auto;
+    min-width: 0;
     display: inline-flex;
     align-items: center;
-    justify-content: center;
     gap: 0.35em;
+    padding: 0.45rem 0.55rem 0.5rem;
+    border: 0;
+    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.88em;
+    font-weight: 550;
     white-space: nowrap;
+    box-shadow: none;
+  }
+  .tabs button:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .tabs button[aria-pressed="true"] {
+    color: var(--fg);
+    font-weight: 650;
+  }
+  .tabs button[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    left: 0.4rem;
+    right: 0.4rem;
+    bottom: -1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .count {
+    flex-shrink: 0;
     font-size: 0.75em;
     font-weight: 600;
     min-width: 1.5em;

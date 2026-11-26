@@ -850,10 +850,12 @@
     inset: 0;
     z-index: 20;
   }
+  /* As wide as the sidebar (it opens inside it, which clips anything wider):
+     long names are cut off with an ellipsis instead. */
   .menu {
     position: absolute;
     left: 0.6rem;
-    width: 16rem;
+    right: 0.6rem;
     white-space: nowrap;
     bottom: calc(100% + 0.3rem);
     z-index: 21;
@@ -871,11 +873,20 @@
     gap: 0.6rem;
     padding: 0.4rem 0.6rem;
   }
+  .menu-account .who {
+    display: grid;
+    min-width: 0;
+  }
+  .menu-account .who > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .menu-account .who span {
     color: var(--muted);
     font-size: 0.85em;
   }
   .menu button {
+    min-width: 0;
     justify-content: flex-start;
     gap: 0.6rem;
     padding: 0.5rem 0.6rem;

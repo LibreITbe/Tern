@@ -450,9 +450,9 @@
       x: r.left,
       y: r.bottom + 4,
       items: [
-        { label: t("Always move mail from {sender} to…", { sender }), icon: "move", onSelect: go("move") },
-        { label: t("Always mark mail from {sender} as read", { sender }), icon: "check", onSelect: go("markRead") },
-        { label: t("Always delete mail from {sender}", { sender }), icon: "trash", danger: true, onSelect: go("delete") },
+        { label: t("Rule: always move to…"), title: t("Always move mail from {sender} to…", { sender }), icon: "move", onSelect: go("move") },
+        { label: t("Rule: always mark as read"), title: t("Always mark mail from {sender} as read", { sender }), icon: "check", onSelect: go("markRead") },
+        { label: t("Rule: always delete"), title: t("Always delete mail from {sender}", { sender }), icon: "trash", danger: true, onSelect: go("delete") },
       ],
     };
   }
@@ -462,9 +462,9 @@
   const ruleItems = $derived<MenuItem[]>(
     ruleSender
       ? [
-          { label: t("Always move mail from {sender} to…", { sender: ruleSender }), icon: "filter", onSelect: () => onSenderRule?.("move", ruleSender) },
-          { label: t("Always mark mail from {sender} as read", { sender: ruleSender }), icon: "filter", onSelect: () => onSenderRule?.("markRead", ruleSender) },
-          { label: t("Always delete mail from {sender}", { sender: ruleSender }), icon: "filter", onSelect: () => onSenderRule?.("delete", ruleSender) },
+          { label: t("Rule: always move to…"), title: t("Always move mail from {sender} to…", { sender: ruleSender }), icon: "filter", onSelect: () => onSenderRule?.("move", ruleSender) },
+          { label: t("Rule: always mark as read"), title: t("Always mark mail from {sender} as read", { sender: ruleSender }), icon: "filter", onSelect: () => onSenderRule?.("markRead", ruleSender) },
+          { label: t("Rule: always delete"), title: t("Always delete mail from {sender}", { sender: ruleSender }), icon: "filter", onSelect: () => onSenderRule?.("delete", ruleSender) },
         ]
       : [],
   );

@@ -114,7 +114,7 @@
       tabindex="-1"
       class:destructive={item.danger}
       disabled={item.disabled}
-      title={item.title}
+      title={item.title ?? item.label}
       onclick={() => choose(item)}
     >
       {#if item.icon}<Icon name={item.icon} size={16} />{/if}
@@ -128,8 +128,11 @@
     position: fixed;
     z-index: 70;
     display: grid;
+    /* Items may not grow past the menu: long labels end in "…" (full text in the
+       tooltip) instead of sticking out of the background. */
+    grid-template-columns: minmax(0, 1fr);
     min-width: 12rem;
-    max-width: 20rem;
+    max-width: min(26rem, calc(100vw - 1rem));
     padding: 0.3rem;
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -141,6 +144,7 @@
     outline: none;
   }
   button {
+    min-width: 0;
     display: flex;
     align-items: center;
     justify-content: flex-start;
@@ -153,6 +157,7 @@
     white-space: nowrap;
   }
   button span {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
