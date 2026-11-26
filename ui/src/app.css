@@ -158,7 +158,7 @@
   --surface: #ffffff;
   --surface-2: #f6f6fb;
   /* Glass with a lit edge: fill on the padding box, a gradient on the border box. */
-  --glass-fill: rgba(255, 255, 255, 0.66);
+  --glass-fill: rgba(255, 255, 255, 0.55);
   --glass-edge: linear-gradient(160deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.35) 45%, color-mix(in srgb, var(--accent) 35%, rgba(255, 255, 255, 0.5)));
   --pane-bg: linear-gradient(var(--glass-fill), var(--glass-fill)) padding-box, var(--glass-edge) border-box;
   --pane-border: transparent;
@@ -182,6 +182,9 @@
   --title-size: 1.7rem;
   --float-bg: rgba(255, 255, 255, 0.7);
   --shadow-lg: 0 30px 70px -20px rgba(40, 30, 90, 0.35), 0 2px 8px rgba(40, 30, 90, 0.08);
+  --divider: rgba(60, 50, 120, 0.14);
+  --layer: rgba(255, 255, 255, 0.55);
+  --layer-edge: rgba(255, 255, 255, 0.8);
 }
 :root[data-style="aurora"][data-resolved-theme="dark"] {
   --canvas:
@@ -197,7 +200,7 @@
   --surface: #12131c;
   --surface-2: #181a25;
   --hover: rgba(255, 255, 255, 0.06);
-  --glass-fill: rgba(12, 13, 24, 0.58);
+  --glass-fill: rgba(10, 11, 22, 0.5);
   --glass-edge: linear-gradient(160deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04) 40%, color-mix(in srgb, var(--accent) 45%, rgba(255, 255, 255, 0.06)));
   --pane-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.05);
   --nav-selected-bg: linear-gradient(90deg, color-mix(in srgb, var(--accent) 35%, transparent), rgba(255, 255, 255, 0.03));
@@ -207,6 +210,9 @@
   --row-selected-ring: color-mix(in srgb, var(--accent) 45%, rgba(255, 255, 255, 0.1));
   --float-bg: rgba(20, 21, 34, 0.72);
   --shadow-lg: 0 30px 80px -20px rgba(0, 0, 0, 0.85);
+  --divider: rgba(255, 255, 255, 0.1);
+  --layer: rgba(255, 255, 255, 0.035);
+  --layer-edge: rgba(255, 255, 255, 0.07);
 }
 
 /* Aurora structure: grain, the floating dock, a gradient title, glowing details. */
@@ -223,14 +229,55 @@
   opacity: 0.09;
 }
 :root[data-style="aurora"] .rail {
-  margin: 0.7rem 0 0.7rem 0.7rem;
-  border: 1px solid transparent !important;
-  border-radius: 22px;
-  background: var(--pane-bg) !important;
-  box-shadow: var(--pane-shadow);
+  background: transparent !important;
+  border-right-color: transparent !important;
 }
-:root[data-style="aurora"] .shell.with-rail {
-  grid-template-columns: 5rem 1fr !important;
+
+/* One sheet instead of blocks: list | reader | side panel share a single glass
+   surface (subgrid keeps the layout's columns); faded hairlines divide them. */
+:root[data-style="aurora"] .layout > .sheet {
+  display: grid;
+  grid-column: 2 / -1;
+  grid-template-columns: subgrid;
+  min-height: 0;
+  margin: 0.7rem 0.7rem 0.7rem 0;
+  border: 1px solid transparent;
+  border-radius: 26px;
+  background: var(--pane-bg);
+  box-shadow: var(--pane-shadow);
+  overflow: hidden;
+}
+:root[data-style="aurora"] .sheet > .list-pane,
+:root[data-style="aurora"] .sheet > .reader-pane,
+:root[data-style="aurora"] .sheet > .agenda {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-style="aurora"] .sheet > .reader-pane,
+:root[data-style="aurora"] .sheet > .agenda {
+  border-left: 1px solid;
+  border-image: linear-gradient(180deg, transparent, var(--divider) 18%, var(--divider) 82%, transparent) 1;
+}
+/* Inside the sheet, surfaces are layers of the same glass, not new blocks. */
+:root[data-style="aurora"] .reader-pane .message,
+:root[data-style="aurora"] .reader-pane .collapsed {
+  background: var(--layer);
+  border-color: var(--layer-edge);
+  box-shadow: none;
+}
+:root[data-style="aurora"] .reader-pane .composer,
+:root[data-style="aurora"] .reader-pane .toolbar {
+  background: transparent;
+}
+:root[data-style="aurora"] input:not([type="checkbox"]):not([type="radio"]),
+:root[data-style="aurora"] select,
+:root[data-style="aurora"] textarea,
+:root[data-style="aurora"] .search {
+  background-color: var(--layer);
+  border-color: var(--layer-edge);
 }
 :root[data-style="aurora"] .pane-title h1 {
   background: linear-gradient(100deg, var(--fg) 10%, color-mix(in srgb, var(--accent) 55%, var(--fg)) 55%, color-mix(in srgb, #e879f9 75%, var(--fg)) 95%);

@@ -477,7 +477,18 @@
     min-width: 0;
     padding: 0.35rem 0.5rem;
   }
+  /* Date + time under the title, lined up with it (not under the + button).
+     WebKit's date/time inputs have a wide intrinsic size: a grid with
+     minmax(0, …) tracks keeps them inside the panel. */
+  .add-row.due {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    margin-right: calc(16px + 0.6rem + 0.3rem);
+  }
   .add-row.due input {
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
     font-size: 0.85em;
     padding: 0.25rem 0.4rem;
   }

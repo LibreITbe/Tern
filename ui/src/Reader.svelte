@@ -301,6 +301,11 @@
   let lightOverride = $state<Record<string, boolean>>({});
   const canDarken = $derived(theme.dark && prefs.value.darkMessages && !!open && !open.ownColors);
   const darkBody = $derived(canDarken && !lightOverride[open?.id ?? ""]);
+  // Aurora: a simple message's body is see-through, so it sits on the glass
+  // instead of being a block of its own (not when shown on white on purpose).
+  const glassBody = $derived(
+    prefs.value.style === "aurora" && !!open && !open.ownColors && (theme.dark ? darkBody : !lightOverride[open.id]),
+  );
   // Same colours as the dark theme's tokens (--surface, --fg, ...): the iframe can't read them.
   const DARK_BODY =
     "html{color-scheme:dark}body{background:#171a21;color:#e7e9ee}a{color:#a5b4fc}" +
@@ -309,9 +314,10 @@
     "::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border:3px solid transparent;border-radius:9px;background-clip:padding-box}";
 
   /** The message document at the chosen text size (it is its own page), dark if wanted. */
-  function scaled(doc: string, dark = false): string {
+  function scaled(doc: string, dark = false, glass = false): string {
     const z = (prefs.value.textScale || 100) / 100;
-    const style = (z === 1 ? "" : `html{zoom:${z}}`) + (dark ? DARK_BODY : "");
+    const style =
+      (z === 1 ? "" : `html{zoom:${z}}`) + (dark ? DARK_BODY : "") + (glass ? "html,body{background:transparent!important}" : "");
     if (!style) return doc;
     const tag = `<style>${style}</style>`;
     return doc.includes("</head>") ? doc.replace("</head>", `${tag}</head>`) : tag + doc;
@@ -674,7 +680,8 @@
           sandbox="allow-popups"
           referrerpolicy="no-referrer"
           class:dark={darkBody}
-          srcdoc={scaled(open.bodyDocument, darkBody)}
+          class:glass={glassBody}
+          srcdoc={scaled(open.bodyDocument, darkBody, glassBody)}
         ></iframe>
 
         {#if open.attachments.length}
@@ -1047,6 +1054,9 @@
   }
   iframe.dark {
     background: var(--surface);
+  }
+  iframe.glass {
+    background: transparent;
   }
   .attachments {
     display: flex;

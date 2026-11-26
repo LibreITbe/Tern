@@ -807,6 +807,8 @@
     onkeydown={resizeKey}
   ></div>
 
+  <!-- One surface in looks that join the panes (Aurora); `display: contents` elsewhere. -->
+  <div class="sheet">
   <section class="list-pane" aria-label={title ? t("{folder} messages", { folder: title }) : t("Messages")}>
     <form
       class="search"
@@ -945,6 +947,7 @@
   {#if showAgenda}
     <AgendaPanel {onOpenCalendar} onClose={() => void updatePrefs({ agendaPanel: false })} />
   {/if}
+  </div>
 </div>
 
 {#if rowMenu}
@@ -1059,6 +1062,9 @@
   }
   .layout.with-agenda {
     grid-template-columns: var(--sidebar-w) minmax(16rem, 24rem) 1fr minmax(14rem, 17rem);
+  }
+  .sheet {
+    display: contents;
   }
   .layout.resizing {
     cursor: col-resize;
