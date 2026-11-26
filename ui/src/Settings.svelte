@@ -290,7 +290,7 @@
         <div class="row">
           <div class="label">{t("Look")}</div>
           <div class="looks" role="radiogroup" aria-label={t("Look")}>
-            {#each [["aurora", "Aurora", "Deep colour and light, glass panels with lit edges"], ["glass", "Glass", "Floating panels on a soft, tinted background"], ["classic", "Classic", "The original Tern look"], ["minimal", "Minimal", "One calm surface, hardly any colour"]] as [v, l, d] (v)}
+            {#each [["aurora", "Aurora", "Deep colour and light, glass panels with lit edges"], ["glass", "Glass", "Floating panels on a soft, tinted background"], ["business", "Business", "Neutral and crisp, colour only where it matters"], ["classic", "Classic", "The original Tern look"], ["minimal", "Minimal", "One calm surface, hardly any colour"]] as [v, l, d] (v)}
               <button class="look look-{v}" role="radio" aria-checked={(p.style || "glass") === v} title={t(d)} onclick={() => set({ style: v as typeof p.style })}>
                 <span class="mini" aria-hidden="true"><span class="mini-side"></span><span class="mini-list"></span><span class="mini-read"></span></span>
                 <span class="look-name">{t(l)}</span>
@@ -1139,7 +1139,7 @@
   /* Theme previews: tiny three-pane sketches in each look's spirit. */
   .looks {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 0.6rem;
   }
   .look {
@@ -1178,6 +1178,23 @@
   .look-glass .mini-read {
     background: rgba(255, 255, 255, 0.85);
     box-shadow: 0 2px 6px rgba(30, 35, 60, 0.12);
+  }
+  .look-business .mini {
+    background: #eef0f3;
+    border: 1px solid #e2e4e8;
+  }
+  .look-business .mini-side {
+    background: transparent;
+    box-shadow: inset 0 0.55rem 0 -0.35rem #d7dae0;
+  }
+  .look-business .mini-list,
+  .look-business .mini-read {
+    background: #ffffff;
+    border: 1px solid #e2e4e8;
+    border-radius: 3px;
+  }
+  .look-business .mini-list {
+    box-shadow: inset 2px 0.7rem 0 -0.45rem #2563eb;
   }
   .look-aurora .mini {
     background:

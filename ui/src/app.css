@@ -363,6 +363,77 @@
   box-shadow: 0 0 0 3px var(--accent-soft), 0 0 18px -4px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
+/* ---- Business: neutral greys, crisp hairlines, colour only where it means
+   something (primary action, selection, unread). No gradients or glows. ------- */
+:root[data-style="business"] {
+  --canvas: #f3f4f6;
+  --bg: #f3f4f6;
+  --sidebar: #f3f4f6;
+  --surface: #ffffff;
+  --surface-2: #f8f9fa;
+  --fg: #111827;
+  --muted: #4b5563;
+  --faint: #5b6370;
+  --border: #e2e4e8;
+  --hover: rgba(17, 24, 39, 0.045);
+  --selected: #eef0f3;
+  --well: var(--surface);
+  --pane-bg: var(--surface);
+  --pane-border: var(--border);
+  --pane-shadow: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --pane-gap: 0.5rem;
+  --radius: 10px;
+  --radius-sm: 7px;
+  --nav-selected-bg: #e6e8ec;
+  --nav-selected-fg: var(--fg);
+  --nav-selected-shadow: none;
+  --count-bg: #e5e7eb;
+  --count-fg: #374151;
+  --row-selected-bg: color-mix(in srgb, var(--accent) 7%, #ffffff);
+  --row-selected-ring: color-mix(in srgb, var(--accent) 28%, transparent);
+  --tag-bar: 0px;
+  --tag-ring: 0px;
+  --primary-bg: var(--accent);
+  --primary-hover: var(--accent-strong);
+  --primary-glow: none;
+  --title-size: 1.3rem;
+  --float-bg: #ffffff;
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.06);
+  --shadow-lg: 0 12px 32px rgba(16, 24, 40, 0.14), 0 1px 3px rgba(16, 24, 40, 0.08);
+}
+:root[data-style="business"][data-resolved-theme="dark"] {
+  --canvas: #0f1114;
+  --bg: #0f1114;
+  --sidebar: #0f1114;
+  --surface: #17191d;
+  --surface-2: #1c1f24;
+  --fg: #e6e8eb;
+  --muted: #a1a7b1;
+  --faint: #8b919c;
+  --border: #2a2d33;
+  --hover: rgba(255, 255, 255, 0.05);
+  --selected: #23262c;
+  --nav-selected-bg: #24272d;
+  --count-bg: #2a2d33;
+  --count-fg: #d1d5db;
+  --row-selected-bg: color-mix(in srgb, var(--accent) 13%, #17191d);
+  --row-selected-ring: color-mix(in srgb, var(--accent) 35%, transparent);
+  --float-bg: #1c1f24;
+  --pane-shadow: none;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+/* The reader is a card like the list (in other looks it sits on the well). */
+:root[data-style="business"] .layout .reader-pane {
+  border-color: var(--pane-border);
+  box-shadow: var(--pane-shadow);
+}
+/* Unread: a small accent dot, no glow; the folder title plain and firm. */
+:root[data-style="business"] .pane-title h1 {
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
 /* ---- Minimal: one quiet surface, hairlines, the accent only where it matters - */
 :root[data-style="minimal"] {
   --canvas: var(--surface);

@@ -39,8 +39,8 @@ pub enum ReplyPosition {
 }
 
 /// Accent colours offered in Settings (CSS hex).
-pub const ACCENTS: [&str; 6] = [
-    "#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706",
+pub const ACCENTS: [&str; 7] = [
+    "#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706", "#475569",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,7 +78,7 @@ pub struct Settings {
     /// In the dark theme, show messages without colours of their own (and the
     /// composer) dark too. Designed mail always keeps its own look.
     pub dark_messages: bool,
-    /// The app's look: "glass" (default), "aurora", "classic" or "minimal". Light/dark
+    /// The app's look: "glass" (default), "aurora", "business", "classic" or "minimal". Light/dark
     /// and the accent colour apply to each.
     pub style: String,
     /// Load profile pictures from Gravatar (opt-in), only for people written
@@ -170,7 +170,7 @@ impl Settings {
         }
         if !matches!(
             self.style.as_str(),
-            "aurora" | "glass" | "classic" | "minimal"
+            "aurora" | "glass" | "business" | "classic" | "minimal"
         ) {
             self.style = "glass".into();
         }

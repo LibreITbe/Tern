@@ -250,4 +250,6 @@ export default {
     "Tern staat in je programmamenu, met zijn pictogram. Verplaats je het AppImage-bestand, dan werkt Tern het menu-item bij bij het starten.",
   "Tern runs as an AppImage, which installs nothing. Adding it puts Tern in your applications menu, shows its icon on the window and lets it open mail links.":
     "Tern draait als AppImage, die niets installeert. Toevoegen zet Tern in je programmamenu, toont zijn pictogram op het venster en laat Tern mail-links openen.",
+  Business: "Zakelijk",
+  "Neutral and crisp, colour only where it matters": "Neutraal en strak, alleen kleur waar het ertoe doet",
 } satisfies Record<string, string>;

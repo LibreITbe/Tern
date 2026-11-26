@@ -626,7 +626,7 @@ export interface Settings {
   /** Dark theme: simple messages and the composer are dark too. */
   darkMessages: boolean;
   /** The app's look (theme); light/dark and accent apply to each. */
-  style: "aurora" | "glass" | "classic" | "minimal";
+  style: "aurora" | "glass" | "business" | "classic" | "minimal";
   /** Opt-in: profile pictures from Gravatar (people written to and contacts only). */
   gravatar: boolean;
   /** A desktop notification when new mail arrives in an inbox. */
@@ -651,7 +651,7 @@ export interface Settings {
   checkUpdates: boolean;
 }
 
-export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706"];
+export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "#d97706", "#475569"];
 
 export const getSettings = (): Promise<Settings> => invoke<Settings>("get_settings");
 export const saveSettings = (settings: Settings): Promise<Settings> => invoke<Settings>("save_settings", { settings });

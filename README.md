@@ -63,7 +63,7 @@ calendars, contacts and settings stay in sync.
   reports
 
 **Looks**
-- Four looks (Aurora, Glass, Classic, Minimal) in light and dark, your accent colour,
+- Five looks (Aurora, Glass, Business, Classic, Minimal) in light and dark, your accent colour,
   Aurora backgrounds, text size, reading pane right/bottom/off
 
 ## Install
