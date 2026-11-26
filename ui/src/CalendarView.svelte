@@ -149,8 +149,26 @@
     if (g && (view === "week" || view === "day")) requestAnimationFrame(() => (g.scrollTop = 7 * HOUR));
   });
 
+  // The time grid's scrollbar narrows its columns; the header and all-day rows leave the same
+  // room so their columns line up (0 with overlay scrollbars).
+  let scrollbar = $state(0);
+  $effect(() => {
+    const g = grid;
+    if (!g) return;
+    const measure = () => (scrollbar = g.offsetWidth - g.clientWidth);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(g);
+    return () => ro.disconnect();
+  });
+
   function onKeydown(e: KeyboardEvent) {
     if (!active || editing || ask) return;
+    if (e.key === "Escape" && drag) {
+      e.preventDefault();
+      cancelDrag();
+      return;
+    }
     const el = e.target as HTMLElement;
     if (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
     const keys: Record<string, () => void> = {
@@ -231,6 +249,61 @@
 
   const nowTop = $derived((now.getHours() + now.getMinutes() / 60) * HOUR);
 
+  // --- picking a time range in the grid -----------------------------------------------
+
+  const SLOT = 15; // minutes
+  const SLOT_PX = (HOUR * SLOT) / 60;
+  const SLOTS = (24 * 60) / SLOT;
+
+  /** The 15-minute slot under the mouse (empty grid only), and a range being dragged. */
+  let hover = $state<{ day: string; slot: number } | null>(null);
+  let drag = $state<{ day: string; date: Date; from: number; to: number; pointer: number } | null>(null);
+
+  function slotAt(col: HTMLElement, clientY: number): number {
+    const y = clientY - col.getBoundingClientRect().top;
+    return Math.min(SLOTS - 1, Math.max(0, Math.floor(y / SLOT_PX)));
+  }
+  const onEvent = (e: Event) => !!(e.target as HTMLElement).closest(".ev");
+  const slotTime = (d: Date, slot: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, slot * SLOT);
+  /** Start and end (exclusive) slot of the dragged range. */
+  const dragSpan = $derived(drag ? [Math.min(drag.from, drag.to), Math.max(drag.from, drag.to) + 1] : null);
+
+  function gridDown(e: PointerEvent, d: Date) {
+    // Touch keeps scrolling the grid; ranges are picked with a mouse or pen.
+    if (e.button !== 0 || e.pointerType === "touch" || onEvent(e)) return;
+    const col = e.currentTarget as HTMLElement;
+    const slot = slotAt(col, e.clientY);
+    col.setPointerCapture(e.pointerId);
+    drag = { day: ymd(d), date: d, from: slot, to: slot, pointer: e.pointerId };
+    hover = null;
+    e.preventDefault(); // no text selection while dragging
+  }
+
+  function gridMove(e: PointerEvent, d: Date) {
+    const col = e.currentTarget as HTMLElement;
+    const slot = slotAt(col, e.clientY);
+    if (drag) {
+      if (drag.pointer === e.pointerId) drag.to = slot;
+      return;
+    }
+    hover = onEvent(e) ? null : { day: ymd(d), slot };
+  }
+
+  function gridUp(e: PointerEvent) {
+    const r = drag;
+    if (!r || r.pointer !== e.pointerId) return;
+    drag = null;
+    // A plain click (still in the same slot) picks nothing; a double click creates an event.
+    if (r.from === r.to) return;
+    const from = Math.min(r.from, r.to);
+    const to = Math.max(r.from, r.to) + 1;
+    newEvent(slotTime(r.date, from), false, (to - from) * SLOT * 60);
+  }
+
+  function cancelDrag() {
+    drag = null;
+  }
+
   // --- events -------------------------------------------------------------------------
 
   async function open(r: OccurrenceRow) {
@@ -246,7 +319,7 @@
     return pick ? { account: pick.account, calendarId: pick.id } : null;
   }
 
-  function newEvent(at?: Date, allDay = false) {
+  function newEvent(at?: Date, allDay = false, durationSecs?: number) {
     const target = defaultTarget();
     if (!target) {
       error = t("There's no calendar to add events to.");
@@ -263,6 +336,7 @@
     ev.start = `${ymd(start)}T${hm(start)}:00`;
     ev.allDay = allDay;
     if (allDay) ev.durationSecs = DAY;
+    else if (durationSecs) ev.durationSecs = durationSecs;
     ev.calendarIds = [target.calendarId];
     editing = { account: target.account, event: ev, recurrenceId: null };
   }
@@ -451,7 +525,7 @@
         {#if !visible.length}<p class="empty">{t("Nothing planned in the next 30 days.")}</p>{/if}
       </div>
     {:else}
-      <div class="week" style:--days={days.length}>
+      <div class="week" style:--days={days.length} style:--scrollbar="{scrollbar}px">
         <div class="wk-head">
           <span class="gutter"></span>
           {#each days as d (ymd(d))}
@@ -481,14 +555,27 @@
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
               class="col"
+              class:picking={drag !== null}
               style:height="{24 * HOUR}px"
+              onpointerdown={(e) => gridDown(e, d)}
+              onpointermove={(e) => gridMove(e, d)}
+              onpointerup={gridUp}
+              onpointercancel={cancelDrag}
+              onpointerleave={() => (hover = null)}
               ondblclick={(e) => {
-                const y = e.offsetY;
-                const minutes = Math.floor((y / HOUR) * 2) * 30;
-                newEvent(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, minutes));
+                if (onEvent(e)) return;
+                newEvent(slotTime(d, slotAt(e.currentTarget, e.clientY)));
               }}
             >
               {#each Array.from({ length: 24 }, (_, h) => h) as h (h)}<div class="line" style:top="{h * HOUR}px"></div>{/each}
+              {#if hover && !drag && hover.day === ymd(d)}
+                <div class="slot-hover" style:top="{hover.slot * SLOT_PX}px" style:height="{SLOT_PX}px"></div>
+              {/if}
+              {#if drag && dragSpan && drag.day === ymd(d)}
+                <div class="slot-pick" style:top="{dragSpan[0] * SLOT_PX}px" style:height="{(dragSpan[1] - dragSpan[0]) * SLOT_PX}px">
+                  {timeLabel(slotTime(d, dragSpan[0]))} – {timeLabel(slotTime(d, dragSpan[1]))}
+                </div>
+              {/if}
               {#if sameDay(d, now)}<div class="now" style:top="{nowTop}px"></div>{/if}
               {#each layout(d) as p (p.row.account + p.row.eventId + (p.row.recurrenceId ?? ""))}
                 <button
@@ -817,6 +904,13 @@
     grid-template-columns: 3.5rem repeat(var(--days), minmax(0, 1fr));
     border-bottom: 1px solid var(--border);
   }
+  .wk-head,
+  .wk-allday {
+    padding-right: var(--scrollbar, 0px);
+  }
+  .wk-allday {
+    background-color: var(--surface-2);
+  }
   .wk-day {
     display: flex;
     flex-direction: column;
@@ -866,6 +960,33 @@
   .col {
     position: relative;
     border-left: 1px solid var(--border);
+    user-select: none;
+  }
+  .col.picking {
+    cursor: ns-resize;
+  }
+  .slot-hover,
+  .slot-pick {
+    position: absolute;
+    left: 1px;
+    right: 1px;
+    pointer-events: none;
+  }
+  .slot-hover {
+    background-color: var(--hover);
+    border-radius: 4px;
+  }
+  .slot-pick {
+    z-index: 3;
+    padding: 0.1rem 0.35rem;
+    overflow: hidden;
+    border-radius: 6px;
+    border: 1px solid var(--accent);
+    background-color: var(--accent-soft);
+    color: var(--fg);
+    font-size: 0.72em;
+    font-weight: 600;
+    white-space: nowrap;
   }
   .line {
     position: absolute;
