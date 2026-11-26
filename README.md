@@ -29,17 +29,27 @@ calendars, contacts and settings stay in sync.
 ## Features
 
 **Mail**
-- Unified inboxes across accounts, conversations or separate messages, fast offline cache
+- Unified inboxes across accounts, conversations or separate messages, a fast offline cache
   with instant push updates
+- **Today**: your day at a glance — meetings, tasks due, unread mail from people, sent mail
+  nobody answered yet, flagged mail
 - Smart inbox: People · Newsletters · Notifications, and one-click unsubscribe
+- **Labels** in colour, stored on the server as standard keywords (Thunderbird-compatible), and
+  **saved searches** as smart folders in the sidebar
+- **Quick actions** on hover (archive, delete, read, flag, snooze) and touchpad swipe (archive /
+  snooze)
+- **Clean up**: who fills your inbox, with archive-all, delete-all, unsubscribe or a rule per sender
 - Screener for first-time senders (server-side Sieve, so it works with Tern closed)
 - Undo for archive/delete/move, send later, undo send, snooze, follow-up reminders
+- **Report spam / Not spam**, which also trains Stalwart's spam filter
 - Templates, rich-text composer, signatures shared with your server (designed HTML
   signatures with your own logo included)
 - Rules from a message ("always move mail from …"), full filter editor, out of office
 - Read receipts, shared folders, attachments view across all mail, print / save as PDF
+- Drag a message onto the side panel to turn it into a **task or calendar event**
 - Import mbox/.eml (Thunderbird and Apple Mail folders), export folders as mbox
-- Command palette (Ctrl+K), keyboard-first, focus mode, default mail app (mailto:)
+- Command palette (Ctrl+K), keyboard-first, focus mode, default mail app (mailto:), new-mail
+  notifications (optionally with a sound), tray icon
 
 **Privacy and security**
 - Remote images blocked by default; mail is sanitized in Rust and shown in a sandboxed,
@@ -50,10 +60,13 @@ calendars, contacts and settings stay in sync.
   rest; private keys only in the system keyring
 - No telemetry. Passwords and tokens live in the system keyring. Sign in with a password,
   Stalwart's own OAuth (works with 2FA) or an OpenID provider such as Authentik
+- Manage your Stalwart **app passwords** (for phones and other mail apps) from Tern
+- Gravatar pictures only if you switch them on, and only for people you write to
 
 **Calendar, contacts, files**
 - Calendar with month/week/day/agenda, invitations, reminders, tasks, shared calendars,
   .ics import/export, subscriptions and free/busy
+- A side panel next to your mail with the coming week and your tasks
 - Contacts with groups and vCard import/export; Files with upload, preview and
   save-to-Files from mail
 
@@ -63,8 +76,12 @@ calendars, contacts and settings stay in sync.
   reports
 
 **Looks**
-- Five looks (Aurora, Glass, Business, Classic, Minimal) in light and dark, your accent colour,
-  Aurora backgrounds, text size, reading pane right/bottom/off
+- Five looks — Aurora, Glass, Business, Classic and Minimal — in light and dark, with your
+  accent colour or the system's
+- Integrated title bar with rounded corners (optional), Mica on Windows 11, Aurora
+  backgrounds, text size, reading pane right/bottom/off
+- Settings sync between your devices (stored in your own Files on the server)
+- English and Dutch
 
 ## Install
 
