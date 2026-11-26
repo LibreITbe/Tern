@@ -39,6 +39,7 @@
   import { fileSize, usage } from "./format";
   import { ensureHealth, findingText, health } from "./health.svelte";
   import { t, tn } from "./i18n.svelte";
+  import { startTour } from "./tour.svelte";
 
   let {
     place,
@@ -69,6 +70,52 @@
   } = $props();
 
   let menuOpen = $state(false);
+  let menuPos = $state<{ left: number; bottom: number } | null>(null);
+  let menuEl = $state<HTMLDivElement>();
+  let accountButton = $state<HTMLButtonElement>();
+
+  /** Moves a node to <body> (escapes the sidebar's clipping); removed with it. */
+  function portal(node: HTMLElement) {
+    document.body.append(node);
+    return { destroy: () => node.remove() };
+  }
+
+  function openMenu() {
+    if (!accountButton) return;
+    const r = accountButton.getBoundingClientRect();
+    menuPos = { left: Math.max(8, r.left - 4), bottom: Math.max(8, window.innerHeight - r.top + 6) };
+    menuOpen = true;
+    requestAnimationFrame(() => menuEl?.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
+  }
+
+  function closeMenu(refocus = true) {
+    menuOpen = false;
+    if (refocus) accountButton?.focus();
+  }
+
+  function menuKey(e: KeyboardEvent) {
+    const items = [...(menuEl?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const go = (n: number) => {
+      e.preventDefault();
+      items[(n + items.length) % items.length]?.focus();
+    };
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenu();
+    } else if (e.key === "ArrowDown") go(i + 1);
+    else if (e.key === "ArrowUp") go(i < 0 ? -1 : i - 1);
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(-1);
+    else if (e.key === "Tab") closeMenu(false);
+  }
+
+  /** An account card in the menu: go to that account's Inbox. */
+  function openAccount(key: string) {
+    const inbox = inboxOf(key);
+    if (inbox) onPlace({ kind: "mailbox", account: key, mailboxId: inbox.id });
+  }
   // Server health (certificate, storage, queue): asked once an own account is online.
   $effect(() => {
     for (const a of accounts.list) if (!a.sharedFrom && accounts.statuses[a.key]?.state === "online") ensureHealth(a.key);
@@ -435,39 +482,78 @@
   {/if}
 
   <footer>
-    {#if menuOpen}
+    {#if menuOpen && menuPos}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-      <div class="menu-catcher" onclick={() => (menuOpen = false)}></div>
-      <div class="menu" role="menu">
+      <div class="menu-catcher" use:portal onclick={() => closeMenu(false)}></div>
+      <!-- Floats over the app (moved to <body>), so the sidebar's width can't clip it. -->
+      <div
+        class="menu account-menu"
+        role="menu"
+        tabindex="-1"
+        aria-label={t("Accounts")}
+        use:portal
+        bind:this={menuEl}
+        style:left="{menuPos.left}px"
+        style:bottom="{menuPos.bottom}px"
+        onkeydown={menuKey}
+      >
+        <div class="menu-head">{t("Accounts")}</div>
         {#each accounts.list as a (a.key)}
-          <div class="menu-account" style:--acc={a.color}>
-            {#if accounts.logos[a.key]}
-              <img class="logo" src={accounts.logos[a.key]} alt="" />
-            {:else}
-              <span class="dot"></span>
-            {/if}
-            <span class="who"><strong>{accountLabel(a)}</strong>{#if accountLabel(a) !== a.username}<span>{a.username}</span>{/if}</span>
-          </div>
+          {@const failed = !!accounts.authFailed[a.key]}
+          {@const state = failed ? "failed" : (accounts.statuses[a.key]?.state ?? "connecting")}
+          {@const quota = accounts.quotas[a.key]}
+          <button
+            role="menuitem"
+            class="acct"
+            style:--acc={a.color}
+            title={statusTitle(a.key)}
+            onclick={() => (closeMenu(false), failed ? onSignInAgain(a.key) : openAccount(a.key))}
+          >
+            <span class="acct-mark">
+              {#if accounts.logos[a.key]}
+                <img class="logo" src={accounts.logos[a.key]} alt="" />
+              {:else}
+                <span class="dot"></span>
+              {/if}
+              <span class="status {state}" aria-hidden="true"></span>
+            </span>
+            <span class="who">
+              <strong>{accountLabel(a)}</strong>
+              {#if a.sharedFrom}<span>{t("Shared with you")}</span>
+              {:else if accountLabel(a) !== a.username}<span>{a.username}</span>{/if}
+              {#if failed}
+                <span class="acct-warn">{t("Sign in again")}</span>
+              {:else if quota?.limit}
+                <span class="acct-bar" aria-hidden="true"><i style:width="{Math.min(quota.used / quota.limit, 1) * 100}%"></i></span>
+                <span class="acct-usage">{usage(quota.used, quota.limit)}</span>
+              {:else if quota}
+                <span class="acct-usage">{t("{usage} used", { usage: fileSize(quota.used) })}</span>
+              {/if}
+            </span>
+          </button>
           {@const alert = healthAlerts.find((h) => h.account.key === a.key)}
           {#if alert}
-            <button role="menuitem" class="health-chip" class:problem={alert.finding.level === "problem"} onclick={() => ((menuOpen = false), onServerHealth?.(a.key))}>
-              <Icon name="shieldAlert" size={14} />{findingText(alert.finding)}
+            <button role="menuitem" class="health-chip" class:problem={alert.finding.level === "problem"} onclick={() => (closeMenu(false), onServerHealth?.(a.key))}>
+              <Icon name="shieldAlert" size={14} /><span>{findingText(alert.finding)}</span>
             </button>
           {/if}
         {/each}
         <hr />
-        <button role="menuitem" onclick={() => ((menuOpen = false), onAddAccount())}>
-          <Icon name="plus" size={16} />{t("Add account")}
+        <button role="menuitem" onclick={() => (closeMenu(false), onAddAccount())}>
+          <Icon name="userPlus" size={16} /><span class="label">{t("Add account")}</span>
         </button>
-        <button role="menuitem" onclick={() => ((menuOpen = false), onSettings())}>
-          <Icon name="settings" size={16} />{t("Settings")}<kbd>,</kbd>
+        <button role="menuitem" onclick={() => (closeMenu(false), onSettings())}>
+          <Icon name="settings" size={16} /><span class="label">{t("Settings")}</span><kbd>,</kbd>
         </button>
-        <button role="menuitem" onclick={() => ((menuOpen = false), onShortcuts())}>
-          <Icon name="keyboard" size={16} />{t("Keyboard shortcuts")}<kbd>?</kbd>
+        <button role="menuitem" onclick={() => (closeMenu(false), onShortcuts())}>
+          <Icon name="keyboard" size={16} /><span class="label">{t("Keyboard shortcuts")}</span><kbd>?</kbd>
+        </button>
+        <button role="menuitem" onclick={() => (closeMenu(false), startTour())}>
+          <Icon name="compass" size={16} /><span class="label">{t("Welcome tour")}</span>
         </button>
       </div>
     {/if}
-    <button class="account" aria-haspopup="menu" aria-expanded={menuOpen} onclick={() => (menuOpen = !menuOpen)}>
+    <button class="account" aria-haspopup="menu" aria-expanded={menuOpen} bind:this={accountButton} title={several ? tn("{n} account", "{n} accounts", accounts.list.length) : first ? accountLabel(first) : undefined} onclick={() => (menuOpen ? closeMenu(false) : openMenu())}>
       {#if several}
         <span class="stack" aria-hidden="true">
           {#each accounts.list.slice(0, 3) as a (a.key)}
@@ -792,6 +878,7 @@
   }
   footer {
     position: relative;
+    container-type: inline-size;
     display: flex;
     align-items: center;
     gap: 0.25rem;
@@ -819,6 +906,19 @@
     flex: 1;
     min-width: 0;
   }
+  /* A narrow sidebar: only the account circles (the name would read "2 acc…"). */
+  @container (max-width: 12.5rem) {
+    .account .who {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .account {
+      flex: 0 1 auto;
+    }
+  }
   .who span,
   .who strong {
     overflow: hidden;
@@ -845,63 +945,148 @@
     object-fit: contain;
     background-color: var(--sidebar);
   }
+  /* Floats over the app (fixed, in <body>): its own width whatever the sidebar's. */
+  .menu {
+    position: fixed;
+    z-index: 60;
+    display: grid;
+    width: 19rem;
+    max-width: calc(100vw - 1rem);
+    max-height: calc(100vh - 1rem);
+    overflow-y: auto;
+    padding: 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) + 2px);
+    background-color: var(--float-bg, var(--surface));
+    backdrop-filter: blur(24px) saturate(1.4);
+    color: var(--fg);
+    box-shadow: var(--shadow-lg);
+    animation: fade-in 0.15s var(--ease);
+    outline: none;
+  }
   .menu-catcher {
     position: fixed;
     inset: 0;
-    z-index: 20;
+    z-index: 59;
   }
-  /* As wide as the sidebar (it opens inside it, which clips anything wider):
-     long names are cut off with an ellipsis instead. */
-  .menu {
-    position: absolute;
-    left: 0.6rem;
-    right: 0.6rem;
-    white-space: nowrap;
-    bottom: calc(100% + 0.3rem);
-    z-index: 21;
-    display: grid;
-    padding: 0.35rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface);
-    box-shadow: var(--shadow-lg);
-    animation: fade-in 0.15s var(--ease);
-  }
-  .menu-account {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    padding: 0.4rem 0.6rem;
-  }
-  .menu-account .who {
-    display: grid;
-    min-width: 0;
-  }
-  .menu-account .who > * {
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .menu-account .who span {
+  .menu-head {
+    padding: 0.45rem 0.6rem 0.25rem;
     color: var(--muted);
-    font-size: 0.85em;
+    font-size: 0.72em;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
   }
   .menu button {
     min-width: 0;
     justify-content: flex-start;
-    gap: 0.6rem;
+    gap: 0.65rem;
     padding: 0.5rem 0.6rem;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--fg);
     font-weight: 500;
+    text-align: left;
   }
-  .menu button:hover {
+  .menu button:hover,
+  .menu button:focus-visible {
     background: var(--hover);
   }
+  .menu .label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .menu kbd {
+    flex-shrink: 0;
     margin-left: auto;
   }
+  .menu .acct {
+    align-items: center;
+    padding: 0.55rem 0.6rem;
+  }
+  .acct-mark {
+    position: relative;
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--acc, var(--accent)) 16%, transparent);
+  }
+  .acct-mark .dot {
+    width: 0.7rem;
+    height: 0.7rem;
+    border-radius: 50%;
+    background: var(--acc, var(--accent));
+  }
+  .acct-mark .logo {
+    width: 1.35rem;
+    height: 1.35rem;
+    object-fit: contain;
+  }
+  .status {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 50%;
+    border: 2px solid var(--float-bg, var(--surface));
+    background: var(--faint);
+  }
+  .status.online {
+    background: var(--ok, #16a34a);
+  }
+  .status.connecting {
+    background: #f59e0b;
+  }
+  .status.failed {
+    background: var(--danger);
+  }
+  .acct .who {
+    display: grid;
+    gap: 0.05rem;
+    min-width: 0;
+  }
+  .acct .who > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .acct .who strong {
+    font-weight: 600;
+  }
+  .acct .who > span {
+    color: var(--muted);
+    font-size: 0.82em;
+  }
+  .acct .who > .acct-warn {
+    color: var(--danger);
+    font-weight: 600;
+  }
+  .acct-bar {
+    display: block;
+    height: 3px;
+    margin-top: 0.25rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--fg) 10%, transparent);
+    overflow: hidden;
+  }
+  .acct-bar i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--acc, var(--accent));
+  }
+  .who > .acct-usage {
+    font-size: 0.75em;
+  }
   .health-chip {
-    margin: 0 0.4rem 0.3rem 1.6rem;
+    margin: 0 0.4rem 0.3rem 3.2rem;
     padding: 0.3rem 0.6rem;
     border-radius: 999px;
     white-space: normal;

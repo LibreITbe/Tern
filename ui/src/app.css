@@ -445,7 +445,7 @@
 }
 
 /* The ink column: rail + every module's side list. Light text on ink. */
-:root[data-style="business"] :is(.rail, aside.sidebar, .layout > aside.side, .layout > aside.books, .layout > aside.accounts) {
+:root[data-style="business"] :is(.rail, aside.sidebar, .layout > aside.side, .layout > aside.books, .layout > aside.accounts, .account-menu) {
   color-scheme: dark;
   --fg: #e8ebf0;
   --muted: #a3abb9;

@@ -72,11 +72,14 @@
     margin: 0;
     padding: 0.25rem 0.6rem;
     display: grid;
+    /* Long folder names end in "…" instead of widening the list. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 1px;
   }
   button {
     display: flex;
     width: 100%;
+    min-width: 0;
     align-items: center;
     gap: 0.65rem;
     padding: 0.45rem 0.7rem;
