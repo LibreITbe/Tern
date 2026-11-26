@@ -31,6 +31,10 @@ pub(crate) fn secure_window<'a, R: Runtime, M: Manager<R>>(
     url: WebviewUrl,
 ) -> WebviewWindowBuilder<'a, R, M> {
     WebviewWindowBuilder::new(manager, label, url)
+        // Tern uses HTML drag and drop only (files into Files and the composer, mail onto
+        // the side panel). Tauri's native handler sits in between: it kept the "not allowed"
+        // cursor on Linux and blocks HTML drag and drop entirely on Windows.
+        .disable_drag_drop_handler()
         .on_navigation(is_app_url)
         .on_new_window(|url, _features| {
             open_external(&url);

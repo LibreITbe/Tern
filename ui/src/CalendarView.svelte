@@ -328,10 +328,26 @@
     return pick ? { account: pick.account, calendarId: pick.id } : null;
   }
 
+  /** Opened from elsewhere before the calendar was ever shown: its calendars aren't loaded yet. */
+  async function ensureCalendars() {
+    if (calendars.length) return;
+    try {
+      calendars = await listCalendars();
+    } catch {
+      // newEvent reports "no calendar" below.
+    }
+  }
+
   /** A new event in the default calendar (command palette). */
-  export const startNewEvent = () => newEvent();
+  export async function startNewEvent() {
+    await ensureCalendars();
+    error = null;
+    newEvent();
+  }
   /** A new event from an email (dragged onto Mail's side panel): title and a reference. */
-  export function startEventFrom(title: string, description: string) {
+  export async function startEventFrom(title: string, description: string) {
+    await ensureCalendars();
+    error = null;
     newEvent();
     if (editing) editing = { ...editing, event: { ...editing.event, title, description } };
   }
