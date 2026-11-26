@@ -78,7 +78,7 @@ pub struct Settings {
     /// In the dark theme, show messages without colours of their own (and the
     /// composer) dark too. Designed mail always keeps its own look.
     pub dark_messages: bool,
-    /// The app's look: "glass" (default), "classic" or "minimal". Light/dark
+    /// The app's look: "glass" (default), "aurora", "classic" or "minimal". Light/dark
     /// and the accent colour apply to each.
     pub style: String,
     /// Load profile pictures from Gravatar (opt-in), only for people written
@@ -132,7 +132,10 @@ impl Settings {
         if self.sidebar_width != 0 {
             self.sidebar_width = self.sidebar_width.clamp(180, 480);
         }
-        if !matches!(self.style.as_str(), "glass" | "classic" | "minimal") {
+        if !matches!(
+            self.style.as_str(),
+            "aurora" | "glass" | "classic" | "minimal"
+        ) {
             self.style = "glass".into();
         }
         if !matches!(self.language.as_str(), "system" | "en" | "nl") {

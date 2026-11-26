@@ -233,4 +233,6 @@ export default {
   "Load profile pictures from Gravatar": "Profielfoto's van Gravatar laden",
   "Gravatar then learns which addresses you write with. Only people you've written to or have as contacts are looked up.":
     "Gravatar weet dan met welke adressen je mailt. Alleen mensen naar wie je hebt geschreven of die in je contacten staan worden opgezocht.",
+  Aurora: "Aurora",
+  "Deep colour and light, glass panels with lit edges": "Diepe kleuren en licht, glazen panelen met oplichtende randen",
 } satisfies Record<string, string>;

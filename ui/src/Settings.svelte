@@ -253,7 +253,7 @@
         <div class="row">
           <div class="label">{t("Look")}</div>
           <div class="looks" role="radiogroup" aria-label={t("Look")}>
-            {#each [["glass", "Glass", "Floating panels on a soft, tinted background"], ["classic", "Classic", "The original Tern look"], ["minimal", "Minimal", "One calm surface, hardly any colour"]] as [v, l, d] (v)}
+            {#each [["aurora", "Aurora", "Deep colour and light, glass panels with lit edges"], ["glass", "Glass", "Floating panels on a soft, tinted background"], ["classic", "Classic", "The original Tern look"], ["minimal", "Minimal", "One calm surface, hardly any colour"]] as [v, l, d] (v)}
               <button class="look look-{v}" role="radio" aria-checked={(p.style || "glass") === v} title={t(d)} onclick={() => set({ style: v as typeof p.style })}>
                 <span class="mini" aria-hidden="true"><span class="mini-side"></span><span class="mini-list"></span><span class="mini-read"></span></span>
                 <span class="look-name">{t(l)}</span>
@@ -910,7 +910,7 @@
   /* Theme previews: tiny three-pane sketches in each look's spirit. */
   .looks {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0.6rem;
   }
   .look {
@@ -949,6 +949,22 @@
   .look-glass .mini-read {
     background: rgba(255, 255, 255, 0.85);
     box-shadow: 0 2px 6px rgba(30, 35, 60, 0.12);
+  }
+  .look-aurora .mini {
+    background:
+      radial-gradient(circle at 15% 10%, color-mix(in srgb, var(--accent) 80%, transparent), transparent 55%),
+      radial-gradient(circle at 90% 95%, rgba(34, 211, 238, 0.7), transparent 55%),
+      radial-gradient(circle at 85% 5%, rgba(232, 121, 249, 0.6), transparent 50%),
+      #0b0c16;
+  }
+  .look-aurora .mini-side {
+    background: rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+  }
+  .look-aurora .mini-list,
+  .look-aurora .mini-read {
+    background: rgba(20, 22, 36, 0.6);
+    border: 1px solid rgba(255, 255, 255, 0.22);
   }
   .look-classic .mini {
     gap: 0;

@@ -304,7 +304,9 @@
   // Same colours as the dark theme's tokens (--surface, --fg, ...): the iframe can't read them.
   const DARK_BODY =
     "html{color-scheme:dark}body{background:#171a21;color:#e7e9ee}a{color:#a5b4fc}" +
-    "blockquote{border-color:#3a404c!important;color:#b4bac5}hr{border-color:#3a404c}";
+    "blockquote{border-color:#3a404c!important;color:#b4bac5}hr{border-color:#3a404c}" +
+    "::-webkit-scrollbar{width:10px;height:10px;background:transparent}" +
+    "::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border:3px solid transparent;border-radius:9px;background-clip:padding-box}";
 
   /** The message document at the chosen text size (it is its own page), dark if wanted. */
   function scaled(doc: string, dark = false): string {

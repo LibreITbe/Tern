@@ -782,9 +782,10 @@
     min-width: 0;
     min-height: 0;
     margin: 0.5rem 0.5rem 0.5rem 0;
-    border: 1px solid var(--border);
+    border: 1px solid var(--pane-border);
     border-radius: var(--radius);
-    background: var(--surface);
+    background: var(--pane-bg);
+    box-shadow: var(--pane-shadow);
     overflow: hidden;
   }
   .bar {

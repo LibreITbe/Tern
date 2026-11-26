@@ -490,7 +490,7 @@ export interface Settings {
   /** Dark theme: simple messages and the composer are dark too. */
   darkMessages: boolean;
   /** The app's look (theme); light/dark and accent apply to each. */
-  style: "glass" | "classic" | "minimal";
+  style: "aurora" | "glass" | "classic" | "minimal";
   /** Opt-in: profile pictures from Gravatar (people written to and contacts only). */
   gravatar: boolean;
 }

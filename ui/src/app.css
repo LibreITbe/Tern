@@ -136,6 +136,117 @@
   --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.55);
 }
 
+/* ---- Aurora: deep space, aurora light, glass with lit edges ------------------
+   Static on purpose (no running animation): a mail client is open all day. */
+:root[data-style="aurora"] {
+  --aurora-1: var(--accent);
+  --aurora-2: #22d3ee;
+  --aurora-3: #e879f9;
+  --aurora-4: #34d399;
+  --canvas:
+    radial-gradient(42rem 30rem at 12% 8%, color-mix(in srgb, var(--aurora-1) 38%, transparent), transparent 70%),
+    radial-gradient(38rem 26rem at 88% 4%, color-mix(in srgb, var(--aurora-3) 24%, transparent), transparent 70%),
+    radial-gradient(46rem 32rem at 78% 96%, color-mix(in srgb, var(--aurora-2) 26%, transparent), transparent 70%),
+    radial-gradient(30rem 22rem at 30% 100%, color-mix(in srgb, var(--aurora-4) 16%, transparent), transparent 70%),
+    linear-gradient(160deg, #f4f2fb, #eaf4f8 55%, #f6eef7);
+  --bg: transparent;
+  --sidebar: transparent;
+  --hover: color-mix(in srgb, var(--accent) 8%, transparent);
+  --muted: #4d5462;
+  --faint: #5b6270;
+  --border: rgba(30, 30, 60, 0.1);
+  --surface: #ffffff;
+  --surface-2: #f6f6fb;
+  /* Glass with a lit edge: fill on the padding box, a gradient on the border box. */
+  --glass-fill: rgba(255, 255, 255, 0.66);
+  --glass-edge: linear-gradient(160deg, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.35) 45%, color-mix(in srgb, var(--accent) 35%, rgba(255, 255, 255, 0.5)));
+  --pane-bg: linear-gradient(var(--glass-fill), var(--glass-fill)) padding-box, var(--glass-edge) border-box;
+  --pane-border: transparent;
+  --pane-shadow: 0 20px 50px -18px rgba(40, 30, 90, 0.28), 0 2px 6px rgba(40, 30, 90, 0.06);
+  --pane-gap: 0.7rem;
+  --well: var(--pane-bg);
+  --radius: 22px;
+  --radius-sm: 12px;
+  --nav-selected-bg: linear-gradient(90deg, color-mix(in srgb, var(--accent) 22%, white), rgba(255, 255, 255, 0.85));
+  --nav-selected-fg: color-mix(in srgb, var(--accent) 80%, black);
+  --nav-selected-shadow: inset 3px 0 0 var(--accent), 0 6px 18px -8px color-mix(in srgb, var(--accent) 55%, transparent);
+  --count-bg: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 50%, #d946ef));
+  --count-fg: #fff;
+  --row-selected-bg: linear-gradient(95deg, color-mix(in srgb, var(--accent) 20%, white), rgba(255, 255, 255, 0.7));
+  --row-selected-ring: color-mix(in srgb, var(--accent) 35%, transparent);
+  --tag-bar: 0px;
+  --tag-ring: 3px;
+  --primary-bg: linear-gradient(135deg, color-mix(in srgb, var(--accent) 90%, #22d3ee), var(--accent) 45%, color-mix(in srgb, var(--accent) 45%, #d946ef));
+  --primary-hover: linear-gradient(135deg, color-mix(in srgb, var(--accent) 80%, #22d3ee), var(--accent-strong) 45%, color-mix(in srgb, var(--accent) 40%, #c026d3));
+  --primary-glow: 0 10px 30px -6px color-mix(in srgb, var(--accent) 60%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  --title-size: 1.7rem;
+  --float-bg: rgba(255, 255, 255, 0.7);
+  --shadow-lg: 0 30px 70px -20px rgba(40, 30, 90, 0.35), 0 2px 8px rgba(40, 30, 90, 0.08);
+}
+:root[data-style="aurora"][data-resolved-theme="dark"] {
+  --canvas:
+    radial-gradient(55rem 38rem at 5% 0%, color-mix(in srgb, var(--aurora-1) 85%, transparent), transparent 62%),
+    radial-gradient(42rem 30rem at 95% -5%, color-mix(in srgb, var(--aurora-3) 55%, transparent), transparent 62%),
+    radial-gradient(60rem 40rem at 85% 105%, color-mix(in srgb, var(--aurora-2) 55%, transparent), transparent 62%),
+    radial-gradient(40rem 28rem at 20% 105%, color-mix(in srgb, var(--aurora-4) 35%, transparent), transparent 62%),
+    linear-gradient(165deg, #0b0a1c, #0a0d1d 50%, #071016);
+  --fg: #eef0f7;
+  --muted: #a3a9ba;
+  --faint: #8a91a3;
+  --border: rgba(255, 255, 255, 0.09);
+  --surface: #12131c;
+  --surface-2: #181a25;
+  --hover: rgba(255, 255, 255, 0.06);
+  --glass-fill: rgba(12, 13, 24, 0.58);
+  --glass-edge: linear-gradient(160deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04) 40%, color-mix(in srgb, var(--accent) 45%, rgba(255, 255, 255, 0.06)));
+  --pane-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --nav-selected-bg: linear-gradient(90deg, color-mix(in srgb, var(--accent) 35%, transparent), rgba(255, 255, 255, 0.03));
+  --nav-selected-fg: #fff;
+  --nav-selected-shadow: inset 3px 0 0 color-mix(in srgb, var(--accent) 60%, white), 0 0 24px -6px color-mix(in srgb, var(--accent) 70%, transparent);
+  --row-selected-bg: linear-gradient(95deg, color-mix(in srgb, var(--accent) 34%, transparent), rgba(255, 255, 255, 0.025));
+  --row-selected-ring: color-mix(in srgb, var(--accent) 45%, rgba(255, 255, 255, 0.1));
+  --float-bg: rgba(20, 21, 34, 0.72);
+  --shadow-lg: 0 30px 80px -20px rgba(0, 0, 0, 0.85);
+}
+
+/* Aurora structure: grain, the floating dock, a gradient title, glowing details. */
+:root[data-style="aurora"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+:root[data-style="aurora"][data-resolved-theme="dark"] body::before {
+  opacity: 0.09;
+}
+:root[data-style="aurora"] .rail {
+  margin: 0.7rem 0 0.7rem 0.7rem;
+  border: 1px solid transparent !important;
+  border-radius: 22px;
+  background: var(--pane-bg) !important;
+  box-shadow: var(--pane-shadow);
+}
+:root[data-style="aurora"] .shell.with-rail {
+  grid-template-columns: 5rem 1fr !important;
+}
+:root[data-style="aurora"] .pane-title h1 {
+  background: linear-gradient(100deg, var(--fg) 10%, color-mix(in srgb, var(--accent) 55%, var(--fg)) 55%, color-mix(in srgb, #e879f9 75%, var(--fg)) 95%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+:root[data-style="aurora"] .row .dot {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent), 0 0 10px color-mix(in srgb, var(--accent) 80%, transparent);
+}
+:root[data-style="aurora"] input:focus,
+:root[data-style="aurora"] select:focus,
+:root[data-style="aurora"] textarea:focus {
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 0 18px -4px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+
 /* ---- Minimal: one quiet surface, hairlines, the accent only where it matters - */
 :root[data-style="minimal"] {
   --canvas: var(--surface);

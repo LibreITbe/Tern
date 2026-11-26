@@ -490,10 +490,11 @@
     min-width: 0;
     min-height: 0;
     margin: 0.5rem 0;
-    border: 1px solid var(--border);
+    border: 1px solid var(--pane-border);
     border-right: 0;
     border-radius: var(--radius) 0 0 var(--radius);
-    background: var(--surface);
+    background: var(--pane-bg);
+    box-shadow: var(--pane-shadow);
   }
   .layout.single .main {
     margin-left: 0.5rem;
@@ -641,9 +642,10 @@
     min-height: 0;
     overflow-y: auto;
     margin: 0.5rem 0.5rem 0.5rem 0;
-    border: 1px solid var(--border);
+    border: 1px solid var(--pane-border);
     border-radius: 0 var(--radius) var(--radius) 0;
     background: var(--well);
+    box-shadow: var(--pane-shadow);
   }
   .info {
     padding: 1.1rem;
