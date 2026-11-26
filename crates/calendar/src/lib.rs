@@ -21,7 +21,7 @@ mod quick;
 mod task;
 
 pub use alerts::{DueAlert, due_alerts};
-pub use batch::{last_slot, parse_slot};
+pub use batch::{last_slot, parse_slot, their_morning, utc_offset_minutes};
 pub use duration::{format_duration, parse_duration};
 pub use expand::{Occurrence, occurrences, utc_of};
 pub use freebusy::{

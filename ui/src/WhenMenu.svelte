@@ -10,11 +10,14 @@
     pickLabel,
     onPick,
     onCancel,
+    extra = null,
   }: {
     title: string;
     pickLabel: string;
     onPick: (at: number) => void;
     onCancel: () => void;
+    /** One more choice on top (e.g. "Their morning"), with a note. */
+    extra?: { label: string; when: Date; note?: string } | null;
   } = $props();
 
   const at = (d: Date, h: number, m = 0) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m);
@@ -33,7 +36,7 @@
   }
 
   const now = new Date();
-  const options = choices(now);
+  const options = $derived(extra ? [extra, ...choices(now)] : choices(now));
   const fmt = dateFormat({ weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -74,7 +77,7 @@
         <li>
           {#if i === 0}
             <button bind:this={first} class="choice" onclick={() => onPick(Math.floor(o.when.getTime() / 1000))}>
-              <span>{o.label}</span><time>{fmt.format(o.when)}</time>
+              <span>{o.label}{#if "note" in o && o.note}<small class="note">{o.note}</small>{/if}</span><time>{fmt.format(o.when)}</time>
             </button>
           {:else}
             <button class="choice" onclick={() => onPick(Math.floor(o.when.getTime() / 1000))}>
@@ -170,5 +173,11 @@
   }
   .cancel {
     justify-self: end;
+  }
+  .note {
+    display: block;
+    color: var(--muted);
+    font-size: 0.8em;
+    font-weight: normal;
   }
 </style>

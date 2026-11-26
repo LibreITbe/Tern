@@ -162,6 +162,42 @@ fn parse_quick_event(text: String) -> QuickEventView {
     }
 }
 
+/// "Their morning" for Send later: the next 09:00 (weekdays) in the timezone of the
+/// recipient's last email to us (its Date header). None when unknown or offline.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TheirMorning {
+    at: i64,
+    offset_minutes: i32,
+}
+
+#[tauri::command]
+async fn their_morning(
+    svc: State<'_, AccountService>,
+    account: String,
+    address: String,
+) -> CmdResult<Option<TheirMorning>> {
+    let Some(engine) = svc.engine(&account) else {
+        return Ok(None);
+    };
+    let Some(sent) = engine.server().last_sent_at(&address).await.ok().flatten() else {
+        return Ok(None);
+    };
+    let Some(offset) = tern_calendar::utc_offset_minutes(&sent) else {
+        return Ok(None);
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or_default();
+    Ok(
+        tern_calendar::their_morning(now, offset).map(|at| TheirMorning {
+            at,
+            offset_minutes: offset,
+        }),
+    )
+}
+
 /// AppImage desktop integration (Linux): status, add to / remove from the menu.
 #[tauri::command]
 fn desktop_integration() -> desktop_integration::IntegrationStatus {
@@ -1627,6 +1663,7 @@ pub fn run() {
             integrate_desktop,
             inbox_senders,
             clear_sender,
+            their_morning,
             parse_quick_event,
             system_accent,
             list_app_passwords,

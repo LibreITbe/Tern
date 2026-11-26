@@ -64,3 +64,94 @@ mod tests {
         assert_eq!(parse_slot("25:00"), None);
     }
 }
+
+/// Their morning: the next 09:00 (Mon–Fri) in a zone `offset_minutes` east of UTC,
+/// at least 30 minutes from `now` (unix seconds).
+pub fn their_morning(now: i64, offset_minutes: i32) -> Option<i64> {
+    use chrono::{Datelike, Duration, FixedOffset, Weekday};
+    let tz = FixedOffset::east_opt(offset_minutes * 60)?;
+    let theirs = tz.timestamp_opt(now, 0).single()?;
+    let mut day = theirs.date_naive();
+    for _ in 0..8 {
+        let at = tz
+            .from_local_datetime(&day.and_hms_opt(9, 0, 0)?)
+            .single()?;
+        let weekend = matches!(day.weekday(), Weekday::Sat | Weekday::Sun);
+        if !weekend && at.timestamp() >= now + 30 * 60 {
+            return Some(at.timestamp());
+        }
+        day += Duration::days(1);
+    }
+    None
+}
+
+/// The UTC offset (minutes) in a JMAP date with an offset (`sentAt`, the Date header):
+/// `2026-11-26T08:13:00+01:00` → 60, `…Z` → 0.
+pub fn utc_offset_minutes(date: &str) -> Option<i32> {
+    let d = date.trim();
+    if d.ends_with('Z') || d.ends_with('z') {
+        return Some(0);
+    }
+    let tail = d.get(d.len().checked_sub(6)?..)?;
+    let sign = match tail.as_bytes()[0] {
+        b'+' => 1,
+        b'-' => -1,
+        _ => return None,
+    };
+    let (h, m) = tail[1..].split_once(':')?;
+    Some(sign * (h.parse::<i32>().ok()? * 60 + m.parse::<i32>().ok()?))
+}
+
+#[cfg(test)]
+mod morning_tests {
+    use super::*;
+    use chrono::{FixedOffset, TimeZone};
+
+    #[test]
+    fn next_weekday_nine_oclock_in_their_zone() {
+        // Thursday 26 Nov 2026 20:00 in Brussels (UTC+1) = 14:00 in New York (UTC-5).
+        let now = FixedOffset::east_opt(3600)
+            .unwrap()
+            .with_ymd_and_hms(2026, 11, 26, 20, 0, 0)
+            .unwrap()
+            .timestamp();
+        let ny = FixedOffset::west_opt(5 * 3600).unwrap();
+        assert_eq!(
+            their_morning(now, -300),
+            Some(
+                ny.with_ymd_and_hms(2026, 11, 27, 9, 0, 0)
+                    .unwrap()
+                    .timestamp()
+            )
+        );
+        // Tokyo (UTC+9): already Friday 04:00 there → Friday 09:00.
+        let tokyo = FixedOffset::east_opt(9 * 3600).unwrap();
+        assert_eq!(
+            their_morning(now, 540),
+            Some(
+                tokyo
+                    .with_ymd_and_hms(2026, 11, 27, 9, 0, 0)
+                    .unwrap()
+                    .timestamp()
+            )
+        );
+        // Friday evening → Monday.
+        let fri = FixedOffset::east_opt(3600)
+            .unwrap()
+            .with_ymd_and_hms(2026, 11, 27, 20, 0, 0)
+            .unwrap()
+            .timestamp();
+        let be = FixedOffset::east_opt(3600).unwrap();
+        assert_eq!(
+            their_morning(fri, 60),
+            Some(
+                be.with_ymd_and_hms(2026, 11, 30, 9, 0, 0)
+                    .unwrap()
+                    .timestamp()
+            )
+        );
+        assert_eq!(utc_offset_minutes("2026-11-26T08:13:00+01:00"), Some(60));
+        assert_eq!(utc_offset_minutes("2026-11-26T08:13:00-05:30"), Some(-330));
+        assert_eq!(utc_offset_minutes("2026-11-26T08:13:00Z"), Some(0));
+    }
+}

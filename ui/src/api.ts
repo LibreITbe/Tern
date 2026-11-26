@@ -168,6 +168,10 @@ export interface QuickEvent {
 }
 export const parseQuickEvent = (text: string): Promise<QuickEvent> => invoke<QuickEvent>("parse_quick_event", { text });
 
+/** The next 09:00 (weekdays) in the recipient's timezone, from their last email; null if unknown. */
+export const theirMorning = (account: string, address: string): Promise<{ at: number; offsetMinutes: number } | null> =>
+  invoke<{ at: number; offsetMinutes: number } | null>("their_morning", { account, address });
+
 export const desktopIntegration = (): Promise<IntegrationStatus> => invoke<IntegrationStatus>("desktop_integration");
 export const integrateDesktop = (add: boolean): Promise<IntegrationStatus> => invoke<IntegrationStatus>("integrate_desktop", { add });
 

@@ -21,6 +21,7 @@
     type SendResult,
     type Identity,
     listTemplates,
+    theirMorning,
   } from "./api";
   import { addressList, escapeHtml, fileSize, longDate } from "./format";
   import Icon from "./Icon.svelte";
@@ -258,6 +259,24 @@
   }
 
   let later = $state(false);
+  /** "Their morning" for the first recipient, when they live in another timezone. */
+  let morning = $state<{ label: string; when: Date; note: string } | null>(null);
+  $effect(() => {
+    if (!later) return;
+    morning = null;
+    const first = toText.split(/[,;]/)[0]?.match(/[^\s<>"]+@[^\s<>"]+/)?.[0];
+    if (!first) return;
+    void theirMorning(account, first)
+      .then((m) => {
+        // Only worth offering when their clock differs from ours.
+        if (!m || m.offsetMinutes === -new Date().getTimezoneOffset()) return;
+        const sign = m.offsetMinutes < 0 ? "−" : "+";
+        const abs = Math.abs(m.offsetMinutes);
+        const utc = `UTC${sign}${Math.floor(abs / 60)}${abs % 60 ? ":" + String(abs % 60).padStart(2, "0") : ""}`;
+        morning = { label: t("Their morning"), when: new Date(m.at * 1000), note: t("09:00 for {who} ({zone})", { who: first, zone: utc }) };
+      })
+      .catch(() => {});
+  });
 
   async function send(at: number | null = null) {
     later = false;
@@ -478,7 +497,7 @@
 
 
   {#if later}
-    <WhenMenu title={t("Send later")} pickLabel={t("Schedule")} onPick={(at) => send(at)} onCancel={() => (later = false)} />
+    <WhenMenu title={t("Send later")} pickLabel={t("Schedule")} extra={morning} onPick={(at) => send(at)} onCancel={() => (later = false)} />
   {/if}
 </section>
 

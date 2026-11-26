@@ -117,6 +117,47 @@ impl JmapClient {
     }
 }
 
+impl JmapClient {
+    /// The `Date` header (JMAP `sentAt`, with the sender's UTC offset) of the newest
+    /// message from `address`, if any.
+    pub async fn last_sent_at(&self, address: &str) -> Result<Option<String>, JmapError> {
+        let address = address.trim().to_lowercase();
+        let r = self
+            .raw_call(
+                &[CORE, MAIL],
+                vec![
+                    (
+                        "Email/query",
+                        json!({"accountId": self.mail_account_id, "filter": {"from": address},
+                               "sort": [{"property": "receivedAt", "isAscending": false}], "limit": 5}),
+                    ),
+                    (
+                        "Email/get",
+                        json!({"accountId": self.mail_account_id,
+                               "#ids": {"resultOf": "c0", "name": "Email/query", "path": "/ids"},
+                               "properties": ["from", "sentAt"]}),
+                    ),
+                ],
+            )
+            .await?;
+        Ok(r[1]["list"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|e| {
+                e["from"].as_array().is_some_and(|f| {
+                    f.iter().any(|a| {
+                        a["email"]
+                            .as_str()
+                            .is_some_and(|x| x.trim().to_lowercase() == address)
+                    })
+                })
+            })
+            .and_then(|e| e["sentAt"].as_str())
+            .map(str::to_owned))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
