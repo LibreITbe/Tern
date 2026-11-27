@@ -80,6 +80,10 @@ pub struct Contact {
     /// A group's members: card uids (`members` map).
     #[serde(default)]
     pub members: Vec<String>,
+    /// Birthday (`anniversaries`, kind birth): `YYYY-MM-DD`, or `--MM-DD`
+    /// without a year; "" for none.
+    #[serde(default)]
+    pub birthday: String,
 }
 
 impl Contact {
@@ -136,6 +140,10 @@ impl Contact {
         self.display_name = self.computed_name();
         self.members.sort();
         self.members.dedup();
+        self.birthday = self.birthday.trim().to_owned();
+        if parse_birthday(&self.birthday).is_none() {
+            self.birthday.clear();
+        }
         self
     }
 }
@@ -263,12 +271,77 @@ pub fn contact_from_card(card: &Value) -> Contact {
         uid: card["uid"].as_str().unwrap_or_default().to_owned(),
         is_group: card["kind"] == "group",
         members: members_of(card),
+        birthday: birthday_of(card).map(|(_, b)| b).unwrap_or_default(),
     };
     contact.display_name = match card["name"]["full"].as_str().map(str::trim) {
         Some(full) if !full.is_empty() => full.to_owned(),
         _ => contact.computed_name(),
     };
     contact
+}
+
+/// The birthday entry of a card: its key and `YYYY-MM-DD` / `--MM-DD`.
+/// JSContact dates are a PartialDate (`year` optional) or a Timestamp.
+fn birthday_of(card: &Value) -> Option<(String, String)> {
+    let (key, entry) = card["anniversaries"]
+        .as_object()?
+        .iter()
+        .find(|(_, v)| v["kind"] == "birth")?;
+    let date = &entry["date"];
+    let text = if let Some(utc) = date["utc"].as_str().or(date.as_str()) {
+        utc.get(..10)?.to_owned()
+    } else {
+        let (m, d) = (date["month"].as_u64()?, date["day"].as_u64()?);
+        match date["year"].as_u64() {
+            Some(y) => format!("{y:04}-{m:02}-{d:02}"),
+            None => format!("--{m:02}-{d:02}"),
+        }
+    };
+    parse_birthday(&text).map(|_| (key.clone(), text))
+}
+
+/// `YYYY-MM-DD` or `--MM-DD` → (year, month, day), checked.
+pub fn parse_birthday(s: &str) -> Option<(Option<u32>, u32, u32)> {
+    let (year, rest) = match s.strip_prefix("--") {
+        Some(r) => (None, r),
+        None => {
+            let (y, r) = s.split_once('-')?;
+            (
+                Some(
+                    y.parse::<u32>()
+                        .ok()
+                        .filter(|y| (1000..=9999).contains(y))?,
+                ),
+                r,
+            )
+        }
+    };
+    let (m, d) = rest.split_once('-')?;
+    let (m, d): (u32, u32) = (m.parse().ok()?, d.parse().ok()?);
+    let max = match m {
+        2 => 29,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    let leap = |y: u32| y.is_multiple_of(4) && (!y.is_multiple_of(100) || y.is_multiple_of(400));
+    let ok = if (m, d) == (2, 29) {
+        year.is_none_or(leap)
+    } else {
+        (1..=max).contains(&d)
+    };
+    ok.then_some((year, m, d))
+}
+
+fn birthday_value(birthday: &str) -> Value {
+    let Some((year, month, day)) = parse_birthday(birthday) else {
+        return Value::Null;
+    };
+    let mut date = json!({"@type": "PartialDate", "month": month, "day": day});
+    if let Some(y) = year {
+        date["year"] = json!(y);
+    }
+    json!({"@type": "Anniversary", "kind": "birth", "date": date})
 }
 
 /// A group card's member uids (entries set to true), sorted.
@@ -453,6 +526,12 @@ pub fn card_for_new(contact: &Contact, address_book: &str) -> Value {
     if let Some(url) = c.new_photo.as_deref().filter(|u| !u.is_empty()) {
         obj.insert("media".into(), photo_value(url));
     }
+    if parse_birthday(&c.birthday).is_some() {
+        obj.insert(
+            "anniversaries".into(),
+            json!({"b1": birthday_value(&c.birthday)}),
+        );
+    }
     card
 }
 
@@ -530,6 +609,30 @@ pub fn patch_for(card: &Value, edited: &Contact) -> Map<String, Value> {
             "notes".into(),
             single("n1", "note", &c.note, card.get("notes")),
         );
+    }
+    if c.birthday != before.birthday && !c.is_group {
+        let value = if parse_birthday(&c.birthday).is_some() {
+            birthday_value(&c.birthday)
+        } else {
+            Value::Null
+        };
+        match birthday_of(card) {
+            // Only that entry: other anniversaries (weddings, other apps' data) stay.
+            Some((key, _)) => {
+                patch.insert(format!("anniversaries/{key}"), value);
+            }
+            None if value.is_null() => {}
+            None if card["anniversaries"].is_object() => {
+                let key = (1..)
+                    .map(|n| format!("b{n}"))
+                    .find(|k| card["anniversaries"][k].is_null())
+                    .expect("a free key");
+                patch.insert(format!("anniversaries/{key}"), value);
+            }
+            None => {
+                patch.insert("anniversaries".into(), json!({"b1": value}));
+            }
+        }
     }
     if c.address_book_ids != before.address_book_ids && !c.address_book_ids.is_empty() {
         let books: Map<String, Value> = c

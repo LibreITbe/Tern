@@ -71,7 +71,8 @@
   import AttachmentsView from "./AttachmentsView.svelte";
   import TodayView from "./TodayView.svelte";
   import CleanupView from "./CleanupView.svelte";
-  import type { AttachmentRow } from "./api";
+  import NewsletterView from "./NewsletterView.svelte";
+  import type { AttachmentRow, EventHint } from "./api";
   import { prefs, updatePrefs } from "./prefs.svelte";
   import AgendaPanel from "./AgendaPanel.svelte";
   import ScreenerView from "./ScreenerView.svelte";
@@ -90,7 +91,7 @@
     onNoAccounts: () => void;
     onOpenCalendar?: () => void;
     /** Make a calendar event from an email (opens Calendar's editor). */
-    onEventFrom?: (title: string, description: string) => void;
+    onEventFrom?: (title: string, description: string, when?: EventHint) => void;
   } = $props();
 
   const hasCalendar = $derived(accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY)));
@@ -193,7 +194,7 @@
   /** Naming the current search to keep it (Save search). */
   let savingSearch = $state<string | null>(null);
   /** Places that fill the list and reader columns with their own page. */
-  const wideView = $derived(place?.kind === "attachments" || place?.kind === "today" || place?.kind === "cleanup");
+  const wideView = $derived(place?.kind === "attachments" || place?.kind === "today" || place?.kind === "cleanup" || place?.kind === "newsletters");
   let compose = $state<{
     account: string;
     draft: Draft;
@@ -414,7 +415,7 @@
   let threadToken = 0;
 
   async function fetchPage(position: number, limit: number): Promise<{ items: Row[]; total: number | null }> {
-    if (!place || place.kind === "attachments" || place.kind === "today" || place.kind === "cleanup") return { items: [], total: 0 };
+    if (!place || place.kind === "attachments" || place.kind === "today" || place.kind === "cleanup" || place.kind === "newsletters") return { items: [], total: 0 };
     if (search) {
       if (search.scope === "all" || place.kind === "unified") {
         const r = await searchAll(search.query, position, limit);
@@ -1282,6 +1283,8 @@
     <AttachmentsView onOpenConversation={openAttachment} />
   {:else if place?.kind === "today" && !compose}
     <TodayView onOpen={(row) => void openMessage(row)} onPlace={(view) => selectPlace({ kind: "unified", view })} />
+  {:else if place?.kind === "newsletters" && !compose}
+    <NewsletterView onToast={(m, err = true) => showToast(m, err)} {onEventFrom} />
   {:else if place?.kind === "cleanup" && !compose}
     <CleanupView onToast={(m, err = true) => showToast(m, err)} onRule={(account, sender) => (ruleFor = { account, sender, kind: "move" })} />
   {:else}
@@ -1465,6 +1468,7 @@
           onPerson={(who) => (personFor = who)}
           onLabels={(x, y) => open && (labelMenu = { x, y, target: { account: open.account, threadId: open.threadId, emailId: open.emailId }, row: openRow, active: openRow?.labels ?? [] })}
           onSenderRule={(kind, sender) => open && (ruleFor = { account: open.account, sender, kind })}
+          {onEventFrom}
         />
       {/key}
     {:else if threadLoading}

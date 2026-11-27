@@ -30,7 +30,7 @@
   import { accountLabel, accountOf, accounts } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
-  import { t, tn } from "./i18n.svelte";
+  import { dateFormat, t, tn } from "./i18n.svelte";
   import { forgetPeople, loadPhoto, photoFor } from "./people.svelte";
 
   let {
@@ -144,6 +144,15 @@
     } finally {
       if (token === listToken) loading = false;
     }
+  }
+
+  const noYear = (b: string | undefined) => !!b?.startsWith("--");
+
+  /** Show one contact (a birthday clicked in the calendar). */
+  export function openContact(account: string, id: string) {
+    query = "";
+    setScope(null, null);
+    void select(account, id);
   }
 
   async function select(account: string, id: string) {
@@ -625,6 +634,30 @@
           <button type="button" class="ghost small add" onclick={() => addEntry(d.phones, "mobile")}><Icon name="plus" size={14} />{t("Add phone")}</button>
         </fieldset>
 
+        <div class="birthday">
+          <label class="stack"
+            ><span>{t("Birthday")}</span>
+            <input
+              type="date"
+              value={noYear(d.birthday) ? `2000${d.birthday!.slice(1)}` : (d.birthday ?? "")}
+              onchange={(e) => {
+                const v = e.currentTarget.value;
+                d.birthday = !v ? "" : noYear(d.birthday) ? `--${v.slice(5)}` : v;
+              }}
+            /></label
+          >
+          {#if d.birthday}
+            <label class="check"
+              ><input
+                type="checkbox"
+                checked={noYear(d.birthday)}
+                onchange={(e) => (d.birthday = e.currentTarget.checked ? `--${d.birthday!.slice(-5)}` : `2000-${d.birthday!.slice(-5)}`)}
+              />{t("Year unknown")}</label
+            >
+            <button type="button" class="ghost small" onclick={() => (d.birthday = "")}>{t("Remove")}</button>
+          {/if}
+        </div>
+
         <label class="stack"><span>{t("Note")}</span><textarea bind:value={d.note} rows="3"></textarea></label>
 
         {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -794,6 +827,14 @@
                 <span class="value selectable">{p.value}</span>
               </div>
             {/each}
+          </section>
+        {/if}
+        {#if c.birthday}
+          {@const noYear = c.birthday.startsWith("--")}
+          {@const [y, m, day] = (noYear ? `2000${c.birthday.slice(1)}` : c.birthday).split("-").map(Number)}
+          <section class="facts">
+            <h3>{t("Birthday")}</h3>
+            <p class="value">{dateFormat(noYear ? { day: "numeric", month: "long" } : { day: "numeric", month: "long", year: "numeric" }).format(new Date(y, m - 1, day))}</p>
           </section>
         {/if}
         {#if c.note.trim()}
@@ -1190,6 +1231,18 @@
     font-size: 0.88em;
   }
   .value,
+  .birthday {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.8rem;
+    flex-wrap: wrap;
+  }
+  .birthday .check {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding-bottom: 0.45rem;
+  }
   .note {
     overflow-wrap: anywhere;
   }

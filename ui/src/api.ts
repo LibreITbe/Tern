@@ -376,6 +376,35 @@ export interface Attachment {
   size: number;
 }
 
+/** When and where for a new event made from a mail (smart cards). */
+export interface EventHint {
+  start?: Date;
+  end?: Date;
+  allDay?: boolean;
+  location?: string;
+}
+
+export type CardKind = "flight" | "train" | "bus" | "hotel" | "restaurant" | "event" | "rentalCar" | "parcel";
+
+/** schema.org data in a mail (reservations, parcels, events), read locally. */
+export interface SmartCard {
+  kind: CardKind | null;
+  title: string | null;
+  provider: string | null;
+  from: string | null;
+  to: string | null;
+  /** ISO 8601 as the sender wrote it. */
+  start: string | null;
+  end: string | null;
+  location: string | null;
+  reference: string | null;
+  partySize: number | null;
+  trackingNumber: string | null;
+  /** https only. */
+  trackingUrl: string | null;
+  status: string | null;
+}
+
 export interface EmailView {
   id: string;
   threadId: string;
@@ -419,6 +448,7 @@ export interface EmailView {
   trackers?: string[];
   /** A one-time code in the message. */
   code?: string | null;
+  cards?: SmartCard[];
   /** Stalwart's spam verdict: score and the rules that added points. */
   spam?: { spam: boolean; score: string | null; rules: [string, string][] } | null;
   /** Blob ids of attachments that can run code when opened. */
@@ -889,6 +919,8 @@ export interface Contact {
   /** A contact group: `displayName` is its name, `members` its member uids. */
   isGroup?: boolean;
   members?: string[];
+  /** "YYYY-MM-DD", or "--MM-DD" without a year; "" for none. */
+  birthday?: string;
 }
 
 export interface ContactRow extends Contact {
@@ -1174,6 +1206,20 @@ export interface OccurrenceRow {
   recurring: boolean;
   myStatus: ParticipationStatus | null;
 }
+
+/** A contact's birthday on a day (the computed "Birthdays" calendar). */
+export interface BirthdayRow {
+  account: string;
+  contactId: string;
+  name: string;
+  date: string;
+  endDate: string;
+  startUtc: number;
+  endUtc: number;
+  age: number | null;
+}
+
+export const listBirthdays = (from: number, to: number): Promise<BirthdayRow[]> => invoke<BirthdayRow[]>("list_birthdays", { from, to });
 
 export interface EventParticipant {
   key: string | null;

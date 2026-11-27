@@ -155,6 +155,55 @@ pub async fn occurrences(
     Ok(out)
 }
 
+/// A contact's birthday on a day in the calendar (the computed "Birthdays" calendar).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BirthdayRow {
+    pub account: String,
+    pub contact_id: String,
+    pub name: String,
+    /// `YYYY-MM-DD` (local), and the day after (exclusive end, like all-day events).
+    pub date: String,
+    pub end_date: String,
+    pub start_utc: i64,
+    pub end_utc: i64,
+    pub age: Option<u32>,
+}
+
+/// Contacts' birthdays between `from` and `to` (cache only).
+pub async fn birthdays(
+    svc: &AccountService,
+    from: i64,
+    to: i64,
+) -> Result<Vec<BirthdayRow>, CommandError> {
+    let contacts = with_db(svc.db(), |s| s.contacts(None, None, "", 100_000)).await?;
+    let mut out: Vec<BirthdayRow> = Vec::new();
+    for (account, c) in contacts {
+        let Some((year, month, day)) = tern_core::parse_birthday(&c.birthday) else {
+            continue;
+        };
+        for d in tern_calendar::birthday_days(year, month, day, from, to) {
+            out.push(BirthdayRow {
+                account: account.clone(),
+                contact_id: c.id.clone(),
+                name: c.display_name.clone(),
+                date: d.date.format("%Y-%m-%d").to_string(),
+                end_date: d
+                    .date
+                    .succ_opt()
+                    .unwrap_or(d.date)
+                    .format("%Y-%m-%d")
+                    .to_string(),
+                start_utc: d.start,
+                end_utc: d.end,
+                age: d.age,
+            });
+        }
+    }
+    out.sort_by(|a, b| a.start_utc.cmp(&b.start_utc).then(a.name.cmp(&b.name)));
+    Ok(out)
+}
+
 pub async fn get(
     svc: &AccountService,
     account: &str,

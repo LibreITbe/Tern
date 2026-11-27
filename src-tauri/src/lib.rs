@@ -609,6 +609,16 @@ async fn list_occurrences(
     calendar::occurrences(&svc, from, to).await
 }
 
+/// Contacts' birthdays in a range (the computed "Birthdays" calendar).
+#[tauri::command]
+async fn list_birthdays(
+    svc: State<'_, AccountService>,
+    from: i64,
+    to: i64,
+) -> CmdResult<Vec<calendar::BirthdayRow>> {
+    calendar::birthdays(&svc, from, to).await
+}
+
 #[tauri::command]
 async fn get_event(
     svc: State<'_, AccountService>,
@@ -1778,6 +1788,7 @@ pub fn run() {
             account_logo,
             list_calendars,
             list_occurrences,
+            list_birthdays,
             get_event,
             save_event,
             delete_event,

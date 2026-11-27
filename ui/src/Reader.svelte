@@ -50,6 +50,8 @@
   import { addressList, displayName, fileSize, longDate, shortDate } from "./format";
   import { prefs, theme } from "./prefs.svelte";
   import Icon from "./Icon.svelte";
+  import SmartCards from "./SmartCards.svelte";
+  import type { EventHint } from "./api";
   import WhenMenu from "./WhenMenu.svelte";
   import { flattenMailboxes, mailboxName } from "./mailboxTree";
   import { accounts } from "./accounts.svelte";
@@ -76,6 +78,7 @@
     onAction,
     labels = [],
     onLabels,
+    onEventFrom,
     onPerson,
     onPopOut,
     onSenderRule,
@@ -91,6 +94,8 @@
     labels?: string[];
     /** Open the label picker at a point. */
     onLabels?: (x: number, y: number) => void;
+    /** A smart card's "Add to calendar" (absent without a calendar). */
+    onEventFrom?: (title: string, description: string, when?: EventHint) => void;
     /** Open the person card of a sender. */
     onPerson?: (who: Address) => void;
     /** Show this conversation in a window of its own; no button when absent. */
@@ -963,6 +968,9 @@
               <button class="small secondary" onclick={() => onAction({ kind: "delete" })}>{t("Delete message")}</button>
             {/if}
           </div>
+        {/if}
+        {#if open.cards?.length}
+          <SmartCards cards={open.cards} subject={open.subject} sender={open.from[0]?.email ?? ""} onEvent={onEventFrom} />
         {/if}
         {#if open.trackers?.length}
           <p class="trackers" title={open.trackers.join(", ")}>

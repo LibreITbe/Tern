@@ -337,6 +337,15 @@ pub async fn render_email(
             .join("\n");
         tern_core::one_time_code(&email.subject, &text)
     };
+    let cards: Vec<tern_core::SmartCard> = email
+        .body
+        .iter()
+        .flat_map(|part| match part {
+            BodyPart::Html(h) => tern_core::smart_cards(h),
+            _ => Vec::new(),
+        })
+        .take(6)
+        .collect();
     let attachments: Vec<Attachment> = email
         .attachments
         .into_iter()
@@ -380,6 +389,7 @@ pub async fn render_email(
         link_warnings: rendered.link_warnings,
         trackers: rendered.trackers,
         code,
+        cards,
         spam: email.spam.clone(),
         risky_attachments: attachments
             .iter()

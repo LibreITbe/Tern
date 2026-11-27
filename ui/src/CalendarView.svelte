@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { EventHint } from "./api";
   import { modal } from "./dialog";
   import { onDestroy } from "svelte";
   import {
@@ -15,6 +16,8 @@
     type PickedCalendarFile,
     listCalendars,
     listOccurrences,
+    listBirthdays,
+    type BirthdayRow,
     onAppEvent,
     respondEvent,
     toCommandError,
@@ -47,7 +50,14 @@
   import Icon from "./Icon.svelte";
   import { t, tn } from "./i18n.svelte";
 
-  let { active }: { active: boolean } = $props();
+  let {
+    active,
+    onOpenContact,
+  }: {
+    active: boolean;
+    /** A birthday was clicked: show that contact. */
+    onOpenContact?: (account: string, id: string) => void;
+  } = $props();
 
   type View = "month" | "week" | "day" | "agenda";
   const HOUR = 48; // px per hour in the time grid
@@ -94,9 +104,14 @@
   async function load() {
     const req = ++token;
     try {
-      const [occ, cals] = await Promise.all([listOccurrences(unix(range[0]), unix(range[1])), listCalendars()]);
+      const [occ, cals, bdays] = await Promise.all([
+        listOccurrences(unix(range[0]), unix(range[1])),
+        listCalendars(),
+        listBirthdays(unix(range[0]), unix(range[1])).catch(() => [] as BirthdayRow[]),
+      ]);
       if (req !== token) return;
       rows = occ;
+      birthdays = bdays;
       calendars = cals;
     } catch (e) {
       if (req === token) error = toCommandError(e).message;
@@ -117,8 +132,34 @@
   });
 
   const calKey = (account: string, id: string) => `${account}/${id}`;
-  const visible = $derived(rows.filter((r) => !hidden.includes(calKey(r.account, r.calendarId)) && r.status !== "cancelled"));
+
+  // Contacts' birthdays: a computed, read-only calendar (one for all accounts).
+  const BIRTHDAYS = "tern:birthdays";
+  let birthdays = $state<BirthdayRow[]>([]);
+  const birthdayRows = $derived(
+    birthdays.map(
+      (b): OccurrenceRow => ({
+        account: b.account,
+        calendarId: BIRTHDAYS,
+        eventId: `birthday:${b.contactId}`,
+        recurrenceId: b.date,
+        startUtc: b.startUtc,
+        endUtc: b.endUtc,
+        allDay: true,
+        startDate: b.date,
+        endDate: b.endDate,
+        title: b.age ? t("{name} turns {age}", { name: b.name, age: b.age }) : t("{name}'s birthday", { name: b.name }),
+        location: "",
+        status: "confirmed",
+        recurring: true,
+        myStatus: null,
+      }),
+    ),
+  );
+  const shownKey = (r: OccurrenceRow) => (r.calendarId === BIRTHDAYS ? BIRTHDAYS : calKey(r.account, r.calendarId));
+  const visible = $derived([...rows, ...birthdayRows].filter((r) => !hidden.includes(shownKey(r)) && r.status !== "cancelled"));
   function colorOf(account: string, calendarId: string): string {
+    if (calendarId === BIRTHDAYS) return "#db2777";
     const c = calendars.find((x) => x.account === account && x.id === calendarId);
     return c?.color ?? accountOf(account)?.color ?? "var(--accent)";
   }
@@ -317,6 +358,8 @@
   // --- events -------------------------------------------------------------------------
 
   async function open(r: OccurrenceRow) {
+    // Birthdays aren't events: they belong to the contact.
+    if (r.calendarId === BIRTHDAYS) return void onOpenContact?.(r.account, r.eventId.slice("birthday:".length));
     selected = r;
     detail = null;
     error = null;
@@ -366,11 +409,16 @@
     }
   }
 
-  export async function startEventFrom(title: string, description: string) {
+  /** A new event prefilled from a mail (drag onto the side panel, a smart card). */
+  export async function startEventFrom(title: string, description: string, when?: EventHint) {
     await ensureCalendars();
     error = null;
-    newEvent();
-    if (editing) editing = { ...editing, event: { ...editing.event, title, description } };
+    if (when?.start) {
+      const secs = when.end ? Math.round((when.end.getTime() - when.start.getTime()) / 1000) : 0;
+      newEvent(when.start, !!when.allDay, when.allDay ? undefined : Math.max(15 * 60, secs || 3600));
+      if (when.allDay && editing && secs > DAY) editing = { ...editing, event: { ...editing.event, durationSecs: Math.round(secs / DAY) * DAY } };
+    } else newEvent();
+    if (editing) editing = { ...editing, event: { ...editing.event, title, description, location: when?.location ?? editing.event.location } };
   }
 
   function newEvent(at?: Date, allDay = false, durationSecs?: number) {
@@ -655,6 +703,15 @@
           <button class="ghost tiny cal-more" aria-label={t("More for {name}", { name: calName(c) })} onclick={(e) => openCalMenu(e, c)}><Icon name="more" size={14} /></button>
         </div>
       {/each}
+      {#if birthdays.length || hidden.includes(BIRTHDAYS)}
+        <div class="cal-row">
+          <label class="cal" style:--c={colorOf("", BIRTHDAYS)} title={t("From your contacts (read-only)")}>
+            <input type="checkbox" checked={!hidden.includes(BIRTHDAYS)} onchange={() => (hidden = hidden.includes(BIRTHDAYS) ? hidden.filter((x) => x !== BIRTHDAYS) : [...hidden, BIRTHDAYS])} />
+            <span class="sw"></span>
+            <span class="name">{t("Birthdays")}</span>
+          </label>
+        </div>
+      {/if}
     </div>
     <div class="cal-tools">
       <button class="ghost" onclick={startImport}><Icon name="upload" size={15} />{t("Import events…")}</button>

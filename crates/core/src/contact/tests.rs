@@ -308,3 +308,33 @@ fn merging_adds_what_is_new_and_removes_nothing() {
         json!({"notes/n1-2": {"note": "Second note"}})
     );
 }
+
+#[test]
+fn birthdays_read_and_patch() {
+    assert_eq!(parse_birthday("1990-05-12"), Some((Some(1990), 5, 12)));
+    assert_eq!(parse_birthday("--02-29"), Some((None, 2, 29)));
+    assert_eq!(parse_birthday("2023-02-29"), None);
+    assert_eq!(parse_birthday("2024-02-29"), Some((Some(2024), 2, 29)));
+    assert_eq!(parse_birthday("1990-13-01"), None);
+    let card = json!({"id": "c1", "anniversaries": {
+        "w": {"@type": "Anniversary", "kind": "wedding", "date": {"@type": "PartialDate", "year": 2010, "month": 6, "day": 1}},
+        "x": {"@type": "Anniversary", "kind": "birth", "date": {"@type": "PartialDate", "month": 3, "day": 7}}}});
+    let mut c = contact_from_card(&card);
+    assert_eq!(c.birthday, "--03-07");
+    c.birthday = "1985-03-07".into();
+    let patch = patch_for(&card, &c);
+    assert_eq!(patch["anniversaries/x"]["date"]["year"], 1985);
+    assert_eq!(patch.len(), 1);
+    c.birthday = String::new();
+    assert_eq!(patch_for(&card, &c)["anniversaries/x"], Value::Null);
+    // No anniversaries yet: the whole map; Timestamp dates are read too.
+    let plain = json!({"id": "c2"});
+    let mut d = contact_from_card(&plain);
+    d.birthday = "2001-12-24".into();
+    assert_eq!(
+        patch_for(&plain, &d)["anniversaries"]["b1"]["date"]["month"],
+        12
+    );
+    let ts = json!({"anniversaries": {"b": {"kind": "birth", "date": {"@type": "Timestamp", "utc": "1970-01-02T00:00:00Z"}}}});
+    assert_eq!(contact_from_card(&ts).birthday, "1970-01-02");
+}

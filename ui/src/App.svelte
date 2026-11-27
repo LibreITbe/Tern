@@ -41,6 +41,7 @@
   let module = $state<Module>("mail");
   let mail = $state<MailView | null>(null);
   let calendar = $state<CalendarView | null>(null);
+  let contactsView = $state<ContactsView | null>(null);
   let paletteOpen = $state(false);
 
   const hasCalendar = $derived(accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY)));
@@ -259,17 +260,21 @@
           active={module === "mail"}
           onNoAccounts={() => (view = { name: "login", notice: null })}
           onOpenCalendar={() => (module = "calendar")}
-          onEventFrom={hasCalendar ? (title, description) => ((module = "calendar"), calendar?.startEventFrom(title, description)) : undefined}
+          onEventFrom={hasCalendar ? (title, description, when) => ((module = "calendar"), calendar?.startEventFrom(title, description, when)) : undefined}
         />
       </div>
       {#if hasCalendar}
         <div class="module" class:hidden={module !== "calendar"}>
-          <CalendarView bind:this={calendar} active={module === "calendar"} />
+          <CalendarView
+            bind:this={calendar}
+            active={module === "calendar"}
+            onOpenContact={hasContacts ? (account, id) => ((module = "contacts"), contactsView?.openContact(account, id)) : undefined}
+          />
         </div>
       {/if}
       {#if hasContacts}
         <div class="module" class:hidden={module !== "contacts"}>
-          <ContactsView active={module === "contacts"} onWrite={write} />
+          <ContactsView bind:this={contactsView} active={module === "contacts"} onWrite={write} />
         </div>
       {/if}
       {#if hasFiles}

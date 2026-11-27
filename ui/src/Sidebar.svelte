@@ -11,7 +11,9 @@
     /** The day at a glance (TodayView). */
     | { kind: "today" }
     /** Who sends the most mail, with bulk archive / unsubscribe (CleanupView). */
-    | { kind: "cleanup" };
+    | { kind: "cleanup" }
+    /** Newsletters of every inbox as a reading list (NewsletterView). */
+    | { kind: "newsletters" };
 
   export interface LocalDraft {
     account: string;
@@ -408,6 +410,12 @@
         <button class:selected={place?.kind === "attachments"} aria-current={place?.kind === "attachments" ? "true" : undefined} onclick={() => onPlace({ kind: "attachments" })}>
           <Icon name="paperclip" size={17} />
           <span class="name">{t("Attachments")}</span>
+        </button>
+      </li>
+      <li>
+        <button class:selected={place?.kind === "newsletters"} aria-current={place?.kind === "newsletters" ? "true" : undefined} onclick={() => onPlace({ kind: "newsletters" })}>
+          <Icon name="book" size={17} />
+          <span class="name">{t("Newsletters")}</span>
         </button>
       </li>
       <li>

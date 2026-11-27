@@ -3,6 +3,7 @@
 
 mod account;
 mod attachments;
+mod cards;
 mod category;
 mod compose;
 mod contact;
@@ -31,6 +32,7 @@ pub use attachments::{
     AttachmentFilter, AttachmentItem, AttachmentKind, LOGO_MAX_SIZE, classify_attachment,
     is_inline_decoration,
 };
+pub use cards::{CardKind, SmartCard, smart_cards};
 pub use category::{
     ListHeaders, MailCategory, Unsubscribe, UnsubscribeMethod, classify, is_automated_sender,
     unsubscribe_info, unsubscribe_method,
@@ -41,7 +43,7 @@ pub use compose::{
 };
 pub use contact::{
     AddressBook, Contact, ContactEntry, Label, PhotoRef, address_book_from_json, card_for_new,
-    contact_from_card, merge_patch, new_uid, normalize_imported, patch_for,
+    contact_from_card, merge_patch, new_uid, normalize_imported, parse_birthday, patch_for,
 };
 pub use files::{FileNode, check_file_name, numbered_name, parse_utc};
 pub use filters::{

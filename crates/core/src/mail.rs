@@ -167,6 +167,9 @@ pub struct EmailView {
     /// A one-time code in the message ("Copy code").
     #[serde(default)]
     pub code: Option<String>,
+    /// Reservations, parcels and events the sender described (schema.org).
+    #[serde(default)]
+    pub cards: Vec<crate::SmartCard>,
     /// Stalwart's spam verdict.
     #[serde(default)]
     pub spam: Option<crate::SpamInfo>,
