@@ -13,6 +13,7 @@
 <p align="center">
   <a href="https://github.com/LibreITbe/Tern/releases/latest"><b>Download</b></a> ·
   <a href="#features">Features</a> ·
+  <a href="docs/FEATURES.md">All features in detail</a> ·
   <a href="#building-from-source">Build from source</a> ·
   <a href="docs/RELEASING.md">Releasing</a>
 </p>
