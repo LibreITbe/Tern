@@ -2246,9 +2246,15 @@
   }
   .pane-title {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
     padding: 0.55rem 0.75rem 0.4rem 1.1rem;
+  }
+  /* In a narrow list the search scope goes to its own line instead of
+     pushing the header buttons out of the column. */
+  .pane-title .scope {
+    order: 1;
   }
   .held {
     display: flex;
