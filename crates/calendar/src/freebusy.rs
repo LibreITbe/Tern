@@ -144,12 +144,67 @@ pub fn suggest_slot(busy: &[Busy], from: i64, duration: i64) -> Option<i64> {
     free_slot(busy, from, from + 14 * 86_400, duration, 900, working_hours)
 }
 
+/// Free times to propose in a mail: up to `count` slots of `duration` in
+/// working hours from `from` on (within three weeks, on the half hour), at
+/// most one per morning and one per afternoon, so they spread over days.
+pub fn propose_slots(busy: &[Busy], from: i64, duration: i64, count: usize) -> Vec<i64> {
+    use chrono::{Duration, TimeZone};
+    let until = from + 21 * 86_400;
+    let local_at = |t: i64| DateTime::from_timestamp(t, 0).map(|d| d.with_timezone(&Local));
+    let mut out = Vec::new();
+    let mut t = from;
+    while out.len() < count {
+        let Some(slot) = free_slot(busy, t, until, duration, 1800, working_hours) else {
+            break;
+        };
+        out.push(slot);
+        let Some(at) = local_at(slot) else { break };
+        // Next: this afternoon (13:00) after a morning slot, else tomorrow 08:00.
+        let next = if at.hour() < 12 {
+            at.date_naive().and_hms_opt(13, 0, 0)
+        } else {
+            (at.date_naive() + Duration::days(1)).and_hms_opt(8, 0, 0)
+        };
+        let Some(n) = next.and_then(|n| Local.from_local_datetime(&n).earliest()) else {
+            break;
+        };
+        t = n.timestamp().max(slot + duration);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn b(start: i64, end: i64) -> Busy {
         Busy { start, end }
+    }
+
+    #[test]
+    fn proposals_spread_over_half_days() {
+        use chrono::TimeZone;
+        let at = |d: u32, h: u32, m: u32| {
+            Local
+                .with_ymd_and_hms(2026, 11, d, h, m, 0)
+                .earliest()
+                .unwrap()
+                .timestamp()
+        };
+        // Monday 30 November 07:10; busy 08:00–10:00 and all Tuesday morning.
+        let busy = merge_busy(vec![b(at(30, 8, 0), at(30, 10, 0)), {
+            let s = at(30, 8, 0) + 86_400;
+            b(s, s + 4 * 3600)
+        }]);
+        let got = propose_slots(&busy, at(30, 7, 10), 3600, 4);
+        let want = [
+            at(30, 10, 0),
+            at(30, 13, 0),
+            at(30, 12, 0) + 86_400,
+            at(30, 8, 0) + 2 * 86_400,
+        ];
+        assert_eq!(got, want);
+        assert!(propose_slots(&busy, at(30, 7, 10), 3600, 0).is_empty());
     }
 
     #[test]

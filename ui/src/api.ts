@@ -1595,3 +1595,6 @@ export const updateMasked = (
   change: { blocked?: boolean; note?: string; remove?: boolean },
 ): Promise<MaskedList> =>
   invoke<MaskedList>("update_masked", { account, tag, blocked: change.blocked ?? null, note: change.note ?? null, remove: !!change.remove });
+
+/** Free times from my calendars to offer in a mail (unix seconds; cache, all own accounts). */
+export const proposeTimes = (duration: number, count: number): Promise<number[]> => invoke<number[]>("propose_times", { duration, count });

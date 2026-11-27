@@ -458,6 +458,36 @@ async fn cached_busy(
     .await?)
 }
 
+/// Free times to propose in a mail: my own calendars (all own accounts,
+/// from the cache, so offline too), working hours, from an hour from now.
+pub async fn propose_times(
+    svc: &AccountService,
+    duration: i64,
+    count: usize,
+) -> Result<Vec<i64>, CommandError> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let from = now + 3600;
+    let until = from + 22 * 86_400;
+    let mut busy = Vec::new();
+    for info in svc.account_infos().await? {
+        let acc = info.account;
+        if acc.shared_from.is_some() {
+            continue;
+        }
+        let k = acc.key.as_str().to_owned();
+        let own = crate::calendar::own_addresses(svc, &k).await?;
+        busy.extend(cached_busy(svc, &k, own, from, until).await?);
+    }
+    let busy = tern_calendar::merge_busy(busy);
+    let duration = duration.clamp(900, 8 * 3600);
+    Ok(tokio::task::spawn_blocking(move || {
+        tern_calendar::propose_slots(&busy, from, duration, count.min(8))
+    })
+    .await?)
+}
+
 /// Who's busy when, for an event in `account` with these attendees.
 /// [from, to): the day shown; the suggestion looks from `start` on.
 pub async fn availability(

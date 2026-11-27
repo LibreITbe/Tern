@@ -30,8 +30,8 @@ pub use dates::{DateMention, find_dates};
 pub use duration::{format_duration, parse_duration};
 pub use expand::{Occurrence, occurrences, utc_of};
 pub use freebusy::{
-    Busy, busy_from_availability, busy_from_events, free_slot, merge_busy, suggest_slot, utc_text,
-    working_hours,
+    Busy, busy_from_availability, busy_from_events, free_slot, merge_busy, propose_slots,
+    suggest_slot, utc_text, working_hours,
 };
 pub use ical::{calendar_name, count_events, export_calendar, looks_like_icalendar};
 pub use import::{

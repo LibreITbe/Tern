@@ -88,6 +88,8 @@ calendars, contacts and settings stay in sync.
 - Recipient suggestions from contacts and people you've written to; contact groups expand
 - Drafts saved continuously and synced to the server; offline drafts wait until you're online
 - **Insert a video call link** (a new Jitsi Meet room) into a message
+- **Propose times**: pick free slots from your calendar (working hours, spread over days) and
+  insert them as a list
 - **Quick compose** from anywhere with a keyboard shortcut of your choice (also from the tray)
 - Default mail app for `mailto:` links
 

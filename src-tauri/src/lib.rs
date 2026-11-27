@@ -581,6 +581,16 @@ async fn screen_sender(
     filters::screen_sender(&svc, &account, address, allow).await
 }
 
+/// Free times from my calendars to propose in a mail (unix seconds).
+#[tauri::command]
+async fn propose_times(
+    svc: State<'_, AccountService>,
+    duration: i64,
+    count: usize,
+) -> CmdResult<Vec<i64>> {
+    calendar_io::propose_times(&svc, duration, count).await
+}
+
 /// The account's masked addresses (`you+tag@…`; online only).
 #[tauri::command]
 async fn masked_addresses(
@@ -1882,6 +1892,7 @@ pub fn run() {
             screened_senders,
             screen_sender,
             masked_addresses,
+            propose_times,
             create_masked,
             update_masked,
             rule_from_sender,

@@ -35,6 +35,8 @@
   import PgpToggles from "./PgpToggles.svelte";
   import { prefs } from "./prefs.svelte";
   import { newMeetingUrl } from "./meeting";
+  import ProposeTimes from "./ProposeTimes.svelte";
+  import { CALENDARS_CAPABILITY } from "./api";
   import { accountLabel, accounts } from "./accounts.svelte";
   import { t } from "./i18n.svelte";
 
@@ -90,6 +92,9 @@
   let confirmDiscard = $state(false);
   let pickingFiles = $state(false);
   let templatesMenu = $state<TemplatesMenu | null>(null);
+
+  let proposing = $state(false);
+  const hasCalendar = $derived(accounts.list.some((a) => !a.sharedFrom && a.capabilities.includes(CALENDARS_CAPABILITY)));
 
   /** A new video call on the user's Jitsi server, as a line at the caret. */
   function insertCall() {
@@ -446,6 +451,11 @@
       onInsert={(html) => void rich?.insertAtCaret(html)}
       onError={(m) => (message = m)}
     />
+    {#if hasCalendar}
+      <button class="ghost" title={t("Propose times")} aria-label={t("Propose times")} disabled={sending} onclick={() => (proposing = true)}
+        ><Icon name="calendar" size={17} /></button
+      >
+    {/if}
     <button class="ghost" title={t("Insert a video call link")} aria-label={t("Insert a video call link")} disabled={sending} onclick={insertCall}
       ><Icon name="video" size={17} /></button
     >
@@ -463,6 +473,10 @@
       >
     {/if}
   </div>
+
+  {#if proposing}
+    <ProposeTimes onInsert={(html) => void rich?.insertAtCaret(html)} onClose={() => (proposing = false)} />
+  {/if}
 
   {#if warnings}
     <div class="send-check" role="alert">
