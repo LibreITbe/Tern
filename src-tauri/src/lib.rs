@@ -1238,6 +1238,24 @@ async fn pending_actions(svc: State<'_, AccountService>) -> CmdResult<HashMap<St
 // --- writing mail ---------------------------------------------------------------
 
 #[tauri::command]
+async fn save_identity(
+    svc: State<'_, AccountService>,
+    account: String,
+    identity: tern_jmap::IdentityEdit,
+) -> CmdResult<Vec<tern_core::Identity>> {
+    compose::save_identity(&svc, &account, identity).await
+}
+
+#[tauri::command]
+async fn delete_identity(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<Vec<tern_core::Identity>> {
+    compose::delete_identity(&svc, &account, &id).await
+}
+
+#[tauri::command]
 async fn list_identities(
     svc: State<'_, AccountService>,
     account: String,
@@ -1796,6 +1814,8 @@ pub fn run() {
             list_calendars,
             list_occurrences,
             list_birthdays,
+            save_identity,
+            delete_identity,
             transfer::email_source,
             shortcut::shortcut_status,
             get_event,

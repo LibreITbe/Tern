@@ -163,6 +163,7 @@ async fn blobs_move_between_mail_and_files() {
         }],
         cc: vec![],
         bcc: vec![],
+        reply_to: vec![],
         subject: subject.clone(),
         html: "<p>see attached</p>".into(),
         text: "see attached".into(),

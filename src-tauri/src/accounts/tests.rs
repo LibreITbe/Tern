@@ -1188,6 +1188,9 @@ async fn calendar_views_and_reminders_work_from_the_cache() {
                 email: "alice@example.com".into(),
                 text_signature: String::new(),
                 html_signature: String::new(),
+                reply_to: vec![],
+                bcc: vec![],
+                may_delete: true,
             }],
         )
         .unwrap();

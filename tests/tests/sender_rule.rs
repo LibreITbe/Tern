@@ -95,6 +95,7 @@ async fn send(from: &JmapClient, to: &str, subject: &str) {
         }],
         cc: vec![],
         bcc: vec![],
+        reply_to: vec![],
         subject: subject.into(),
         html: "<p>hello</p>".into(),
         text: "hello".into(),

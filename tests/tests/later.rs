@@ -51,6 +51,7 @@ fn message(subject: &str, to: &str) -> OutgoingMessage {
         to: vec![addr(to)],
         cc: vec![],
         bcc: vec![],
+        reply_to: vec![],
         subject: subject.into(),
         html: "<p>later</p>".into(),
         text: "later".into(),

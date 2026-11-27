@@ -613,7 +613,23 @@ export interface Identity {
   email: string;
   textSignature: string;
   htmlSignature: string;
+  /** Replies go here (Reply-To). */
+  replyTo?: Address[];
+  /** Always a blind copy to these. */
+  bcc?: Address[];
+  mayDelete?: boolean;
 }
+
+/** A sending identity as edited in Settings (id null: a new one). */
+export interface IdentityEdit {
+  id: string | null;
+  name: string;
+  email: string;
+  replyTo: Address[];
+  bcc: Address[];
+}
+export const saveIdentity = (account: string, identity: IdentityEdit): Promise<Identity[]> => invoke<Identity[]>("save_identity", { account, identity });
+export const deleteIdentity = (account: string, id: string): Promise<Identity[]> => invoke<Identity[]>("delete_identity", { account, id });
 
 export interface DraftAttachment {
   id: string;

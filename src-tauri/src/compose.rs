@@ -61,6 +61,34 @@ pub async fn identities(
     Ok(cached)
 }
 
+/// Create or change a sending identity (online), then re-read them all.
+pub async fn save_identity(
+    svc: &AccountService,
+    account: &str,
+    edit: tern_jmap::IdentityEdit,
+) -> Result<Vec<Identity>, CommandError> {
+    if edit.name.trim().chars().count() > 200 {
+        return Err(CommandError::new(
+            crate::error::ErrorKind::InvalidInput,
+            "that name is too long",
+        ));
+    }
+    let engine = svc.engine_or_offline(account)?;
+    engine.server().save_identity(&edit).await?;
+    Ok(engine.refresh_identities().await?)
+}
+
+/// Delete a sending identity (online), then re-read them all.
+pub async fn delete_identity(
+    svc: &AccountService,
+    account: &str,
+    id: &str,
+) -> Result<Vec<Identity>, CommandError> {
+    let engine = svc.engine_or_offline(account)?;
+    engine.server().delete_identity(id).await?;
+    Ok(engine.refresh_identities().await?)
+}
+
 /// The original message, from the body cache or (online) the server.
 async fn original(
     svc: &AccountService,

@@ -32,6 +32,7 @@
   import DeliverySettings from "./DeliverySettings.svelte";
   import DefaultMailApp from "./DefaultMailApp.svelte";
   import QuickCompose from "./QuickCompose.svelte";
+  import IdentitySettings from "./IdentitySettings.svelte";
   import { prefs, resolvedAccent, updatePrefs } from "./prefs.svelte";
   import { refreshGravatars } from "./people.svelte";
   import { t } from "./i18n.svelte";
@@ -600,6 +601,8 @@
             {/each}
           </div>
         </div>
+
+        <IdentitySettings onChanged={() => void loadAccountData()} />
 
         <h4>{t("Signature")}</h4>
         {#if identities.length === 0}

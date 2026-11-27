@@ -173,6 +173,9 @@ impl MailServer for Fake {
             email: "alice@example.com".into(),
             text_signature: String::new(),
             html_signature: self.signature.lock().unwrap().clone(),
+            reply_to: vec![],
+            bcc: vec![],
+            may_delete: true,
         }])
     }
     fn supports_files(&self) -> bool {

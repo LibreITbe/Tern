@@ -49,8 +49,12 @@ calendars, contacts and settings stay in sync.
 - **Quick actions** on hover (archive, delete, read, flag, snooze, reply later) and touchpad
   swipe (archive / snooze)
 - Undo for archive, delete, move and snooze (Ctrl+Z)
+- **Select several messages** (Ctrl+click, Shift+click, Ctrl+A) and archive, delete, move,
+  label or mark them all at once; **drag** one or a selection onto a folder
 - Right-click menus for messages and folders; create, rename and delete folders;
   mark a whole folder as read
+- **Find in a message** (Ctrl+F) with every hit highlighted, and **Show original** (headers and
+  raw source)
 - **Attachments view**: every attachment across your mail, with thumbnails, type filters and search
 - **Clean up**: who fills your inbox, with archive-all, delete-all, unsubscribe or a rule per sender
 - One-click **unsubscribe** (the standard one-click method when the sender offers it)
@@ -74,7 +78,8 @@ calendars, contacts and settings stay in sync.
 - Reply, reply all, forward; write above or below the quote
 - **Signatures** stored on your server (shared with webmail), with HTML import and your own
   logo; the signature follows the sender you pick
-- Several identities per account; send from any account
+- **Sender addresses** (identities) managed from Tern: name, alias, Reply-To and an automatic
+  BCC, stored on the server; send from any account
 - **Undo send** (5–30 s), **send later**, and *their morning*: send at 09:00 in the recipient's
   time zone
 - **Templates**, also typed as `;shortcuts`
@@ -119,7 +124,8 @@ calendars, contacts and settings stay in sync.
 ### Calendar
 - Month, week, day and agenda views; several calendars with their own colours
 - **Quick add** in plain English or Dutch ("lunch with Carol friday 12:30 at De Kas")
-- Events with repeats (also exceptions), reminders, locations, time zones and attendees
+- Events with repeats (also exceptions), reminders, locations, time zones and attendees;
+  **drag events** to another time or day, or drag their edge to change how long they last
 - **Invitations**: send them, and answer Accept / Maybe / Decline from the message itself
 - **Free/busy** and a suggested time when everyone is free
 - **Tasks** with due dates, and a side panel next to your mail with the coming week and tasks

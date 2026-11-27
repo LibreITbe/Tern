@@ -132,6 +132,7 @@ async fn send_with_reminder(c: &JmapClient, subject: &str, due: i64) -> String {
         to: vec![addr("alice@tern.test")],
         cc: vec![],
         bcc: vec![],
+        reply_to: vec![],
         subject: subject.into(),
         html: "<p>any news?</p>".into(),
         text: "any news?".into(),

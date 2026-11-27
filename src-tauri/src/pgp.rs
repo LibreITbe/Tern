@@ -840,6 +840,10 @@ fn build_message(
             mime::format_address(&msg.from),
         ));
     }
+    if !msg.reply_to.is_empty() {
+        let list: Vec<String> = msg.reply_to.iter().map(mime::format_address).collect();
+        extra.push(("Reply-To".to_owned(), list.join(", ")));
+    }
     let env = mime::Envelope {
         from: Some(msg.from.clone()),
         to: msg.to.clone(),

@@ -114,6 +114,7 @@ async fn read_receipt_round_trip() {
         to: vec![addr("alice@tern.test")],
         cc: vec![],
         bcc: vec![],
+        reply_to: vec![],
         subject: subject.clone(),
         html: "<p>Did you read this?</p>".into(),
         text: "Did you read this?".into(),

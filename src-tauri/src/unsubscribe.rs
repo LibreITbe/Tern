@@ -134,6 +134,7 @@ pub async fn unsubscribe(
                 }],
                 cc: vec![],
                 bcc: vec![],
+                reply_to: vec![],
                 subject,
                 html: format!("<p>{}</p>", escape_html(&body)),
                 text: body,

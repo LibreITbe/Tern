@@ -253,7 +253,9 @@ impl<S: MailServer + 'static> SyncEngine<S> {
             },
             to: draft.to.clone(),
             cc: draft.cc.clone(),
-            bcc: draft.bcc.clone(),
+            // The identity's own BCC (e.g. an archive address) goes along too.
+            bcc: with_identity_bcc(&draft.bcc, &identity.bcc),
+            reply_to: identity.reply_to.clone(),
             subject: draft.subject.clone(),
             html: wrap_html(&html),
             text,
@@ -341,7 +343,9 @@ impl<S: MailServer + 'static> SyncEngine<S> {
             },
             to: draft.to.clone(),
             cc: draft.cc.clone(),
-            bcc: draft.bcc.clone(),
+            // The identity's own BCC (e.g. an archive address) goes along too.
+            bcc: with_identity_bcc(&draft.bcc, &identity.bcc),
+            reply_to: identity.reply_to.clone(),
             subject: draft.subject.clone(),
             html: wrap_html(&html),
             text,
@@ -417,4 +421,18 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         .await?;
         Ok((rows, total))
     }
+}
+
+/// The draft's BCC plus the identity's (each address once).
+fn with_identity_bcc(
+    bcc: &[tern_core::Address],
+    identity: &[tern_core::Address],
+) -> Vec<tern_core::Address> {
+    let mut out = bcc.to_vec();
+    for a in identity {
+        if !out.iter().any(|b| b.email.eq_ignore_ascii_case(&a.email)) {
+            out.push(a.clone());
+        }
+    }
+    out
 }

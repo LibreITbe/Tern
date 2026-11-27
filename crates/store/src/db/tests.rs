@@ -663,6 +663,9 @@ fn identities_are_replaced_wholesale() {
         email: format!("{i}@example.com"),
         text_signature: String::new(),
         html_signature: String::new(),
+        reply_to: vec![],
+        bcc: vec![],
+        may_delete: true,
     };
     s.replace_identities(A, &[id("a"), id("b")]).unwrap();
     s.replace_identities(A, &[id("c")]).unwrap();
@@ -914,6 +917,9 @@ fn identity(id: &str, sig: &str) -> Identity {
         email: "alice@example.com".into(),
         text_signature: sig.into(),
         html_signature: format!("<p>{sig}</p>"),
+        reply_to: vec![],
+        bcc: vec![],
+        may_delete: true,
     }
 }
 

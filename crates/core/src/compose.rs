@@ -13,6 +13,19 @@ pub struct Identity {
     pub email: String,
     pub text_signature: String,
     pub html_signature: String,
+    /// Replies go here instead of `email` (the `Reply-To` header).
+    #[serde(default)]
+    pub reply_to: Vec<Address>,
+    /// Always sent a blind copy of mail from this identity.
+    #[serde(default)]
+    pub bcc: Vec<Address>,
+    /// The server lets the user delete it (Stalwart: identities the user made).
+    #[serde(default = "yes")]
+    pub may_delete: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// A file attached to a draft. Its bytes live in the local store until they

@@ -31,6 +31,8 @@ pub struct OutgoingMessage {
     pub to: Vec<Address>,
     pub cc: Vec<Address>,
     pub bcc: Vec<Address>,
+    /// `Reply-To` (from the sending identity).
+    pub reply_to: Vec<Address>,
     pub subject: String,
     pub html: String,
     pub text: String,
@@ -81,30 +83,6 @@ fn rejected(e: jmap_client::Error, what: &str) -> JmapError {
 }
 
 impl JmapClient {
-    pub async fn identities(&self) -> Result<Vec<Identity>, JmapError> {
-        if self.mail_only {
-            return Ok(Vec::new()); // can't send from someone else's account
-        }
-        let mut req = self.inner.build();
-        req.get_identity().account_id(&self.mail_account_id);
-        let _permit = self.permit().await;
-        let mut res = req
-            .send_single::<jmap_client::core::response::IdentityGetResponse>()
-            .await
-            .map_err(JmapError::from_client)?;
-        Ok(res
-            .take_list()
-            .iter()
-            .map(|i| Identity {
-                id: i.id().unwrap_or_default().to_owned(),
-                name: i.name().unwrap_or_default().to_owned(),
-                email: i.email().unwrap_or_default().to_owned(),
-                text_signature: i.text_signature().unwrap_or_default().to_owned(),
-                html_signature: i.html_signature().unwrap_or_default().to_owned(),
-            })
-            .collect())
-    }
-
     /// Save an identity's signature on the server.
     pub async fn set_signature(&self, identity: &Identity) -> Result<(), JmapError> {
         let mut req = self.inner.build();
@@ -223,6 +201,9 @@ impl JmapClient {
         }
         if !msg.bcc.is_empty() {
             email.bcc(msg.bcc.iter().map(addr));
+        }
+        if !msg.reply_to.is_empty() {
+            email.reply_to(msg.reply_to.iter().map(addr));
         }
         if !msg.in_reply_to.is_empty() {
             email.in_reply_to(msg.in_reply_to.iter().cloned());
