@@ -23,6 +23,7 @@
   let busy = $state<Record<string, string>>({});
   /** Asking "Unsubscribe from …?" for this row. */
   let confirming = $state<string | null>(null);
+  let width = $state(0);
   const several = $derived(accounts.list.filter((a) => !a.sharedFrom).length > 1);
 
   async function load() {
@@ -67,7 +68,7 @@
   }
 </script>
 
-<section class="wide-view cleanup" aria-label={t("Clean up")}>
+<section class="wide-view cleanup" class:narrow={width > 0 && width < 672} bind:clientWidth={width} aria-label={t("Clean up")}>
   <header class="bar">
     <div>
       <h1>{t("Clean up")}</h1>
@@ -221,9 +222,8 @@
     color: var(--muted);
     font-size: 0.9em;
   }
-  @container (max-width: 42rem) {
-    .count span {
-      display: none;
-    }
+  /* Measured, not a container query: see .wide-view in app.css. */
+  .narrow .count span {
+    display: none;
   }
 </style>
