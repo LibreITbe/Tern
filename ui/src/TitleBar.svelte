@@ -52,11 +52,17 @@
   // The move starts only once the pointer moves: on Windows the system's move
   // loop swallows the next click, so starting it on the press made a double
   // press impossible (Tauri's own drag regions work the same way).
+  // A double press is timed here: Chromium (WebView2) reports `detail` 0 on
+  // pointer events, only WebKit counts clicks there.
   let pressedAt: { x: number; y: number } | null = null;
+  let lastPress: { x: number; y: number; at: number } | null = null;
   function press(e: PointerEvent) {
     if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
     e.preventDefault();
-    if (e.detail === 2) {
+    const now = performance.now();
+    const second = lastPress && now - lastPress.at < 500 && Math.hypot(e.clientX - lastPress.x, e.clientY - lastPress.y) < 6;
+    lastPress = second ? null : { x: e.clientX, y: e.clientY, at: now };
+    if (second) {
       pressedAt = null;
       void windowToggleMaximize();
       return;

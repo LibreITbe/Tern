@@ -567,8 +567,8 @@
   background: var(--pane-bg);
   box-shadow: var(--pane-shadow);
   overflow: hidden;
-  /* No container-type here: a size container inside Aurora/Business's subgrid
-     crashed WebView2 (STATUS_ACCESS_VIOLATION) when the view went away. */
+  /* No container-type, and nothing sized by its own width: see the wide-view
+     note in MailView (WebView2 crashed leaving these pages in Aurora/Business). */
 }
 :root:is([data-style="aurora"], [data-style="business"]) .sheet > .wide-view {
   margin: 0;

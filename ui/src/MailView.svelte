@@ -1371,7 +1371,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="layout" class:with-agenda={showAgenda} class:focus={focusMode.on} class:focus-reading={focusMode.on && (!!compose || !!open)} class:leaving-focus={leavingFocus} class:resizing={dragWidth !== null} class:pane-bottom={readingPane === "bottom"} class:pane-off={paneOff} class:pane-off-reading={paneOff && (!!compose || !!open)} class:splitting={dragSplit !== null} bind:this={layoutEl} style:--sidebar-w={sidebarWidth ? `${sidebarWidth}px` : null} style:--list-h={readingSplit ? `${readingSplit}%` : null}>
+<div class="layout" class:wide={wideView && !compose} class:with-agenda={showAgenda} class:focus={focusMode.on} class:focus-reading={focusMode.on && (!!compose || !!open)} class:leaving-focus={leavingFocus} class:resizing={dragWidth !== null} class:pane-bottom={readingPane === "bottom"} class:pane-off={paneOff} class:pane-off-reading={paneOff && (!!compose || !!open)} class:splitting={dragSplit !== null} bind:this={layoutEl} style:--sidebar-w={sidebarWidth ? `${sidebarWidth}px` : null} style:--list-h={readingSplit ? `${readingSplit}%` : null}>
   <Sidebar
     {place}
     {unsynced}
@@ -2008,6 +2008,19 @@
     align-items: center;
     gap: 0.3rem;
     font-weight: 600;
+  }
+
+  /* Aurora/Business: a wide page doesn't sit in the sheet's subgrid. WebView2
+     crashed (STATUS_ACCESS_VIOLATION) when a page spanning two subgrid columns
+     was replaced by the list and reader; the sheet gets its own columns then. */
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.wide:not(.pane-bottom, .pane-off) > .sheet {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.wide.with-agenda:not(.pane-bottom, .pane-off) > .sheet {
+    grid-template-columns: minmax(0, 1fr) minmax(14rem, 17rem);
+  }
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.wide:not(.pane-bottom, .pane-off) .sheet > :global(:is(.attachments-view, .wide-view)) {
+    grid-column: 1;
   }
 
   /* Aurora: in these layouts the sheet has its own rows/areas (no subgrid). */
