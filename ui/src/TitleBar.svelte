@@ -49,12 +49,33 @@
     };
   });
 
+  // The move starts only once the pointer moves: on Windows the system's move
+  // loop swallows the next click, so starting it on the press made a double
+  // press impossible (Tauri's own drag regions work the same way).
+  let pressedAt: { x: number; y: number } | null = null;
   function press(e: PointerEvent) {
     if (e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
     e.preventDefault();
-    if (e.detail === 2) void windowToggleMaximize();
-    else void windowDrag();
+    if (e.detail === 2) {
+      pressedAt = null;
+      void windowToggleMaximize();
+      return;
+    }
+    pressedAt = { x: e.clientX, y: e.clientY };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
+  function move(e: PointerEvent) {
+    if (!pressedAt) return;
+    if (!(e.buttons & 1)) {
+      pressedAt = null;
+      return;
+    }
+    if (Math.hypot(e.clientX - pressedAt.x, e.clientY - pressedAt.y) < 4) return;
+    pressedAt = null;
+    (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    void windowDrag();
+  }
+  const release = () => (pressedAt = null);
 
   const label = (b: WindowButton) =>
     b === "minimize" ? t("Minimise") : b === "close" ? t("Close") : maximized ? t("Restore") : t("Maximise");
@@ -80,7 +101,7 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<header class="titlebar" class:win={windows} onpointerdown={press}>
+<header class="titlebar" class:win={windows} onpointerdown={press} onpointermove={move} onpointerup={release} onpointercancel={release}>
   <div class="side">{@render buttons(left)}</div>
   <div class="side">{@render buttons(right)}</div>
 </header>
