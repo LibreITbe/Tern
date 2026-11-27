@@ -62,7 +62,7 @@
       <button class="small" onclick={() => void save(text)}>{t("Save")}</button>
       <button class="small secondary" onclick={() => (editing = false)}>{t("Cancel")}</button>
       {#if note}
-        <button class="small ghost danger" onclick={() => void save("")}>{t("Delete note")}</button>
+        <button class="small secondary note-delete" onclick={() => void save("")}>{t("Delete note")}</button>
       {/if}
       <span class="hint">{t("Only you see this. It's kept in your Files, so your other devices have it too.")}</span>
     </div>
@@ -133,7 +133,7 @@
     margin: 0;
     color: var(--danger, #dc2626);
   }
-  .danger {
+  .note-delete {
     color: var(--danger, #dc2626);
   }
 </style>
