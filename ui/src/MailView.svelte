@@ -1782,11 +1782,15 @@
     position: relative;
     display: grid;
     grid-template-columns: var(--sidebar-w) minmax(18rem, 26rem) 1fr;
+    /* The same columns minus the sidebar, for the Aurora/Business sheet (app.css):
+       it has its own grid rather than a subgrid, see the wide-view note below. */
+    --sheet-cols: minmax(18rem, 26rem) 1fr;
     height: var(--app-h, 100vh);
     background: var(--bg);
   }
   .layout.with-agenda {
     grid-template-columns: var(--sidebar-w) minmax(16rem, 24rem) 1fr minmax(14rem, 17rem);
+    --sheet-cols: minmax(16rem, 24rem) 1fr minmax(14rem, 17rem);
   }
   .sheet {
     display: contents;
@@ -1795,9 +1799,11 @@
      centred at a comfortable width. */
   .layout.focus {
     grid-template-columns: minmax(18rem, 26rem) 1fr;
+    --sheet-cols: minmax(18rem, 26rem) 1fr;
   }
   .layout.focus-reading {
     grid-template-columns: 1fr;
+    --sheet-cols: 1fr;
   }
   .layout.focus > :global(.sidebar),
   .layout.focus > .resize,
@@ -1833,6 +1839,7 @@
     margin: 0.7rem auto;
   }
   :global(:is([data-style="aurora"], [data-style="business"])) .layout.focus-reading .reader-pane {
+    justify-self: stretch;
     width: auto;
     max-width: none;
     margin: 0;
@@ -2010,9 +2017,10 @@
     font-weight: 600;
   }
 
-  /* Aurora/Business: a wide page doesn't sit in the sheet's subgrid. WebView2
-     crashed (STATUS_ACCESS_VIOLATION) when a page spanning two subgrid columns
-     was replaced by the list and reader; the sheet gets its own columns then. */
+  /* Aurora/Business: no subgrid. WebView2's renderer crashed
+     (STATUS_ACCESS_VIOLATION, a null child in a box's fragment list) when a page
+     spanning two subgrid columns was replaced by the list and reader. The sheet
+     has its own columns (--sheet-cols) and a wide page takes the first. */
   :global(:is([data-style="aurora"], [data-style="business"])) .layout.wide:not(.pane-bottom, .pane-off) > .sheet {
     grid-template-columns: minmax(0, 1fr);
   }

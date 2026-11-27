@@ -240,11 +240,11 @@
 }
 
 /* One sheet instead of blocks: list | reader | side panel share a single glass
-   surface (subgrid keeps the layout's columns); faded hairlines divide them. */
+   surface (its columns match the layout's); faded hairlines divide them. */
 :root[data-style="aurora"] .layout > .sheet {
   display: grid;
   grid-column: 2 / -1;
-  grid-template-columns: subgrid;
+  grid-template-columns: var(--sheet-cols); /* not subgrid: see MailView */
   min-height: 0;
   margin: 0.7rem 0.7rem 0.7rem 0;
   border: 1px solid transparent;
@@ -496,7 +496,7 @@
 :root[data-style="business"] .layout > .sheet {
   display: grid;
   grid-column: 2 / -1;
-  grid-template-columns: subgrid;
+  grid-template-columns: var(--sheet-cols); /* not subgrid: see MailView */
   min-height: 0;
   margin: 0.5rem 0.5rem 0.5rem 0;
   border-radius: 14px;
