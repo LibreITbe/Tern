@@ -8,6 +8,7 @@
     emptyEvent,
     exportCalendar,
     getEvent,
+    saveEvent,
     importCalendarFile,
     pickCalendarFile,
     refreshSubscription,
@@ -45,6 +46,8 @@
     unix,
     weekdayShort,
     ymd,
+    localTimeZone,
+    wallInZone,
   } from "./caltime";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import EventEditor from "./EventEditor.svelte";
@@ -354,6 +357,98 @@
 
   function cancelDrag() {
     drag = null;
+  }
+
+  // --- moving and resizing events (week and day views) --------------------------------
+  /** An event being dragged: moved (also to another day) or made longer/shorter by its bottom edge. */
+  let evDrag = $state<{
+    row: OccurrenceRow;
+    mode: "move" | "resize";
+    pointer: number;
+    x0: number;
+    y0: number;
+    moved: boolean;
+    slots: number;
+    /** The day column under the pointer (moving). */
+    day: string;
+    from: string;
+  } | null>(null);
+  /** The click that ends a drag must not open the event. */
+  let dragged = false;
+
+  /** Only my own events in calendars I may change (not invitations, birthdays or all-day events). */
+  const canDrag = (r: OccurrenceRow) =>
+    !r.allDay && r.calendarId !== BIRTHDAYS && r.myStatus === null && !!calendars.find((c) => c.account === r.account && c.id === r.calendarId)?.mayWrite;
+
+  function evDown(e: PointerEvent, r: OccurrenceRow, d: Date) {
+    if (e.button !== 0 || e.pointerType === "touch" || !canDrag(r)) return;
+    const el = e.currentTarget as HTMLElement;
+    const mode = e.clientY > el.getBoundingClientRect().bottom - 7 ? "resize" : "move";
+    el.setPointerCapture(e.pointerId);
+    evDrag = { row: r, mode, pointer: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, slots: 0, day: ymd(d), from: ymd(d) };
+    e.stopPropagation();
+  }
+
+  function evMove(e: PointerEvent) {
+    const g = evDrag;
+    if (!g || g.pointer !== e.pointerId) return;
+    if (!g.moved && Math.hypot(e.clientX - g.x0, e.clientY - g.y0) < 5) return;
+    g.moved = true;
+    g.slots = Math.round((e.clientY - g.y0) / SLOT_PX);
+    if (g.mode === "move") {
+      const col = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-day]");
+      if (col?.dataset.day) g.day = col.dataset.day;
+    }
+  }
+
+  /** The new start and end (unix seconds) of the dragged event. */
+  function dragTimes(g: NonNullable<typeof evDrag>): [number, number] {
+    const r = g.row;
+    if (g.mode === "resize") return [r.startUtc, Math.max(r.startUtc + SLOT * 60, r.endUtc + g.slots * SLOT * 60)];
+    const start = fromUnix(r.startUtc);
+    const days = Math.round((parseYmd(g.day).getTime() - parseYmd(g.from).getTime()) / 86_400_000);
+    start.setDate(start.getDate() + days);
+    start.setMinutes(start.getMinutes() + g.slots * SLOT);
+    const s = unix(start);
+    return [s, s + (r.endUtc - r.startUtc)];
+  }
+
+  async function evUp(e: PointerEvent) {
+    const g = evDrag;
+    if (!g || g.pointer !== e.pointerId) return;
+    evDrag = null;
+    if (!g.moved) return;
+    dragged = true;
+    setTimeout(() => (dragged = false), 0);
+    const [start, end] = dragTimes(g);
+    if (start === g.row.startUtc && end === g.row.endUtc) return;
+    const r = g.row;
+    busy = true;
+    try {
+      const ev = await getEvent(r.account, r.eventId);
+      if (!ev) return;
+      const tz = ev.timeZone ?? localTimeZone();
+      ev.start = wallInZone(start, tz) + ":00";
+      ev.durationSecs = end - start;
+      // A repeating event: only this occurrence. Invited people hear about the change.
+      await saveEvent(r.account, ev, r.recurring ? r.recurrenceId : null, ev.participants.length > 0);
+      await load();
+    } catch (err) {
+      error = toCommandError(err).message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** Where the dragged event lands in a day column (top and height in px). */
+  function dragBox(d: Date): { top: number; height: number; label: string } | null {
+    const g = evDrag;
+    if (!g?.moved) return null;
+    const [start, end] = dragTimes(g);
+    const s = fromUnix(start);
+    if (ymd(s) !== ymd(d)) return null;
+    const top = ((s.getHours() * 60 + s.getMinutes()) / 60) * HOUR;
+    return { top, height: Math.max(SLOT_PX, ((end - start) / 3600) * HOUR), label: `${timeLabel(s)} – ${timeLabel(fromUnix(end))}` };
   }
 
   // --- events -------------------------------------------------------------------------
@@ -817,6 +912,7 @@
             <!-- svelte-ignore a11y_no_static_element_interactions -->
             <div
               class="col"
+              data-day={ymd(d)}
               class:picking={drag !== null}
               style:height="{24 * HOUR}px"
               onpointerdown={(e) => gridDown(e, d)}
@@ -839,9 +935,19 @@
                 </div>
               {/if}
               {#if sameDay(d, now)}<div class="now" style:top="{nowTop}px"></div>{/if}
+              {#if evDrag?.moved}
+                {@const box = dragBox(d)}
+                {#if box}
+                  <div class="ev-drop" style:--c={colorOf(evDrag.row.account, evDrag.row.calendarId)} style:top="{box.top}px" style:height="{box.height - 2}px">
+                    <strong>{evDrag.row.title || t("(no title)")}</strong><span>{box.label}</span>
+                  </div>
+                {/if}
+              {/if}
               {#each layout(d) as p (p.row.account + p.row.eventId + (p.row.recurrenceId ?? ""))}
                 <button
                   class="ev"
+                  class:draggable={canDrag(p.row)}
+                  class:dragging={evDrag?.moved && evDrag.row === p.row}
                   class:pending={p.row.myStatus === "needs-action"}
                   class:declined={p.row.myStatus === "declined"}
                   style:--c={colorOf(p.row.account, p.row.calendarId)}
@@ -849,7 +955,11 @@
                   style:height="{p.height - 2}px"
                   style:left="calc({(p.col / p.cols) * 100}% + 2px)"
                   style:width="calc({100 / p.cols}% - 4px)"
-                  onclick={() => open(p.row)}
+                  onclick={() => !dragged && open(p.row)}
+                  onpointerdown={(e) => evDown(e, p.row, d)}
+                  onpointermove={evMove}
+                  onpointerup={(e) => void evUp(e)}
+                  onpointercancel={() => (evDrag = null)}
                   ondblclick={(e) => e.stopPropagation()}
                 >
                   <strong>{p.row.title || t("(no title)")}</strong>
@@ -1444,6 +1554,37 @@
     height: 8px;
     border-radius: 50%;
     background: var(--danger);
+  }
+  /* Dragging an event: the original fades, a preview shows where it lands. */
+  .ev.draggable {
+    cursor: grab;
+  }
+  .ev.draggable::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 7px;
+    cursor: ns-resize;
+  }
+  .ev.dragging {
+    opacity: 0.35;
+  }
+  .ev-drop {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    padding: 0.15rem 0.35rem;
+    border-radius: 6px;
+    border-left: 3px solid var(--c);
+    background: color-mix(in srgb, var(--c) 40%, var(--surface));
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+    font-size: 0.76em;
+    pointer-events: none;
   }
   .ev {
     position: absolute;
