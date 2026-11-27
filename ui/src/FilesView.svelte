@@ -96,6 +96,16 @@
     void load();
   }
 
+  /** Show a file or folder (from the palette): its folder, with it selected. */
+  export async function reveal(acc: string, parentId: string | null, id: string, isFolder: boolean) {
+    if (isFolder) return open(id, acc);
+    open(parentId, acc);
+    // After the folder is listed: select the file (preview).
+    for (let i = 0; i < 20 && !view.items.some((n) => n.id === id); i++) await new Promise((r) => setTimeout(r, 100));
+    const node = view.items.find((n) => n.id === id);
+    if (node) await select(node);
+  }
+
   async function select(n: FileNode) {
     if (selectedId === n.id) return;
     selectedId = n.id;

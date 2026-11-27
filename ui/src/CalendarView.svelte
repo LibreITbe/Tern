@@ -481,6 +481,12 @@
   }
 
   /** A new event in the default calendar (command palette). */
+  /** Show an event (from the palette): its day, and its details. */
+  export function showEvent(r: OccurrenceRow) {
+    anchor = startOfDay(new Date(r.startUtc * 1000));
+    void open(r);
+  }
+
   export async function startNewEvent() {
     await ensureCalendars();
     error = null;

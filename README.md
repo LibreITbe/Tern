@@ -187,6 +187,8 @@ calendars, contacts and settings stay in sync.
 - Calendars as .ics, contacts as vCard
 
 ### Looks and comfort
+- **Search everything** with Ctrl+K: actions, places, people and messages, plus events, tasks,
+  files and your notes, each opening where it lives
 - Five looks — Aurora, Glass, Business, Classic and Minimal — in light and dark, with your
   accent colour or the system's
 - Integrated title bar with rounded corners (optional), Mica on Windows 11, Aurora backgrounds,

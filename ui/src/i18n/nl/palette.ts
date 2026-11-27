@@ -6,6 +6,7 @@ export default {
   move: "verplaatsen",
   choose: "kiezen",
   "Recently used": "Recent gebruikt",
+  Events: "Afspraken",
   Actions: "Acties",
   "Go to": "Ga naar",
   "Write to {name}": "Schrijf aan {name}",

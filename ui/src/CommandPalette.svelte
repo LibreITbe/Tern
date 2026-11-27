@@ -30,19 +30,22 @@
   import { modal } from "./dialog";
   import Icon, { iconForRole } from "./Icon.svelte";
   import { accountLabel, accounts } from "./accounts.svelte";
-  import { CALENDARS_CAPABILITY, searchAll, suggestAddresses, syncNow, type Row, type Settings, type Suggestion } from "./api";
+  import { CALENDARS_CAPABILITY, searchAll, searchEverything, suggestAddresses, syncNow, type Everything, type Row, type Settings, type Suggestion } from "./api";
+  import { notes as allNotes, startNotes } from "./notes.svelte";
   import { flattenMailboxes, mailboxName } from "./mailboxTree";
   import { prefs, updatePrefs } from "./prefs.svelte";
   import { focusMode, setFocusMode } from "./focus.svelte";
   import { displayName, shortDate } from "./format";
-  import { t } from "./i18n.svelte";
+  import { dateFormat, t } from "./i18n.svelte";
   import { startTour } from "./tour.svelte";
   import type MailView from "./MailView.svelte";
   import type CalendarView from "./CalendarView.svelte";
+  import type FilesView from "./FilesView.svelte";
 
   let {
     mail,
     calendar,
+    files = null,
     module,
     modules,
     onModule,
@@ -50,6 +53,7 @@
   }: {
     mail: MailView | null;
     calendar: CalendarView | null;
+    files?: FilesView | null;
     module: Module;
     /** The modules shown in the rail (label already translated). */
     modules: { id: Module; label: string; icon: string; hint: string }[];
@@ -57,7 +61,7 @@
     onClose: () => void;
   } = $props();
 
-  type Group = "recent" | "actions" | "goto" | "people" | "messages";
+  type Group = "recent" | "actions" | "goto" | "people" | "messages" | "events" | "tasks" | "files" | "notes";
   interface Item {
     id: string;
     group: Group;
@@ -76,6 +80,10 @@
     goto: "Go to",
     people: "People",
     messages: "Messages",
+    events: "Events",
+    tasks: "Tasks",
+    files: "Files",
+    notes: "Notes",
   };
 
   const RECENT_KEY = "tern.paletteRecent";
@@ -93,6 +101,8 @@
   let listEl = $state<HTMLElement | null>(null);
   let people = $state<Suggestion[]>([]);
   let messages = $state<Row[]>([]);
+  let found = $state<Everything>({ events: [], tasks: [], files: [] });
+  startNotes();
 
   const item = (group: Group, id: string, label: string, icon: string, run: () => unknown, hint?: string, detail?: string): Item => ({
     id,
@@ -250,6 +260,7 @@
     if (!q) {
       people = [];
       messages = [];
+      found = { events: [], tasks: [], files: [] };
       return;
     }
     timer = setTimeout(() => {
@@ -264,6 +275,11 @@
           .then((r) => mine === token && (messages = r.items.slice(0, 5)))
           .catch(() => mine === token && (messages = []));
       } else messages = [];
+      if (q.length >= 2) {
+        void searchEverything(q, 5)
+          .then((r) => mine === token && (found = r))
+          .catch(() => {});
+      } else found = { events: [], tasks: [], files: [] };
     }, 250);
   });
   onDestroy(() => clearTimeout(timer));
@@ -301,6 +317,38 @@
       items: messages.map((r) =>
         item("messages", `message-${r.account}-${r.id}`, r.subject || t("(no subject)"), "mail", inMail(() => mail?.openMessage(r)), shortDate(r.receivedAt), r.from.map(displayName).join(", ")),
       ),
+    });
+    const when = (secs: number, allDay: boolean) =>
+      dateFormat(allDay ? { weekday: "short", day: "numeric", month: "short", year: "numeric" } : { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }).format(new Date(secs * 1000));
+    if (calendar) {
+      out.push({
+        group: "events",
+        items: found.events.map((r) =>
+          item("events", `event-${r.account}-${r.eventId}`, r.title || t("(no title)"), "calendar", () => (onModule("calendar"), calendar.showEvent(r)), undefined, when(r.startUtc, r.allDay) + (r.location ? ` · ${r.location}` : "")),
+        ),
+      });
+      out.push({
+        group: "tasks",
+        items: found.tasks.map((k) =>
+          item("tasks", `task-${k.account}-${k.id}`, k.title || t("(no title)"), k.done ? "check" : "clock", () => onModule("today"), undefined, k.done ? t("Done") : k.due ? k.due.slice(0, 10) : undefined),
+        ),
+      });
+    }
+    if (files) {
+      out.push({
+        group: "files",
+        items: found.files.map((f) =>
+          item("files", `file-${f.account}-${f.id}`, f.name, f.isFolder ? "folder" : "file", () => (onModule("files"), files.reveal(f.account, f.parentId, f.id, f.isFolder)), undefined, f.folder || undefined),
+        ),
+      });
+    }
+    const words = q.split(/\s+/).filter(Boolean);
+    out.push({
+      group: "notes",
+      items: allNotes.rows
+        .filter((n) => n.newest && words.every((w) => fold(`${n.text} ${n.subject}`).includes(w)))
+        .slice(0, 5)
+        .map((n) => item("notes", `note-${n.account}-${n.threadId}`, n.subject || t("(no subject)"), "note", inMail(() => mail?.openMessage({ ...n.newest!, account: n.account })), undefined, n.text.slice(0, 80))),
     });
     return out.filter((x) => x.items.length);
   });

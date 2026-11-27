@@ -81,7 +81,7 @@ pub(crate) async fn own_addresses(
     Ok(out)
 }
 
-fn my_status(event: &Event, own: &[String]) -> Option<ParticipationStatus> {
+pub(crate) fn my_status(event: &Event, own: &[String]) -> Option<ParticipationStatus> {
     if event
         .organizer
         .as_ref()

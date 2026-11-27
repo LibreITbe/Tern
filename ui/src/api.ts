@@ -1645,3 +1645,11 @@ export interface NoteRow {
 export const listNotes = (account: string | null): Promise<NoteRow[]> => invoke<NoteRow[]>("list_notes", { account });
 export const saveNote = (account: string, threadId: string, text: string, subject: string, emailId: string): Promise<void> =>
   invoke<void>("save_note", { account, threadId, text, subject, emailId });
+
+/** The palette's "search everything": events, tasks and files from the cache. */
+export interface Everything {
+  events: OccurrenceRow[];
+  tasks: { account: string; id: string; title: string; due: string | null; done: boolean }[];
+  files: { account: string; id: string; name: string; parentId: string | null; isFolder: boolean; folder: string }[];
+}
+export const searchEverything = (query: string, limit = 5): Promise<Everything> => invoke<Everything>("search_everything", { query, limit });

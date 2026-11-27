@@ -43,6 +43,7 @@
   let mail = $state<MailView | null>(null);
   let calendar = $state<CalendarView | null>(null);
   let contactsView = $state<ContactsView | null>(null);
+  let filesView = $state<FilesView | null>(null);
   let paletteOpen = $state(false);
 
   const hasCalendar = $derived(accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY)));
@@ -285,7 +286,7 @@
       {/if}
       {#if hasFiles}
         <div class="module" class:hidden={module !== "files"}>
-          <FilesView active={module === "files"} />
+          <FilesView bind:this={filesView} active={module === "files"} />
         </div>
       {/if}
       {#if module === "today"}
@@ -317,7 +318,7 @@
 {/if}
 
 {#if paletteOpen && view.name === "main" && !extra}
-  <CommandPalette {mail} {calendar} {module} modules={paletteModules} onModule={(m) => (module = m)} onClose={() => (paletteOpen = false)} />
+  <CommandPalette {mail} {calendar} files={filesView} {module} modules={paletteModules} onModule={(m) => (module = m)} onClose={() => (paletteOpen = false)} />
 {/if}
 
 <style>

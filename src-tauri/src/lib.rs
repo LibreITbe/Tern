@@ -21,6 +21,7 @@ mod compose;
 mod contact_transfer;
 mod contacts;
 mod error;
+mod everything;
 mod files;
 mod filters;
 mod folders;
@@ -600,6 +601,16 @@ async fn undo_merge(
     token: String,
 ) -> CmdResult<tern_core::Draft> {
     compose::undo_merge(&svc, &account, &token).await
+}
+
+/// Events, tasks and files matching `query` (the palette's "search everything").
+#[tauri::command]
+async fn search_everything(
+    svc: State<'_, AccountService>,
+    query: String,
+    limit: usize,
+) -> CmdResult<everything::Everything> {
+    everything::search(&svc, query, limit).await
 }
 
 /// Conversation notes of one own account, or of all (`account` null).
@@ -1940,6 +1951,7 @@ pub fn run() {
             masked_addresses,
             propose_times,
             list_notes,
+            search_everything,
             send_merge,
             undo_merge,
             save_note,
