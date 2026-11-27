@@ -9,7 +9,6 @@
     /** Every attachment, across accounts (AttachmentsView). */
     | { kind: "attachments" }
     /** The day at a glance (TodayView). */
-    | { kind: "today" }
     /** Who sends the most mail, with bulk archive / unsubscribe (CleanupView). */
     | { kind: "cleanup" }
     /** Newsletters of every inbox as a reading list (NewsletterView). */
@@ -384,12 +383,6 @@
       </ul>
     {/if}
     <ul class="unified" aria-label={t("Mail views")}>
-      <li>
-        <button class:selected={place?.kind === "today"} aria-current={place?.kind === "today" ? "true" : undefined} onclick={() => onPlace({ kind: "today" })}>
-          <Icon name="sparkle" size={17} />
-          <span class="name">{t("Today")}</span>
-        </button>
-      </li>
       {#if onSearch && prefs.value.vips.length}
         <li>
           <button class:selected={searchTitle === t("VIP")} onclick={() => onSearch("is:vip", t("VIP"))}>
@@ -410,18 +403,6 @@
         <button class:selected={place?.kind === "attachments"} aria-current={place?.kind === "attachments" ? "true" : undefined} onclick={() => onPlace({ kind: "attachments" })}>
           <Icon name="paperclip" size={17} />
           <span class="name">{t("Attachments")}</span>
-        </button>
-      </li>
-      <li>
-        <button class:selected={place?.kind === "newsletters"} aria-current={place?.kind === "newsletters" ? "true" : undefined} onclick={() => onPlace({ kind: "newsletters" })}>
-          <Icon name="book" size={17} />
-          <span class="name">{t("Newsletters")}</span>
-        </button>
-      </li>
-      <li>
-        <button class:selected={place?.kind === "cleanup"} aria-current={place?.kind === "cleanup" ? "true" : undefined} onclick={() => onPlace({ kind: "cleanup" })}>
-          <Icon name="broom" size={17} />
-          <span class="name">{t("Clean up")}</span>
         </button>
       </li>
     </ul>

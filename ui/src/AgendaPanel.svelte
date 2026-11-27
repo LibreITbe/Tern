@@ -310,7 +310,7 @@
       </span>
     </h2>
     <button class="ghost" aria-label={t("Open the calendar")}
-      title={t("Open the calendar ({key})", { key: "Ctrl+2" })} onclick={onOpenCalendar}><Icon name="calendar" size={17} /></button>
+      title={t("Open the calendar ({key})", { key: "Ctrl+3" })} onclick={onOpenCalendar}><Icon name="calendar" size={17} /></button>
     <button class="ghost" aria-label={t("Hide this panel")} title={t("Hide this panel")} onclick={onClose}><Icon name="close" size={16} /></button>
   </header>
 

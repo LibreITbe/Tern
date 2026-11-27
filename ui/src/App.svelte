@@ -20,6 +20,7 @@
   import AuroraBackdrop from "./AuroraBackdrop.svelte";
   import TitleBar from "./TitleBar.svelte";
   import StatsView from "./StatsView.svelte";
+  import TodayView from "./TodayView.svelte";
   import TernMark from "./TernMark.svelte";
   import WelcomeTour from "./WelcomeTour.svelte";
   import { tour } from "./tour.svelte";
@@ -27,7 +28,7 @@
   import { takeMailto } from "./updates.svelte";
 
   type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
-  type Module = "mail" | "calendar" | "contacts" | "files" | "stats";
+  type Module = "today" | "mail" | "calendar" | "contacts" | "files" | "stats";
 
   /** A message or draft window (`#window=…`), or null in the main window. */
   const extra = windowParams();
@@ -52,11 +53,12 @@
   /** Focus mode (Mail) hides the rail too. */
   const railShown = $derived(showRail && !(focusMode.on && module === "mail"));
   const paletteModules = $derived([
-    { id: "mail" as Module, label: t("Mail"), icon: "mail", hint: "Ctrl+1" },
-    ...(hasCalendar ? [{ id: "calendar" as Module, label: t("Calendar"), icon: "calendar", hint: "Ctrl+2" }] : []),
-    ...(hasContacts ? [{ id: "contacts" as Module, label: t("Contacts"), icon: "contacts", hint: "Ctrl+3" }] : []),
-    ...(hasFiles ? [{ id: "files" as Module, label: t("Files"), icon: "cloud", hint: "Ctrl+4" }] : []),
-    { id: "stats" as Module, label: t("Statistics"), icon: "chart", hint: "Ctrl+5" },
+    { id: "today" as Module, label: t("Today"), icon: "sparkle", hint: "Ctrl+1" },
+    { id: "mail" as Module, label: t("Mail"), icon: "mail", hint: "Ctrl+2" },
+    ...(hasCalendar ? [{ id: "calendar" as Module, label: t("Calendar"), icon: "calendar", hint: "Ctrl+3" }] : []),
+    ...(hasContacts ? [{ id: "contacts" as Module, label: t("Contacts"), icon: "contacts", hint: "Ctrl+4" }] : []),
+    ...(hasFiles ? [{ id: "files" as Module, label: t("Files"), icon: "cloud", hint: "Ctrl+5" }] : []),
+    { id: "stats" as Module, label: t("Statistics"), icon: "chart", hint: "Ctrl+6" },
   ]);
 
   async function start() {
@@ -129,11 +131,12 @@
       else if (!document.querySelector('[aria-modal="true"]')) paletteOpen = true;
       return;
     }
-    if (e.key === "1") module = "mail";
-    else if (e.key === "2" && hasCalendar) module = "calendar";
-    else if (e.key === "3" && hasContacts) module = "contacts";
-    else if (e.key === "4" && hasFiles) module = "files";
-    else if (e.key === "5") module = "stats";
+    if (e.key === "1") module = "today";
+    else if (e.key === "2") module = "mail";
+    else if (e.key === "3" && hasCalendar) module = "calendar";
+    else if (e.key === "4" && hasContacts) module = "contacts";
+    else if (e.key === "5" && hasFiles) module = "files";
+    else if (e.key === "6") module = "stats";
     else return;
     e.preventDefault();
   }
@@ -210,14 +213,17 @@
             <TernMark tile size={36} />
             <span class="conn {overallState()}"></span>
           </span>
-          <button class:active={module === "mail"} aria-current={module === "mail" ? "page" : undefined} title={t("Mail") + " (Ctrl+1)"} onclick={() => (module = "mail")}>
+          <button class:active={module === "today"} aria-current={module === "today" ? "page" : undefined} title={t("Today") + " (Ctrl+1)"} onclick={() => (module = "today")}>
+            <Icon name="sparkle" size={20} /><span>{t("Today")}</span>
+          </button>
+          <button class:active={module === "mail"} aria-current={module === "mail" ? "page" : undefined} title={t("Mail") + " (Ctrl+2)"} onclick={() => (module = "mail")}>
             <Icon name="mail" size={20} /><span>{t("Mail")}</span>
           </button>
           {#if hasCalendar}
             <button
               class:active={module === "calendar"}
               aria-current={module === "calendar" ? "page" : undefined}
-              title={t("Calendar") + " (Ctrl+2)"}
+              title={t("Calendar") + " (Ctrl+3)"}
               onclick={() => (module = "calendar")}
             >
               <Icon name="calendar" size={20} /><span>{t("Calendar")}</span>
@@ -227,7 +233,7 @@
             <button
               class:active={module === "contacts"}
               aria-current={module === "contacts" ? "page" : undefined}
-              title={t("Contacts") + " (Ctrl+3)"}
+              title={t("Contacts") + " (Ctrl+4)"}
               onclick={() => (module = "contacts")}
             >
               <Icon name="contacts" size={20} /><span>{t("Contacts")}</span>
@@ -237,7 +243,7 @@
             <button
               class:active={module === "files"}
               aria-current={module === "files" ? "page" : undefined}
-              title={t("Files") + " (Ctrl+4)"}
+              title={t("Files") + " (Ctrl+5)"}
               onclick={() => (module = "files")}
             >
               <Icon name="cloud" size={20} /><span>{t("Files")}</span>
@@ -246,7 +252,7 @@
           <button
             class:active={module === "stats"}
             aria-current={module === "stats" ? "page" : undefined}
-            title={t("Statistics") + " (Ctrl+5)"}
+            title={t("Statistics") + " (Ctrl+6)"}
             onclick={() => (module = "stats")}
           >
             <Icon name="chart" size={20} /><span>{t("Statistics")}</span>
@@ -280,6 +286,14 @@
       {#if hasFiles}
         <div class="module" class:hidden={module !== "files"}>
           <FilesView active={module === "files"} />
+        </div>
+      {/if}
+      {#if module === "today"}
+        <div class="module today">
+          <TodayView
+            onOpen={(row) => ((module = "mail"), void mail?.openMessage(row))}
+            onPlace={(view) => ((module = "mail"), mail?.goTo({ kind: "unified", view }))}
+          />
         </div>
       {/if}
       {#if module === "stats"}

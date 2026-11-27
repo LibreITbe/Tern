@@ -26,7 +26,6 @@ export default {
   Search: "Zoeken",
   "Send (while writing)": "Verzenden (tijdens schrijven)",
   "Close / clear search": "Sluiten / zoekopdracht wissen",
-  "Mail / Calendar / Contacts / Files": "Mail / Agenda / Contacten / Bestanden",
   Settings: "Instellingen",
   "This list": "Deze lijst",
   Folder: "Map",

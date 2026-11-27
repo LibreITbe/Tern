@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Module = "mail" | "calendar" | "contacts" | "files" | "stats";
+  export type Module = "today" | "mail" | "calendar" | "contacts" | "files" | "stats";
 
   /** Subsequence match of `q` in `text` (both lower case, no accents); null = no match. Higher is better. */
   export function fuzzyScore(q: string, text: string): number | null {
@@ -206,6 +206,11 @@
     const out: Item[] = modules.map((m) => item("goto", `module-${m.id}`, m.label, m.icon, () => onModule(m.id), m.hint));
     if (!mail) return out;
     out.push(...sidebarPlaces());
+    // Mail pages reached from the Inbox (not in the sidebar).
+    out.push(
+      item("goto", "place-newsletters", t("Newsletters"), "book", inMail(() => mail.goTo({ kind: "newsletters" }))),
+      item("goto", "place-cleanup", t("Clean up"), "broom", inMail(() => mail.goTo({ kind: "cleanup" }))),
+    );
     const several = accounts.list.length > 1;
     for (const account of accounts.list) {
       const boxes = accounts.mailboxes[account.key] ?? [];

@@ -69,7 +69,6 @@
   import Settings from "./Settings.svelte";
   import Sidebar, { type LocalDraft, type Place } from "./Sidebar.svelte";
   import AttachmentsView from "./AttachmentsView.svelte";
-  import TodayView from "./TodayView.svelte";
   import CleanupView from "./CleanupView.svelte";
   import NewsletterView from "./NewsletterView.svelte";
   import type { AttachmentRow, EventHint } from "./api";
@@ -194,7 +193,7 @@
   /** Naming the current search to keep it (Save search). */
   let savingSearch = $state<string | null>(null);
   /** Places that fill the list and reader columns with their own page. */
-  const wideView = $derived(place?.kind === "attachments" || place?.kind === "today" || place?.kind === "cleanup" || place?.kind === "newsletters");
+  const wideView = $derived(place?.kind === "attachments" || place?.kind === "cleanup" || place?.kind === "newsletters");
   let compose = $state<{
     account: string;
     draft: Draft;
@@ -250,6 +249,10 @@
     savedTab === "people" || savedTab === "newsletters" || savedTab === "notifications" ? savedTab : null,
   );
   let tabCounts = $state<CategoryCounts | null>(null);
+  /** Inbox or All inboxes (not searching): the list header offers Clean up. */
+  const inboxHere = $derived(
+    !search && ((place?.kind === "unified" && place.view === "inboxes") || (place?.kind === "mailbox" && currentMailbox?.role === "inbox")),
+  );
   const splitHere = $derived(
     prefs.value.splitInbox &&
       !search &&
@@ -415,7 +418,7 @@
   let threadToken = 0;
 
   async function fetchPage(position: number, limit: number): Promise<{ items: Row[]; total: number | null }> {
-    if (!place || place.kind === "attachments" || place.kind === "today" || place.kind === "cleanup" || place.kind === "newsletters") return { items: [], total: 0 };
+    if (!place || place.kind === "attachments" || place.kind === "cleanup" || place.kind === "newsletters") return { items: [], total: 0 };
     if (search) {
       if (search.scope === "all" || place.kind === "unified") {
         const r = await searchAll(search.query, position, limit);
@@ -1141,7 +1144,7 @@
     ["/", "Search"],
     ["Ctrl+Enter", "Send (while writing)"],
     ["Esc", "Close / clear search"],
-    ["Ctrl+1 / 2 / 3 / 4", "Mail / Calendar / Contacts / Files"],
+    ["Ctrl+1 / 2 / 3 / 4 / 5 / 6", "Today / Mail / Calendar / Contacts / Files / Statistics"],
     ["Ctrl + / − / 0", "Text size"],
     [",", "Settings"],
     ["Ctrl+K  or  Ctrl+P", "Command palette"],
@@ -1281,8 +1284,6 @@
   <div class="sheet" bind:this={sheetEl}>
   {#if place?.kind === "attachments" && !compose}
     <AttachmentsView onOpenConversation={openAttachment} />
-  {:else if place?.kind === "today" && !compose}
-    <TodayView onOpen={(row) => void openMessage(row)} onPlace={(view) => selectPlace({ kind: "unified", view })} />
   {:else if place?.kind === "newsletters" && !compose}
     <NewsletterView onToast={(m, err = true) => showToast(m, err)} {onEventFrom} />
   {:else if place?.kind === "cleanup" && !compose}
@@ -1345,6 +1346,11 @@
           <Icon name="calendar" size={17} />
         </button>
       {/if}
+      {#if inboxHere}
+        <button class="ghost" aria-label={t("Clean up")} title={t("Clean up: who fills your inbox")} onclick={() => selectPlace({ kind: "cleanup" })}>
+          <Icon name="broom" size={16} />
+        </button>
+      {/if}
       <button
         class="ghost"
         aria-label={t("Refresh")}
@@ -1356,7 +1362,7 @@
       >
     </header>
     {#if splitHere}
-      <InboxTabs value={inboxTab} counts={tabCounts} onChange={chooseTab} />
+      <InboxTabs value={inboxTab} counts={tabCounts} onChange={chooseTab} onRead={() => selectPlace({ kind: "newsletters" })} />
     {/if}
     {#if offlineAccounts.length}
       <p class="status pad" role="status" title={offlineAccounts.map((a) => accounts.statuses[a.key]).map((s) => (s?.state === "offline" ? translateMessage(s.message) : "")).join("\n")}>

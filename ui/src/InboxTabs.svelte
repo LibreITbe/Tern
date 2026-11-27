@@ -3,15 +3,19 @@
   // unread conversations of each tab (counted in the local cache).
   import type { CategoryCounts, MailCategory } from "./api";
   import { t } from "./i18n.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     value,
     counts,
     onChange,
+    onRead,
   }: {
     value: MailCategory | null;
     counts: CategoryCounts | null;
     onChange: (tab: MailCategory | null) => void;
+    /** Newsletters tab: open them as a reading list (NewsletterView). */
+    onRead?: () => void;
   } = $props();
 
   const tabs: [MailCategory | null, string][] = [
@@ -38,9 +42,19 @@
       {/if}
     </button>
   {/each}
+  {#if value === "newsletters" && onRead}
+    <button class="read" onclick={onRead} aria-label={t("Read as a list")} title={t("Read as a list") + " · " + t("Read the newsletters one after another")}>
+      <Icon name="book" size={15} />
+    </button>
+  {/if}
 </div>
 
 <style>
+  .tabs .read {
+    flex: 0 0 auto;
+    margin-left: auto;
+    color: var(--accent);
+  }
   /* Light text tabs with an accent underline (no filled bar): calm in every look,
      and one row even with longer translations — a tab that doesn't fit shrinks
      with an ellipsis, the row never wraps. */

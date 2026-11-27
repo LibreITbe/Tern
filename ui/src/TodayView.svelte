@@ -182,6 +182,11 @@
 </section>
 
 <style>
+  /* A module of its own (the rail's first entry): the full window height. */
+  .today {
+    height: calc(var(--app-h, 100vh) - 2 * var(--pane-gap));
+    box-sizing: border-box;
+  }
   .scroll {
     flex: 1;
     min-height: 0;
