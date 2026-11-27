@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.2" date="2026-11-27">
+      <description>
+        <p>First public release: mail, calendar, contacts and files for Stalwart, with fixes for image previews in Files, the search header and the composer.</p>
+      </description>
+    </release>
     <release version="0.1.1" date="2026-11-26">
       <description>
         <p>First public build: mail, calendar, contacts and files for Stalwart.</p>
