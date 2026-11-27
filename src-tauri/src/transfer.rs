@@ -963,7 +963,62 @@ pub async fn save_eml(
     Ok(Some(file_label(&target)))
 }
 
+/// The original message as text ("Show original"): headers and the raw body,
+/// at most [`MAX_SOURCE`] bytes. Shown as plain text in the app, never as HTML.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailSource {
+    pub headers: String,
+    pub text: String,
+    pub size: u64,
+    pub truncated: bool,
+}
+
+const MAX_SOURCE: usize = 2 * 1024 * 1024;
+
+pub fn split_source(data: &[u8], size: u64) -> EmailSource {
+    let truncated = data.len() > MAX_SOURCE;
+    let shown = &data[..data.len().min(MAX_SOURCE)];
+    let text = String::from_utf8_lossy(shown).into_owned();
+    // Headers end at the first empty line (CRLF or LF).
+    let end = text
+        .find("\r\n\r\n")
+        .or_else(|| text.find("\n\n"))
+        .unwrap_or(text.len());
+    EmailSource {
+        headers: text[..end].to_owned(),
+        text,
+        size,
+        truncated,
+    }
+}
+
+pub async fn source(
+    svc: &AccountService,
+    account: &str,
+    email_id: &str,
+) -> Result<EmailSource, CommandError> {
+    let client = client(svc, account)?;
+    let info = client
+        .export_info(&[email_id.to_owned()])
+        .await?
+        .pop()
+        .ok_or_else(|| CommandError::new(ErrorKind::InvalidInput, "that message is gone"))?;
+    let data = download(&client, &info.blob_id, info.size).await?;
+    Ok(split_source(&data, info.size))
+}
+
 // --- Commands -----------------------------------------------------------------
+
+/// The original message (headers and raw text) of one email.
+#[tauri::command]
+pub async fn email_source(
+    svc: tauri::State<'_, AccountService>,
+    account: String,
+    email_id: String,
+) -> Result<EmailSource, CommandError> {
+    source(&svc, &account, &email_id).await
+}
 
 /// Import mail into a folder (`mailbox_id`; None = new top-level folders,
 /// single messages into the Inbox). `directory`: pick a folder tree instead
@@ -1019,6 +1074,14 @@ mod tests {
     }
 
     const MBOX: &[u8] = b"From - Thu Nov 26 10:00:00 2026\nSubject: a\n\nA\n\n";
+
+    #[test]
+    fn source_splits_headers() {
+        let s = split_source(b"From: a@b\r\nSubject: x\r\n\r\nbody\r\n", 30);
+        assert_eq!(s.headers, "From: a@b\r\nSubject: x");
+        assert!(s.text.ends_with("body\r\n"));
+        assert!(!s.truncated);
+    }
 
     #[test]
     fn thunderbird_trees_become_folders() {

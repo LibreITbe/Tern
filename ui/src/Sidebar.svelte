@@ -523,6 +523,7 @@
             </ul>
           {/if}
           <MailboxList
+            account={account.key}
             mailboxes={(accounts.mailboxes[account.key] ?? []).filter((m) => m.id !== screenerBox?.id)}
             selectedId={place?.kind === "mailbox" && place.account === account.key ? place.mailboxId : null}
             onSelect={(m) => onPlace({ kind: "mailbox", account: account.key, mailboxId: m.id })}

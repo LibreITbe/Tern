@@ -1223,6 +1223,15 @@ export interface BirthdayRow {
   age: number | null;
 }
 
+/** A message's original text ("Show original"). */
+export interface EmailSource {
+  headers: string;
+  text: string;
+  size: number;
+  truncated: boolean;
+}
+export const emailSource = (account: string, emailId: string): Promise<EmailSource> => invoke<EmailSource>("email_source", { account, emailId });
+
 /** Why the quick compose shortcut isn't working (null: it is, or it's off). */
 export const shortcutStatus = (): Promise<string | null> => invoke<string | null>("shortcut_status");
 

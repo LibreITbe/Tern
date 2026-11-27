@@ -5,11 +5,14 @@
   import { t } from "./i18n.svelte";
 
   let {
+    account = null,
     mailboxes,
     selectedId,
     onSelect,
     onMenu,
   }: {
+    /** The folders' account: makes them drop targets for dragged mail. */
+    account?: string | null;
     mailboxes: Mailbox[];
     selectedId: string | null;
     onSelect: (m: Mailbox) => void;
@@ -51,6 +54,9 @@
           class:selected={mailbox.id === selectedId}
           aria-current={mailbox.id === selectedId ? "true" : undefined}
           style:padding-left="{0.7 + depth * 0.9}rem"
+          data-drop={account && mailbox.role !== "drafts" && mailbox.role !== "scheduled" ? "folder" : undefined}
+          data-account={account}
+          data-mailbox={mailbox.id}
           onclick={() => onSelect(mailbox)}
           oncontextmenu={(e) => contextMenu(e, mailbox)}
           onkeydown={(e) => keydown(e, mailbox)}

@@ -547,6 +547,12 @@
 :root.mail-dragging [data-drop] * {
   cursor: copy !important;
 }
+/* A folder that will take the dragged mail. */
+:root.mail-dragging [data-drop="folder"].drop-over {
+  background: color-mix(in srgb, var(--accent) 22%, transparent) !important;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+  cursor: move !important;
+}
 
 /* Pages that fill the list and reader columns (Today, Clean up; Attachments has its own). */
 .wide-view {

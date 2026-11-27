@@ -51,6 +51,8 @@
   import { prefs, theme } from "./prefs.svelte";
   import Icon from "./Icon.svelte";
   import SmartCards from "./SmartCards.svelte";
+  import SourceDialog from "./SourceDialog.svelte";
+  import { markMatches } from "./findmarks";
   import type { EventHint } from "./api";
   import WhenMenu from "./WhenMenu.svelte";
   import { flattenMailboxes, mailboxName } from "./mailboxTree";
@@ -541,6 +543,9 @@
     }
   }
 
+  /** "Show original" of this message. */
+  let sourceOf = $state<EmailView | null>(null);
+
   async function saveAsEml(e: EmailView) {
     notice = null;
     try {
@@ -566,6 +571,7 @@
       ? [{ label: t("Print conversation…") + " (Ctrl+Shift+P)", icon: "print", onSelect: () => void print(null) }]
       : []),
     ...(open ? [{ label: t("Save as .eml…"), icon: "download", onSelect: () => void saveAsEml(open) }] : []),
+    ...(open ? [{ label: t("Show original"), icon: "file", onSelect: () => (sourceOf = open) }] : []),
     ...(shared || inDrafts || inScheduled || mailbox?.role === "sent"
       ? []
       : mailbox?.role === "junk"
@@ -581,7 +587,71 @@
   ]);
 
   /** Ctrl+Shift+P prints the conversation (Ctrl+P is the command palette). */
+  // --- Find in the message (Ctrl+F; findmarks.ts) -------------------------------------
+  let finding = $state(false);
+  let findQuery = $state("");
+  /** The query the document was marked with (typing settles first). */
+  let findTerm = $state("");
+  let findAt = $state(0);
+  let findInput = $state<HTMLInputElement>();
+  let bodyFrame = $state<HTMLIFrameElement>();
+  let findTimer: ReturnType<typeof setTimeout> | undefined;
+  const found = $derived(finding && open && findTerm ? markMatches(open.bodyDocument, findTerm) : null);
+  $effect(() => {
+    void open?.id;
+    finding = false;
+    findQuery = "";
+    findTerm = "";
+  });
+
+  function openFind() {
+    finding = true;
+    void Promise.resolve().then(() => findInput?.select());
+  }
+  function closeFind() {
+    finding = false;
+    findTerm = "";
+  }
+  function typed() {
+    clearTimeout(findTimer);
+    findTimer = setTimeout(() => {
+      findTerm = findQuery;
+      findAt = 0;
+    }, 180);
+  }
+  /** Point the (script-free) frame at hit `i`: it scrolls there, `:target` marks it. */
+  function jump(i: number) {
+    if (!found?.count || !bodyFrame?.contentWindow) return;
+    findAt = ((i % found.count) + found.count) % found.count;
+    try {
+      bodyFrame.contentWindow.location.href = `about:srcdoc#tern-find-${findAt}`;
+    } catch {
+      // The marks still show where the hits are.
+    }
+  }
+  function findKey(e: KeyboardEvent) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (findTerm !== findQuery) {
+        clearTimeout(findTimer);
+        findTerm = findQuery;
+        findAt = 0;
+      } else jump(findAt + (e.shiftKey ? -1 : 1));
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      closeFind();
+    }
+  }
+
   function onPrintKey(e: KeyboardEvent) {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f" && open) {
+      const typingElsewhere = e.target instanceof HTMLElement && (e.target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) && e.target !== findInput;
+      if (!readerEl || readerEl.offsetParent === null || typingElsewhere || document.querySelector('[aria-modal="true"]')) return;
+      e.preventDefault();
+      openFind();
+      return;
+    }
     if (!(e.ctrlKey || e.metaKey) || !e.shiftKey || e.altKey || e.key.toLowerCase() !== "p") return;
     if (!readerEl || readerEl.offsetParent === null || document.querySelector('[aria-modal="true"]')) return;
     e.preventDefault();
@@ -590,6 +660,11 @@
 </script>
 
 <svelte:window onkeydown={onPrintKey} />
+
+{#if sourceOf}
+  {@const src = sourceOf}
+  <SourceDialog account={account} emailId={src.id} subject={src.subject} onSave={() => void saveAsEml(src)} onClose={() => (sourceOf = null)} />
+{/if}
 
 {#snippet collapsed(e: EmailView)}
   <button class="collapsed" onclick={() => (openId = e.id)}>
@@ -1007,6 +1082,18 @@
           <p class="banner" role="status">{t("This message is very large and was shortened.")}</p>
         {/if}
 
+        {#if finding}
+          <div class="find" role="search">
+            <Icon name="search" size={15} />
+            <input bind:this={findInput} bind:value={findQuery} oninput={typed} onkeydown={findKey} placeholder={t("Find in message")} aria-label={t("Find in message")} />
+            <span class="find-count" aria-live="polite">
+              {#if findTerm && found}{found.count ? t("{at} of {n}", { at: findAt + 1, n: found.count }) : t("No matches")}{/if}
+            </span>
+            <button class="ghost tiny" aria-label={t("Previous match")} title={t("Previous match") + " (Shift+Enter)"} disabled={!found?.count} onclick={() => jump(findAt - 1)}><Icon name="chevron" size={14} /></button>
+            <button class="ghost tiny down" aria-label={t("Next match")} title={t("Next match") + " (Enter)"} disabled={!found?.count} onclick={() => jump(findAt + 1)}><Icon name="chevron" size={14} /></button>
+            <button class="ghost tiny" aria-label={t("Close")} onclick={closeFind}><Icon name="close" size={14} /></button>
+          </div>
+        {/if}
         <!-- No allow-scripts and no allow-same-origin: mail can't run code or reach the app.
              allow-popups only lets link clicks reach Rust, which opens them in the browser. -->
         <iframe
@@ -1015,7 +1102,9 @@
           referrerpolicy="no-referrer"
           class:dark={darkBody}
           class:glass={glassBody}
-          srcdoc={scaled(open.bodyDocument, darkBody, glassBody)}
+          srcdoc={scaled(found?.html ?? open.bodyDocument, darkBody, glassBody)}
+          bind:this={bodyFrame}
+          onload={() => found?.count && jump(findAt)}
         ></iframe>
 
         {#if open.attachments.some((a) => a.mimeType.toLowerCase().startsWith("image/") && !isRisky(a))}
@@ -1568,6 +1657,39 @@
     letter-spacing: 0.12em;
     font-variant-numeric: tabular-nums;
     user-select: all;
+  }
+  .find {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin: 0 1.1rem 0.5rem;
+    padding: 0.3rem 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--float-bg);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  }
+  .find input {
+    flex: 1 1 8rem;
+    width: auto;
+    min-width: 4rem;
+    border: 0;
+    background: transparent;
+    padding: 0.25rem;
+  }
+  .find-count {
+    color: var(--muted);
+    font-size: 0.85em;
+    white-space: nowrap;
+  }
+  .find button:not(.down) :global(svg) {
+    transform: rotate(180deg);
+  }
+  .find button:last-child :global(svg) {
+    transform: none;
   }
   .trackers {
     display: flex;

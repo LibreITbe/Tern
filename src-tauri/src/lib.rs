@@ -1796,6 +1796,7 @@ pub fn run() {
             list_calendars,
             list_occurrences,
             list_birthdays,
+            transfer::email_source,
             shortcut::shortcut_status,
             get_event,
             save_event,

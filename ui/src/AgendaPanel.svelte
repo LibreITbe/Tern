@@ -58,6 +58,7 @@
   }
   function onMailDrop(e: Event) {
     const { kind, mail } = (e as CustomEvent<{ kind: DropKind; mail: DraggedMail }>).detail;
+    if (kind === "folder") return;
     void drop(kind, mail);
   }
   addEventListener("tern-mail-drop", onMailDrop);
@@ -287,7 +288,7 @@
 </script>
 
 <aside class="agenda" aria-label={t("Calendar and tasks")}>
-  {#if mailDrag.current}
+  {#if mailDrag.current && (mailDrag.current.mail.rows?.length ?? 1) <= 1}
     <div class="drop-zones">
       {#if onEventFrom}
         <div class="zone" class:over={mailDrag.current.over === "event"} data-drop="event">

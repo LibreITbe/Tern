@@ -34,6 +34,8 @@
     quickActions,
     onSwipe,
     emptyInbox = false,
+    checked = [],
+    onCheck,
   }: {
     items: Row[];
     total: number | null;
@@ -56,7 +58,46 @@
     onSwipe?: (e: Row, direction: "left" | "right") => void;
     /** The list is an Inbox (or all inboxes): an empty one celebrates. */
     emptyInbox?: boolean;
+    /** Selected rows (`account/id`): Ctrl+click, Shift+click, Shift+arrows, Ctrl+A. */
+    checked?: string[];
+    onCheck?: (keys: string[]) => void;
   } = $props();
+
+  // --- Selecting several rows -------------------------------------------------------
+  /** Where a Shift range starts (the last row clicked or moved to). */
+  let anchor: string | null = null;
+  const isChecked = (e: Row) => checked.includes(key(e));
+
+  function range(from: string | null, to: Row): string[] {
+    const keys = items.map(key);
+    const a = from ? keys.indexOf(from) : -1;
+    const b = keys.indexOf(key(to));
+    if (a < 0) return [key(to)];
+    return keys.slice(Math.min(a, b), Math.max(a, b) + 1);
+  }
+
+  /** The open row counts as selected when a selection starts from it. */
+  const openKey = () => {
+    const open = items.find((e) => isSelected(e));
+    return open ? key(open) : null;
+  };
+
+  function rowClick(ev: MouseEvent, e: Row) {
+    if (onCheck && (ev.ctrlKey || ev.metaKey)) {
+      const base = checked.length ? checked : [openKey()].filter((k): k is string => !!k);
+      const k = key(e);
+      onCheck(base.includes(k) ? base.filter((x) => x !== k) : [...base, k]);
+      anchor = k;
+      return;
+    }
+    if (onCheck && ev.shiftKey) {
+      onCheck(range(anchor ?? openKey(), e));
+      return;
+    }
+    if (checked.length) onCheck?.([]);
+    anchor = key(e);
+    onSelect(e);
+  }
 
   // --- Swipe (touchpad): horizontal wheel deltas move the row; far enough acts ---
   const SWIPE_AT = 110;
@@ -88,7 +129,16 @@
 
   /** Drag a message onto the side panel to make a task or an event of it. */
   function dragRow(ev: PointerEvent, e: Row) {
-    startMailDrag(ev, { account: e.account, subject: e.subject, sender: e.from[0] ? displayName(e.from[0]) : "", email: e.from[0]?.email ?? "" });
+    if (ev.shiftKey || ev.ctrlKey || ev.metaKey) return; // selecting, not dragging
+    // Dragging one of the selected rows drags the whole selection.
+    const rows = isChecked(e) && checked.length > 1 ? items.filter(isChecked) : [e];
+    startMailDrag(ev, {
+      account: e.account,
+      subject: e.subject,
+      sender: e.from[0] ? displayName(e.from[0]) : "",
+      email: e.from[0]?.email ?? "",
+      rows: rows.map((r) => ({ account: r.account, threadId: r.threadId, id: r.id })),
+    });
   }
   /** Moves a node to <body> (fixed positioning, whatever the panes do). */
   function portal(node: HTMLElement) {
@@ -170,6 +220,17 @@
       Home: () => 0,
       End: () => items.length - 1,
     };
+    if (onCheck && (ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === "a" || ev.key === "A")) {
+      ev.preventDefault();
+      onCheck(items.map(key));
+      return;
+    }
+    if (onCheck && ev.key === "Escape" && checked.length) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      onCheck([]);
+      return;
+    }
     const step = keys[ev.key];
     if (!step || ev.altKey || ev.ctrlKey || ev.metaKey) return;
     const rows = [...(ev.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>("button.row")];
@@ -178,6 +239,15 @@
     if (next === at || !items[next]) return;
     ev.preventDefault();
     rows[next]?.focus();
+    if (onCheck && ev.shiftKey) {
+      // Shift+arrows grow the selection from where it started.
+      const from = anchor ?? (at >= 0 && items[at] ? key(items[at]) : openKey());
+      anchor = from;
+      onCheck(range(from, items[next]));
+      return;
+    }
+    if (checked.length) onCheck?.([]);
+    anchor = key(items[next]);
     onSelect(items[next]);
   }
 
@@ -209,7 +279,12 @@
 {#if mailDrag.current}
   <!-- The message being dragged follows the pointer. -->
   <div class="drag-ghost" class:over={!!mailDrag.current.over} use:portal style:left="{mailDrag.current.x + 14}px" style:top="{mailDrag.current.y + 10}px" aria-hidden="true">
-    <Icon name="mail" size={14} /><span>{mailDrag.current.mail.subject || t("(no subject)")}</span>
+    <Icon name="mail" size={14} />
+    {#if (mailDrag.current.mail.rows?.length ?? 0) > 1}
+      <span>{tn("{n} message", "{n} messages", mailDrag.current.mail.rows!.length)}</span>
+    {:else}
+      <span>{mailDrag.current.mail.subject || t("(no subject)")}</span>
+    {/if}
   </div>
 {/if}
 
@@ -229,18 +304,19 @@
         style:transform={sx ? `translateX(${sx}px)` : null}
         class="row"
         class:unread={!e.seen}
-        class:selected={isSelected(e)}
+        class:selected={isSelected(e) && !checked.length}
+        class:checked={isChecked(e)}
         class:tagged={showAccount}
         tabindex={i === focusIndex ? 0 : -1}
         style:--acc={colors[e.account]}
         class:menu-for={isMenuFor(e)}
         aria-current={isSelected(e) ? "true" : undefined}
-        onclick={() => onSelect(e)}
+        onclick={(ev) => rowClick(ev, e)}
         onpointerdown={(ev) => dragRow(ev, e)}
         oncontextmenu={(ev) => rowMenu(ev, e)}
         onkeydown={(ev) => rowKey(ev, e)}
       >
-        {#if !compact}<span class="ava"><Avatar address={outgoing ? (e.to[0] ?? e.from[0]) : e.from[0]} size={36} /></span>{/if}
+        {#if !compact}<span class="ava"><Avatar address={outgoing ? (e.to[0] ?? e.from[0]) : e.from[0]} size={36} />{#if isChecked(e)}<span class="tick" role="img" aria-label={t("Selected")}><Icon name="check" size={14} /></span>{/if}</span>{:else if isChecked(e)}<span class="tick small" role="img" aria-label={t("Selected")}><Icon name="check" size={12} /></span>{/if}
         <span class="body">
           <span class="top">
             {#if !e.seen}<span class="dot" aria-label={t("unread")}></span>{/if}
@@ -560,6 +636,25 @@
     border-radius: 999px;
     background: color-mix(in srgb, var(--accent) 14%, transparent);
     color: var(--fg);
+  }
+  /* Selected for a bulk action. */
+  .row.checked {
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  .tick {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+  }
+  .tick.small {
+    position: static;
+    width: 1.1rem;
+    height: 1.1rem;
+    flex-shrink: 0;
   }
   .follow-up {
     flex-shrink: 0;

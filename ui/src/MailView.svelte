@@ -61,6 +61,8 @@
   import Login from "./Login.svelte";
   import MessageList, { type QuickAction } from "./MessageList.svelte";
   import LabelMenu from "./LabelMenu.svelte";
+  import BulkActions from "./BulkActions.svelte";
+  import type { DraggedMail, DropKind } from "./maildrag.svelte";
   import PersonCard from "./PersonCard.svelte";
   import { MUTED, REPLY_LATER, isMuted, isReplyLater } from "./labels.svelte";
   import { isVip, lastDelivery, nextDelivery, rowIsVip, toggleVip } from "./vip.svelte";
@@ -538,9 +540,10 @@
 
   /** `only`: these emails rather than whole conversations (defaults to the open message in single-message view).
    *  Resolves to an undo token for archive / delete / move / snooze. */
-  async function run(account: string, action: Action, only: string[] | undefined = open?.emailId ? [open.emailId] : undefined) {
+  /** `only`: just these emails of the conversations; null = the whole conversations. */
+  async function run(account: string, action: Action, only: string[] | null | undefined = open?.emailId ? [open.emailId] : undefined) {
     try {
-      return await emailAction(account, action, only);
+      return await emailAction(account, action, only ?? undefined);
     } catch (err) {
       showToast(toCommandError(err).message);
       return null;
@@ -549,6 +552,119 @@
 
   /** The Undo of the toast on screen (Ctrl+Z runs it). */
   let pendingUndo: (() => void) | null = null;
+
+  // --- Several messages at once (Ctrl/Shift+click, Ctrl+A; MessageList) ---------------
+  /** Selected rows (`account/id`). */
+  let checked = $state<string[]>([]);
+  /** The label picker for the selection. */
+  let bulkLabels = $state<{ x: number; y: number } | null>(null);
+  const rowKey = (r: Row) => r.account + "/" + r.id;
+  const checkedRows = $derived(checked.length ? visibleItems.filter((r) => checked.includes(rowKey(r))) : []);
+  // A new folder, view or search starts without a selection.
+  $effect(() => {
+    void place;
+    void search;
+    checked = [];
+  });
+
+  type BulkAction = Extract<ReaderAction, { kind: "archive" | "delete" | "read" | "unread" | "flag" | "move" | "label" | "spam" }>;
+
+  /** Run an action on every selected conversation (per account and folder), with one Undo. */
+  async function bulk(a: BulkAction, rows: Row[] = checkedRows, confirmed = false) {
+    const groups = new Map<string, { account: string; box: Mailbox; rows: Row[] }>();
+    for (const r of rows) {
+      const box = actionMailbox(r);
+      if (!box) continue;
+      // Moving scheduled mail wouldn't stop it; archive/snooze don't exist in shared folders.
+      if (box.role === "scheduled" && ["archive", "delete", "move"].includes(a.kind)) continue;
+      if (a.kind === "archive" && (box.role === "archive" || accountOf(r.account)?.sharedFrom)) continue;
+      const k = r.account + "|" + box.id;
+      const g = groups.get(k) ?? { account: r.account, box, rows: [] };
+      g.rows.push(r);
+      groups.set(k, g);
+    }
+    if (!groups.size) return;
+    const forever = [...groups.values()].some((g) => g.box.role === "trash" || !!accountOf(g.account)?.sharedFrom);
+    if (a.kind === "delete" && forever && !confirmed) {
+      confirmFor = {
+        title: t("Delete forever?"),
+        message: tn("{n} conversation will be deleted for good. This can't be undone.", "{n} conversations will be deleted for good. This can't be undone.", rows.length),
+        action: t("Delete forever"),
+        onSubmit: () => bulk(a, rows, true),
+      };
+      return;
+    }
+    const tokens: [string, number][] = [];
+    for (const g of groups.values()) {
+      const base = { threadIds: [...new Set(g.rows.map((r) => r.threadId))], mailboxId: g.box.id };
+      const only = prefs.value.threaded ? null : g.rows.map((r) => r.id);
+      const action: Action =
+        a.kind === "archive"
+          ? { type: "archive", ...base }
+          : a.kind === "delete"
+            ? { type: "delete", ...base }
+            : a.kind === "read" || a.kind === "unread"
+              ? { type: "markRead", ...base, seen: a.kind === "read" }
+              : a.kind === "flag"
+                ? { type: "flag", ...base, flagged: a.flagged }
+                : a.kind === "move"
+                  ? { type: "move", ...base, toMailboxId: a.to }
+                  : a.kind === "label"
+                    ? { type: "label", ...base, keyword: a.keyword, value: a.value }
+                    : { type: "spam", ...base, spam: a.spam };
+      if (a.kind === "move" && (g.account !== rows[0]?.account || g.box.id === a.to)) continue;
+      const token = await run(g.account, action, only);
+      if (typeof token === "number") tokens.push([g.account, token]);
+    }
+    const n = rows.length;
+    const leaves = ["archive", "delete", "move", "spam"].includes(a.kind);
+    if (leaves) {
+      checked = [];
+      if (open && rows.some((r) => r.account === open!.account && r.threadId === open!.threadId)) {
+        open = null;
+        thread = null;
+      }
+    }
+    const message =
+      a.kind === "archive"
+        ? tn("{n} conversation archived.", "{n} conversations archived.", n)
+        : a.kind === "delete"
+          ? tn("{n} conversation deleted.", "{n} conversations deleted.", n)
+          : a.kind === "move"
+            ? tn("{n} conversation moved.", "{n} conversations moved.", n)
+            : a.kind === "spam"
+              ? a.spam
+                ? tn("{n} conversation reported as spam.", "{n} conversations reported as spam.", n)
+                : tn("{n} conversation moved to the Inbox.", "{n} conversations moved to the Inbox.", n)
+              : null;
+    if (!message) return;
+    if (!tokens.length) return showToast(message, false);
+    const undo = async () => {
+      pendingUndo = null;
+      toast = null;
+      toastAction = null;
+      try {
+        // Last first, like the actions themselves.
+        for (const [account, token] of tokens.reverse()) await undoAction(account, token);
+        showToast(t("Undone."), false, null, 3000);
+      } catch (e) {
+        showToast(toCommandError(e).message);
+      }
+    };
+    showToast(message, false, { label: t("Undo"), run: () => void undo() }, 6000);
+    pendingUndo = () => void undo();
+  }
+
+  // Dropping dragged mail on a folder (maildrag.svelte.ts) moves it there.
+  function onMailDrop(e: Event) {
+    const { kind, mailbox, mail } = (e as CustomEvent<{ kind: DropKind; mailbox?: string; mail: DraggedMail }>).detail;
+    if (kind !== "folder" || !mailbox || !mail.rows?.length) return;
+    const keys = new Set(mail.rows.map((r) => r.account + "/" + r.id));
+    const rows = visibleItems.filter((r) => keys.has(rowKey(r)));
+    void bulk({ kind: "move", to: mailbox }, rows);
+  }
+  addEventListener("tern-mail-drop", onMailDrop);
+  onDestroy(() => removeEventListener("tern-mail-drop", onMailDrop));
 
   /** "Archived · Undo" for a few seconds. */
   function offerUndo(account: string, token: number | null, message: string) {
@@ -835,9 +951,9 @@
     else if (a.kind === "label") await run(account, { type: "label", ...base, keyword: a.keyword, value: a.value }, only);
     else if (a.kind === "mute") {
       // The whole conversation, also in the one-message-per-row view.
-      await run(account, { type: "label", ...base, keyword: MUTED, value: a.muted }, undefined);
+      await run(account, { type: "label", ...base, keyword: MUTED, value: a.muted }, null);
       if (a.muted && box.role !== "archive" && !accountOf(account)?.sharedFrom)
-        offerUndo(account, await run(account, { type: "archive", ...base }, undefined), t("Conversation muted: new replies skip your inbox."));
+        offerUndo(account, await run(account, { type: "archive", ...base }, null), t("Conversation muted: new replies skip your inbox."));
       else showToast(a.muted ? t("Conversation muted: new replies skip your inbox.") : t("Conversation unmuted."), false);
     } else if (a.kind === "spam") {
       const token = await run(account, { type: "spam", ...base, spam: a.spam }, only);
@@ -1141,6 +1257,7 @@
     ["l", "Labels"],
     ["h", "Reply later"],
     ["u", "Mark unread"],
+    ["Ctrl+click / Shift+click", "Select several messages"],
     ["/", "Search"],
     ["Ctrl+Enter", "Send (while writing)"],
     ["Esc", "Close / clear search"],
@@ -1167,6 +1284,7 @@
   function onKeydown(e: KeyboardEvent) {
     if (e.key === "Escape") {
       if (shortcutsOpen) shortcutsOpen = false;
+      else if (checked.length && active && !e.defaultPrevented && !settingsOpen && !confirmFor && !bulkLabels) checked = [];
       else if (paneOff && open && !compose && active && !e.defaultPrevented && !settingsOpen && !signIn && !snoozeFor && !moveFor && !confirmFor && !rowMenu) backToList();
       else if (focusMode.on && active && !e.defaultPrevented && !settingsOpen && !signIn && !snoozeFor && !moveFor && !confirmFor && !rowMenu) setFocusMode(false);
       return;
@@ -1224,7 +1342,15 @@
       }
       return;
     }
-    const handler = always[e.key] ?? (compose ? undefined : reading[e.key]);
+    // A selection of several: the mail keys act on all of them.
+    const selection: Record<string, () => unknown> = {
+      e: () => bulk({ kind: "archive" }),
+      "#": () => bulk({ kind: "delete" }),
+      Delete: () => bulk({ kind: "delete" }),
+      s: () => bulk({ kind: "flag", flagged: !checkedRows.every((r) => r.flagged) }),
+      u: () => bulk({ kind: "unread" }),
+    };
+    const handler = always[e.key] ?? (compose ? undefined : checkedRows.length > 1 ? selection[e.key] : reading[e.key]);
     if (handler) {
       e.preventDefault();
       handler();
@@ -1413,6 +1539,8 @@
         emptyInbox={!search && (currentMailbox?.role === "inbox" || (place?.kind === "unified" && place.view === "inboxes"))}
         menuFor={rowMenu?.row ?? null}
         onLoadMore={() => loadPage(items.length)}
+        {checked}
+        onCheck={(keys) => (checked = keys)}
       />
       {/if}
     </div>
@@ -1459,6 +1587,15 @@
           onPopOut={popOutCompose}
         />
       {/key}
+    {:else if checkedRows.length > 1}
+      {@const accountsIn = [...new Set(checkedRows.map((r) => r.account))]}
+      <BulkActions
+        rows={checkedRows}
+        mailboxes={accountsIn.length === 1 ? (accounts.mailboxes[accountsIn[0]] ?? []) : null}
+        onAction={(a) => void bulk(a)}
+        onLabels={(x, y) => (bulkLabels = { x, y })}
+        onClear={() => (checked = [])}
+      />
     {:else if thread && open}
       {#key open.account + open.threadId}
         <Reader
@@ -1514,6 +1651,16 @@
     active={lm.active}
     onToggle={(keyword, value) => void act(lm.target, lm.row, { kind: "label", keyword, value })}
     onClose={() => (labelMenu = null)}
+  />
+{/if}
+{#if bulkLabels}
+  {@const bl = bulkLabels}
+  <LabelMenu
+    x={bl.x}
+    y={bl.y}
+    active={checkedRows.length ? (checkedRows[0].labels ?? []).filter((k) => checkedRows.every((r) => r.labels?.includes(k))) : []}
+    onToggle={(keyword, value) => void bulk({ kind: "label", keyword, value })}
+    onClose={() => (bulkLabels = null)}
   />
 {/if}
 {#if rowMenu}
