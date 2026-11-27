@@ -18,6 +18,7 @@
   import { labelDef, labelName, shownLabels } from "./labels.svelte";
   import InboxZero from "./InboxZero.svelte";
   import { rowIsVip } from "./vip.svelte";
+  import { noteFor, startNotes } from "./notes.svelte";
   import { mailDrag, startMailDrag } from "./maildrag.svelte";
 
   let {
@@ -62,6 +63,7 @@
     checked?: string[];
     onCheck?: (keys: string[]) => void;
   } = $props();
+  startNotes();
 
   // --- Selecting several rows -------------------------------------------------------
   /** Where a Shift range starts (the last row clicked or moved to). */
@@ -333,6 +335,7 @@
               {@const d = labelDef(k)}
               <span class="label-chip" style:--lc={d.color} title={labelName(d)}>{labelName(d)}</span>
             {/each}
+            {#if noteFor(e.account, e.threadId)}<span class="icon note" title={noteFor(e.account, e.threadId)?.text} aria-label={t("has a note")}><Icon name="note" size={14} /></span>{/if}
             {#if e.hasAttachment}<span class="icon" title={t("Has attachments")} aria-label={t("has attachments")}><Icon name="paperclip" size={14} /></span>{/if}
             {#if e.flagged}<span class="icon flag" title={t("Flagged")} aria-label={t("flagged")}><Icon name="star" size={14} filled /></span>{/if}
           </span>
@@ -655,6 +658,9 @@
     width: 1.1rem;
     height: 1.1rem;
     flex-shrink: 0;
+  }
+  .icon.note {
+    color: #ca8a04;
   }
   .follow-up {
     flex-shrink: 0;

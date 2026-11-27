@@ -73,6 +73,10 @@ pub enum AppEvent {
     },
     /// Preferences were taken from another device (settings sync): reload them.
     SettingsChanged,
+    /// Conversation notes of this account changed (here or from another device).
+    NotesChanged {
+        account: String,
+    },
 }
 
 /// Tell the UI what a sync changed and which actions failed.

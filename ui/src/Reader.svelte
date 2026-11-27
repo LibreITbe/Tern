@@ -55,6 +55,7 @@
   import { addressList, displayName, fileSize, longDate, shortDate } from "./format";
   import { prefs, theme } from "./prefs.svelte";
   import JoinButton from "./JoinButton.svelte";
+  import NoteBox from "./NoteBox.svelte";
   import { maskedEntry, remember } from "./masked.svelte";
   import Icon from "./Icon.svelte";
   import SmartCards from "./SmartCards.svelte";
@@ -466,6 +467,14 @@
     policy: "policy",
   };
 
+  // A private note on the conversation (own accounts only).
+  let noteEditing = $state(false);
+  const notesHere = $derived(!!accounts.list.find((a) => a.key === account && !a.sharedFrom));
+  $effect(() => {
+    void emails[0]?.threadId;
+    noteEditing = false;
+  });
+
   // Details from the sender's signature for their contact (this account only).
   const contactsHere = $derived(!!accounts.list.find((a) => a.key === account && !a.sharedFrom)?.capabilities.includes(CONTACTS_CAPABILITY));
   let signatureDone = $state<string[]>([]);
@@ -834,6 +843,9 @@
         }}><Icon name="tag" /></button
       >
     {/if}
+    {#if notesHere && emails[0]}
+      <button class="ghost" title={t("Note")} aria-label={t("Note")} onclick={() => (noteEditing = true)}><Icon name="note" /></button>
+    {/if}
     {#if onPopOut}
       <button class="ghost" title={t("Open in new window (Shift+Enter)")} aria-label={t("Open in new window")} onclick={onPopOut}>
         <Icon name="popOut" />
@@ -844,6 +856,9 @@
 
   <div class="scroll">
     <h2>{emails[0]?.subject || t("(no subject)")}</h2>
+    {#if emails[0] && notesHere}
+      <NoteBox account={account} threadId={emails[0].threadId} subject={emails[0].subject} emailId={emails[0].id} bind:editing={noteEditing} />
+    {/if}
     {#if isMuted(labels)}
       <p class="muted-line">
         <Icon name="bell" size={14} />{t("Muted: new replies skip your inbox.")}

@@ -12,7 +12,9 @@
     /** Who sends the most mail, with bulk archive / unsubscribe (CleanupView). */
     | { kind: "cleanup" }
     /** Newsletters of every inbox as a reading list (NewsletterView). */
-    | { kind: "newsletters" };
+    | { kind: "newsletters" }
+    /** Private notes on conversations (NotesView). */
+    | { kind: "notes" };
 
   export interface LocalDraft {
     account: string;
@@ -24,6 +26,7 @@
   import { accountLabel, accounts, inboxOf, statusTitle } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
+  import { notes, startNotes } from "./notes.svelte";
   import MailboxList from "./MailboxList.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import FolderDialog from "./FolderDialog.svelte";
@@ -80,6 +83,7 @@
     /** The title of the search shown now (marks its sidebar entry). */
     searchTitle?: string | null;
   } = $props();
+  startNotes();
 
   // Labels and saved searches: collapsible sections (remembered on this device).
   let openSections = $state<Record<string, boolean>>(JSON.parse(localStorage.getItem("tern.sidebarSections") ?? '{"labels":true,"saved":true}'));
@@ -396,6 +400,14 @@
           <button class:selected={searchTitle === t("Reply later")} onclick={() => onSearch("label:$replylater", t("Reply later"))}>
             <Icon name="clock" size={17} />
             <span class="name">{t("Reply later")}</span>
+          </button>
+        </li>
+      {/if}
+      {#if notes.rows.length}
+        <li>
+          <button class:selected={place?.kind === "notes"} aria-current={place?.kind === "notes" ? "true" : undefined} onclick={() => onPlace({ kind: "notes" })}>
+            <Icon name="note" size={17} />
+            <span class="name">{t("Notes")}</span>
           </button>
         </li>
       {/if}

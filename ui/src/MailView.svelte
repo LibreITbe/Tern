@@ -72,6 +72,7 @@
   import Sidebar, { type LocalDraft, type Place } from "./Sidebar.svelte";
   import AttachmentsView from "./AttachmentsView.svelte";
   import CleanupView from "./CleanupView.svelte";
+  import NotesView from "./NotesView.svelte";
   import NewsletterView from "./NewsletterView.svelte";
   import type { AttachmentRow, EventHint } from "./api";
   import { prefs, updatePrefs } from "./prefs.svelte";
@@ -195,7 +196,7 @@
   /** Naming the current search to keep it (Save search). */
   let savingSearch = $state<string | null>(null);
   /** Places that fill the list and reader columns with their own page. */
-  const wideView = $derived(place?.kind === "attachments" || place?.kind === "cleanup" || place?.kind === "newsletters");
+  const wideView = $derived(place?.kind === "attachments" || place?.kind === "cleanup" || place?.kind === "newsletters" || place?.kind === "notes");
   let compose = $state<{
     account: string;
     draft: Draft;
@@ -420,7 +421,7 @@
   let threadToken = 0;
 
   async function fetchPage(position: number, limit: number): Promise<{ items: Row[]; total: number | null }> {
-    if (!place || place.kind === "attachments" || place.kind === "cleanup" || place.kind === "newsletters") return { items: [], total: 0 };
+    if (!place || place.kind === "attachments" || place.kind === "cleanup" || place.kind === "newsletters" || place.kind === "notes") return { items: [], total: 0 };
     if (search) {
       if (search.scope === "all" || place.kind === "unified") {
         const r = await searchAll(search.query, position, limit);
@@ -1412,6 +1413,8 @@
     <AttachmentsView onOpenConversation={openAttachment} />
   {:else if place?.kind === "newsletters" && !compose}
     <NewsletterView onToast={(m, err = true) => showToast(m, err)} {onEventFrom} />
+  {:else if place?.kind === "notes" && !compose}
+    <NotesView onOpen={(row) => void openMessage(row)} />
   {:else if place?.kind === "cleanup" && !compose}
     <CleanupView onToast={(m, err = true) => showToast(m, err)} onRule={(account, sender) => (ruleFor = { account, sender, kind: "move" })} />
   {:else}

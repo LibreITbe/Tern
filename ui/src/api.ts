@@ -243,7 +243,9 @@ export type AppEvent =
   /** The attachments view's cache of this account was refreshed. */
   | { type: "attachmentsChanged"; account: string }
   /** Preferences were taken from another device (settings sync): reload them. */
-  | { type: "settingsChanged" };
+  | { type: "settingsChanged" }
+  /** Conversation notes of this account changed (here or from another device). */
+  | { type: "notesChanged"; account: string };
 
 export const connectionStatuses = (): Promise<Record<string, ConnStatus>> =>
   invoke<Record<string, ConnStatus>>("connection_statuses");
@@ -1610,3 +1612,19 @@ export const updateMasked = (
 
 /** Free times from my calendars to offer in a mail (unix seconds; cache, all own accounts). */
 export const proposeTimes = (duration: number, count: number): Promise<number[]> => invoke<number[]>("propose_times", { duration, count });
+
+/** A private note on a conversation (synced through the account's Files). */
+export interface NoteRow {
+  account: string;
+  threadId: string;
+  text: string;
+  /** Unix ms. */
+  updated: number;
+  subject: string;
+  emailId: string;
+  /** The conversation's newest cached email, to open it. */
+  newest: EmailSummary | null;
+}
+export const listNotes = (account: string | null): Promise<NoteRow[]> => invoke<NoteRow[]>("list_notes", { account });
+export const saveNote = (account: string, threadId: string, text: string, subject: string, emailId: string): Promise<void> =>
+  invoke<void>("save_note", { account, threadId, text, subject, emailId });

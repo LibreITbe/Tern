@@ -73,6 +73,10 @@ calendars, contacts and settings stay in sync.
 - **Delivery times**: new mail only shows at set times (VIPs always come through)
 - **Report spam / Not spam**, which also trains Stalwart's spam filter
 
+- **Private notes** on conversations ("called back, offer comes Monday"): shown above the
+  conversation, marked in the list, all together under Notes; kept in your Files, so every
+  device has them
+
 ### Writing mail
 - Rich-text composer with formatting, tables, inline images and attachments (also from Files)
 - Reply, reply all, forward; write above or below the quote

@@ -116,6 +116,28 @@ impl Store {
         Ok(())
     }
 
+    /// An account's conversation notes and their sync state (`notes:<account>`).
+    pub fn notes(&self, account: &str) -> Result<tern_core::NotesLocal> {
+        let value: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM setting WHERE key = ?1",
+                [format!("notes:{account}")],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(value.and_then(|v| from_json(&v).ok()).unwrap_or_default())
+    }
+
+    pub fn save_notes(&self, account: &str, notes: &tern_core::NotesLocal) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO setting (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [format!("notes:{account}"), json(notes)],
+        )?;
+        Ok(())
+    }
+
     pub fn identities(&self, account: &str) -> Result<Vec<Identity>> {
         let mut stmt = self
             .conn

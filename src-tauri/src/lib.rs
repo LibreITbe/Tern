@@ -29,6 +29,7 @@ mod health;
 mod logo;
 mod mail;
 mod mailto;
+mod notes;
 mod notify;
 mod pdf;
 mod pgp;
@@ -579,6 +580,28 @@ async fn screen_sender(
     allow: bool,
 ) -> CmdResult<tern_jmap::FilterState> {
     filters::screen_sender(&svc, &account, address, allow).await
+}
+
+/// Conversation notes of one own account, or of all (`account` null).
+#[tauri::command]
+async fn list_notes(
+    svc: State<'_, AccountService>,
+    account: Option<String>,
+) -> CmdResult<Vec<notes::NoteRow>> {
+    notes::list(&svc, account).await
+}
+
+/// Save a conversation's note ("" deletes it).
+#[tauri::command]
+async fn save_note(
+    app: AppHandle,
+    account: String,
+    thread_id: String,
+    text: String,
+    subject: String,
+    email_id: String,
+) -> CmdResult<()> {
+    notes::save(&app, &account, thread_id, text, subject, email_id).await
 }
 
 /// Free times from my calendars to propose in a mail (unix seconds).
@@ -1724,11 +1747,14 @@ pub fn run() {
                     let app = handle.clone();
                     tauri::async_runtime::spawn(async move {
                         settings_sync::check(&app, &account).await;
+                        // Conversation notes live in the same folder.
+                        notes::check(&app, &account).await;
                     });
                 }
                 let _ = handle.emit("tern-event", event);
             });
             app.manage(settings_sync::SettingsSync::default());
+            app.manage(notes::NotesSync::default());
             app.manage(AccountService::new(db, Arc::new(KeyringStore), events));
             run_reminders(app.handle().clone());
             run_feed_refresh(app.handle().clone());
@@ -1893,6 +1919,8 @@ pub fn run() {
             screen_sender,
             masked_addresses,
             propose_times,
+            list_notes,
+            save_note,
             create_masked,
             update_masked,
             rule_from_sender,

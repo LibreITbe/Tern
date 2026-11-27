@@ -580,6 +580,11 @@ impl Store {
             "DELETE FROM setting WHERE key = ?1",
             [drafts::template_key(key)],
         )?;
+        // The notes stay on the server (Files); only this device's copy goes.
+        tx.execute(
+            "DELETE FROM setting WHERE key = ?1",
+            [format!("notes:{key}")],
+        )?;
         tx.execute("DELETE FROM account WHERE key = ?1", [key])?;
         tx.commit()?;
         Ok(())

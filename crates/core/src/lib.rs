@@ -15,6 +15,7 @@ mod later;
 mod mail;
 mod mailto;
 pub mod mbox;
+mod notes;
 mod ops;
 mod otp;
 mod pgp;
@@ -66,6 +67,7 @@ pub use mail::{
     Mailbox, MailboxRights, SignatureOffer, Thread, ThreadPage, check_mailbox_name,
 };
 pub use mailto::{MAX_MAILTO_LEN, Mailto, mailto_from_args, parse_mailto};
+pub use notes::{MAX_NOTE, NOTES_FILE, Note, NotesFile, NotesLocal};
 pub use ops::{EmailOp, MailboxTarget, QueuedOp};
 pub use otp::one_time_code;
 pub use pgp::{PgpProblem, PgpSignature, PgpView};
