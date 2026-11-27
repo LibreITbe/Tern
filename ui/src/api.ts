@@ -376,6 +376,14 @@ export interface Attachment {
   size: number;
 }
 
+/** Details from a sender's signature to add to their contact (null id: not a contact yet). */
+export interface SignatureOffer {
+  contactId: string | null;
+  phones: ContactEntry[];
+  title: string | null;
+  organization: string | null;
+}
+
 /** A date mentioned in a mail ("Thursday at 3 pm"), read in Rust. */
 export interface MailDate {
   phrase: string;
@@ -441,6 +449,8 @@ export interface EmailView {
   maskedTag: string | null;
   /** Dates mentioned in the text, to add to the calendar. */
   dates: MailDate[];
+  /** Contact details from the sender's signature their contact lacks. */
+  signature: SignatureOffer | null;
   /** This message is a read receipt: see `readReceipt`. */
   isReceipt: boolean;
   /** Message-ID and References (without <>), for the reply tree. */
@@ -944,6 +954,8 @@ export interface Contact {
   emails: ContactEntry[];
   phones: ContactEntry[];
   organization: string;
+  /** Job title. */
+  title?: string;
   note: string;
   photo: { key: string; blobId: string | null; uri: string | null; mediaType: string | null } | null;
   /** New photo (`data:` URL); "" removes it. */

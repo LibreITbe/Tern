@@ -338,3 +338,29 @@ fn birthdays_read_and_patch() {
     let ts = json!({"anniversaries": {"b": {"kind": "birth", "date": {"@type": "Timestamp", "utc": "1970-01-02T00:00:00Z"}}}});
     assert_eq!(contact_from_card(&ts).birthday, "1970-01-02");
 }
+
+#[test]
+fn titles_read_and_patch() {
+    let card = json!({"id": "c1", "titles": {
+        "r": {"@type": "Title", "kind": "role", "name": "Project lead"},
+        "j": {"@type": "Title", "kind": "title", "name": "Engineer"}}});
+    let mut c = contact_from_card(&card);
+    assert_eq!(c.title, "Engineer");
+    c.title = "Senior engineer".into();
+    let patch = patch_for(&card, &c);
+    assert_eq!(patch.len(), 1);
+    assert_eq!(patch["titles/j/name"], "Senior engineer");
+    c.title = String::new();
+    assert_eq!(patch_for(&card, &c)["titles/j"], Value::Null);
+    // Only a role: a new title beside it; nothing at all: the whole map.
+    let role = json!({"id": "c2", "titles": {"t1": {"kind": "role", "name": "Chair"}}});
+    let mut d = contact_from_card(&role);
+    assert_eq!(d.title, "");
+    d.title = "CEO".into();
+    assert_eq!(patch_for(&role, &d)["titles/t2"]["name"], "CEO");
+    let plain = json!({"id": "c3"});
+    let mut e = contact_from_card(&plain);
+    e.title = "CEO".into();
+    assert_eq!(patch_for(&plain, &e)["titles"]["t1"]["kind"], "title");
+    assert_eq!(card_for_new(&e, "ab")["titles"]["t1"]["name"], "CEO");
+}

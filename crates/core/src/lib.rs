@@ -24,6 +24,7 @@ mod sender_check;
 mod server_url;
 mod settings;
 mod settings_sync;
+mod signature;
 mod spam;
 mod vcard;
 
@@ -62,7 +63,7 @@ pub use later::{
 };
 pub use mail::{
     Address, Attachment, BodyPart, EmailSummary, EmailView, FullEmail, InlinePart, MailDate,
-    Mailbox, MailboxRights, Thread, ThreadPage, check_mailbox_name,
+    Mailbox, MailboxRights, SignatureOffer, Thread, ThreadPage, check_mailbox_name,
 };
 pub use mailto::{MAX_MAILTO_LEN, Mailto, mailto_from_args, parse_mailto};
 pub use ops::{EmailOp, MailboxTarget, QueuedOp};
@@ -79,6 +80,7 @@ pub use settings::{
 pub use settings_sync::{
     SETTINGS_FILE, SETTINGS_FOLDER, SYNCED, SettingsFile, SyncMeta, SyncStep, sync_step,
 };
+pub use signature::{SignatureDetails, signature_details};
 pub use spam::{SpamInfo, spam_info};
 pub use vcard::{cards_to_vcard, escape_text, fold_line};
 

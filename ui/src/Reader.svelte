@@ -20,6 +20,8 @@
   import ImageGallery from "./ImageGallery.svelte";
   import {
     addToContacts,
+    getContact,
+    saveContact,
     answerInvitation,
     readInvitation,
     answerReceipt,
@@ -463,6 +465,38 @@
     permerror: "error",
     policy: "policy",
   };
+
+  // Details from the sender's signature for their contact (this account only).
+  const contactsHere = $derived(!!accounts.list.find((a) => a.key === account && !a.sharedFrom)?.capabilities.includes(CONTACTS_CAPABILITY));
+  let signatureDone = $state<string[]>([]);
+  let signatureBusy = $state(false);
+  async function applySignature(mail: EmailView) {
+    const offer = mail.signature;
+    const who = mail.from[0];
+    if (!offer || !who) return;
+    signatureBusy = true;
+    notice = null;
+    try {
+      const c = offer.contactId ? await getContact(account, offer.contactId) : await addToContacts(account, who.name, who.email);
+      if (!c) return;
+      await saveContact(account, {
+        ...c,
+        phones: [...c.phones, ...offer.phones],
+        title: c.title || offer.title || "",
+        organization: c.organization || offer.organization || "",
+      });
+      signatureDone = [...signatureDone, mail.id];
+      delete people.byEmail[who.email.toLowerCase()];
+      lookUp([who.email.toLowerCase()]);
+      notice = offer.contactId
+        ? t("Added to {name}'s contact.", { name: who.name ?? who.email })
+        : t("{name} was added to your contacts.", { name: who.name ?? who.email });
+    } catch (e) {
+      notice = translateMessage(toCommandError(e).message);
+    } finally {
+      signatureBusy = false;
+    }
+  }
 
   async function addSender() {
     if (!sender || !contactAccount) return;
@@ -919,6 +953,20 @@
           {/if}
         </div>
 
+        {#if open.signature && contactsHere && !signatureDone.includes(open.id)}
+          {@const mail = open}
+          {@const sig = open.signature}
+          <div class="masked-line" role="status">
+            <Icon name="contacts" size={15} />
+            <span>{t("In the signature: {details}", { details: [...sig.phones.map((p) => p.value), sig.title, sig.organization].filter(Boolean).join(" · ") })}</span>
+            <button class="ghost small" disabled={signatureBusy} onclick={() => void applySignature(mail)}
+              >{sig.contactId ? t("Add to contact") : t("Save as contact")}</button
+            >
+            <button class="ghost tiny" aria-label={t("Dismiss")} title={t("Dismiss")} onclick={() => (signatureDone = [...signatureDone, mail.id])}
+              ><Icon name="close" size={12} /></button
+            >
+          </div>
+        {/if}
         {#if open.maskedTag}
           {@const tag = open.maskedTag}
           {@const m = maskedEntry(account, tag)}
@@ -1814,10 +1862,17 @@
     display: flex;
     align-items: center;
     gap: 0.45rem;
-    flex-wrap: wrap;
     margin: 0 0 0.5rem;
     color: var(--muted);
     font-size: 0.88em;
+  }
+  .masked-line > span {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .masked-line > :global(svg),
+  .masked-line > button {
+    flex: none;
   }
   .masked-line .error {
     color: var(--danger, #dc2626);

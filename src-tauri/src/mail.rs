@@ -390,11 +390,18 @@ pub async fn render_email(
                 .find_map(|i| tern_core::tag_of(&a.email, &i.email))
         })
     };
+    let signature = match email.from.first() {
+        Some(sender) if !from_me && !tern_core::is_automated_sender(&sender.email) => {
+            signature_offer(svc, key, &text, sender).await
+        }
+        _ => None,
+    };
     Ok(EmailView {
         is_receipt: email.receipt_report.is_some(),
         receipt_requested,
         masked_tag,
         dates,
+        signature,
         id: email.id,
         thread_id: email.thread_id,
         from: email.from,
@@ -486,6 +493,58 @@ pub fn safe_file_name(name: Option<&str>) -> String {
     } else {
         out
     }
+}
+
+/// What the sender's signature adds to their contact in this account.
+async fn signature_offer(
+    svc: &AccountService,
+    key: &str,
+    text: &str,
+    sender: &tern_core::Address,
+) -> Option<tern_core::SignatureOffer> {
+    let found = tern_core::signature_details(text, sender.name.as_deref(), &sender.email);
+    if found.is_empty() {
+        return None;
+    }
+    let (k, email) = (key.to_owned(), sender.email.to_lowercase());
+    let contact = with_db(svc.db(), move |s| s.contacts_by_address(&[email]))
+        .await
+        .ok()?
+        .into_iter()
+        .find(|(acc, c)| acc == &k && !c.is_group)
+        .map(|(_, c)| c);
+    // The same number written differently (+32 470… / 0470…): the last 9 digits.
+    let tail = |p: &str| {
+        let d: String = p.chars().filter(char::is_ascii_digit).collect();
+        d[d.len().saturating_sub(9)..].to_owned()
+    };
+    let known: Vec<String> = contact
+        .iter()
+        .flat_map(|c| c.phones.iter().map(|p| tail(&p.value)))
+        .collect();
+    let offer = tern_core::SignatureOffer {
+        contact_id: contact.as_ref().map(|c| c.id.clone()),
+        phones: found
+            .phones
+            .into_iter()
+            .filter(|(p, _)| !known.contains(&tail(p)))
+            .map(|(value, label)| tern_core::ContactEntry {
+                key: None,
+                value,
+                label,
+            })
+            .collect(),
+        title: found
+            .title
+            .filter(|_| contact.as_ref().is_none_or(|c| c.title.trim().is_empty())),
+        organization: found.organization.filter(|_| {
+            contact
+                .as_ref()
+                .is_none_or(|c| c.organization.trim().is_empty())
+        }),
+    };
+    (!offer.phones.is_empty() || offer.title.is_some() || offer.organization.is_some())
+        .then_some(offer)
 }
 
 #[cfg(test)]

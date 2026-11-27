@@ -604,7 +604,10 @@
           <label class="stack"><span>{t("First name")}</span><input bind:value={d.given} autocomplete="off" /></label>
           <label class="stack"><span>{t("Last name")}</span><input bind:value={d.surname} autocomplete="off" /></label>
         </div>
-        <label class="stack"><span>{t("Organization")}</span><input bind:value={d.organization} autocomplete="off" /></label>
+        <div class="two">
+          <label class="stack"><span>{t("Job title")}</span><input bind:value={d.title} autocomplete="off" /></label>
+          <label class="stack"><span>{t("Organization")}</span><input bind:value={d.organization} autocomplete="off" /></label>
+        </div>
 
         <fieldset>
           <legend>{t("Email")}</legend>
@@ -788,7 +791,7 @@
           <Avatar address={{ name: c.displayName, email: primary(c) || c.displayName }} size={84} photo={shownPhoto} />
           <div class="who">
             <h1>{c.displayName}</h1>
-            {#if c.organization}<div class="org">{c.organization}</div>{/if}
+            {#if c.title || c.organization}<div class="org">{[c.title, c.organization].filter(Boolean).join(" · ")}</div>{/if}
             {#if several}<div class="acc" style:--acc={accountOf(acc)?.color}><span class="dot"></span>{accountLabel(accountOf(acc))}</div>{/if}
             {#if selected.id.startsWith("local-")}<div class="sync-note">{t("Saved on this device; it reaches the server when you're online.")}</div>{/if}
           </div>

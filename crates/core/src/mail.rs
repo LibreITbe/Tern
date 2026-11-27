@@ -111,6 +111,17 @@ pub struct Attachment {
 }
 
 /// A fully rendered email for the reader.
+/// Details from a sender's signature to offer for their contact.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SignatureOffer {
+    /// The sender's contact in this account (None: not a contact yet).
+    pub contact_id: Option<String>,
+    pub phones: Vec<crate::ContactEntry>,
+    pub title: Option<String>,
+    pub organization: Option<String>,
+}
+
 /// A date mentioned in a mail (found by `tern_calendar::find_dates`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -154,6 +165,10 @@ pub struct EmailView {
     /// Dates mentioned in the text ("Thursday at 3 pm"), to add to the calendar.
     #[serde(default)]
     pub dates: Vec<MailDate>,
+    /// Contact details from the sender's signature that their contact doesn't
+    /// have yet (or all of them when they aren't a contact).
+    #[serde(default)]
+    pub signature: Option<SignatureOffer>,
     /// This message is a read receipt (parse it with `read_receipt`).
     pub is_receipt: bool,
     /// `Message-ID` and `References` (without `<>`): the conversation's reply tree.

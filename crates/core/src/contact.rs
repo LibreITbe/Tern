@@ -64,6 +64,9 @@ pub struct Contact {
     pub emails: Vec<ContactEntry>,
     pub phones: Vec<ContactEntry>,
     pub organization: String,
+    /// Job title (JSContact `titles`, kind title).
+    #[serde(default)]
+    pub title: String,
     pub note: String,
     #[serde(default)]
     pub photo: Option<PhotoRef>,
@@ -128,7 +131,12 @@ impl Contact {
 
     /// Normalise user input: trim, drop empty entries, refresh the display name.
     pub fn cleaned(mut self) -> Self {
-        for field in [&mut self.given, &mut self.surname, &mut self.organization] {
+        for field in [
+            &mut self.given,
+            &mut self.surname,
+            &mut self.organization,
+            &mut self.title,
+        ] {
             *field = field.trim().to_owned();
         }
         for list in [&mut self.emails, &mut self.phones] {
@@ -265,6 +273,7 @@ pub fn contact_from_card(card: &Value) -> Contact {
         emails: entries(card, "emails", "address"),
         phones: entries(card, "phones", "number"),
         organization: first_text(card, "organizations", "name"),
+        title: title_of(card).map(|(_, t)| t).unwrap_or_default(),
         note: first_text(card, "notes", "note"),
         photo,
         new_photo: None,
@@ -278,6 +287,17 @@ pub fn contact_from_card(card: &Value) -> Contact {
         _ => contact.computed_name(),
     };
     contact
+}
+
+/// The job title entry of a card (kind `title`, or no kind): key and name.
+fn title_of(card: &Value) -> Option<(String, String)> {
+    card["titles"].as_object()?.iter().find_map(|(k, v)| {
+        let kind = v["kind"].as_str().unwrap_or("title");
+        (kind == "title")
+            .then(|| v["name"].as_str())
+            .flatten()
+            .map(|n| (k.clone(), n.to_owned()))
+    })
 }
 
 /// The birthday entry of a card: its key and `YYYY-MM-DD` / `--MM-DD`.
@@ -520,6 +540,12 @@ pub fn card_for_new(contact: &Contact, address_book: &str) -> Value {
             single("o1", "name", &c.organization, None),
         );
     }
+    if !c.title.trim().is_empty() {
+        obj.insert(
+            "titles".into(),
+            json!({"t1": {"@type": "Title", "kind": "title", "name": c.title.trim()}}),
+        );
+    }
     if !c.note.trim().is_empty() {
         obj.insert("notes".into(), single("n1", "note", &c.note, None));
     }
@@ -603,6 +629,31 @@ pub fn patch_for(card: &Value, edited: &Contact) -> Map<String, Value> {
             "organizations".into(),
             single("o1", "name", &c.organization, card.get("organizations")),
         );
+    }
+    if c.title.trim() != before.title.trim() && !c.is_group {
+        let title = c.title.trim();
+        match title_of(card) {
+            // Only that entry's name: roles and other apps' titles stay.
+            Some((key, _)) if !title.is_empty() => {
+                patch.insert(format!("titles/{key}/name"), json!(title));
+            }
+            Some((key, _)) => {
+                patch.insert(format!("titles/{key}"), Value::Null);
+            }
+            None if title.is_empty() => {}
+            None => {
+                let entry = json!({"@type": "Title", "kind": "title", "name": title});
+                if card["titles"].is_object() {
+                    let key = (1..)
+                        .map(|n| format!("t{n}"))
+                        .find(|k| card["titles"][k].is_null())
+                        .expect("a free key");
+                    patch.insert(format!("titles/{key}"), entry);
+                } else {
+                    patch.insert("titles".into(), json!({"t1": entry}));
+                }
+            }
+        }
     }
     if c.note.trim() != before.note.trim() {
         patch.insert(

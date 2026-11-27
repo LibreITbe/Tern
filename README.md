@@ -147,6 +147,8 @@ calendars, contacts and settings stay in sync.
 - A **world clock** in the calendar, and an event's time in those places while you plan it
 
 ### Contacts
+- **Details from signatures**: phone numbers, job title and company in a sender's signature
+  are offered for their contact (or a new one) with one click; nothing is saved on its own
 - Address books with photos, emails, phones, organisation, birthday and notes
 - **Groups**, usable as recipients
 - vCard import (with duplicate handling) and export
