@@ -14,7 +14,9 @@
     /** Newsletters of every inbox as a reading list (NewsletterView). */
     | { kind: "newsletters" }
     /** Private notes on conversations (NotesView). */
-    | { kind: "notes" };
+    | { kind: "notes" }
+    /** Orders, parcels and bookings from smart cards (OrdersView). */
+    | { kind: "orders" };
 
   export interface LocalDraft {
     account: string;
@@ -411,6 +413,12 @@
           </button>
         </li>
       {/if}
+      <li>
+        <button class:selected={place?.kind === "orders"} aria-current={place?.kind === "orders" ? "true" : undefined} onclick={() => onPlace({ kind: "orders" })}>
+          <Icon name="archive" size={17} />
+          <span class="name">{t("Orders & trips")}</span>
+        </button>
+      </li>
       <li>
         <button class:selected={place?.kind === "attachments"} aria-current={place?.kind === "attachments" ? "true" : undefined} onclick={() => onPlace({ kind: "attachments" })}>
           <Icon name="paperclip" size={17} />

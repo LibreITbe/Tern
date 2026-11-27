@@ -342,3 +342,140 @@ mod utc_tests {
         assert_eq!(super::utc_date(951_782_400), "2000-02-29T00:00:00Z");
     }
 }
+
+/// A mail that may hold order, parcel or booking data (schema.org).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderMail {
+    pub id: String,
+    pub thread_id: String,
+    pub subject: String,
+    pub from: Option<Address>,
+    pub received_at: i64,
+    pub mailbox_ids: Vec<String>,
+    /// The HTML body (first part, up to the server's cut).
+    pub html: String,
+}
+
+/// Subject words of orders, deliveries and bookings (Stalwart doesn't index
+/// the JSON-LD itself, so the candidates are found by subject).
+const ORDER_WORDS: &[&str] = &[
+    "order",
+    "bestelling",
+    "commande",
+    "bestellung",
+    "shipped",
+    "verzonden",
+    "onderweg",
+    "delivery",
+    "levering",
+    "bezorging",
+    "parcel",
+    "pakket",
+    "package",
+    "tracking",
+    "booking",
+    "boeking",
+    "reservation",
+    "reservering",
+    "confirmation",
+    "bevestiging",
+    "ticket",
+    "flight",
+    "vlucht",
+    "itinerary",
+    "check-in",
+    "hotel",
+];
+
+impl JmapClient {
+    /// Mail received after `after` whose subject sounds like an order,
+    /// delivery or booking, outside `exclude`, oldest first, with its HTML.
+    pub async fn order_candidates(
+        &self,
+        exclude: &[String],
+        after: i64,
+        limit: u32,
+    ) -> Result<Vec<OrderMail>, JmapError> {
+        let account = &self.mail_account_id;
+        let words: Vec<Value> = ORDER_WORDS.iter().map(|w| json!({"subject": w})).collect();
+        let mut conds = vec![
+            json!({"operator": "OR", "conditions": words}),
+            json!({"after": utc_date(after)}),
+        ];
+        if !exclude.is_empty() {
+            conds.push(json!({"inMailboxOtherThan": exclude}));
+        }
+        let r = self
+            .raw_call(
+                &USING,
+                vec![
+                    (
+                        "Email/query",
+                        json!({
+                            "accountId": account,
+                            "filter": {"operator": "AND", "conditions": conds},
+                            "sort": [{"property": "receivedAt", "isAscending": true}],
+                            "limit": limit,
+                        }),
+                    ),
+                    (
+                        "Email/get",
+                        json!({
+                            "accountId": account,
+                            "#ids": {"resultOf": "c0", "name": "Email/query", "path": "/ids"},
+                            "properties": ["id", "threadId", "from", "subject", "receivedAt", "mailboxIds", "htmlBody", "bodyValues"],
+                            "fetchHTMLBodyValues": true,
+                            "maxBodyValueBytes": 400_000,
+                        }),
+                    ),
+                ],
+            )
+            .await?;
+        let ids: Vec<&str> = r[0]["ids"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let list = r[1]["list"].as_array().cloned().unwrap_or_default();
+        Ok(ids
+            .into_iter()
+            .filter_map(|id| list.iter().find(|e| e["id"].as_str() == Some(id)))
+            .map(|e| {
+                let html = e["htmlBody"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|p| p["type"] == "text/html")
+                    .filter_map(|p| p["partId"].as_str())
+                    .filter_map(|part| e["bodyValues"][part]["value"].as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                OrderMail {
+                    id: e["id"].as_str().unwrap_or_default().to_owned(),
+                    thread_id: e["threadId"].as_str().unwrap_or_default().to_owned(),
+                    subject: e["subject"].as_str().unwrap_or_default().to_owned(),
+                    from: e["from"]
+                        .as_array()
+                        .and_then(|l| l.first())
+                        .map(|a| Address {
+                            name: a["name"]
+                                .as_str()
+                                .map(str::to_owned)
+                                .filter(|n| !n.trim().is_empty()),
+                            email: a["email"].as_str().unwrap_or_default().to_owned(),
+                        }),
+                    received_at: parse_utc(e["receivedAt"].as_str().unwrap_or_default()),
+                    mailbox_ids: e["mailboxIds"]
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .filter(|(_, v)| v.as_bool() == Some(true))
+                        .map(|(k, _)| k.clone())
+                        .collect(),
+                    html,
+                }
+            })
+            .collect())
+    }
+}

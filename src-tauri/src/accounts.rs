@@ -77,6 +77,10 @@ pub enum AppEvent {
     NotesChanged {
         account: String,
     },
+    /// New order, parcel or booking data was found for this account.
+    OrdersChanged {
+        account: String,
+    },
     /// The invoice collector filed invoices of this account in Files.
     InvoicesFiled {
         account: String,

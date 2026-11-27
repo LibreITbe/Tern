@@ -64,6 +64,8 @@ calendars, contacts and settings stay in sync.
   meetings together
 - **Smart cards**: flights, trains, buses, hotels, restaurant bookings, events, rental cars and
   parcels described in the mail itself become a card with *Add to calendar* or *Track parcel*
+- **Orders & trips**: every booking, order and parcel found in your mail (flights, hotels,
+  tracking links) in one view, what's coming up first
 - **One-time codes** spotted in new mail, with *Copy code* (and the code in the notification)
 - View **PDF attachments** in Tern and **image attachments** as a gallery
 - Messages in their own window; print a message or a whole conversation (or save as PDF);

@@ -34,6 +34,7 @@ mod mail;
 mod mailto;
 mod notes;
 mod notify;
+mod orders;
 mod pdf;
 mod pgp;
 mod print;
@@ -623,6 +624,12 @@ async fn merge_contacts(
     others: Vec<String>,
 ) -> CmdResult<tern_core::Contact> {
     contacts::merge(&svc, &account, keep, others).await
+}
+
+/// Orders, parcels and bookings found in recent mail (cached; refreshed in the background).
+#[tauri::command]
+async fn list_orders(app: AppHandle) -> CmdResult<Vec<orders::OrderRow>> {
+    orders::list(&app).await
 }
 
 /// Collect invoices from the last `days` (then on as usual). Returns how many.
@@ -1992,6 +1999,7 @@ pub fn run() {
             list_notes,
             search_everything,
             collect_invoices,
+            list_orders,
             contact_duplicates,
             merge_contacts,
             send_merge,

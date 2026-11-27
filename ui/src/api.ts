@@ -247,7 +247,9 @@ export type AppEvent =
   /** Conversation notes of this account changed (here or from another device). */
   | { type: "notesChanged"; account: string }
   /** The invoice collector filed invoices in Files. */
-  | { type: "invoicesFiled"; account: string; count: number };
+  | { type: "invoicesFiled"; account: string; count: number }
+  /** New order, parcel or booking data was found (Orders view). */
+  | { type: "ordersChanged"; account: string };
 
 export const connectionStatuses = (): Promise<Record<string, ConnStatus>> =>
   invoke<Record<string, ConnStatus>>("connection_statuses");
@@ -1672,3 +1674,16 @@ export const mergeContacts = (account: string, keep: string, others: string[]): 
 
 /** Collect invoices from the last `days` (the collector must be on). Returns how many were filed. */
 export const collectInvoices = (account: string, days: number): Promise<number> => invoke<number>("collect_invoices", { account, days });
+
+/** A mail with order, parcel or booking data (smart cards), from the Orders view's cache. */
+export interface OrderRow {
+  account: string;
+  emailId: string;
+  threadId: string;
+  subject: string;
+  from: Address | null;
+  receivedAt: number;
+  mailboxIds: string[];
+  cards: SmartCard[];
+}
+export const listOrders = (): Promise<OrderRow[]> => invoke<OrderRow[]>("list_orders");
