@@ -245,7 +245,9 @@ export type AppEvent =
   /** Preferences were taken from another device (settings sync): reload them. */
   | { type: "settingsChanged" }
   /** Conversation notes of this account changed (here or from another device). */
-  | { type: "notesChanged"; account: string };
+  | { type: "notesChanged"; account: string }
+  /** The invoice collector filed invoices in Files. */
+  | { type: "invoicesFiled"; account: string; count: number };
 
 export const connectionStatuses = (): Promise<Record<string, ConnStatus>> =>
   invoke<Record<string, ConnStatus>>("connection_statuses");
@@ -859,6 +861,8 @@ export interface Settings {
   quietVips: boolean;
   /** World clocks in the calendar (IANA zone names). */
   worldClocks: string[];
+  /** Invoice collector: invoices' PDFs into Files (and optionally forwarded). */
+  invoices: { enabled: boolean; folder: string; forwardTo: string };
   /** Morning briefing time ("HH:MM"; "" = off). */
   briefing: string;
   /** Jitsi Meet server for new video calls ("https://meet.jit.si" by default). */
@@ -1665,3 +1669,6 @@ export interface DuplicateGroup {
 export const contactDuplicates = (account: string | null): Promise<DuplicateGroup[]> => invoke<DuplicateGroup[]>("contact_duplicates", { account });
 export const mergeContacts = (account: string, keep: string, others: string[]): Promise<Contact> =>
   invoke<Contact>("merge_contacts", { account, keep, others });
+
+/** Collect invoices from the last `days` (the collector must be on). Returns how many were filed. */
+export const collectInvoices = (account: string, days: number): Promise<number> => invoke<number>("collect_invoices", { account, days });

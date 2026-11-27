@@ -11,6 +11,7 @@ mod dupes;
 mod files;
 mod filters;
 pub mod health;
+mod invoices;
 mod labels;
 mod later;
 mod mail;
@@ -56,6 +57,10 @@ pub use filters::{
     SCRIPT_NAME, Screener, SenderEntry, Vacation, filters_from_script, masked_address, masked_tag,
     sender_entry, sender_rule, sieve_script, sieve_script_fitting, sieve_script_with, tag_for,
     tag_of, validate as validate_filters,
+};
+pub use invoices::{
+    DEFAULT_INVOICE_FOLDER, INVOICE_KEYWORD, InvoiceCollector, invoice_file_name, is_invoice,
+    is_pdf,
 };
 pub use labels::{
     LabelDef, MUTED, REPLY_LATER, default_labels, is_cached_keyword, is_label_keyword, keyword_for,

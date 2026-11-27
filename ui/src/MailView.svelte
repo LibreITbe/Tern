@@ -1214,6 +1214,12 @@
 
   const unlisten = onAppEvent((e) => {
     if (e.type === "accountsChanged") return void accountsChanged();
+    if (e.type === "invoicesFiled") {
+      return void showToast(
+        tn("{n} invoice filed in Files › {folder}.", "{n} invoices filed in Files › {folder}.", e.count, { folder: prefs.value.invoices.folder }),
+        false,
+      );
+    }
     if (e.type === "status") {
       accounts.statuses[e.account] = e.status;
       if (e.status.state === "online") {

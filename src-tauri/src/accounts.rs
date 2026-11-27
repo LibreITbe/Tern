@@ -77,6 +77,11 @@ pub enum AppEvent {
     NotesChanged {
         account: String,
     },
+    /// The invoice collector filed invoices of this account in Files.
+    InvoicesFiled {
+        account: String,
+        count: usize,
+    },
 }
 
 /// Tell the UI what a sync changed and which actions failed.

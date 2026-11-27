@@ -45,6 +45,7 @@ const defaults: Settings = {
   worldClocks: [],
   videoServer: "https://meet.jit.si",
   briefing: "",
+  invoices: { enabled: false, folder: "Invoices", forwardTo: "" },
   composeShortcut: "",
   deliveryTimes: [],
   mica: true,

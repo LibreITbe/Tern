@@ -133,6 +133,8 @@ pub struct Settings {
     /// Morning briefing: one notification at this local time (`HH:MM`) with
     /// today's meetings, tasks due and unread mail from people; "" = off.
     pub briefing: String,
+    /// Invoice collector: invoices' PDFs into Files, optionally forwarded.
+    pub invoices: crate::InvoiceCollector,
     /// World clocks in the calendar (IANA zone names, e.g. `America/New_York`).
     pub world_clocks: Vec<String>,
     /// The Jitsi Meet server for new video calls (`https://host[/path]`, no
@@ -220,6 +222,7 @@ impl Default for Settings {
             quiet_weekends: true,
             quiet_vips: true,
             briefing: String::new(),
+            invoices: crate::InvoiceCollector::default(),
             world_clocks: Vec::new(),
             video_server: DEFAULT_VIDEO_SERVER.into(),
             compose_shortcut: String::new(),
@@ -329,6 +332,7 @@ impl Settings {
         self.compose_shortcut = self.compose_shortcut.trim().chars().take(64).collect();
         self.quiet_from = time(&self.quiet_from, "22:00");
         self.quiet_to = time(&self.quiet_to, "07:00");
+        self.invoices = self.invoices.normalized();
         if !self.briefing.is_empty() {
             self.briefing = time(&self.briefing, "08:00");
         }

@@ -100,6 +100,9 @@ calendars, contacts and settings stay in sync.
 - Default mail app for `mailto:` links
 
 ### Rules and out of office
+- **Invoice collector**: incoming invoices (a PDF and a word like invoice, factuur or facture)
+  are filed in Files under Invoices/year/month and, if you like, forwarded to your accountant
+  or bookkeeping tool; earlier invoices can be collected too
 - **Filters**: from / to / subject / body rules that move, mark read, flag, forward or delete,
   plus your own Sieve; all on the server
 - "Always move / mark as read / delete mail from …" straight from a message, optionally applied

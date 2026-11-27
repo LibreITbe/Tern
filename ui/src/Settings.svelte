@@ -35,6 +35,7 @@
   import VideoCallSettings from "./VideoCallSettings.svelte";
   import WorldClock from "./WorldClock.svelte";
   import MaskedAddresses from "./MaskedAddresses.svelte";
+  import InvoiceSettings from "./InvoiceSettings.svelte";
   import IdentitySettings from "./IdentitySettings.svelte";
   import { prefs, resolvedAccent, updatePrefs } from "./prefs.svelte";
   import { refreshGravatars } from "./people.svelte";
@@ -718,6 +719,7 @@
         {#if rulesAccount && !accounts.list.find((a) => a.key === rulesAccount)?.sharedFrom}
           <MaskedAddresses account={rulesAccount} />
         {/if}
+        <InvoiceSettings />
       {:else if tab === "sharing"}
         <h3>{t("Sharing")}</h3>
         <SharingPane />

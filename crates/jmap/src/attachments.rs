@@ -208,3 +208,137 @@ mod tests {
         );
     }
 }
+
+/// A mail the invoice collector looks at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvoiceMail {
+    pub id: String,
+    pub subject: String,
+    pub from: Option<Address>,
+    /// Unix seconds.
+    pub received_at: i64,
+    pub done: bool,
+    /// (blob id, media type, name, size)
+    pub attachments: Vec<(String, String, Option<String>, u64)>,
+}
+
+impl JmapClient {
+    /// Mail with attachments received after `after` (unix seconds), outside
+    /// `exclude` (Sent, Drafts, Trash, Junk), oldest first.
+    pub async fn invoice_candidates(
+        &self,
+        exclude: &[String],
+        after: i64,
+        limit: u32,
+    ) -> Result<Vec<InvoiceMail>, JmapError> {
+        let account = &self.mail_account_id;
+        let mut filter = json!({
+            "hasAttachment": true,
+            "after": utc_date(after),
+        });
+        if !exclude.is_empty() {
+            filter["inMailboxOtherThan"] = json!(exclude);
+        }
+        let r = self
+            .raw_call(
+                &USING,
+                vec![
+                    (
+                        "Email/query",
+                        json!({
+                            "accountId": account,
+                            "filter": filter,
+                            "sort": [{"property": "receivedAt", "isAscending": true}],
+                            "limit": limit,
+                        }),
+                    ),
+                    (
+                        "Email/get",
+                        json!({
+                            "accountId": account,
+                            "#ids": {"resultOf": "c0", "name": "Email/query", "path": "/ids"},
+                            "properties": ["id", "from", "subject", "receivedAt", "keywords", "attachments"],
+                            "bodyProperties": ["blobId", "size", "name", "type"],
+                        }),
+                    ),
+                ],
+            )
+            .await?;
+        let ids: Vec<&str> = r[0]["ids"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let list = r[1]["list"].as_array().cloned().unwrap_or_default();
+        Ok(ids
+            .into_iter()
+            .filter_map(|id| list.iter().find(|e| e["id"].as_str() == Some(id)))
+            .map(|e| InvoiceMail {
+                id: e["id"].as_str().unwrap_or_default().to_owned(),
+                subject: e["subject"].as_str().unwrap_or_default().to_owned(),
+                from: e["from"]
+                    .as_array()
+                    .and_then(|l| l.first())
+                    .map(|a| Address {
+                        name: a["name"]
+                            .as_str()
+                            .map(str::to_owned)
+                            .filter(|n| !n.trim().is_empty()),
+                        email: a["email"].as_str().unwrap_or_default().to_owned(),
+                    }),
+                received_at: parse_utc(e["receivedAt"].as_str().unwrap_or_default()),
+                done: e["keywords"][tern_core::INVOICE_KEYWORD] == true,
+                attachments: e["attachments"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|p| {
+                        Some((
+                            p["blobId"].as_str()?.to_owned(),
+                            p["type"]
+                                .as_str()
+                                .unwrap_or("application/octet-stream")
+                                .to_owned(),
+                            p["name"].as_str().map(str::to_owned),
+                            p["size"].as_u64().unwrap_or_default(),
+                        ))
+                    })
+                    .collect(),
+            })
+            .collect())
+    }
+}
+
+/// Unix seconds as JMAP's UTCDate ("2026-11-27T10:00:00Z").
+fn utc_date(t: i64) -> String {
+    let days = t.div_euclid(86_400);
+    let secs = t.rem_euclid(86_400);
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        secs / 3600,
+        secs % 3600 / 60,
+        secs % 60
+    )
+}
+
+#[cfg(test)]
+mod utc_tests {
+    #[test]
+    fn utc_dates() {
+        assert_eq!(super::utc_date(0), "1970-01-01T00:00:00Z");
+        assert_eq!(super::utc_date(1_795_783_829), "2026-11-27T12:50:29Z");
+        assert_eq!(super::utc_date(951_782_400), "2000-02-29T00:00:00Z");
+    }
+}

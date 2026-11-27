@@ -53,6 +53,7 @@ pub const SYNCED: &[&str] = &[
     "worldClocks",
     "videoServer",
     "briefing",
+    "invoices",
     "notifyNewMail",
     "readingPane",
 ];

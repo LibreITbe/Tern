@@ -28,6 +28,7 @@ mod filters;
 mod folders;
 mod gravatar;
 mod health;
+mod invoices;
 mod logo;
 mod mail;
 mod mailto;
@@ -622,6 +623,12 @@ async fn merge_contacts(
     others: Vec<String>,
 ) -> CmdResult<tern_core::Contact> {
     contacts::merge(&svc, &account, keep, others).await
+}
+
+/// Collect invoices from the last `days` (then on as usual). Returns how many.
+#[tauri::command]
+async fn collect_invoices(app: AppHandle, account: String, days: i64) -> CmdResult<usize> {
+    invoices::collect_earlier(&app, &account, days).await
 }
 
 /// Events, tasks and files matching `query` (the palette's "search everything").
@@ -1794,6 +1801,15 @@ pub fn run() {
                 {
                     wake.poke(Some(account.clone()));
                 }
+                // New mail: the invoice collector looks.
+                if let Some(account) = invoices::wants(&event) {
+                    let app = handle.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if let Err(e) = invoices::check(&app, &account).await {
+                            eprintln!("invoice collector: {}", e.message);
+                        }
+                    });
+                }
                 // Preferences on the server may have changed (settings sync).
                 if let Some(account) = settings_sync::wants_check(&event) {
                     let app = handle.clone();
@@ -1807,6 +1823,7 @@ pub fn run() {
             });
             app.manage(settings_sync::SettingsSync::default());
             app.manage(notes::NotesSync::default());
+            app.manage(invoices::InvoiceRun::default());
             app.manage(AccountService::new(db, Arc::new(KeyringStore), events));
             run_reminders(app.handle().clone());
             briefing::run(app.handle().clone());
@@ -1974,6 +1991,7 @@ pub fn run() {
             propose_times,
             list_notes,
             search_everything,
+            collect_invoices,
             contact_duplicates,
             merge_contacts,
             send_merge,
