@@ -242,7 +242,7 @@
   function changed() {
     status = "dirty";
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => void save(), 1200);
+    saveTimer = setTimeout(() => void save(true), 1200);
   }
 
   /** The user picked a sending address, possibly of another account. */
@@ -281,15 +281,22 @@
     }
   }
 
-  /** Save the current state (serialized: one save at a time). */
-  function save(): Promise<void> {
+  /** Save the current state (serialized: one save at a time). An autosave
+   *  (`background`) runs while the user may still be typing an address: a
+   *  field that doesn't parse yet keeps its last good value, without an error. */
+  function save(background = false): Promise<void> {
     saving = saving.then(async () => {
       clearTimeout(saveTimer);
       status = "saving";
+      const field = (text: string, label: string, last: Address[]) =>
+        parseField(text, label).catch((e) => {
+          if (background) return last;
+          throw e;
+        });
       try {
-        draft.to = await parseField(toText, t("To"));
-        draft.cc = await parseField(ccText, t("Cc"));
-        draft.bcc = await parseField(bccText, t("Bcc"));
+        draft.to = await field(toText, t("To"), draft.to);
+        draft.cc = await field(ccText, t("Cc"), draft.cc);
+        draft.bcc = await field(bccText, t("Bcc"), draft.bcc);
         draft.html = rich?.getHtml() ?? draft.html;
         const stored = await saveDraft(account, $state.snapshot(draft) as Draft);
         draft.updatedAt = stored.updatedAt;
@@ -659,7 +666,8 @@
     border-bottom: 0;
   }
   .fields label > span {
-    width: 4rem;
+    flex: none;
+    width: 5.5rem;
     color: var(--muted);
     font-size: 0.9em;
   }
