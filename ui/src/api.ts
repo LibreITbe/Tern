@@ -684,6 +684,8 @@ export interface Draft {
   /** OpenPGP: sign / encrypt (an encrypted draft stays on this device). */
   pgpSign?: boolean;
   pgpEncrypt?: boolean;
+  /** Mail merge: each To recipient gets their own copy, placeholders filled in. */
+  merge?: boolean;
 }
 
 export type ComposeKind = "reply" | "replyAll" | "forward";
@@ -729,7 +731,22 @@ export interface SendResult {
   submissionId: string;
   /** Unix seconds when it leaves the server; null: sent right away (no undo). */
   sendAt: number | null;
+  /** A mail merge: how many copies went, and the undo token. */
+  merge?: MergeResult;
 }
+
+/** A mail merge that went out (see `sendMerge`). */
+export interface MergeResult {
+  sent: number;
+  total: number;
+  /** Why it stopped early (the draft keeps the people not reached yet). */
+  stopped: string | null;
+  undo: string | null;
+  sendAt: number | null;
+}
+/** Mail merge: the draft goes to each To recipient on their own, placeholders filled in. */
+export const sendMerge = (account: string, id: string): Promise<MergeResult> => invoke<MergeResult>("send_merge", { account, id });
+export const undoMerge = (account: string, token: string): Promise<Draft> => invoke<Draft>("undo_merge", { account, token });
 
 /** Send now (held for undo, per settings) or at `sendAt` (unix seconds). */
 export const sendDraft = (account: string, id: string, sendAt: number | null = null): Promise<SendResult> =>

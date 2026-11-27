@@ -95,6 +95,44 @@ impl JmapClient {
             .collect())
     }
 
+    /// Stop held messages (a mail merge's copies) and delete them. Returns
+    /// how many were stopped; ones that already left are counted out.
+    pub async fn cancel_and_destroy(&self, sent: &[(String, String)]) -> Result<usize, JmapError> {
+        if sent.is_empty() {
+            return Ok(0);
+        }
+        let account = &self.mail_account_id;
+        let update: Map<String, Value> = sent
+            .iter()
+            .map(|(_, sub)| (sub.clone(), json!({"undoStatus": "canceled"})))
+            .collect();
+        let r = self
+            .raw_call(
+                &USING,
+                vec![(
+                    "EmailSubmission/set",
+                    json!({"accountId": account, "update": update}),
+                )],
+            )
+            .await?;
+        let stopped: Vec<String> = sent
+            .iter()
+            .filter(|(_, sub)| r[0]["notUpdated"].get(sub).is_none())
+            .map(|(email, _)| email.clone())
+            .collect();
+        if !stopped.is_empty() {
+            self.raw_call(
+                &USING,
+                vec![(
+                    "Email/set",
+                    json!({"accountId": account, "destroy": stopped}),
+                )],
+            )
+            .await?;
+        }
+        Ok(stopped.len())
+    }
+
     /// Stop a held message from going out and put it back in Drafts.
     /// `submission` is known right after sending; otherwise it is looked up.
     /// Fails with `Rejected` when it has already left.

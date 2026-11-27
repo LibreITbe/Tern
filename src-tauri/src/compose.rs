@@ -246,6 +246,7 @@ pub async fn new_draft(
         follow_up_at: None,
         pgp_sign: false,
         pgp_encrypt: false,
+        merge: false,
         id: new_id("d"),
         identity_id: ids.first().map(|i| i.id.clone()),
         to: vec![],
@@ -535,6 +536,189 @@ pub async fn send_draft(
     })
 }
 
+/// A mail merge that went out (held for undo).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeResult {
+    /// How many personal copies were sent.
+    pub sent: usize,
+    pub total: usize,
+    /// Why it stopped early (the draft keeps the people not reached).
+    pub stopped: Option<String>,
+    /// For "Undo" while the copies are held (None when nothing can be undone).
+    pub undo: Option<String>,
+    /// Unix seconds when the copies leave the server (None: right away).
+    pub send_at: Option<i64>,
+}
+
+type MergeUndo = (String, Draft, Vec<(String, String)>);
+
+fn merges() -> &'static std::sync::Mutex<std::collections::HashMap<String, MergeUndo>> {
+    static M: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, MergeUndo>>> =
+        std::sync::OnceLock::new();
+    M.get_or_init(Default::default)
+}
+
+/// Mail merge: send the draft to each To recipient on their own, with
+/// `{first name}` / `{name}` / `{email}` filled in (first names from their
+/// contact, else from the name in the address). Held like any send (undo
+/// send), so all copies can be stopped together.
+pub async fn send_merge(
+    svc: &AccountService,
+    account: &str,
+    id: &str,
+) -> Result<MergeResult, CommandError> {
+    let engine = svc.engine(account).ok_or_else(|| {
+        CommandError::new(
+            ErrorKind::NotConnected,
+            "you're offline: the message is saved as a draft and can be sent once you're connected",
+        )
+    })?;
+    let k = key(svc, account).await?;
+    let (k2, d) = (k.clone(), id.to_owned());
+    let draft = with_db(svc.db(), move |s| s.draft(&k2, &d))
+        .await?
+        .ok_or_else(|| CommandError::new(ErrorKind::InvalidInput, "the draft no longer exists"))?;
+    if draft.pgp_sign || draft.pgp_encrypt {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            "a mail merge can't be signed or encrypted",
+        ));
+    }
+    if draft.to.len() > 500 {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            "a mail merge goes to at most 500 people",
+        ));
+    }
+    // One copy per address, in the order written.
+    let mut seen = HashSet::new();
+    let to: Vec<Address> = draft
+        .to
+        .iter()
+        .filter(|a| seen.insert(a.email.to_lowercase()))
+        .cloned()
+        .collect();
+    let addresses: Vec<String> = to.iter().map(|a| a.email.to_lowercase()).collect();
+    let contacts = with_db(svc.db(), move |s| s.contacts_by_address(&addresses)).await?;
+    let people: Vec<(Address, tern_core::MergePerson)> = to
+        .iter()
+        .map(|a| {
+            let contact = contacts.iter().find(|(acc, c)| {
+                acc == &k
+                    && c.emails
+                        .iter()
+                        .any(|e| e.value.eq_ignore_ascii_case(&a.email))
+            });
+            let given = contact.map(|(_, c)| c.given.as_str());
+            let name = a
+                .name
+                .clone()
+                .filter(|n| !n.trim().is_empty())
+                .or_else(|| contact.map(|(_, c)| c.display_name.clone()))
+                .unwrap_or_default();
+            (
+                a.clone(),
+                tern_core::MergePerson {
+                    first_name: tern_core::first_name_for(given, Some(&name)),
+                    name,
+                    email: a.email.clone(),
+                },
+            )
+        })
+        .collect();
+    let undo_secs = crate::settings::get(svc)
+        .await
+        .map(|s| s.undo_send_secs)
+        .unwrap_or(0);
+    let hold = if undo_secs > 0 {
+        Hold::For(undo_secs)
+    } else {
+        Hold::Now
+    };
+    let total = people.len();
+    let (sent, stopped) = engine.send_merge(id, hold, &people).await?;
+    let now = now_ms() / 1000;
+    let reached: Vec<Address> = people[..sent.len()]
+        .iter()
+        .map(|(a, _)| a.clone())
+        .collect();
+    let k2 = k.clone();
+    let _ = with_db(svc.db(), move |s| s.record_recipients(&k2, &reached, now)).await;
+    let undo = (undo_secs > 0 && !sent.is_empty() && stopped.is_none()).then(|| {
+        let token = format!("{account}#{}", now_ms());
+        let list = sent
+            .iter()
+            .map(|x| (x.email_id.clone(), x.submission_id.clone()))
+            .collect();
+        if let Ok(mut m) = merges().lock() {
+            m.retain(|_, (acc, _, _)| acc != account);
+            m.insert(token.clone(), (account.to_owned(), draft.clone(), list));
+        }
+        token
+    });
+    svc.emit(AppEvent::Synced {
+        account: account.to_owned(),
+        mailboxes: true,
+        emails: true,
+        threads: false,
+        contacts: false,
+        files: false,
+        calendars: false,
+        identities: false,
+    });
+    svc.kick(account).await;
+    Ok(MergeResult {
+        sent: sent.len(),
+        total,
+        stopped,
+        undo,
+        send_at: (undo_secs > 0).then(|| now + i64::from(undo_secs)),
+    })
+}
+
+/// Undo a mail merge: stop every held copy and reopen the draft. Fails when
+/// they have already gone.
+pub async fn undo_merge(
+    svc: &AccountService,
+    account: &str,
+    token: &str,
+) -> Result<Draft, CommandError> {
+    let entry = merges().lock().ok().and_then(|mut m| m.remove(token));
+    let Some((acc, mut draft, sent)) = entry.filter(|(acc, _, _)| acc == account) else {
+        return Err(CommandError::new(
+            ErrorKind::Rejected,
+            "Too late: it has already been sent.",
+        ));
+    };
+    let engine = svc
+        .engine(&acc)
+        .ok_or_else(|| CommandError::new(ErrorKind::NotConnected, "you're offline"))?;
+    let stopped = engine.server().cancel_and_destroy(&sent).await?;
+    if stopped == 0 {
+        return Err(CommandError::new(
+            ErrorKind::Rejected,
+            "Too late: it has already been sent.",
+        ));
+    }
+    draft.server_email_id = None;
+    draft.updated_at = now_ms();
+    let (k, stored) = (key(svc, account).await?, draft.clone());
+    with_db(svc.db(), move |s| s.save_draft(&k, &stored)).await?;
+    svc.emit(AppEvent::Synced {
+        account: account.to_owned(),
+        mailboxes: true,
+        emails: true,
+        threads: false,
+        contacts: false,
+        files: false,
+        calendars: false,
+        identities: false,
+    });
+    svc.kick(account).await;
+    Ok(draft)
+}
+
 /// The address a draft is sent from (its identity, else the first one).
 async fn sender_address(
     svc: &AccountService,
@@ -663,6 +847,7 @@ pub async fn edit_server_draft(
         follow_up_at: None,
         pgp_sign: was_encrypted,
         pgp_encrypt: was_encrypted,
+        merge: false,
         id: new_id("d"),
         identity_id,
         to: email.to.clone(),

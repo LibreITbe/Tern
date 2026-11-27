@@ -13,6 +13,8 @@
     cancelSend,
     editServerDraft,
     type SendResult,
+    type MergeResult,
+    undoMerge,
     emailAction,
     undoAction,
     getThread,
@@ -867,8 +869,32 @@
     if (open) void loadThread(open.account, open.threadId, false);
   }
 
+  /** A mail merge went out: one toast for all copies, Undo stops them all. */
+  function mergeToast(account: string, m: MergeResult) {
+    const text = tn("Sending to {n} person…", "Sending to {n} people…", m.sent);
+    const undo = m.undo
+      ? {
+          label: t("Undo"),
+          run: async () => {
+            toast = null;
+            toastAction = null;
+            try {
+              await openDraft(account, await undoMerge(account, m.undo!));
+              showToast(t("Not sent. It's back in the editor."), false);
+            } catch (e) {
+              showToast(translateMessage(toCommandError(e).message));
+            }
+          },
+        }
+      : null;
+    const left = m.sendAt === null ? 0 : m.sendAt * 1000 - Date.now();
+    if (!undo || left <= 0) showToast(tn("Sent to {n} person.", "Sent to {n} people.", m.sent), false);
+    else showToast(text, false, undo, left + 1500);
+  }
+
   /** "Sending…" with Undo (also for messages sent from another window). */
   function sentToast(account: string, sent: SendResult) {
+    if (sent.merge) return mergeToast(account, sent.merge);
     const undo = { label: t("Undo"), run: () => void unsend(account, sent.emailId, sent.threadId, sent.submissionId) };
     const left = sent.sendAt === null ? 0 : sent.sendAt * 1000 - Date.now();
     if (sent.sendAt === null) showToast(t("Message sent."), false);

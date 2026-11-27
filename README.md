@@ -91,6 +91,8 @@ calendars, contacts and settings stay in sync.
   who isn't among the recipients
 - Recipient suggestions from contacts and people you've written to; contact groups expand
 - Drafts saved continuously and synced to the server; offline drafts wait until you're online
+- **Send individually** (mail merge): everyone in To gets their own copy, with `{first name}`,
+  `{name}` and `{email}` filled in; undo stops all copies at once
 - **Insert a video call link** (a new Jitsi Meet room) into a message
 - **Propose times**: pick free slots from your calendar (working hours, spread over days) and
   insert them as a list

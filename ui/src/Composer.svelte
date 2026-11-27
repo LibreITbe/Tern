@@ -13,7 +13,9 @@
     removeAttachment,
     saveDraft,
     sendDraft,
+    sendMerge,
     toCommandError,
+    translateMessage,
     type Address,
     type ComposeContext,
     type ComposeKind,
@@ -38,7 +40,7 @@
   import ProposeTimes from "./ProposeTimes.svelte";
   import { CALENDARS_CAPABILITY } from "./api";
   import { accountLabel, accounts } from "./accounts.svelte";
-  import { t } from "./i18n.svelte";
+  import { lang, t, tn } from "./i18n.svelte";
 
   let {
     account: initialAccount,
@@ -69,6 +71,7 @@
   // Bound by the OpenPGP toggles: never undefined (drafts saved before they existed).
   draft.pgpSign ??= false;
   draft.pgpEncrypt ??= false;
+  draft.merge ??= false;
   // svelte-ignore state_referenced_locally
   let toText = $state(addressList(initial.to));
   // svelte-ignore state_referenced_locally
@@ -92,6 +95,34 @@
   let confirmDiscard = $state(false);
   let pickingFiles = $state(false);
   let templatesMenu = $state<TemplatesMenu | null>(null);
+
+  // Mail merge: offered with two or more people in To.
+  const toCount = $derived((toText.match(/@/g) ?? []).length);
+  function setMerge(on: boolean) {
+    draft.merge = on;
+    if (on) {
+      ccText = "";
+      bccText = "";
+      showCcBcc = false;
+      draft.pgpSign = false;
+      draft.pgpEncrypt = false;
+    }
+    changed();
+  }
+  const FIELDS = $derived(
+    lang.value === "nl"
+      ? [
+          ["{voornaam}", "First name"],
+          ["{naam}", "Name"],
+          ["{e-mail}", "Email address"],
+        ]
+      : [
+          ["{first name}", "First name"],
+          ["{name}", "Name"],
+          ["{email}", "Email address"],
+        ],
+  );
+  const insertField = (f: string) => void rich?.insertAtCaret(escapeHtml(f));
 
   let proposing = $state(false);
   const hasCalendar = $derived(accounts.list.some((a) => !a.sharedFrom && a.capabilities.includes(CALENDARS_CAPABILITY)));
@@ -319,6 +350,17 @@
       return;
     }
     try {
+      if (draft.merge) {
+        const m = await sendMerge(account, draft.id);
+        if (m.stopped) {
+          // Some went out; the draft keeps the people not reached yet.
+          message = t("Sent to {sent} of {total}; {reason}", { sent: m.sent, total: m.total, reason: translateMessage(m.stopped) });
+          sending = false;
+          return;
+        }
+        onClose({ emailId: "", threadId: "", submissionId: "", sendAt: m.sendAt, merge: m });
+        return;
+      }
       onClose(await sendDraft(account, draft.id, at));
     } catch (e) {
       message = toCommandError(e).message;
@@ -427,6 +469,12 @@
         onclick={() => (later = true)}><Icon name="clock" size={16} /></button
       >
     </div>
+    {#if toCount >= 2 || draft.merge}
+      <label class="receipt" title={t("Each person in To gets a copy of their own, with their name filled in")}>
+        <input type="checkbox" checked={!!draft.merge} disabled={sending} onchange={(e) => setMerge(e.currentTarget.checked)} />
+        {t("Send individually")}
+      </label>
+    {/if}
     <label class="receipt" title={t("Ask the recipients to confirm when they've opened it (they may decline)")}>
       <input type="checkbox" checked={!!draft.requestReceipt} onchange={(e) => ((draft.requestReceipt = e.currentTarget.checked), changed())} />
       {t("Read receipt")}
@@ -521,11 +569,20 @@
     <label>
       <span>{t("To")}</span>
       <RecipientInput bind:value={toText} label={t("To")} onchange={changed} />
-      {#if !showCcBcc}
+      {#if !showCcBcc && !draft.merge}
         <button class="ghost small" onclick={() => (showCcBcc = true)}>Cc / Bcc</button>
       {/if}
     </label>
-    {#if showCcBcc}
+    {#if draft.merge}
+      <div class="merge-bar" role="note">
+        <span>{tn("{n} personal copy: insert", "{n} personal copies: insert", toCount)}</span>
+        {#each FIELDS as [f, label] (f)}
+          <button class="ghost small" title={t(label)} onclick={() => insertField(f)}>{f}</button>
+        {/each}
+        <span class="merge-hint">{t("First names come from your contacts or the name in the address; when unknown, the placeholder stays empty.")}</span>
+      </div>
+    {/if}
+    {#if showCcBcc && !draft.merge}
       <!-- svelte-ignore a11y_label_has_associated_control -->
       <label><span>{t("Cc")}</span><RecipientInput bind:value={ccText} label={t("Cc")} onchange={changed} /></label>
       <!-- svelte-ignore a11y_label_has_associated_control -->
@@ -701,5 +758,21 @@
   button.small {
     padding: 0.2rem 0.5rem;
     font-size: 0.85em;
+  }
+  .merge-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    padding: 0.35rem 0;
+    color: var(--muted);
+    font-size: 0.88em;
+  }
+  .merge-hint {
+    flex-basis: 100%;
+    font-size: 0.92em;
+  }
+  .merge-bar button {
+    font-family: var(--mono, ui-monospace, monospace);
   }
 </style>

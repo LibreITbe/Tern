@@ -129,6 +129,67 @@ impl<S: MailServer + 'static> SyncEngine<S> {
         Ok(sent)
     }
 
+    /// Mail merge: send the draft to each of `people` (its To recipients)
+    /// on their own, placeholders filled in. Attachments are uploaded once.
+    /// All sent: the draft (and its server copy) goes. Stopped by an error:
+    /// what was sent stays sent, the draft keeps the people not reached yet,
+    /// and the error says how far it got.
+    pub async fn send_merge(
+        &self,
+        draft_id: &str,
+        hold: Hold,
+        people: &[(tern_core::Address, tern_core::MergePerson)],
+    ) -> Result<(Vec<Submitted>, Option<String>), SyncError> {
+        let _guard = self.lock.lock().await;
+        let (account, id) = (self.account.clone(), draft_id.to_owned());
+        let draft = with_db(&self.db, move |s| s.draft(&account, &id))
+            .await?
+            .ok_or_else(|| SyncError::Internal("the draft no longer exists".into()))?;
+        if people.is_empty() {
+            return Err(SyncError::Jmap(JmapError::Rejected(
+                "add at least one recipient".into(),
+            )));
+        }
+        let identity = self.identity_for(&draft).await?;
+        let base = self.prepare(&draft).await?;
+        let mut sent = Vec::new();
+        for (i, (to, person)) in people.iter().enumerate() {
+            let mut msg = base.clone();
+            msg.to = vec![to.clone()];
+            msg.cc.clear();
+            msg.subject = tern_core::fill_merge(&base.subject, person, false);
+            msg.html = tern_core::fill_merge(&base.html, person, true);
+            msg.text = tern_core::fill_merge(&base.text, person, false);
+            match self.server.send(&msg, &identity.id, None, hold).await {
+                Ok(s) => sent.push(s),
+                Err(e) => {
+                    // Keep the draft for the people not reached yet.
+                    let left: Vec<tern_core::Address> =
+                        people[i..].iter().map(|(a, _)| a.clone()).collect();
+                    let (account, mut d) = (self.account.clone(), draft.clone());
+                    d.to = left;
+                    with_db(&self.db, move |s| s.update_draft_metadata(&account, &d)).await?;
+                    let reason = match e {
+                        JmapError::Rejected(r) => r,
+                        other => other.to_string(),
+                    };
+                    return Ok((sent, Some(format!("stopped at {}: {reason}", to.email))));
+                }
+            }
+        }
+        if let Some(old) = draft.server_email_id.clone().filter(|s| !s.is_empty()) {
+            let _ = self
+                .server
+                .apply_op(&tern_core::EmailOp::Destroy {
+                    email_ids: vec![old],
+                })
+                .await;
+        }
+        let (account, id) = (self.account.clone(), draft.id.clone());
+        with_db(&self.db, move |s| s.delete_draft(&account, &id)).await?;
+        Ok((sent, None))
+    }
+
     /// Destroy a draft's server copy (it is being encrypted now) and forget it.
     async fn drop_server_copy(&self, draft: &Draft) -> Result<(), SyncError> {
         let Some(old) = draft.server_email_id.clone().filter(|id| !id.is_empty()) else {

@@ -582,6 +582,26 @@ async fn screen_sender(
     filters::screen_sender(&svc, &account, address, allow).await
 }
 
+/// Mail merge: send the draft to each To recipient on their own.
+#[tauri::command]
+async fn send_merge(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<compose::MergeResult> {
+    compose::send_merge(&svc, &account, &id).await
+}
+
+/// Stop a held mail merge and reopen its draft.
+#[tauri::command]
+async fn undo_merge(
+    svc: State<'_, AccountService>,
+    account: String,
+    token: String,
+) -> CmdResult<tern_core::Draft> {
+    compose::undo_merge(&svc, &account, &token).await
+}
+
 /// Conversation notes of one own account, or of all (`account` null).
 #[tauri::command]
 async fn list_notes(
@@ -1920,6 +1940,8 @@ pub fn run() {
             masked_addresses,
             propose_times,
             list_notes,
+            send_merge,
+            undo_merge,
             save_note,
             create_masked,
             update_masked,

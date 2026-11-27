@@ -74,6 +74,10 @@ pub struct Draft {
     /// stays on this device: it is never stored on the server in plain text.
     #[serde(default)]
     pub pgp_encrypt: bool,
+    /// Mail merge: every To recipient gets their own copy, with `{first
+    /// name}` etc. filled in (Cc/Bcc aren't used then).
+    #[serde(default)]
+    pub merge: bool,
 }
 
 /// A reusable message body ("quick reply"), stored on the server as an email
