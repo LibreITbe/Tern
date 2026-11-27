@@ -138,6 +138,9 @@ pub struct EmailView {
     pub sender_check: Option<crate::SenderCheck>,
     /// The sender asks for a read receipt, not yet answered: send it to this address.
     pub receipt_requested: Option<Address>,
+    /// Sent to one of my masked addresses: its tag (`me+tag@…`).
+    #[serde(default)]
+    pub masked_tag: Option<String>,
     /// This message is a read receipt (parse it with `read_receipt`).
     pub is_receipt: bool,
     /// `Message-ID` and `References` (without `<>`): the conversation's reply tree.

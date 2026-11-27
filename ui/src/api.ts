@@ -429,6 +429,8 @@ export interface EmailView {
   senderCheck: SenderCheck | null;
   /** The sender asks for a read receipt (not answered yet): it would go here. */
   receiptRequested: Address | null;
+  /** Sent to one of my masked addresses (`me+tag@…`): the tag. */
+  maskedTag: string | null;
   /** This message is a read receipt: see `readReceipt`. */
   isReceipt: boolean;
   /** Message-ID and References (without <>), for the reply tree. */
@@ -1560,3 +1562,26 @@ export const serverHealth = (account: string, refresh: boolean): Promise<HealthR
 /** Only when the user asks: looks the domains up through the chosen public resolver. */
 export const checkServerDns = (account: string, resolver: DnsResolver, selector: string | null): Promise<DnsReport> =>
   invoke<DnsReport>("check_server_dns", { account, resolver, selector });
+
+/** A masked address (`you+tag@domain`), kept in the filters on the server. */
+export interface MaskedAddress {
+  tag: string;
+  note: string;
+  /** Unix seconds. */
+  created: number;
+  /** Switched off: its mail goes to Trash. */
+  blocked: boolean;
+  address: string;
+}
+export interface MaskedList {
+  base: string;
+  list: MaskedAddress[];
+}
+export const maskedAddresses = (account: string): Promise<MaskedList> => invoke<MaskedList>("masked_addresses", { account });
+export const createMasked = (account: string, note: string): Promise<MaskedList> => invoke<MaskedList>("create_masked", { account, note });
+export const updateMasked = (
+  account: string,
+  tag: string,
+  change: { blocked?: boolean; note?: string; remove?: boolean },
+): Promise<MaskedList> =>
+  invoke<MaskedList>("update_masked", { account, tag, blocked: change.blocked ?? null, note: change.note ?? null, remove: !!change.remove });

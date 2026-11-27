@@ -55,6 +55,18 @@ pub async fn save(
     Ok(engine.server().load_filters().await?)
 }
 
+/// Save from the filters editor. Masked addresses are changed only through
+/// their own commands, so the server's current list is kept: the editor's
+/// copy may be older (a masked address made since would be lost).
+pub async fn save_from_editor(
+    svc: &AccountService,
+    account: &str,
+    mut filters: Filters,
+) -> Result<FilterState, CommandError> {
+    filters.masked = load(svc, account).await?.filters.masked;
+    save(svc, account, filters).await
+}
+
 /// Senders waiting in the Screener folder (from the cache, works offline).
 pub async fn screened(
     svc: &AccountService,
@@ -245,4 +257,157 @@ pub async fn rule_from_sender(
     });
     svc.kick(account).await;
     Ok(SenderRuleResult { added, applied })
+}
+
+/// A masked address as the UI shows it.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaskedRow {
+    #[serde(flatten)]
+    pub masked: tern_core::MaskedAddress,
+    pub address: String,
+}
+
+/// The account's masked addresses and the address they're made from.
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaskedList {
+    pub base: String,
+    pub list: Vec<MaskedRow>,
+}
+
+/// The address masked addresses are made from: the identity matching the
+/// login, else the first identity, else the login itself.
+async fn base_address(svc: &AccountService, account: &str) -> Result<String, CommandError> {
+    let acc = svc.require(account).await?;
+    if acc.shared_from.is_some() {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            "masked addresses: only for your own accounts",
+        ));
+    }
+    let key = acc.key.as_str().to_owned();
+    let login = acc.username.trim().to_lowercase();
+    let ids = with_db(svc.db(), move |s| s.identities(&key)).await?;
+    let base = ids
+        .iter()
+        .find(|i| i.email.eq_ignore_ascii_case(&login))
+        .or_else(|| ids.first())
+        .map(|i| i.email.to_lowercase())
+        .unwrap_or(login);
+    if !base.contains('@') {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            "masked addresses: this account has no email address",
+        ));
+    }
+    Ok(base)
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+fn rows(base: &str, filters: &Filters) -> MaskedList {
+    let mut list: Vec<MaskedRow> = filters
+        .masked
+        .iter()
+        .map(|m| MaskedRow {
+            address: tern_core::masked_address(base, &m.tag).unwrap_or_default(),
+            masked: m.clone(),
+        })
+        .collect();
+    list.sort_by_key(|m| std::cmp::Reverse(m.masked.created));
+    MaskedList {
+        base: base.to_owned(),
+        list,
+    }
+}
+
+pub async fn masked(svc: &AccountService, account: &str) -> Result<MaskedList, CommandError> {
+    let base = base_address(svc, account).await?;
+    Ok(rows(&base, &load(svc, account).await?.filters))
+}
+
+/// Five random letters/digits for a new tag.
+fn random_suffix() -> String {
+    use ring::rand::SecureRandom;
+    const CHARS: &[u8] = b"abcdefghjkmnpqrstuvwxyz23456789";
+    let mut bytes = [0u8; 5];
+    ring::rand::SystemRandom::new()
+        .fill(&mut bytes)
+        .expect("system random");
+    bytes
+        .iter()
+        .map(|b| CHARS[*b as usize % CHARS.len()] as char)
+        .collect()
+}
+
+/// A new masked address for `note` (what it's for); saved on the server.
+pub async fn create_masked(
+    svc: &AccountService,
+    account: &str,
+    note: String,
+) -> Result<MaskedList, CommandError> {
+    let base = base_address(svc, account).await?;
+    let mut filters = load(svc, account).await?.filters;
+    let note: String = note.trim().chars().take(80).collect();
+    let mut tag = tern_core::tag_for(&note, &random_suffix());
+    while filters.masked.iter().any(|m| m.tag == tag) {
+        tag = tern_core::tag_for(&note, &random_suffix());
+    }
+    filters.masked.push(tern_core::MaskedAddress {
+        tag,
+        note,
+        created: now_secs(),
+        blocked: false,
+    });
+    let saved = save(svc, account, filters).await?;
+    Ok(rows(&base, &saved.filters))
+}
+
+/// Switch a masked address off/on, rename what it's for, or forget it
+/// (`remove`). A tag Tern doesn't know yet (made by hand) is added.
+pub async fn update_masked(
+    svc: &AccountService,
+    account: &str,
+    tag: String,
+    blocked: Option<bool>,
+    note: Option<String>,
+    remove: bool,
+) -> Result<MaskedList, CommandError> {
+    let Some(tag) = tern_core::masked_tag(&tag) else {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            format!("Masked address: not a valid tag: {tag}"),
+        ));
+    };
+    let base = base_address(svc, account).await?;
+    let mut filters = load(svc, account).await?.filters;
+    if remove {
+        filters.masked.retain(|m| m.tag != tag);
+    } else {
+        if !filters.masked.iter().any(|m| m.tag == tag) {
+            filters.masked.push(tern_core::MaskedAddress {
+                tag: tag.clone(),
+                created: now_secs(),
+                ..Default::default()
+            });
+        }
+        let m = filters
+            .masked
+            .iter_mut()
+            .find(|m| m.tag == tag)
+            .expect("just added");
+        if let Some(b) = blocked {
+            m.blocked = b;
+        }
+        if let Some(n) = note {
+            m.note = n.trim().chars().take(80).collect();
+        }
+    }
+    let saved = save(svc, account, filters).await?;
+    Ok(rows(&base, &saved.filters))
 }

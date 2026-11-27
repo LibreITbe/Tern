@@ -557,7 +557,7 @@ async fn save_filters(
     account: String,
     filters: tern_core::Filters,
 ) -> CmdResult<tern_jmap::FilterState> {
-    filters::save(&svc, &account, filters).await
+    filters::save_from_editor(&svc, &account, filters).await
 }
 
 /// Senders waiting in the Screener folder, one row each (cache, offline too).
@@ -579,6 +579,38 @@ async fn screen_sender(
     allow: bool,
 ) -> CmdResult<tern_jmap::FilterState> {
     filters::screen_sender(&svc, &account, address, allow).await
+}
+
+/// The account's masked addresses (`you+tag@…`; online only).
+#[tauri::command]
+async fn masked_addresses(
+    svc: State<'_, AccountService>,
+    account: String,
+) -> CmdResult<filters::MaskedList> {
+    filters::masked(&svc, &account).await
+}
+
+/// A new masked address for `note` (what it's for).
+#[tauri::command]
+async fn create_masked(
+    svc: State<'_, AccountService>,
+    account: String,
+    note: String,
+) -> CmdResult<filters::MaskedList> {
+    filters::create_masked(&svc, &account, note).await
+}
+
+/// Switch a masked address off/on, change its note, or remove it.
+#[tauri::command]
+async fn update_masked(
+    svc: State<'_, AccountService>,
+    account: String,
+    tag: String,
+    blocked: Option<bool>,
+    note: Option<String>,
+    remove: bool,
+) -> CmdResult<filters::MaskedList> {
+    filters::update_masked(&svc, &account, tag, blocked, note, remove).await
 }
 
 /// "Always move / mark read / delete mail from {address}": adds a filter rule
@@ -1849,6 +1881,9 @@ pub fn run() {
             save_filters,
             screened_senders,
             screen_sender,
+            masked_addresses,
+            create_masked,
+            update_masked,
             rule_from_sender,
             list_address_books,
             list_contacts,

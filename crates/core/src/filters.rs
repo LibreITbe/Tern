@@ -8,7 +8,9 @@
 
 use serde::{Deserialize, Serialize};
 
+mod masked;
 mod screener;
+pub use masked::{MaskedAddress, masked_address, masked_tag, tag_for, tag_of};
 pub use screener::{SCREENER_FOLDER, Screener, SenderEntry, sender_entry};
 
 /// Name of the script Tern manages on the server.
@@ -109,6 +111,8 @@ pub struct Filters {
     pub extra: String,
     /// First-time senders wait in a Screener folder; blocked senders go to Trash.
     pub screener: Screener,
+    /// Masked addresses (`you+tag@…`); switched-off ones go to Trash.
+    pub masked: Vec<MaskedAddress>,
 }
 
 impl Filters {
@@ -118,6 +122,7 @@ impl Filters {
         self.rules.iter().any(|r| r.enabled && r.is_complete())
             || !self.extra.trim().is_empty()
             || self.screener.needs_script()
+            || self.masked.iter().any(|m| m.blocked)
     }
 }
 
@@ -223,6 +228,15 @@ pub fn validate(filters: &Filters) -> Result<(), String> {
             return Err(format!("Screener: not an address or domain: {e}"));
         }
     }
+    let mut seen = std::collections::HashSet::new();
+    for m in &filters.masked {
+        let Some(tag) = masked_tag(&m.tag) else {
+            return Err(format!("Masked address: not a valid tag: {}", m.tag));
+        };
+        if !seen.insert(tag) {
+            return Err(format!("Masked address: used twice: {}", m.tag));
+        }
+    }
     Ok(())
 }
 
@@ -285,6 +299,8 @@ fn test(c: &Condition, req: &mut Requires) -> Option<String> {
 
 #[derive(Default)]
 struct Requires {
+    envelope: bool,
+    subaddress: bool,
     fileinto: bool,
     mailboxid: bool,
     special_use: bool,
@@ -303,11 +319,13 @@ impl Requires {
             (self.body, "body"),
             (self.copy, "copy"),
             (self.date, "date"),
+            (self.envelope, "envelope"),
             (self.fileinto, "fileinto"),
             (self.flags, "imap4flags"),
             (self.mailboxid, "mailboxid"),
             (self.date, "relational"),
             (self.special_use, "special-use"),
+            (self.subaddress, "subaddress"),
             (self.vacation, "vacation"),
             (self.variables, "variables"),
         ] {
@@ -458,12 +476,14 @@ pub fn sieve_script(filters: &Filters, own_addresses: &[String]) -> String {
 /// them in). `known`: people the screener lets in besides the allow-list
 /// (contacts, people written to), not stored in the JSON.
 ///
-/// Order: blocked senders (Trash, nothing else runs, no out-of-office reply),
+/// Order: blocked senders and switched-off masked addresses (Trash, nothing
+/// else runs, no out-of-office reply),
 /// out of office, the rules (a rule that files or stops wins over the
 /// screener), the screener, then the hand-written part.
 pub fn sieve_script_with(filters: &Filters, own_addresses: &[String], known: &[String]) -> String {
     let mut req = Requires::default();
     let blocked = screener::block_block(&filters.screener, &mut req);
+    let masked = masked::block(&filters.masked, &mut req);
     let vacation = vacation_block(&filters.vacation, own_addresses, &mut req);
     let screen = screener::screen_block(&filters.screener, known, own_addresses, &mut req);
     let rules: Vec<String> = filters
@@ -491,6 +511,7 @@ pub fn sieve_script_with(filters: &Filters, own_addresses: &[String], known: &[S
     }
     for block in blocked
         .into_iter()
+        .chain(masked)
         .chain(vacation)
         .chain(rules)
         .chain(screen)

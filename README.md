@@ -99,6 +99,9 @@ calendars, contacts and settings stay in sync.
 - **Out of office** with dates, kept on the server
 
 ### Privacy and security
+- **Masked addresses**: give every website or newsletter its own `you+tag@` address (Stalwart
+  sub-addressing); see who passed it on, and switch one off when it gets spam (a filter on
+  your server sends its mail to Trash)
 - Remote images blocked by default (allow per message or per sender); mail is sanitized in
   Rust and shown in a sandboxed frame where no script can run
 - Tracking pixels are named and never loaded; links lose their tracking parameters

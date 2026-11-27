@@ -38,6 +38,8 @@
     CONTACTS_CAPABILITY,
     saveAttachment,
     toCommandError,
+    translateMessage,
+    updateMasked,
     type Attachment,
     type EmailView,
     type Address,
@@ -50,6 +52,7 @@
   import { addressList, displayName, fileSize, longDate, shortDate } from "./format";
   import { prefs, theme } from "./prefs.svelte";
   import JoinButton from "./JoinButton.svelte";
+  import { maskedEntry, remember } from "./masked.svelte";
   import Icon from "./Icon.svelte";
   import SmartCards from "./SmartCards.svelte";
   import SourceDialog from "./SourceDialog.svelte";
@@ -111,6 +114,21 @@
   let anyUnread = $derived(emails.some((e) => !e.seen));
   /** Someone else's mail shared with you: no Archive / Snooze, deleting is for good. */
   const shared = $derived(!!accounts.list.find((a) => a.key === account)?.sharedFrom);
+
+  // Masked addresses: switch one off from a message sent to it.
+  let maskBusy = $state(false);
+  let maskError = $state<string | null>(null);
+  async function switchOffMasked(tag: string) {
+    maskBusy = true;
+    maskError = null;
+    try {
+      remember(account, await updateMasked(account, tag, { blocked: true }));
+    } catch (e) {
+      maskError = translateMessage(toCommandError(e).message);
+    } finally {
+      maskBusy = false;
+    }
+  }
   let inTrash = $derived(mailbox?.role === "trash" || shared);
   let inArchive = $derived(mailbox?.role === "archive");
   let inDrafts = $derived(mailbox?.role === "drafts");
@@ -894,6 +912,21 @@
           {/if}
         </div>
 
+        {#if open.maskedTag}
+          {@const tag = open.maskedTag}
+          {@const m = maskedEntry(account, tag)}
+          <div class="masked-line" role="status">
+            <Icon name="shield" size={15} />
+            <span>
+              {m?.note ? t("Sent to your masked address for {what}", { what: m.note }) : t("Sent to your masked address +{tag}", { tag })}
+              {#if m?.blocked}· {t("switched off")}{/if}
+            </span>
+            {#if !m?.blocked && !shared}
+              <button class="ghost small" disabled={maskBusy} onclick={() => void switchOffMasked(tag)}>{t("Switch it off")}</button>
+            {/if}
+            {#if maskError}<span class="error">{maskError}</span>{/if}
+          </div>
+        {/if}
         {#if open.followUp && !followUpDone.includes(open.id)}
           <div class="banner" role="status">
             <Icon name="bell" size={18} />
@@ -1749,5 +1782,17 @@
   }
   .inv-call {
     margin-top: 0.2rem;
+  }
+  .masked-line {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    margin: 0 0 0.5rem;
+    color: var(--muted);
+    font-size: 0.88em;
+  }
+  .masked-line .error {
+    color: var(--danger, #dc2626);
   }
 </style>

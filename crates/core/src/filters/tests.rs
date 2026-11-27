@@ -259,6 +259,7 @@ fn screener_blocks_first_then_screens_last() {
         },
         screener: screener_on(),
         extra: "# by hand".into(),
+        ..Default::default()
     };
     assert!(f.needs_script());
     let s = sieve_script_with(

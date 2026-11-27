@@ -47,9 +47,10 @@ pub use contact::{
 };
 pub use files::{FileNode, check_file_name, numbered_name, parse_utc};
 pub use filters::{
-    Action as FilterAction, Condition, Field, Filters, Op, Rule, SCREENER_FOLDER, SCRIPT_NAME,
-    Screener, SenderEntry, Vacation, filters_from_script, sender_entry, sender_rule, sieve_script,
-    sieve_script_fitting, sieve_script_with, validate as validate_filters,
+    Action as FilterAction, Condition, Field, Filters, MaskedAddress, Op, Rule, SCREENER_FOLDER,
+    SCRIPT_NAME, Screener, SenderEntry, Vacation, filters_from_script, masked_address, masked_tag,
+    sender_entry, sender_rule, sieve_script, sieve_script_fitting, sieve_script_with, tag_for,
+    tag_of, validate as validate_filters,
 };
 pub use labels::{
     LabelDef, MUTED, REPLY_LATER, default_labels, is_cached_keyword, is_label_keyword, keyword_for,

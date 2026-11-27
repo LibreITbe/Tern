@@ -34,6 +34,7 @@
   import QuickCompose from "./QuickCompose.svelte";
   import VideoCallSettings from "./VideoCallSettings.svelte";
   import WorldClock from "./WorldClock.svelte";
+  import MaskedAddresses from "./MaskedAddresses.svelte";
   import IdentitySettings from "./IdentitySettings.svelte";
   import { prefs, resolvedAccent, updatePrefs } from "./prefs.svelte";
   import { refreshGravatars } from "./people.svelte";
@@ -706,6 +707,9 @@
       {:else if tab === "rules"}
         <h3>{t("Filters")}</h3>
         <MailRules section="rules" bind:account={rulesAccount} />
+        {#if rulesAccount && !accounts.list.find((a) => a.key === rulesAccount)?.sharedFrom}
+          <MaskedAddresses account={rulesAccount} />
+        {/if}
       {:else if tab === "sharing"}
         <h3>{t("Sharing")}</h3>
         <SharingPane />

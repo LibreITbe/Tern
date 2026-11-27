@@ -178,6 +178,7 @@
       for (const [tab, label] of tabs) add(`settings-${tab}`, label, "settings", inMail(() => mail.openSettings(tab)));
       add("shortcuts", t("Keyboard shortcuts"), "keyboard", inMail(() => mail.showShortcuts()), "?");
       add("tour", t("Show the welcome tour"), "book", inMail(() => startTour()));
+      add("masked", t("New masked address…"), "shield", inMail(() => mail.openSettings("rules")));
       const panes: [Settings["readingPane"], string][] = [
         ["right", t("Reading pane: right")],
         ["bottom", t("Reading pane: bottom")],

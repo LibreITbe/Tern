@@ -353,24 +353,32 @@ pub async fn render_email(
         .map(|(a, _)| a)
         .collect();
 
+    let k = key.to_owned();
+    let mine = with_db(svc.db(), move |s| s.identities(&k))
+        .await
+        .unwrap_or_default();
+    let from_me = email
+        .from
+        .iter()
+        .any(|f| mine.iter().any(|i| i.email.eq_ignore_ascii_case(&f.email)));
     // A receipt request is offered for others' mail only, and only once.
     let receipt_requested = match email.receipt_to.first() {
-        Some(to) if !email.mdn_sent => {
-            let k = key.to_owned();
-            let mine = with_db(svc.db(), move |s| s.identities(&k))
-                .await
-                .unwrap_or_default();
-            let from_me = email
-                .from
-                .iter()
-                .any(|f| mine.iter().any(|i| i.email.eq_ignore_ascii_case(&f.email)));
-            (!from_me).then(|| to.clone())
-        }
+        Some(to) if !email.mdn_sent && !from_me => Some(to.clone()),
         _ => None,
+    };
+    // Sent to one of my masked addresses (`me+tag@…`)?
+    let masked_tag = if from_me {
+        None
+    } else {
+        email.to.iter().chain(&email.cc).find_map(|a| {
+            mine.iter()
+                .find_map(|i| tern_core::tag_of(&a.email, &i.email))
+        })
     };
     Ok(EmailView {
         is_receipt: email.receipt_report.is_some(),
         receipt_requested,
+        masked_tag,
         id: email.id,
         thread_id: email.thread_id,
         from: email.from,
