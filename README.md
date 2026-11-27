@@ -153,6 +153,8 @@ calendars, contacts and settings stay in sync.
 - A **world clock** in the calendar, and an event's time in those places while you plan it
 
 ### Contacts
+- **Duplicates**: contacts that are probably the same person (same address, number or full
+  name) side by side; merging keeps one card with every detail and its group memberships
 - **Details from signatures**: phone numbers, job title and company in a sender's signature
   are offered for their contact (or a new one) with one click; nothing is saved on its own
 - Address books with photos, emails, phones, organisation, birthday and notes

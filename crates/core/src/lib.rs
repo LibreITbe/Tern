@@ -7,6 +7,7 @@ mod cards;
 mod category;
 mod compose;
 mod contact;
+mod dupes;
 mod files;
 mod filters;
 pub mod health;
@@ -48,6 +49,7 @@ pub use contact::{
     AddressBook, Contact, ContactEntry, Label, PhotoRef, address_book_from_json, card_for_new,
     contact_from_card, merge_patch, new_uid, normalize_imported, parse_birthday, patch_for,
 };
+pub use dupes::{DuplicateReason, duplicate_groups, merge_contacts, phone_key};
 pub use files::{FileNode, check_file_name, numbered_name, parse_utc};
 pub use filters::{
     Action as FilterAction, Condition, Field, Filters, MaskedAddress, Op, Rule, SCREENER_FOLDER,

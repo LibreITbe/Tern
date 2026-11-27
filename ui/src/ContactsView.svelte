@@ -13,6 +13,8 @@
     listAddressBooks,
     listContacts,
     onAppEvent,
+    contactDuplicates,
+    type DuplicateGroup,
     pickInlineImage,
     saveContact,
     toCommandError,
@@ -29,6 +31,7 @@
   import { modal } from "./dialog";
   import { accountLabel, accountOf, accounts } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
+  import DuplicatesView from "./DuplicatesView.svelte";
   import Icon from "./Icon.svelte";
   import { dateFormat, t, tn } from "./i18n.svelte";
   import { forgetPeople, loadPhoto, photoFor } from "./people.svelte";
@@ -156,6 +159,7 @@
   }
 
   async function select(account: string, id: string) {
+    showDupes = false;
     selected = { account, id };
     editing = null;
     confirmDelete = false;
@@ -164,7 +168,17 @@
     if (contact?.photo || contact?.newPhoto) void loadPhoto(account, id);
   }
 
+  // Probable duplicates (cache); shown in the detail area when chosen.
+  let dupes = $state<DuplicateGroup[]>([]);
+  let showDupes = $state(false);
+  const loadDupes = () =>
+    void contactDuplicates(null)
+      .then((d) => (dupes = d))
+      .catch(() => {});
+  loadDupes();
+
   function setScope(account: string | null, book: string | null, group: string | null = null) {
+    showDupes = false;
     scope = { account, book, group };
     if (group) {
       selected = null;
@@ -184,6 +198,7 @@
   const unlisten = onAppEvent((e) => {
     if (e.type === "synced" && e.contacts) {
       forgetPeople();
+      loadDupes();
       void loadBooks();
       void loadGroups();
       void loadList();
@@ -487,6 +502,12 @@
       <button class="book" class:selected={!scope.account && !scope.group} onclick={() => setScope(null, null)}>
         <Icon name="contacts" size={17} /><span>{t("All contacts")}</span>
       </button>
+      {#if dupes.length}
+        <button class="book" class:selected={showDupes} onclick={() => ((showDupes = true), (selected = null), (editing = null))}>
+          <Icon name="copy" size={17} /><span>{t("Duplicates")}</span>
+          <span class="badge">{dupes.length}</span>
+        </button>
+      {/if}
       {#each contactAccounts as a (a.key)}
         {#if several}
           <div class="account-head" style:--acc={a.color}><span class="dot"></span>{accountLabel(a)}</div>
@@ -567,7 +588,9 @@
   </section>
 
   <section class="detail">
-    {#if editing}
+    {#if showDupes && !editing}
+      <DuplicatesView groups={dupes} {several} onChanged={() => { loadDupes(); void loadList(); void loadGroups(); }} />
+    {:else if editing}
       {@const d = editing.draft}
       <form
         class="editor"

@@ -234,3 +234,87 @@ pub async fn photo(
         (b.len() <= MAX_PHOTO).then(|| tern_render::data_url(mime, &b))
     }))
 }
+
+/// Contacts that are probably the same person, per account.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuplicateGroup {
+    pub account: String,
+    pub reason: tern_core::DuplicateReason,
+    pub contacts: Vec<Contact>,
+}
+
+/// Probable duplicates in one account (or all), from the cache.
+pub async fn duplicates(
+    svc: &AccountService,
+    account: Option<String>,
+) -> Result<Vec<DuplicateGroup>, CommandError> {
+    let rows = with_db(svc.db(), move |s| {
+        s.contacts(account.as_deref(), None, "", u32::MAX)
+    })
+    .await?;
+    let mut by_account: std::collections::BTreeMap<String, Vec<Contact>> = Default::default();
+    for (acc, c) in rows {
+        by_account.entry(acc).or_default().push(c);
+    }
+    let mut out = Vec::new();
+    for (acc, list) in by_account {
+        for (idx, reason) in tern_core::duplicate_groups(&list) {
+            out.push(DuplicateGroup {
+                account: acc.clone(),
+                reason,
+                contacts: idx.into_iter().map(|i| list[i].clone()).collect(),
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Merge `others` into `keep` (one account): their details are added, group
+/// memberships move to `keep`, and they are deleted. Saved locally, pushed
+/// to the server by the session (offline too).
+pub async fn merge(
+    svc: &AccountService,
+    account: &str,
+    keep: String,
+    others: Vec<String>,
+) -> Result<Contact, CommandError> {
+    let k = require(svc, account).await?;
+    let merged = with_db(svc.db(), move |s| {
+        let Some(main) = s.contact(&k, &keep)? else {
+            return Ok(None);
+        };
+        let rest: Vec<Contact> = others
+            .iter()
+            .filter(|id| **id != keep)
+            .filter_map(|id| s.contact(&k, id).transpose())
+            .collect::<Result<_, _>>()?;
+        let merged = tern_core::merge_contacts(&main, &rest).cleaned();
+        let stored = s.save_contact(&k, &merged)?;
+        // Groups that had one of the others now have the one kept.
+        let gone: Vec<&str> = rest
+            .iter()
+            .map(|c| c.uid.as_str())
+            .filter(|u| !u.is_empty())
+            .collect();
+        for (_, mut group) in s.contact_groups(Some(&k), "", u32::MAX)? {
+            if !group.members.iter().any(|m| gone.contains(&m.as_str())) {
+                continue;
+            }
+            group.members.retain(|m| !gone.contains(&m.as_str()));
+            if !main.uid.is_empty() && !group.members.contains(&main.uid) {
+                group.members.push(main.uid.clone());
+            }
+            s.save_contact(&k, &group)?;
+        }
+        for c in &rest {
+            s.delete_contact(&k, &c.id)?;
+        }
+        Ok(Some(stored))
+    })
+    .await?
+    .ok_or_else(|| CommandError::new(ErrorKind::InvalidInput, "that contact no longer exists"))?;
+    changed(svc, account);
+    svc.kick(account).await;
+    Ok(merged)
+}

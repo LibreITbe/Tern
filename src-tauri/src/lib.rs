@@ -603,6 +603,26 @@ async fn undo_merge(
     compose::undo_merge(&svc, &account, &token).await
 }
 
+/// Contacts that are probably the same person (one account, or all).
+#[tauri::command]
+async fn contact_duplicates(
+    svc: State<'_, AccountService>,
+    account: Option<String>,
+) -> CmdResult<Vec<contacts::DuplicateGroup>> {
+    contacts::duplicates(&svc, account).await
+}
+
+/// Merge contacts into one (`keep`); the others are deleted.
+#[tauri::command]
+async fn merge_contacts(
+    svc: State<'_, AccountService>,
+    account: String,
+    keep: String,
+    others: Vec<String>,
+) -> CmdResult<tern_core::Contact> {
+    contacts::merge(&svc, &account, keep, others).await
+}
+
 /// Events, tasks and files matching `query` (the palette's "search everything").
 #[tauri::command]
 async fn search_everything(
@@ -1952,6 +1972,8 @@ pub fn run() {
             propose_times,
             list_notes,
             search_everything,
+            contact_duplicates,
+            merge_contacts,
             send_merge,
             undo_merge,
             save_note,

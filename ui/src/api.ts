@@ -1653,3 +1653,13 @@ export interface Everything {
   files: { account: string; id: string; name: string; parentId: string | null; isFolder: boolean; folder: string }[];
 }
 export const searchEverything = (query: string, limit = 5): Promise<Everything> => invoke<Everything>("search_everything", { query, limit });
+
+/** Contacts that are probably the same person. */
+export interface DuplicateGroup {
+  account: string;
+  reason: "email" | "phone" | "name";
+  contacts: Contact[];
+}
+export const contactDuplicates = (account: string | null): Promise<DuplicateGroup[]> => invoke<DuplicateGroup[]>("contact_duplicates", { account });
+export const mergeContacts = (account: string, keep: string, others: string[]): Promise<Contact> =>
+  invoke<Contact>("merge_contacts", { account, keep, others });
