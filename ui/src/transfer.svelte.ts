@@ -11,7 +11,7 @@ export type TransferPhase = "counting" | "running" | "waiting" | "done" | "cance
 export interface TransferProgress {
   job: number;
   account: string;
-  kind: "import" | "export";
+  kind: "import" | "export" | "backup";
   phase: TransferPhase;
   done: number;
   total: number;
@@ -37,7 +37,7 @@ export function openImport(account: string, mailboxId: string | null) {
 
 export const finished = (p: TransferProgress) => p.phase === "done" || p.phase === "cancelled" || p.phase === "failed";
 
-function track(job: number | null, account: string, kind: "import" | "export", file: string | null) {
+function track(job: number | null, account: string, kind: "import" | "export" | "backup", file: string | null) {
   if (job == null || transfers.jobs.some((j) => j.job === job)) return;
   transfers.jobs.push({
     job,
@@ -66,6 +66,16 @@ export async function exportFolder(account: string, mailboxId: string): Promise<
   try {
     const job = await invoke<number | null>("export_mailbox", { account, mailboxId });
     track(job, account, "export", null);
+  } catch (e) {
+    transfers.error = toCommandError(e).message;
+  }
+}
+
+/** Back up a whole account into a folder the user picks (mail, contacts, calendars, files). */
+export async function backupAccount(account: string): Promise<void> {
+  try {
+    const job = await invoke<number | null>("backup_account", { account });
+    track(job, account, "backup", null);
   } catch (e) {
     transfers.error = toCommandError(e).message;
   }

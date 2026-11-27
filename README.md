@@ -180,6 +180,8 @@ calendars, contacts and settings stay in sync.
 - Storage use per account in the sidebar
 
 ### Import and export
+- **Back up everything** of an account in one go (Settings › Accounts): every mail folder as
+  mbox, contacts as vCard, calendars as .ics and your Files, into a dated folder with a README
 - Import mbox and .eml (Thunderbird and Apple Mail folders, with read/flag states); export
   folders as mbox
 - Calendars as .ics, contacts as vCard

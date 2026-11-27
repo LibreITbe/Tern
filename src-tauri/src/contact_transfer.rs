@@ -362,6 +362,39 @@ pub async fn import_run(
 
 // --- export ------------------------------------------------------------------------
 
+/// vCard 4.0 for cached cards (account key, card JSON); photos stored as
+/// blobs go in as data: URLs (cached, else downloaded).
+pub(crate) async fn vcard_text(
+    svc: &AccountService,
+    cards: Vec<(String, serde_json::Value)>,
+) -> String {
+    let mut with_photos = Vec::with_capacity(cards.len());
+    for (acc, card) in cards {
+        let photo = match card["media"].as_object().and_then(|m| {
+            m.values()
+                .find(|v| v["kind"] == "photo" && v["blobId"].is_string())
+                .cloned()
+        }) {
+            Some(m) => {
+                let blob = m["blobId"].as_str().unwrap_or_default();
+                let mime = m["mediaType"]
+                    .as_str()
+                    .unwrap_or("application/octet-stream");
+                crate::mail::cached_blob(svc, &acc, &acc, blob, mime)
+                    .await
+                    .and_then(|b| {
+                        let mime = crate::remote::sniff_image(&b)?;
+                        (b.len() <= tern_render::MAX_INLINE_IMAGE)
+                            .then(|| tern_render::data_url(mime, &b))
+                    })
+            }
+            None => None,
+        };
+        with_photos.push((card, photo));
+    }
+    tern_core::cards_to_vcard(&with_photos)
+}
+
 /// The cards of one account (or all), or of one group (its card and its
 /// members), as one vCard 4.0 file the user saves. Returns the path.
 pub async fn export(
@@ -409,32 +442,7 @@ pub async fn export(
         ));
     }
 
-    // Photos stored as blobs go in as data: URLs (cached, else downloaded).
-    let mut with_photos = Vec::with_capacity(cards.len());
-    for (acc, card) in cards {
-        let photo = match card["media"].as_object().and_then(|m| {
-            m.values()
-                .find(|v| v["kind"] == "photo" && v["blobId"].is_string())
-                .cloned()
-        }) {
-            Some(m) => {
-                let blob = m["blobId"].as_str().unwrap_or_default();
-                let mime = m["mediaType"]
-                    .as_str()
-                    .unwrap_or("application/octet-stream");
-                crate::mail::cached_blob(svc, &acc, &acc, blob, mime)
-                    .await
-                    .and_then(|b| {
-                        let mime = crate::remote::sniff_image(&b)?;
-                        (b.len() <= tern_render::MAX_INLINE_IMAGE)
-                            .then(|| tern_render::data_url(mime, &b))
-                    })
-            }
-            None => None,
-        };
-        with_photos.push((card, photo));
-    }
-    let text = tern_core::cards_to_vcard(&with_photos);
+    let text = vcard_text(svc, cards).await;
 
     let file_name = crate::mail::safe_file_name(Some(&format!("{file_stem}.vcf")));
     let dialog_app = app.clone();

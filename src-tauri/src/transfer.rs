@@ -103,6 +103,8 @@ pub enum Phase {
 pub enum Kind {
     Import,
     Export,
+    /// A whole account: mail, contacts, calendars and files.
+    Backup,
 }
 
 /// A `tern-transfer` event.
@@ -865,7 +867,8 @@ async fn write_mbox(
     r: &mut Reporter,
 ) -> Result<(), Stop> {
     let ids = client.mailbox_email_ids(mailbox_id).await?;
-    r.p.total = ids.len() as u64;
+    // Added up: a backup writes several folders in one job.
+    r.p.total += ids.len() as u64;
     r.phase(Phase::Running, None);
     let mut part = target.as_os_str().to_owned();
     part.push(".part");
@@ -921,6 +924,256 @@ async fn write_mbox(
             Err(e)
         }
     }
+}
+
+// --- Backup ---------------------------------------------------------------------
+
+const BACKUP_README: &str = "Backup made by Tern.
+
+mail/        every mail folder as an mbox file (subfolders in folders of the same name)
+contacts.vcf all contacts (vCard 4.0)
+calendars/   every calendar as an iCalendar (.ics) file
+files/       your Files, as they are on the server
+
+To restore: in Tern, \"Import mail…\" (Settings > Accounts) takes the mbox files,
+Contacts > \"Import contacts…\" the vCard file, and Calendar > \"Import events…\"
+the .ics files. Other mail and calendar programs read these formats too.
+";
+
+/// A name usable as one path part (file or folder) on every system.
+fn path_part(name: &str) -> String {
+    let n = crate::mail::safe_file_name(Some(name));
+    if n.is_empty() { "unnamed".into() } else { n }
+}
+
+/// `name`, or "name (2)" etc. when `used` has it.
+fn unique(name: &str, used: &[String]) -> String {
+    let mut candidate = name.to_owned();
+    let mut n = 2;
+    while used.iter().any(|u| u.eq_ignore_ascii_case(&candidate)) {
+        candidate = numbered_name(name, n);
+        n += 1;
+    }
+    candidate
+}
+
+/// A new folder `<parent>/<name>`, numbered when that exists.
+fn new_dir(parent: &Path, name: &str) -> std::io::Result<PathBuf> {
+    let mut n = 1;
+    loop {
+        let candidate = parent.join(if n == 1 {
+            name.to_owned()
+        } else {
+            format!("{name} ({n})")
+        });
+        match std::fs::create_dir(&candidate) {
+            Ok(()) => return Ok(candidate),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 100 => n += 1,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Back up a whole account into a new folder in one the user picks: every
+/// mail folder as mbox, contacts as vCard, calendars as .ics, and Files.
+/// Returns the job id (None: the dialog was cancelled).
+pub async fn backup(
+    app: AppHandle,
+    svc: &AccountService,
+    account: &str,
+) -> Result<Option<u64>, CommandError> {
+    let acc = svc.require(account).await?;
+    let client = client(svc, account)?;
+    let key = acc.key.as_str().to_owned();
+    let label = path_part(&format!(
+        "Tern backup {} {}",
+        acc.username,
+        &tern_calendar::utc_text(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs() as i64)
+        )[..10]
+    ));
+    let dialog_app = app.clone();
+    let Some(parent) = tokio::task::spawn_blocking(move || {
+        let mut dialog = dialog_app.dialog().file();
+        let path = dialog_app.path();
+        if let Ok(dir) = path.document_dir().or_else(|_| path.home_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        if let Some(window) = crate::windows::dialog_parent(&dialog_app) {
+            dialog = dialog.set_parent(&window);
+        }
+        dialog.blocking_pick_folder()?.into_path().ok()
+    })
+    .await?
+    else {
+        return Ok(None);
+    };
+    let root = new_dir(&parent, &label).map_err(|e| {
+        CommandError::new(
+            ErrorKind::Internal,
+            format!("could not create the folder: {e}"),
+        )
+    })?;
+    let k = key.clone();
+    let (mailboxes, cards, calendars, events, files) = with_db(svc.db(), move |s| {
+        Ok((
+            s.mailboxes(&k)?,
+            s.contact_cards(Some(&k))?,
+            s.calendars(&k)?,
+            s.events(&k)?,
+            s.file_nodes(&k)?,
+        ))
+    })
+    .await?;
+    let vcard = if cards.is_empty() {
+        None
+    } else {
+        Some(crate::contact_transfer::vcard_text(svc, cards).await)
+    };
+    let (job, cancel) = app.state::<Transfers>().start();
+    let mut r = Reporter::new(app.clone(), job, account, Kind::Backup);
+    r.p.file = Some(file_label(&root));
+    tauri::async_runtime::spawn(async move {
+        r.phase(Phase::Counting, None);
+        let result = write_backup(
+            &client, &root, &mailboxes, vcard, &calendars, &events, &files, &cancel, &mut r,
+        )
+        .await;
+        match result {
+            Ok(()) => r.phase(Phase::Done, None),
+            Err(Stop::Cancelled) => r.phase(Phase::Cancelled, None),
+            Err(Stop::Failed(m)) => r.phase(Phase::Failed, Some(m)),
+        }
+        r.app.state::<Transfers>().finish(job);
+    });
+    Ok(Some(job))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn write_backup(
+    client: &JmapClient,
+    root: &Path,
+    mailboxes: &[Mailbox],
+    vcard: Option<String>,
+    calendars: &[serde_json::Value],
+    events: &[serde_json::Value],
+    files: &[tern_core::FileNode],
+    cancel: &AtomicBool,
+    r: &mut Reporter,
+) -> Result<(), Stop> {
+    let io = |e: std::io::Error| Stop::Failed(format!("could not write the file: {e}"));
+    std::fs::write(root.join("README.txt"), BACKUP_README).map_err(io)?;
+    // Contacts and calendars come from the cache: quick, also complete offline.
+    if let Some(text) = vcard {
+        std::fs::write(root.join("contacts.vcf"), text).map_err(io)?;
+    }
+    if !calendars.is_empty() {
+        let dir = root.join("calendars");
+        std::fs::create_dir_all(&dir).map_err(io)?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64);
+        let mut used = Vec::new();
+        for cal in calendars {
+            let id = cal["id"].as_str().unwrap_or_default();
+            let name = cal["name"].as_str().unwrap_or("Calendar");
+            let mine: Vec<serde_json::Value> = events
+                .iter()
+                .filter(|e| e["calendarIds"][id] == true)
+                .cloned()
+                .collect();
+            let ics = tern_calendar::export_calendar(name, &mine, now);
+            let file = unique(&format!("{}.ics", path_part(name)), &used);
+            std::fs::write(dir.join(&file), ics).map_err(io)?;
+            used.push(file);
+        }
+    }
+    // Files: the cached tree, contents downloaded.
+    if !files.is_empty() {
+        let dir = root.join("files");
+        std::fs::create_dir_all(&dir).map_err(io)?;
+        write_file_tree(client, files, None, &dir, cancel, r).await?;
+    }
+    // Mail: every folder, in the folder tree.
+    let mail = root.join("mail");
+    std::fs::create_dir_all(&mail).map_err(io)?;
+    let path_of = |m: &Mailbox| -> PathBuf {
+        let mut parts = vec![path_part(&m.name)];
+        let mut parent = m.parent_id.clone();
+        let mut depth = 0;
+        while let Some(p) = parent.filter(|_| depth < MAX_DEPTH) {
+            match mailboxes.iter().find(|x| x.id == p) {
+                Some(x) => {
+                    parts.push(path_part(&x.name));
+                    parent = x.parent_id.clone();
+                }
+                None => break,
+            }
+            depth += 1;
+        }
+        parts.reverse();
+        let mut path = mail.clone();
+        for p in &parts[..parts.len() - 1] {
+            path.push(p);
+        }
+        path.push(format!("{}.mbox", parts[parts.len() - 1]));
+        path
+    };
+    for m in mailboxes {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Stop::Cancelled);
+        }
+        let target = path_of(m);
+        if let Some(dir) = target.parent() {
+            std::fs::create_dir_all(dir).map_err(io)?;
+        }
+        r.p.file = Some(format!("mail/{}", m.name));
+        write_mbox(client, &m.id, &target, cancel, r).await?;
+    }
+    r.p.file = Some(file_label(root));
+    Ok(())
+}
+
+/// The files below `parent` into `dir` (folders as folders).
+fn write_file_tree<'a>(
+    client: &'a JmapClient,
+    all: &'a [tern_core::FileNode],
+    parent: Option<&'a str>,
+    dir: &'a Path,
+    cancel: &'a AtomicBool,
+    r: &'a mut Reporter,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), Stop>> + Send + 'a>> {
+    Box::pin(async move {
+        let io = |e: std::io::Error| Stop::Failed(format!("could not write the file: {e}"));
+        let mut used = Vec::new();
+        for node in all.iter().filter(|n| n.parent_id.as_deref() == parent) {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Stop::Cancelled);
+            }
+            let name = path_part(&node.name);
+            if node.is_folder {
+                let sub = dir.join(&name);
+                std::fs::create_dir_all(&sub).map_err(io)?;
+                write_file_tree(client, all, Some(&node.id), &sub, cancel, r).await?;
+                continue;
+            }
+            let Some(blob) = &node.blob_id else { continue };
+            let file = unique(&name, &used);
+            r.p.file = Some(format!("files/{}", node.name));
+            r.send(false);
+            match download(client, blob, node.size).await {
+                Ok(bytes) => std::fs::write(dir.join(&file), bytes).map_err(io)?,
+                Err(JmapError::Network(m)) => {
+                    return Err(Stop::Failed(format!("the connection was lost: {m}")));
+                }
+                Err(e) => r.error(format!("{}: {e}", node.name)),
+            }
+            used.push(file);
+        }
+        Ok(())
+    })
 }
 
 /// Save one message as `.eml` (the original message). Returns the file name
@@ -1044,6 +1297,16 @@ pub async fn export_mailbox(
     mailbox_id: String,
 ) -> Result<Option<u64>, CommandError> {
     export(app, &svc, &account, mailbox_id).await
+}
+
+/// Back up a whole account (folder dialog, then in the background).
+#[tauri::command]
+pub async fn backup_account(
+    app: AppHandle,
+    svc: tauri::State<'_, AccountService>,
+    account: String,
+) -> Result<Option<u64>, CommandError> {
+    backup(app, &svc, &account).await
 }
 
 /// Save one message as an `.eml` file.

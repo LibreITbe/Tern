@@ -42,7 +42,7 @@
   import { FILES_CAPABILITY } from "./api";
   import { backdrop, chooseBackdropImage, loadBackdrop, removeBackdropImage } from "./backdrop.svelte";
   import { startTour } from "./tour.svelte";
-  import { openImport } from "./transfer.svelte";
+  import { backupAccount, openImport } from "./transfer.svelte";
 
   type Tab =
     | "appearance"
@@ -829,6 +829,14 @@
                       ? t("From Thunderbird and other mail programs: mbox and .eml files")
                       : t("Connect to import or export mail")}
                     onclick={() => openImport(a.key, null)}><Icon name="upload" size={16} />{t("Import mail…")}</button
+                  >
+                  <button
+                    class="secondary"
+                    disabled={accounts.statuses[a.key]?.state !== "online"}
+                    title={accounts.statuses[a.key]?.state === "online"
+                      ? t("Mail, contacts, calendars and files, into a folder on this computer")
+                      : t("Connect to make a backup")}
+                    onclick={() => void backupAccount(a.key)}><Icon name="download" size={16} />{t("Back up everything…")}</button
                   >
                 {/if}
                 <button

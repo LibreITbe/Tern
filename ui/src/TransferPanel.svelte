@@ -63,11 +63,27 @@
   // --- Jobs --------------------------------------------------------------------
 
   function title(p: TransferProgress): string {
+    if (p.kind === "backup") return t("Backup");
     if (p.kind === "export") return p.file ? t("Exporting to {file}", { file: p.file }) : t("Exporting mail");
     return t("Importing mail");
   }
 
   function status(p: TransferProgress): string {
+    if (p.kind === "backup") {
+      switch (p.phase) {
+        case "counting":
+          return t("Writing contacts and calendars…");
+        case "running":
+        case "waiting":
+          return t("{item} · {n} messages so far", { item: p.file ?? "", n: p.done });
+        case "done":
+          return t("Done: everything is in the folder {folder} ({n} messages).", { folder: p.file ?? "", n: p.done });
+        case "cancelled":
+          return t("Cancelled. What was written so far stays in the folder.");
+        case "failed":
+          return p.message ? translateMessage(p.message) : t("It stopped because of an error.");
+      }
+    }
     switch (p.phase) {
       case "counting":
         return p.kind === "import" ? t("Counting messages…") : t("Listing messages…");

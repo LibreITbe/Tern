@@ -80,6 +80,11 @@ impl Store {
     }
 
     /// The contents of a folder (None: the top level).
+    /// Every cached file and folder of an account.
+    pub fn file_nodes(&self, account: &str) -> Result<Vec<FileNode>> {
+        self.nodes("SELECT data FROM file_node WHERE account = ?1", [account])
+    }
+
     pub fn file_children(&self, account: &str, parent: Option<&str>) -> Result<Vec<FileNode>> {
         match parent {
             Some(p) => self.nodes(

@@ -2003,6 +2003,7 @@ pub fn run() {
             print::print_messages,
             transfer::import_mail,
             transfer::export_mailbox,
+            transfer::backup_account,
             transfer::save_email_eml,
             transfer::cancel_transfer,
             health::server_health,
