@@ -58,6 +58,31 @@ pub fn is_cached_keyword(keyword: &str) -> bool {
     is_label_keyword(keyword)
         || keyword.eq_ignore_ascii_case(REPLY_LATER)
         || keyword.eq_ignore_ascii_case(MUTED)
+        || keyword.eq_ignore_ascii_case(TEAM_NOTE)
+        || keyword.to_ascii_lowercase().starts_with(ASSIGNED_PREFIX)
+}
+
+/// Team inbox: a conversation assigned to someone carries
+/// `$assigned:<address>` (Stalwart v1.2 verified: accepted on shared folders,
+/// seen by everyone with access). One assignee at a time.
+pub const ASSIGNED_PREFIX: &str = "$assigned:";
+/// An internal team note: a message Tern imported into the conversation.
+pub const TEAM_NOTE: &str = "$tern-note";
+
+/// The keyword assigning to `address`, if it can be one.
+pub fn assigned_keyword(address: &str) -> Option<String> {
+    let a = address.trim().to_lowercase();
+    let k = format!("{ASSIGNED_PREFIX}{a}");
+    (a.contains('@') && valid_keyword(&k)).then_some(k)
+}
+
+/// Who a conversation is assigned to (from its cached keywords).
+pub fn assignee(keywords: &[String]) -> Option<String> {
+    keywords.iter().find_map(|k| {
+        k.to_ascii_lowercase()
+            .strip_prefix(ASSIGNED_PREFIX)
+            .map(str::to_owned)
+    })
 }
 
 /// JMAP keywords: 1–255 ASCII characters %x21–%x7E without `( ) { ] % * " \`.
@@ -95,6 +120,10 @@ pub fn keyword_for(name: &str) -> String {
 pub fn resolve_label(defs: &[LabelDef], name: &str) -> String {
     if name.eq_ignore_ascii_case(REPLY_LATER) {
         return REPLY_LATER.to_owned();
+    }
+    // Tern's own keywords as typed (`label:$assigned:me@example.com`).
+    if name.to_ascii_lowercase().starts_with(ASSIGNED_PREFIX) && valid_keyword(name) {
+        return name.to_ascii_lowercase();
     }
     defs.iter()
         .find(|d| d.name.eq_ignore_ascii_case(name) || d.keyword.eq_ignore_ascii_case(name))
@@ -193,5 +222,29 @@ mod tests {
             color: "#000000".into(),
         });
         assert_eq!(normalize_labels(defs), default_labels());
+    }
+}
+
+#[cfg(test)]
+mod assigned_tests {
+    use super::*;
+
+    #[test]
+    fn assignment_keywords() {
+        assert_eq!(
+            assigned_keyword(" Bob@Tern.Test ").as_deref(),
+            Some("$assigned:bob@tern.test")
+        );
+        assert_eq!(assigned_keyword("not an address"), None);
+        assert!(is_cached_keyword("$assigned:bob@tern.test"));
+        assert!(is_cached_keyword(TEAM_NOTE));
+        assert_eq!(
+            assignee(&["$seen".into(), "$assigned:bob@tern.test".into()]).as_deref(),
+            Some("bob@tern.test")
+        );
+        assert_eq!(
+            resolve_label(&[], "$assigned:Bob@Tern.test"),
+            "$assigned:bob@tern.test"
+        );
     }
 }

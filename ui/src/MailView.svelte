@@ -66,7 +66,7 @@
   import BulkActions from "./BulkActions.svelte";
   import type { DraggedMail, DropKind } from "./maildrag.svelte";
   import PersonCard from "./PersonCard.svelte";
-  import { MUTED, REPLY_LATER, isMuted, isReplyLater } from "./labels.svelte";
+  import { ASSIGNED_PREFIX, MUTED, REPLY_LATER, isMuted, isReplyLater } from "./labels.svelte";
   import { isVip, lastDelivery, nextDelivery, rowIsVip, toggleVip } from "./vip.svelte";
   import { displayName } from "./format";
   import Reader, { type ReaderAction } from "./Reader.svelte";
@@ -923,6 +923,13 @@
 
   /** Runs a reader or context-menu action on `target` (`row`: its list row, if known). */
   async function act(target: Target, row: Row | undefined, a: ReaderAction) {
+    if (a.kind === "assign") {
+      // One assignee at a time: take the old one off, then put the new one on.
+      const old = (row?.labels ?? []).filter((k) => k.toLowerCase().startsWith(ASSIGNED_PREFIX));
+      for (const k of old) await act(target, row, { kind: "label", keyword: k, value: false });
+      if (a.to) await act(target, row, { kind: "label", keyword: ASSIGNED_PREFIX + a.to.trim().toLowerCase(), value: true });
+      return;
+    }
     const { account, threadId } = target;
     if (a.kind === "compose") return startCompose(a.compose, account, a.emailId, threadId);
     if (a.kind === "cancelScheduled") return unsend(account, a.emailId, threadId, null);

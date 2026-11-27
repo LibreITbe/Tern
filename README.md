@@ -174,6 +174,9 @@ calendars, contacts and settings stay in sync.
 - Previews of images and text; attach files to mail and save attachments to Files
 
 ### Sharing
+- **Team inbox** on shared folders: assign a conversation to yourself or a colleague (everyone
+  with access sees it, also in the list), an "Assigned to me" view, and internal team notes in
+  the conversation
 - Share mail folders and calendars with other users (read, or read and change), and see what's
   shared with you, all from Settings
 

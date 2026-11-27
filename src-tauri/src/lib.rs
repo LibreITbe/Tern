@@ -45,6 +45,7 @@ mod settings;
 mod settings_sync;
 mod sharing;
 mod split;
+mod team;
 mod templates;
 mod transfer;
 mod unified;
@@ -624,6 +625,18 @@ async fn merge_contacts(
     others: Vec<String>,
 ) -> CmdResult<tern_core::Contact> {
     contacts::merge(&svc, &account, keep, others).await
+}
+
+/// Add an internal team note to a conversation (imported into its folder).
+#[tauri::command]
+async fn add_team_note(
+    svc: State<'_, AccountService>,
+    account: String,
+    thread_id: String,
+    mailbox_id: String,
+    text: String,
+) -> CmdResult<()> {
+    team::add_note(&svc, &account, thread_id, mailbox_id, text).await
 }
 
 /// Orders, parcels and bookings found in recent mail (cached; refreshed in the background).
@@ -2000,6 +2013,7 @@ pub fn run() {
             search_everything,
             collect_invoices,
             list_orders,
+            add_team_note,
             contact_duplicates,
             merge_contacts,
             send_merge,

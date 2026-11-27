@@ -413,6 +413,15 @@
           </button>
         </li>
       {/if}
+      {#if onSearch && accounts.list.some((a) => a.sharedFrom)}
+        {@const me = accounts.list.find((a) => !a.sharedFrom)?.username ?? ""}
+        <li>
+          <button class:selected={searchTitle === t("Assigned to me")} onclick={() => onSearch(`label:$assigned:${me.toLowerCase()}`, t("Assigned to me"))}>
+            <Icon name="user" size={17} />
+            <span class="name">{t("Assigned to me")}</span>
+          </button>
+        </li>
+      {/if}
       <li>
         <button class:selected={place?.kind === "orders"} aria-current={place?.kind === "orders" ? "true" : undefined} onclick={() => onPlace({ kind: "orders" })}>
           <Icon name="archive" size={17} />

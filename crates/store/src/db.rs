@@ -701,6 +701,15 @@ impl Store {
 
     /// Insert or update list data for emails (from a query page or `Email/changes`),
     /// optionally together with threads and new states, in one transaction.
+    /// Every cached email id of an account.
+    pub fn email_ids(&self, account: &str) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM email WHERE account = ?1")?;
+        let rows = stmt.query_map([account], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn apply_email_changes(
         &mut self,
         account: &str,

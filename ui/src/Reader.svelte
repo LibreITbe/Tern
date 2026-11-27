@@ -12,11 +12,13 @@
     | { kind: "cancelScheduled"; emailId: string }
     | { kind: "label"; keyword: string; value: boolean }
     | { kind: "spam"; spam: boolean }
-    | { kind: "mute"; muted: boolean };
+    | { kind: "mute"; muted: boolean }
+    | { kind: "assign"; to: string | null };
 </script>
 
 <script lang="ts">
-  import { REPLY_LATER, isMuted, isReplyLater, labelDef, labelName, shownLabels } from "./labels.svelte";
+  import { REPLY_LATER, assigneeOf, isMuted, isReplyLater, labelDef, labelName, shownLabels } from "./labels.svelte";
+  import TeamBar from "./TeamBar.svelte";
   import ImageGallery from "./ImageGallery.svelte";
   import {
     addToContacts,
@@ -174,7 +176,17 @@
 
   // Unsent replies (drafts) aren't part of the conversation: they show as a
   // "continue" note instead. In Drafts itself they are the point.
-  const shown = $derived(inDrafts ? emails : emails.filter((e) => !e.isDraft));
+  const shown = $derived(inDrafts ? emails : emails.filter((e) => !e.isDraft && !e.teamNote));
+  /** Internal team notes (shown as notes, not as messages). */
+  const teamNotes = $derived(emails.filter((e) => e.teamNote));
+  // Team inbox: in shared accounts, or wherever a conversation is assigned.
+  const assignee = $derived(assigneeOf(labels));
+  const myAddress = $derived.by(() => {
+    const a = accounts.list.find((x) => x.key === account);
+    const parent = a?.sharedFrom ? accounts.list.find((x) => x.key === a.sharedFrom) : a;
+    return parent?.username ?? "";
+  });
+  const teamHere = $derived(!!accounts.list.find((x) => x.key === account)?.sharedFrom || !!assignee || teamNotes.length > 0);
   const drafts = $derived(inDrafts ? [] : emails.filter((e) => e.isDraft));
 
   // Open the oldest unread message, or else the newest one.
@@ -855,7 +867,24 @@
   </div>
 
   <div class="scroll">
-    <h2>{emails[0]?.subject || t("(no subject)")}</h2>
+    <h2>{(shown[0] ?? emails[0])?.subject || t("(no subject)")}</h2>
+    {#if emails[0] && teamHere && mailbox}
+      <TeamBar
+        {account}
+        threadId={emails[0].threadId}
+        mailboxId={mailbox.id}
+        {assignee}
+        me={myAddress}
+        onAssign={(to) => onAction({ kind: "assign", to })}
+      />
+    {/if}
+    {#each teamNotes as n (n.id)}
+      <div class="team-note" role="note">
+        <Icon name="note" size={15} />
+        <span class="tn-text"><strong>{t("Team note by {name}", { name: displayName(n.from[0] ?? { name: null, email: "" }) })}</strong> {n.preview}</span>
+        <small>{shortDate(n.sentAt ?? n.receivedAt)}</small>
+      </div>
+    {/each}
     {#if emails[0] && notesHere}
       <NoteBox account={account} threadId={emails[0].threadId} subject={emails[0].subject} emailId={emails[0].id} bind:editing={noteEditing} />
     {/if}
@@ -1915,5 +1944,35 @@
   .date-chip:hover {
     border-color: var(--accent);
     color: var(--accent);
+  }
+  .team-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    width: 100%;
+    margin: 0 0 0.6rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px dashed color-mix(in srgb, #eab308 55%, transparent);
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, #eab308 8%, transparent);
+    box-shadow: none;
+    color: var(--fg);
+    font-weight: normal;
+    text-align: left;
+  }
+  .team-note :global(svg) {
+    flex: none;
+    margin-top: 0.15rem;
+    color: #ca8a04;
+  }
+  .tn-text {
+    flex: 1;
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .team-note small {
+    flex: none;
+    color: var(--muted);
   }
 </style>

@@ -264,6 +264,21 @@ pub trait MailServer: Send + Sync {
         true
     }
 
+    /// Of `ids`, the ones the server no longer has. Shared accounts need it:
+    /// Stalwart v1.2 (verified) leaves deletions out of a shared account's
+    /// `Email/changes`.
+    fn missing_emails(
+        &self,
+        _ids: &[String],
+    ) -> impl Future<Output = Result<Vec<String>, JmapError>> + Send {
+        async { Ok(Vec::new()) }
+    }
+
+    /// Whether this is someone else's account shared with the user.
+    fn is_shared_account(&self) -> bool {
+        false
+    }
+
     /// Send a message built by Tern itself (PGP/MIME), see
     /// [`JmapClient::send_raw`]. Servers that can't do that refuse.
     #[allow(clippy::too_many_arguments)]
@@ -638,6 +653,33 @@ impl MailServer for JmapClient {
 
     fn supports_mail(&self) -> bool {
         JmapClient::supports_mail(self)
+    }
+
+    fn is_shared_account(&self) -> bool {
+        self.is_shared()
+    }
+
+    async fn missing_emails(&self, ids: &[String]) -> Result<Vec<String>, JmapError> {
+        let mut gone = Vec::new();
+        for chunk in ids.chunks(500) {
+            let r = self
+                .raw_call(
+                    &["urn:ietf:params:jmap:core", "urn:ietf:params:jmap:mail"],
+                    vec![(
+                        "Email/get",
+                        serde_json::json!({"accountId": self.mail_account_id(), "ids": chunk, "properties": ["id"]}),
+                    )],
+                )
+                .await?;
+            gone.extend(
+                r[0]["notFound"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str().map(str::to_owned)),
+            );
+        }
+        Ok(gone)
     }
 
     async fn apply_op(&self, op: &EmailOp) -> Result<OpOutcome, JmapError> {

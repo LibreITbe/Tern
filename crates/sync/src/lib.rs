@@ -358,10 +358,34 @@ impl<S: MailServer + 'static> SyncEngine<S> {
             })
             .await?;
             if !ch.has_more || ch.new_state == since {
+                // Shared accounts: Stalwart leaves deletions out of the
+                // changes, so check that the cached emails still exist.
+                if ch.new_state != since && self.server.is_shared_account() {
+                    changed |= self.drop_missing_emails().await?;
+                }
                 return Ok(changed);
             }
             since = ch.new_state;
         }
+    }
+
+    /// Forget cached emails the server no longer has (see `sync_emails`).
+    async fn drop_missing_emails(&self) -> Result<bool, SyncError> {
+        let account = self.account.clone();
+        let ids = with_db(&self.db, move |s| s.email_ids(&account)).await?;
+        if ids.is_empty() {
+            return Ok(false);
+        }
+        let gone = self.server.missing_emails(&ids).await?;
+        if gone.is_empty() {
+            return Ok(false);
+        }
+        let account = self.account.clone();
+        with_db(&self.db, move |s| {
+            s.apply_email_changes(&account, &[], &gone, None)
+        })
+        .await?;
+        Ok(true)
     }
 
     /// First page of every mailbox. The Email state stored is the one from the

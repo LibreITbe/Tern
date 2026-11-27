@@ -49,3 +49,8 @@ export const isMuted = (keywords: string[] | undefined) => (keywords ?? []).incl
 
 /** Colours offered for new labels. */
 export const LABEL_COLORS = ["#e5484d", "#f59e0b", "#16a34a", "#0d9488", "#2563eb", "#4f46e5", "#9333ea", "#db2777", "#64748b"];
+
+/** Team inbox: who a conversation is assigned to (`$assigned:<address>`). */
+export const ASSIGNED_PREFIX = "$assigned:";
+export const assigneeOf = (labels: string[] | undefined): string | null =>
+  labels?.find((k) => k.toLowerCase().startsWith(ASSIGNED_PREFIX))?.slice(ASSIGNED_PREFIX.length) ?? null;

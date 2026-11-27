@@ -168,6 +168,9 @@ pub async fn load_thread(
         view.is_draft = draft;
         view.unsubscribe = unsubscribe;
         view.follow_up = current.iter().any(|c| c.id == view.id && c.follow_up);
+        view.team_note = current
+            .iter()
+            .any(|c| c.id == view.id && c.labels.iter().any(|l| l == tern_core::TEAM_NOTE));
         views.push(view);
     }
     Ok(views)
@@ -436,6 +439,7 @@ pub async fn render_email(
         message_id: email.message_id.first().cloned(),
         references: email.references,
         is_draft: false,
+        team_note: false,
         pgp,
     })
 }

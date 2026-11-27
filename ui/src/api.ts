@@ -453,6 +453,8 @@ export interface EmailView {
   receiptRequested: Address | null;
   /** Sent to one of my masked addresses (`me+tag@…`): the tag. */
   maskedTag: string | null;
+  /** An internal team note (imported by Tern, `$tern-note`). */
+  teamNote: boolean;
   /** Dates mentioned in the text, to add to the calendar. */
   dates: MailDate[];
   /** Contact details from the sender's signature their contact lacks. */
@@ -1687,3 +1689,7 @@ export interface OrderRow {
   cards: SmartCard[];
 }
 export const listOrders = (): Promise<OrderRow[]> => invoke<OrderRow[]>("list_orders");
+
+/** Team inbox: add an internal note to a conversation (a message in its folder). */
+export const addTeamNote = (account: string, threadId: string, mailboxId: string, text: string): Promise<void> =>
+  invoke<void>("add_team_note", { account, threadId, mailboxId, text });

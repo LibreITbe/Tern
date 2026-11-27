@@ -15,7 +15,7 @@
   import { t, tn } from "./i18n.svelte";
   import { cubicInOut, cubicOut } from "svelte/easing";
   import { reducedMotion } from "./focus.svelte";
-  import { labelDef, labelName, shownLabels } from "./labels.svelte";
+  import { assigneeOf, labelDef, labelName, shownLabels } from "./labels.svelte";
   import InboxZero from "./InboxZero.svelte";
   import { rowIsVip } from "./vip.svelte";
   import { noteFor, startNotes } from "./notes.svelte";
@@ -331,6 +331,10 @@
             <span class="subject">{e.subject || t("(no subject)")}</span>
             {#if e.code && Date.now() / 1000 - e.receivedAt < 86400}<span class="code-chip" title={t("One-time code")}><Icon name="key" size={12} />{e.code}</span>{/if}
             {#if e.followUp}<span class="follow-up" title={t("Nobody has replied yet")}>{t("Follow up")}</span>{/if}
+            {#if assigneeOf(e.labels)}
+              {@const who = assigneeOf(e.labels)!}
+              <span class="assigned" title={t("Assigned to {name}", { name: who })}><Icon name="user" size={11} />{who.split("@")[0]}</span>
+            {/if}
             {#each shownLabels(e.labels) as k (k)}
               {@const d = labelDef(k)}
               <span class="label-chip" style:--lc={d.color} title={labelName(d)}>{labelName(d)}</span>
@@ -661,6 +665,19 @@
   }
   .icon.note {
     color: #ca8a04;
+  }
+  .assigned {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    font-size: 0.72em;
+    font-weight: 600;
+    padding: 0 0.45rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--fg);
+    white-space: nowrap;
   }
   .follow-up {
     flex-shrink: 0;
