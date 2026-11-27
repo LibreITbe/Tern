@@ -130,6 +130,9 @@ pub struct Settings {
     pub quiet_weekends: bool,
     /// VIPs still notify during quiet hours.
     pub quiet_vips: bool,
+    /// Morning briefing: one notification at this local time (`HH:MM`) with
+    /// today's meetings, tasks due and unread mail from people; "" = off.
+    pub briefing: String,
     /// World clocks in the calendar (IANA zone names, e.g. `America/New_York`).
     pub world_clocks: Vec<String>,
     /// The Jitsi Meet server for new video calls (`https://host[/path]`, no
@@ -216,6 +219,7 @@ impl Default for Settings {
             quiet_to: "07:00".into(),
             quiet_weekends: true,
             quiet_vips: true,
+            briefing: String::new(),
             world_clocks: Vec::new(),
             video_server: DEFAULT_VIDEO_SERVER.into(),
             compose_shortcut: String::new(),
@@ -325,6 +329,9 @@ impl Settings {
         self.compose_shortcut = self.compose_shortcut.trim().chars().take(64).collect();
         self.quiet_from = time(&self.quiet_from, "22:00");
         self.quiet_to = time(&self.quiet_to, "07:00");
+        if !self.briefing.is_empty() {
+            self.briefing = time(&self.briefing, "08:00");
+        }
         let hex = self.accent.trim_start_matches('#');
         // "auto": the system's accent colour (resolved by the app; `#rrggbb` otherwise).
         if self.accent != "auto" && !(hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))

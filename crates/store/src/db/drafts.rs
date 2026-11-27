@@ -116,6 +116,25 @@ impl Store {
         Ok(())
     }
 
+    /// A small device-level value in the `setting` table (not the preferences).
+    pub fn raw_setting(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM setting WHERE key = ?1", [key], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
+    pub fn put_raw_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO setting (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [key, value],
+        )?;
+        Ok(())
+    }
+
     /// An account's conversation notes and their sync state (`notes:<account>`).
     pub fn notes(&self, account: &str) -> Result<tern_core::NotesLocal> {
         let value: Option<String> = self

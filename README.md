@@ -124,6 +124,8 @@ calendars, contacts and settings stay in sync.
 - Gravatar pictures only if you switch them on, and only for people you write to
 
 ### Notifications
+- **Morning briefing**: one notification at a time you choose with today's meetings (the
+  first one by name), tasks due and unread mail from people
 - New-mail notifications per account (optionally with a sound), only for VIPs if you like
 - **Do not disturb**: quiet hours and weekends, with VIPs optionally let through
 - Calendar reminders as desktop notifications

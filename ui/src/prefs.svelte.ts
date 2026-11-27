@@ -44,6 +44,7 @@ const defaults: Settings = {
   quietVips: true,
   worldClocks: [],
   videoServer: "https://meet.jit.si",
+  briefing: "",
   composeShortcut: "",
   deliveryTimes: [],
   mica: true,

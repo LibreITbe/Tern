@@ -63,6 +63,17 @@ pub fn is_quiet(from: &str, to: &str, weekends: bool, now: i64) -> bool {
 }
 
 /// [`last_slot_in`] for the computer's own zone.
+/// Local "HH:MM" and "YYYY-MM-DD" of a moment (this computer's zone).
+pub fn local_hm_date(t: i64) -> (String, String) {
+    match Local.timestamp_opt(t, 0).single() {
+        Some(d) => (
+            d.format("%H:%M").to_string(),
+            d.format("%Y-%m-%d").to_string(),
+        ),
+        None => (String::new(), String::new()),
+    }
+}
+
 pub fn last_slot(slots: &[String], now: i64) -> Option<i64> {
     last_slot_in(slots, Local.timestamp_opt(now, 0).single()?)
 }

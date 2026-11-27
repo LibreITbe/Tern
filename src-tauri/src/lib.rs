@@ -15,6 +15,7 @@ use tauri_plugin_single_instance as _;
 mod actions;
 mod attachments;
 mod backdrop;
+mod briefing;
 mod calendar;
 mod calendar_io;
 mod compose;
@@ -1808,6 +1809,7 @@ pub fn run() {
             app.manage(notes::NotesSync::default());
             app.manage(AccountService::new(db, Arc::new(KeyringStore), events));
             run_reminders(app.handle().clone());
+            briefing::run(app.handle().clone());
             run_feed_refresh(app.handle().clone());
             run_shared_discovery(app.handle().clone());
             notify::run(app.handle().clone(), woken);

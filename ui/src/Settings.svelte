@@ -688,6 +688,14 @@
           <input type="checkbox" checked={p.newMailSound} disabled={!p.notifyNewMail} onchange={(e) => set({ newMailSound: e.currentTarget.checked })} />
           {t("Play a sound with it")}
         </label>
+        <h4>{t("Morning briefing")}</h4>
+        <label class="check">
+          <input type="checkbox" checked={!!p.briefing} onchange={(e) => set({ briefing: e.currentTarget.checked ? "08:00" : "" })} />
+          {t("One notification at a set time with today's meetings, tasks due and unread mail from people")}
+        </label>
+        {#if p.briefing}
+          <label class="inline-time">{t("At")} <input type="time" value={p.briefing} onchange={(e) => e.currentTarget.value && set({ briefing: e.currentTarget.value })} /></label>
+        {/if}
         <DeliverySettings />
       {:else if tab === "system"}
         <h3>{t("System")}</h3>
@@ -1373,5 +1381,12 @@
   }
   .clock-box {
     max-width: 18rem;
+  }
+  .inline-time {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0.4rem 0 0;
+    color: var(--muted);
   }
 </style>

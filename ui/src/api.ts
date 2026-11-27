@@ -859,6 +859,8 @@ export interface Settings {
   quietVips: boolean;
   /** World clocks in the calendar (IANA zone names). */
   worldClocks: string[];
+  /** Morning briefing time ("HH:MM"; "" = off). */
+  briefing: string;
   /** Jitsi Meet server for new video calls ("https://meet.jit.si" by default). */
   videoServer: string;
   /** Quick compose from anywhere ("Ctrl+Alt+M"); "" = off. Per device. */
