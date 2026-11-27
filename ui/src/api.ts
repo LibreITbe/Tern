@@ -376,6 +376,14 @@ export interface Attachment {
   size: number;
 }
 
+/** A date mentioned in a mail ("Thursday at 3 pm"), read in Rust. */
+export interface MailDate {
+  phrase: string;
+  startUtc: number;
+  endUtc: number;
+  allDay: boolean;
+}
+
 /** When and where for a new event made from a mail (smart cards). */
 export interface EventHint {
   start?: Date;
@@ -431,6 +439,8 @@ export interface EmailView {
   receiptRequested: Address | null;
   /** Sent to one of my masked addresses (`me+tag@…`): the tag. */
   maskedTag: string | null;
+  /** Dates mentioned in the text, to add to the calendar. */
+  dates: MailDate[];
   /** This message is a read receipt: see `readReceipt`. */
   isReceipt: boolean;
   /** Message-ID and References (without <>), for the reply tree. */

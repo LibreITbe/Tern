@@ -61,8 +61,8 @@ pub use later::{
     snooze_keyword, snooze_until,
 };
 pub use mail::{
-    Address, Attachment, BodyPart, EmailSummary, EmailView, FullEmail, InlinePart, Mailbox,
-    MailboxRights, Thread, ThreadPage, check_mailbox_name,
+    Address, Attachment, BodyPart, EmailSummary, EmailView, FullEmail, InlinePart, MailDate,
+    Mailbox, MailboxRights, Thread, ThreadPage, check_mailbox_name,
 };
 pub use mailto::{MAX_MAILTO_LEN, Mailto, mailto_from_args, parse_mailto};
 pub use ops::{EmailOp, MailboxTarget, QueuedOp};

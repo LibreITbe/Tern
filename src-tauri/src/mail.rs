@@ -324,18 +324,33 @@ pub async fn render_email(
     };
 
     let rendered = tern_render::render(&chunks, &images, &remote);
-    let code = {
-        let text: String = email
-            .body
-            .iter()
-            .map(|part| match part {
-                BodyPart::Html(h) => tern_render::html_to_text(h),
-                BodyPart::Text(t) => t.clone(),
-                BodyPart::Image { .. } => String::new(),
+    let text: String = email
+        .body
+        .iter()
+        .map(|part| match part {
+            BodyPart::Html(h) => tern_render::html_to_text(h),
+            BodyPart::Text(t) => t.clone(),
+            BodyPart::Image { .. } => String::new(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let code = tern_core::one_time_code(&email.subject, &text);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    // Not for drafts or one-time codes (their "valid until" times aren't plans).
+    let dates = if code.is_none() {
+        tern_calendar::find_dates(&text, email.sent_at.unwrap_or(email.received_at), now, 3)
+            .into_iter()
+            .map(|d| tern_core::MailDate {
+                phrase: d.phrase,
+                start_utc: d.start_utc,
+                end_utc: d.end_utc,
+                all_day: d.all_day,
             })
-            .collect::<Vec<_>>()
-            .join("\n");
-        tern_core::one_time_code(&email.subject, &text)
+            .collect()
+    } else {
+        Vec::new()
     };
     let cards: Vec<tern_core::SmartCard> = email
         .body
@@ -379,6 +394,7 @@ pub async fn render_email(
         is_receipt: email.receipt_report.is_some(),
         receipt_requested,
         masked_tag,
+        dates,
         id: email.id,
         thread_id: email.thread_id,
         from: email.from,

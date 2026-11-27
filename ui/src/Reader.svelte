@@ -42,6 +42,7 @@
     updateMasked,
     type Attachment,
     type EmailView,
+    type MailDate,
     type Address,
     viewPdf,
     type Mailbox,
@@ -114,6 +115,12 @@
   let anyUnread = $derived(emails.some((e) => !e.seen));
   /** Someone else's mail shared with you: no Archive / Snooze, deleting is for good. */
   const shared = $derived(!!accounts.list.find((a) => a.key === account)?.sharedFrom);
+
+  /** "Thu 3 Dec, 15:00" / "Tue 1 Dec" for a date found in the mail. */
+  const dateChip = (d: MailDate) =>
+    dateFormat(
+      d.allDay ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" },
+    ).format(new Date(d.startUtc * 1000));
 
   // Masked addresses: switch one off from a message sent to it.
   let maskBusy = $state(false);
@@ -1078,6 +1085,26 @@
             {/if}
           </div>
         {/if}
+        {#if open.dates?.length && onEventFrom && !inDrafts}
+          {@const mail = open}
+          <div class="mail-dates" role="group" aria-label={t("Dates in this message")}>
+            <Icon name="calendar" size={15} />
+            {#each mail.dates as d (d.startUtc + d.phrase)}
+              <button
+                class="date-chip"
+                title={t("Add “{phrase}” to your calendar", { phrase: d.phrase })}
+                onclick={() =>
+                  onEventFrom!(mail.subject, `Email: "${mail.subject.replace(/"/g, "'")}" from ${mail.from[0]?.email ?? ""}`, {
+                    start: new Date(d.startUtc * 1000),
+                    end: new Date(d.endUtc * 1000),
+                    allDay: d.allDay,
+                  })}
+              >
+                {dateChip(d)}<Icon name="plus" size={13} />
+              </button>
+            {/each}
+          </div>
+        {/if}
         {#if open.cards?.length}
           <SmartCards cards={open.cards} subject={open.subject} sender={open.from[0]?.email ?? ""} onEvent={onEventFrom} />
         {/if}
@@ -1794,5 +1821,29 @@
   }
   .masked-line .error {
     color: var(--danger, #dc2626);
+  }
+  .mail-dates {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0 0 0.6rem;
+    color: var(--muted);
+  }
+  .date-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.2rem 0.6rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background-color: transparent;
+    color: var(--fg);
+    font-size: 0.85em;
+    font-weight: 500;
+  }
+  .date-chip:hover {
+    border-color: var(--accent);
+    color: var(--accent);
   }
 </style>

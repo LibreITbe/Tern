@@ -111,6 +111,16 @@ pub struct Attachment {
 }
 
 /// A fully rendered email for the reader.
+/// A date mentioned in a mail (found by `tern_calendar::find_dates`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MailDate {
+    pub phrase: String,
+    pub start_utc: i64,
+    pub end_utc: i64,
+    pub all_day: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EmailView {
@@ -141,6 +151,9 @@ pub struct EmailView {
     /// Sent to one of my masked addresses: its tag (`me+tag@…`).
     #[serde(default)]
     pub masked_tag: Option<String>,
+    /// Dates mentioned in the text ("Thursday at 3 pm"), to add to the calendar.
+    #[serde(default)]
+    pub dates: Vec<MailDate>,
     /// This message is a read receipt (parse it with `read_receipt`).
     pub is_receipt: bool,
     /// `Message-ID` and `References` (without `<>`): the conversation's reply tree.

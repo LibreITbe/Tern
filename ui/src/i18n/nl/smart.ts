@@ -135,4 +135,7 @@ export default {
   "Works while Tern is running, also from the tray. Some Linux desktops (Wayland) don't let apps use global shortcuts.": "Werkt zolang Tern draait, ook vanuit het systeemvak. Sommige Linux-bureaubladen (Wayland) laten apps geen globale sneltoetsen gebruiken.",
   "Track parcel": "Pakket volgen",
   "Mail still arrives; only the notifications stay quiet. Calendar reminders still show.": "Mail komt gewoon binnen; alleen de meldingen blijven stil. Agendaherinneringen verschijnen wel.",
+  // Dates found in a mail
+  "Dates in this message": "Datums in dit bericht",
+  "Add “{phrase}” to your calendar": "“{phrase}” aan je agenda toevoegen",
 };

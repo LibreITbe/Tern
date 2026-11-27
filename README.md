@@ -137,6 +137,8 @@ calendars, contacts and settings stay in sync.
 - **Free/busy** and a suggested time when everyone is free
 - **Tasks** with due dates, and a side panel next to your mail with the coming week and tasks
 - Drag a message onto the side panel to turn it into a **task or event**
+- **Dates in mail**: "Thursday at 3 pm", "8 December from 10:00 to 11:30", "morgen om 10u"
+  show as chips above the message; one click opens a new event at that time
 - Import and export .ics; subscribe to calendars on the web (refreshed every 12 hours)
 - Shared calendars (yours with others, theirs with you)
 - Contacts' **birthdays** as a calendar you can switch on and off

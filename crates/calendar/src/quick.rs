@@ -19,7 +19,7 @@ pub struct QuickEvent {
     pub location: Option<String>,
 }
 
-fn weekday(w: &str) -> Option<Weekday> {
+pub(crate) fn weekday(w: &str) -> Option<Weekday> {
     Some(match w {
         "mon" | "monday" | "ma" | "maandag" => Weekday::Mon,
         "tue" | "tues" | "tuesday" | "di" | "dinsdag" => Weekday::Tue,
@@ -32,7 +32,7 @@ fn weekday(w: &str) -> Option<Weekday> {
     })
 }
 
-fn month(w: &str) -> Option<u32> {
+pub(crate) fn month(w: &str) -> Option<u32> {
     let w = w.trim_end_matches('.');
     Some(match w {
         "jan" | "january" | "januari" => 1,
@@ -52,7 +52,7 @@ fn month(w: &str) -> Option<u32> {
 }
 
 /// `12:30`, `12.30`, `12u30`, `12u`, `14h`, `2pm`, `2:30pm`, `9am`.
-fn time(w: &str) -> Option<NaiveTime> {
+pub(crate) fn time(w: &str) -> Option<NaiveTime> {
     let (body, pm, am) = if let Some(b) = w.strip_suffix("pm") {
         (b, true, false)
     } else if let Some(b) = w.strip_suffix("am") {
@@ -81,7 +81,7 @@ fn time(w: &str) -> Option<NaiveTime> {
 }
 
 /// A bare hour after "at"/"om"/"from"/"van"/"to"/"tot": 1–23 (1–7 = afternoon).
-fn bare_hour(w: &str) -> Option<NaiveTime> {
+pub(crate) fn bare_hour(w: &str) -> Option<NaiveTime> {
     let h: u32 = w.parse().ok()?;
     let h = match h {
         1..=7 => h + 12,
@@ -107,7 +107,7 @@ fn numeric_date(w: &str, today: NaiveDate) -> Option<NaiveDate> {
 }
 
 /// A day and month (and maybe year); without a year, the next such date from today.
-fn with_year(d: u32, m: u32, y: Option<i32>, today: NaiveDate) -> Option<NaiveDate> {
+pub(crate) fn with_year(d: u32, m: u32, y: Option<i32>, today: NaiveDate) -> Option<NaiveDate> {
     match y {
         Some(y) => NaiveDate::from_ymd_opt(if y < 100 { 2000 + y } else { y }, m, d),
         None => {
