@@ -252,6 +252,11 @@ pub fn find_dates(text: &str, sent: i64, now: i64, max: usize) -> Vec<DateMentio
             if day < today || day > today + Duration::days(730) {
                 continue;
             }
+            // The day the mail was sent, without a time ("today", a
+            // newsletter's own date): nothing to plan.
+            if when.is_none() && day == base {
+                continue;
+            }
             let (start, end, all_day) = match when {
                 Some((s, e)) => {
                     let start = day.and_time(s);
@@ -373,5 +378,14 @@ mod tests {
         let old = at(2026, 11, 2, 9, 0);
         assert_eq!(find_dates("see you tomorrow", old, sent, 3), vec![]);
         assert_eq!(find_dates("see you tomorrow", sent, sent, 3).len(), 1);
+        // The mail's own day without a time: nothing to plan.
+        assert_eq!(
+            find_dates("Today, Friday 27 November: our gift guide", sent, sent, 3),
+            vec![]
+        );
+        assert_eq!(
+            find_dates("Today at 16:00 in room 2", sent, sent, 3).len(),
+            1
+        );
     }
 }

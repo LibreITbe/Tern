@@ -968,95 +968,7 @@
           {/if}
         </div>
 
-        {#if open.signature && contactsHere && !signatureDone.includes(open.id)}
-          {@const mail = open}
-          {@const sig = open.signature}
-          <div class="masked-line" role="status">
-            <Icon name="contacts" size={15} />
-            <span>{t("In the signature: {details}", { details: [...sig.phones.map((p) => p.value), sig.title, sig.organization].filter(Boolean).join(" · ") })}</span>
-            <button class="ghost small" disabled={signatureBusy} onclick={() => void applySignature(mail)}
-              >{sig.contactId ? t("Add to contact") : t("Save as contact")}</button
-            >
-            <button class="ghost tiny" aria-label={t("Dismiss")} title={t("Dismiss")} onclick={() => (signatureDone = [...signatureDone, mail.id])}
-              ><Icon name="close" size={12} /></button
-            >
-          </div>
-        {/if}
-        {#if open.maskedTag}
-          {@const tag = open.maskedTag}
-          {@const m = maskedEntry(account, tag)}
-          <div class="masked-line" role="status">
-            <Icon name="shield" size={15} />
-            <span>
-              {m?.note ? t("Sent to your masked address for {what}", { what: m.note }) : t("Sent to your masked address +{tag}", { tag })}
-              {#if m?.blocked}· {t("switched off")}{/if}
-            </span>
-            {#if !m?.blocked && !shared}
-              <button class="ghost small" disabled={maskBusy} onclick={() => void switchOffMasked(tag)}>{t("Switch it off")}</button>
-            {/if}
-            {#if maskError}<span class="error">{maskError}</span>{/if}
-          </div>
-        {/if}
-        {#if open.followUp && !followUpDone.includes(open.id)}
-          <div class="banner" role="status">
-            <Icon name="bell" size={18} />
-            <span>{t("No reply yet — sent {date}.", { date: longDate(open.sentAt ?? open.receivedAt) })}</span>
-            <button class="small secondary" onclick={() => dismissFollowUp(open!)}>{t("Done")}</button>
-          </div>
-        {/if}
-        {#if receiptAsked === open.id && open.receiptRequested}
-          <div class="banner" role="status">
-            <Icon name="check" size={18} />
-            <span>{t("{name} asked to be told when you've read this.", { name: displayName(open.from[0] ?? open.receiptRequested) })}</span>
-            <button class="small" disabled={receiptBusy} onclick={() => answerAsked(true)}>{t("Send receipt")}</button>
-            <button class="small secondary" disabled={receiptBusy} onclick={() => answerAsked(false)}>{t("Don't send")}</button>
-          </div>
-        {/if}
-        {#if open.unsubscribe && !inDrafts && !inScheduled}
-          {@const page = open.unsubscribe.kind === "openPage"}
-          <div class="banner" role="status">
-            <Icon name="mail" size={18} />
-            {#if unsubStep === "confirm"}
-              <span>{page ? t("Open this list's unsubscribe page in your browser?") : t("Unsubscribe from this mailing list?")}</span>
-              <button class="small" onclick={doUnsubscribe}>{page ? t("Open unsubscribe page") : t("Unsubscribe")}</button>
-              <button class="small secondary" onclick={() => (unsub = null)}>{t("Cancel")}</button>
-            {:else if unsubStep === "busy"}
-              <span>{t("One moment…")}</span>
-            {:else if unsubStep === "opened"}
-              <span>{t("Finish unsubscribing on the page in your browser.")}</span>
-            {:else if unsubStep === "done" || unsubStep === "cleaned"}
-              <span>{t("Unsubscribed.")}</span>
-              {#if unsubStep === "done" && inboxId && !shared}
-                <button class="small secondary" onclick={() => clearSender("archive")}>{t("Archive their mail")}</button>
-                <button class="small secondary" onclick={() => clearSender("delete")}>{t("Move their mail to Trash")}</button>
-              {/if}
-            {:else}
-              <span>{t("This message comes from a mailing list.")}</span>
-              <button class="small secondary" onclick={() => (unsub = { id: open!.id, step: "confirm" })}>
-                {page ? t("Open unsubscribe page") : t("Unsubscribe")}
-              </button>
-            {/if}
-          </div>
-        {/if}
-        {#if receipt}
-          <div class="invite" role="status">
-            <Icon name="check" size={22} />
-            <div class="inv-text">
-              <strong>{receipt.kind === "displayed" ? t("{name} opened your message", { name: receipt.reader }) : `${receipt.reader}: ${receipt.kind}`}</strong>
-              {#if receipt.subject}<span class="muted-small">{receipt.subject.replace(/^Read:\s*/i, "")}</span>{/if}
-            </div>
-          </div>
-        {/if}
-        {#if inScheduled}
-          <div class="banner" role="status">
-            <Icon name="clock" size={18} />
-            <span>
-              {#if sendAt}{t("Will be sent {when}.", { when: dateFormat({ dateStyle: "full", timeStyle: "short" }).format(new Date(sendAt * 1000)) })}
-              {:else}{t("Scheduled to be sent.")}{/if}
-            </span>
-            <button class="small secondary" onclick={() => onAction({ kind: "cancelScheduled", emailId: open!.id })}>{t("Cancel sending")}</button>
-          </div>
-        {/if}
+        <!-- 1. Warnings -->
         {#if open.senderCheck?.verdict === "failed" && !showCheck}
         {@const [b1, b2] = around(t("Be careful: this message says it's from {domain}, but that domain didn't confirm it. It may be forged; don't trust its links or requests."), "{domain}")}
           <div class="banner danger" role="alert">
@@ -1117,65 +1029,16 @@
             <small class="muted-small">{t("As checked by your mail server on arrival.")}</small>
           </div>
         {/if}
-        {#if open.remoteBlocked > 0 && !open.remoteAllowed}
-          {@const sender = open.from[0]?.email ?? null}
+        <!-- 2. Things to decide or act on -->
+        {#if inScheduled}
           <div class="banner" role="status">
+            <Icon name="clock" size={18} />
             <span>
-              {tn(
-                "{n} remote image was blocked to protect your privacy.",
-                "{n} remote images were blocked to protect your privacy.",
-                open.remoteBlocked,
-              )}
+              {#if sendAt}{t("Will be sent {when}.", { when: dateFormat({ dateStyle: "full", timeStyle: "short" }).format(new Date(sendAt * 1000)) })}
+              {:else}{t("Scheduled to be sent.")}{/if}
             </span>
-            <button class="secondary small" onclick={() => allowRemote(open!, null)}>{t("Load images")}</button>
-            {#if sender}
-              <button class="secondary small" onclick={() => allowRemote(open!, sender)}>
-                {t("Always from {sender}", { sender })}
-              </button>
-            {/if}
+            <button class="small secondary" onclick={() => onAction({ kind: "cancelScheduled", emailId: open!.id })}>{t("Cancel sending")}</button>
           </div>
-        {/if}
-        {#if open.code}
-          <div class="otp" role="region" aria-label={t("One-time code")}>
-            <Icon name="key" size={18} />
-            <span class="otp-label">{t("Code")}</span>
-            <code>{open.code}</code>
-            <button class="small" onclick={() => void copyCode(open!.code!)}>
-              <Icon name={codeCopied ? "check" : "file"} size={14} />{codeCopied ? t("Copied") : t("Copy code")}
-            </button>
-            {#if codeCopied && !shared}
-              <button class="small secondary" onclick={() => onAction({ kind: "delete" })}>{t("Delete message")}</button>
-            {/if}
-          </div>
-        {/if}
-        {#if open.dates?.length && onEventFrom && !inDrafts}
-          {@const mail = open}
-          <div class="mail-dates" role="group" aria-label={t("Dates in this message")}>
-            <Icon name="calendar" size={15} />
-            {#each mail.dates as d (d.startUtc + d.phrase)}
-              <button
-                class="date-chip"
-                title={t("Add “{phrase}” to your calendar", { phrase: d.phrase })}
-                onclick={() =>
-                  onEventFrom!(mail.subject, `Email: "${mail.subject.replace(/"/g, "'")}" from ${mail.from[0]?.email ?? ""}`, {
-                    start: new Date(d.startUtc * 1000),
-                    end: new Date(d.endUtc * 1000),
-                    allDay: d.allDay,
-                  })}
-              >
-                {dateChip(d)}<Icon name="plus" size={13} />
-              </button>
-            {/each}
-          </div>
-        {/if}
-        {#if open.cards?.length}
-          <SmartCards cards={open.cards} subject={open.subject} sender={open.from[0]?.email ?? ""} onEvent={onEventFrom} />
-        {/if}
-        {#if open.trackers?.length}
-          <p class="trackers" title={open.trackers.join(", ")}>
-            <Icon name="shieldCheck" size={14} />
-            {tn("Blocked a tracker from {names}: the sender can't see that you opened this.", "Blocked {n} trackers from {names}: the sender can't see that you opened this.", open.trackers.length, { names: open.trackers.slice(0, 3).join(", ") + (open.trackers.length > 3 ? "…" : "") })}
-          </p>
         {/if}
         {#if invite}
           <div class="invite" role="region" aria-label={t("Invitation")}>
@@ -1201,6 +1064,151 @@
                 {/each}
               </div>
             {/if}
+          </div>
+        {/if}
+        {#if receipt}
+          <div class="invite" role="status">
+            <Icon name="check" size={22} />
+            <div class="inv-text">
+              <strong>{receipt.kind === "displayed" ? t("{name} opened your message", { name: receipt.reader }) : `${receipt.reader}: ${receipt.kind}`}</strong>
+              {#if receipt.subject}<span class="muted-small">{receipt.subject.replace(/^Read:\s*/i, "")}</span>{/if}
+            </div>
+          </div>
+        {/if}
+        {#if open.code}
+          <div class="otp" role="region" aria-label={t("One-time code")}>
+            <Icon name="key" size={18} />
+            <span class="otp-label">{t("Code")}</span>
+            <code>{open.code}</code>
+            <button class="small" onclick={() => void copyCode(open!.code!)}>
+              <Icon name={codeCopied ? "check" : "file"} size={14} />{codeCopied ? t("Copied") : t("Copy code")}
+            </button>
+            {#if codeCopied && !shared}
+              <button class="small secondary" onclick={() => onAction({ kind: "delete" })}>{t("Delete message")}</button>
+            {/if}
+          </div>
+        {/if}
+        {#if receiptAsked === open.id && open.receiptRequested}
+          <div class="banner" role="status">
+            <Icon name="check" size={18} />
+            <span>{t("{name} asked to be told when you've read this.", { name: displayName(open.from[0] ?? open.receiptRequested) })}</span>
+            <button class="small" disabled={receiptBusy} onclick={() => answerAsked(true)}>{t("Send receipt")}</button>
+            <button class="small secondary" disabled={receiptBusy} onclick={() => answerAsked(false)}>{t("Don't send")}</button>
+          </div>
+        {/if}
+        {#if open.followUp && !followUpDone.includes(open.id)}
+          <div class="banner" role="status">
+            <Icon name="bell" size={18} />
+            <span>{t("No reply yet — sent {date}.", { date: longDate(open.sentAt ?? open.receivedAt) })}</span>
+            <button class="small secondary" onclick={() => dismissFollowUp(open!)}>{t("Done")}</button>
+          </div>
+        {/if}
+        {#if open.unsubscribe && !inDrafts && !inScheduled && unsubStep}
+          {@const page = open.unsubscribe.kind === "openPage"}
+          <div class="banner" role="status">
+            <Icon name="mail" size={18} />
+            {#if unsubStep === "confirm"}
+              <span>{page ? t("Open this list's unsubscribe page in your browser?") : t("Unsubscribe from this mailing list?")}</span>
+              <button class="small" onclick={doUnsubscribe}>{page ? t("Open unsubscribe page") : t("Unsubscribe")}</button>
+              <button class="small secondary" onclick={() => (unsub = null)}>{t("Cancel")}</button>
+            {:else if unsubStep === "busy"}
+              <span>{t("One moment…")}</span>
+            {:else if unsubStep === "opened"}
+              <span>{t("Finish unsubscribing on the page in your browser.")}</span>
+            {:else if unsubStep === "done" || unsubStep === "cleaned"}
+              <span>{t("Unsubscribed.")}</span>
+              {#if unsubStep === "done" && inboxId && !shared}
+                <button class="small secondary" onclick={() => clearSender("archive")}>{t("Archive their mail")}</button>
+                <button class="small secondary" onclick={() => clearSender("delete")}>{t("Move their mail to Trash")}</button>
+              {/if}
+            {/if}
+          </div>
+        {/if}
+        {#if open.remoteBlocked > 0 && !open.remoteAllowed}
+          {@const sender = open.from[0]?.email ?? null}
+          <div class="banner" role="status">
+            <span>
+              {tn(
+                "{n} remote image was blocked to protect your privacy.",
+                "{n} remote images were blocked to protect your privacy.",
+                open.remoteBlocked,
+              )}
+            </span>
+            <button class="secondary small" onclick={() => allowRemote(open!, null)}>{t("Load images")}</button>
+            {#if sender}
+              <button class="secondary small" onclick={() => allowRemote(open!, sender)}>
+                {t("Always from {sender}", { sender })}
+              </button>
+            {/if}
+          </div>
+        {/if}
+        <!-- 3. About the content -->
+        {#if open.cards?.length}
+          <SmartCards cards={open.cards} subject={open.subject} sender={open.from[0]?.email ?? ""} onEvent={onEventFrom} />
+        {/if}
+        {#if open.dates?.length && onEventFrom && !inDrafts && !open.unsubscribe}
+          {@const mail = open}
+          <div class="mail-dates" role="group" aria-label={t("Dates in this message")}>
+            <Icon name="calendar" size={15} />
+            {#each mail.dates as d (d.startUtc + d.phrase)}
+              <button
+                class="date-chip"
+                title={t("Add “{phrase}” to your calendar", { phrase: d.phrase })}
+                onclick={() =>
+                  onEventFrom!(mail.subject, `Email: "${mail.subject.replace(/"/g, "'")}" from ${mail.from[0]?.email ?? ""}`, {
+                    start: new Date(d.startUtc * 1000),
+                    end: new Date(d.endUtc * 1000),
+                    allDay: d.allDay,
+                  })}
+              >
+                {dateChip(d)}<Icon name="plus" size={13} />
+              </button>
+            {/each}
+          </div>
+        {/if}
+        <!-- 4. Quiet information, one line each -->
+        {#if open.unsubscribe && !inDrafts && !inScheduled && !unsubStep}
+          <div class="quiet-line" role="status">
+            <Icon name="mail" size={15} />
+            <span>{t("From a mailing list.")}</span>
+            <button class="ghost small" onclick={() => (unsub = { id: open!.id, step: "confirm" })}>
+              {open.unsubscribe.kind === "openPage" ? t("Open unsubscribe page") : t("Unsubscribe")}
+            </button>
+          </div>
+        {/if}
+        {#if open.trackers?.length}
+          <p class="quiet-line trackers" title={open.trackers.join(", ")}>
+            <Icon name="shieldCheck" size={14} />
+            {tn("Blocked a tracker from {names}: the sender can't see that you opened this.", "Blocked {n} trackers from {names}: the sender can't see that you opened this.", open.trackers.length, { names: open.trackers.slice(0, 3).join(", ") + (open.trackers.length > 3 ? "…" : "") })}
+          </p>
+        {/if}
+        {#if open.maskedTag}
+          {@const tag = open.maskedTag}
+          {@const m = maskedEntry(account, tag)}
+          <div class="quiet-line" role="status">
+            <Icon name="shield" size={15} />
+            <span>
+              {m?.note ? t("Sent to your masked address for {what}", { what: m.note }) : t("Sent to your masked address +{tag}", { tag })}
+              {#if m?.blocked}· {t("switched off")}{/if}
+            </span>
+            {#if !m?.blocked && !shared}
+              <button class="ghost small" disabled={maskBusy} onclick={() => void switchOffMasked(tag)}>{t("Switch it off")}</button>
+            {/if}
+            {#if maskError}<span class="error">{maskError}</span>{/if}
+          </div>
+        {/if}
+        {#if open.signature && contactsHere && !open.unsubscribe && !signatureDone.includes(open.id)}
+          {@const mail = open}
+          {@const sig = open.signature}
+          <div class="quiet-line" role="status">
+            <Icon name="contacts" size={15} />
+            <span>{t("In the signature: {details}", { details: [...sig.phones.map((p) => p.value), sig.title, sig.organization].filter(Boolean).join(" · ") })}</span>
+            <button class="ghost small" disabled={signatureBusy} onclick={() => void applySignature(mail)}
+              >{sig.contactId ? t("Add to contact") : t("Save as contact")}</button
+            >
+            <button class="ghost tiny" aria-label={t("Dismiss")} title={t("Dismiss")} onclick={() => (signatureDone = [...signatureDone, mail.id])}
+              ><Icon name="close" size={12} /></button
+            >
           </div>
         {/if}
         {#if open.truncated}
@@ -1816,15 +1824,6 @@
   .find button:last-child :global(svg) {
     transform: none;
   }
-  .trackers {
-    display: flex;
-    align-items: center;
-    gap: 0.4rem;
-    /* In line with the banners and the header text. */
-    margin: 0 1.1rem 0.7rem;
-    color: var(--muted);
-    font-size: 0.82em;
-  }
   .trackers :global(svg) {
     flex-shrink: 0;
     color: var(--ok, #16a34a);
@@ -1873,23 +1872,24 @@
   .inv-call {
     margin-top: 0.2rem;
   }
-  .masked-line {
+  /* Quiet information: one grey line each, in line with the banners. */
+  .quiet-line {
     display: flex;
     align-items: center;
     gap: 0.45rem;
-    margin: 0 0 0.5rem;
+    margin: 0 1.1rem 0.45rem;
     color: var(--muted);
-    font-size: 0.88em;
+    font-size: 0.84em;
   }
-  .masked-line > span {
+  .quiet-line > span {
     flex: 1 1 0;
     min-width: 0;
   }
-  .masked-line > :global(svg),
-  .masked-line > button {
+  .quiet-line > :global(svg),
+  .quiet-line > button {
     flex: none;
   }
-  .masked-line .error {
+  .quiet-line .error {
     color: var(--danger, #dc2626);
   }
   .mail-dates {
@@ -1897,7 +1897,7 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 0.4rem;
-    margin: 0 0 0.6rem;
+    margin: 0 1.1rem 0.8rem;
     color: var(--muted);
   }
   .date-chip {

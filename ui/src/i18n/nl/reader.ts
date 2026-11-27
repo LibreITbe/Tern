@@ -230,4 +230,5 @@ export default {
   image: "afbeelding",
   "View {name}": "{name} bekijken",
   "View in Tern": "Bekijken in Tern",
+  "From a mailing list.": "Van een mailinglijst.",
 } satisfies Record<string, string>;
