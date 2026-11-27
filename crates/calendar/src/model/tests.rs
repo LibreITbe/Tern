@@ -206,3 +206,58 @@ fn calendars() {
     );
     assert!(!feed.may_write);
 }
+
+#[test]
+fn video_calls() {
+    // Added to an event without virtual locations: the whole map.
+    let mut e = event_from_json(&server());
+    assert_eq!(e.video_call, "");
+    e.video_call = "https://meet.jit.si/TernBlueFox".into();
+    let p = event_patch(&server(), &e);
+    assert_eq!(p.len(), 1);
+    assert_eq!(
+        p["virtualLocations"]["v1"]["uri"],
+        "https://meet.jit.si/TernBlueFox"
+    );
+    assert_eq!(p["virtualLocations"]["v1"]["features"]["video"], true);
+
+    // Changed or removed: only that entry, a phone dial-in stays.
+    let mut s = server();
+    s["virtualLocations"] = json!({
+        "tel": {"@type": "VirtualLocation", "uri": "tel:+3212345"},
+        "vid": {"@type": "VirtualLocation", "uri": "https://meet.jit.si/Old", "features": {"video": true}}
+    });
+    let mut e = event_from_json(&s);
+    assert_eq!(e.video_call, "https://meet.jit.si/Old");
+    assert!(event_patch(&s, &e).is_empty());
+    e.video_call = "https://meet.libreit.be/New".into();
+    let p = event_patch(&s, &e);
+    assert_eq!(
+        p["virtualLocations/vid"]["uri"],
+        "https://meet.libreit.be/New"
+    );
+    e.video_call = String::new();
+    assert_eq!(event_patch(&s, &e)["virtualLocations/vid"], Value::Null);
+
+    // Only a dial-in: a new entry beside it.
+    s["virtualLocations"] = json!({"tel": {"@type": "VirtualLocation", "uri": "tel:+3212345"}});
+    let mut e = event_from_json(&s);
+    e.video_call = "https://meet.jit.si/X".into();
+    assert_eq!(
+        event_patch(&s, &e)["virtualLocations/tern-video"]["uri"],
+        "https://meet.jit.si/X"
+    );
+
+    // Not https: never written.
+    let mut e = event_from_json(&server());
+    e.video_call = "javascript:alert(1)".into();
+    assert!(event_patch(&server(), &e).is_empty());
+    let card = card_for_new_event(&e, "cal", None);
+    assert!(card.get("virtualLocations").is_none());
+    e.video_call = "https://meet.jit.si/Y".into();
+    let card = card_for_new_event(&e, "cal", None);
+    assert_eq!(
+        card["virtualLocations"]["v1"]["uri"],
+        "https://meet.jit.si/Y"
+    );
+}

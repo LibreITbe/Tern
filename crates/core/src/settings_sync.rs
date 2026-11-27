@@ -51,6 +51,7 @@ pub const SYNCED: &[&str] = &[
     "quietWeekends",
     "quietVips",
     "worldClocks",
+    "videoServer",
     "notifyNewMail",
     "readingPane",
 ];

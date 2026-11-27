@@ -122,6 +122,8 @@ pub struct Event {
     pub title: String,
     pub description: String,
     pub location: String,
+    /// The video call's link (the first web `virtualLocations` entry; "" = none).
+    pub video_call: String,
     /// Local start "YYYY-MM-DDTHH:MM:SS" in `time_zone` (None: floating).
     pub start: String,
     pub time_zone: Option<String>,
@@ -298,6 +300,9 @@ pub fn event_from_json(v: &Value) -> Event {
             .and_then(|m| m.values().find_map(|l| l["name"].as_str()))
             .unwrap_or_default()
             .to_owned(),
+        video_call: crate::meeting::virtual_location(v)
+            .map(|(_, url)| url)
+            .unwrap_or_default(),
         start: v["start"].as_str().unwrap_or_default().to_owned(),
         time_zone: v["timeZone"].as_str().map(str::to_owned),
         all_day: v["showWithoutTime"].as_bool().unwrap_or(false),
@@ -394,6 +399,16 @@ fn participants_json(original: Option<&Value>, list: &[Participant]) -> Value {
     Value::Object(map)
 }
 
+/// A JSCalendar virtual location for a video call.
+fn video_location(url: &str) -> Value {
+    json!({
+        "@type": "VirtualLocation",
+        "name": "Video call",
+        "uri": url,
+        "features": { "video": true, "audio": true, "screen": true, "chat": true },
+    })
+}
+
 /// The JSON for a new event in `calendar`. With attendees, `own_email`
 /// becomes the organizer (replies go there).
 pub fn card_for_new_event(e: &Event, calendar: &str, own_email: Option<&str>) -> Value {
@@ -417,6 +432,12 @@ pub fn card_for_new_event(e: &Event, calendar: &str, own_email: Option<&str>) ->
         o.insert(
             "locations".into(),
             json!({ "l1": { "@type": "Location", "name": e.location.trim() } }),
+        );
+    }
+    if let Some(url) = crate::meeting::safe_link(&e.video_call) {
+        o.insert(
+            "virtualLocations".into(),
+            json!({ "v1": video_location(&url) }),
         );
     }
     if let Some(r) = &e.recurrence {
@@ -480,6 +501,28 @@ pub fn event_patch(server: &Value, edited: &Event) -> Map<String, Value> {
                 json!({ key: { "@type": "Location", "name": e.location.trim() } })
             },
         );
+    }
+    let call = crate::meeting::safe_link(&e.video_call).unwrap_or_default();
+    if call != before.video_call {
+        match crate::meeting::virtual_location(server) {
+            // Only that entry: other virtual locations (phone dial-ins…) stay.
+            Some((key, _)) => set(
+                &format!("virtualLocations/{key}"),
+                if call.is_empty() {
+                    Value::Null
+                } else {
+                    video_location(&call)
+                },
+            ),
+            None if !call.is_empty() => {
+                if server["virtualLocations"].is_object() {
+                    set("virtualLocations/tern-video", video_location(&call));
+                } else {
+                    set("virtualLocations", json!({ "v1": video_location(&call) }));
+                }
+            }
+            None => {}
+        }
     }
     if e.start != before.start {
         set("start", json!(e.start));

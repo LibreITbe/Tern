@@ -383,6 +383,29 @@ fn write_common(w: &mut Writer, v: &Value, uid: &str, now: &str) {
     {
         w.text("LOCATION", loc);
     }
+    // RFC 7986 CONFERENCE for web calls (video calls Tern adds, dial-ins of others).
+    if let Some(m) = v["virtualLocations"].as_object() {
+        for l in m.values() {
+            let Some(link) = l["uri"].as_str().and_then(crate::safe_link) else {
+                continue;
+            };
+            let features: Vec<&str> = ["audio", "video", "screen", "chat"]
+                .into_iter()
+                .filter(|f| l["features"][*f] == true)
+                .collect();
+            let mut line = String::from("CONFERENCE;VALUE=URI");
+            if !features.is_empty() {
+                let list: Vec<String> = features.iter().map(|f| f.to_uppercase()).collect();
+                line.push_str(&format!(";FEATURE={}", list.join(",")));
+            }
+            if let Some(name) = l["name"].as_str().filter(|n| !n.is_empty()) {
+                line.push_str(&format!(";LABEL={}", param(name)));
+            }
+            line.push(':');
+            line.push_str(&link);
+            w.line(line);
+        }
+    }
     let keywords: Vec<String> = v["keywords"]
         .as_object()
         .map(|m| m.keys().map(|k| escape_text(k)).collect())

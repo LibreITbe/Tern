@@ -72,7 +72,8 @@ pub use secret::Secret;
 pub use sender_check::{CheckResult, SenderCheck, SenderVerdict, sender_check};
 pub use server_url::{ServerUrl, ServerUrlError};
 pub use settings::{
-    ACCENTS, Density, MarkRead, ReceiptPolicy, ReplyPosition, SavedSearch, Settings, Theme,
+    ACCENTS, DEFAULT_VIDEO_SERVER, Density, MarkRead, ReceiptPolicy, ReplyPosition, SavedSearch,
+    Settings, Theme, video_server,
 };
 pub use settings_sync::{
     SETTINGS_FILE, SETTINGS_FOLDER, SYNCED, SettingsFile, SyncMeta, SyncStep, sync_step,

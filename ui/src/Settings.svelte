@@ -32,6 +32,7 @@
   import DeliverySettings from "./DeliverySettings.svelte";
   import DefaultMailApp from "./DefaultMailApp.svelte";
   import QuickCompose from "./QuickCompose.svelte";
+  import VideoCallSettings from "./VideoCallSettings.svelte";
   import IdentitySettings from "./IdentitySettings.svelte";
   import { prefs, resolvedAccent, updatePrefs } from "./prefs.svelte";
   import { refreshGravatars } from "./people.svelte";
@@ -567,6 +568,7 @@
         <h3>{t("Writing")}</h3>
         <DefaultMailApp />
         <QuickCompose />
+        <VideoCallSettings />
         <div class="row">
           <label class="label" for="from">{t("Send from")}</label>
           <select id="from" value={defaultFrom} onchange={(e) => set({ defaultIdentity: e.currentTarget.value || null })}>

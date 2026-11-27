@@ -17,6 +17,7 @@ mod expand;
 mod freebusy;
 mod ical;
 mod import;
+mod meeting;
 mod model;
 mod quick;
 mod task;
@@ -35,6 +36,7 @@ pub use import::{
     FEED_PREFIX, ImportPlan, ImportSummary, PlanMode, feed_description, feed_url, normalize_parsed,
     plan_import, replace_patch, subscription_url,
 };
+pub use meeting::{MeetingLink, find_meeting_link, meeting_link, provider_of, safe_link};
 pub use model::{
     Alert, Calendar, Event, Participant, ParticipationStatus, Recurrence, Role, calendar_from_json,
     card_for_new_event, event_from_json, event_patch, rsvp_patch,

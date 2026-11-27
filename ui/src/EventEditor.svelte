@@ -20,6 +20,7 @@
   import { dateFormat, t, tn } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import RecipientInput from "./RecipientInput.svelte";
+  import { joinMeeting, newMeetingUrl } from "./meeting";
 
   let {
     account: initialAccount,
@@ -61,6 +62,31 @@
   let location = $state(event.location);
   // svelte-ignore state_referenced_locally
   let description = $state(event.description);
+  // svelte-ignore state_referenced_locally
+  let videoCall = $state(event.videoCall);
+  let callCopied = $state(false);
+
+  // The link also goes into the description: many calendar programs don't
+  // show a video call (iCalendar CONFERENCE) themselves.
+  function addCall() {
+    videoCall = newMeetingUrl(prefs.value.videoServer);
+    const line = t("Join the video call: {url}", { url: videoCall });
+    description = description.trim() ? `${description.trim()}\n\n${line}` : line;
+  }
+  function removeCall() {
+    const old = videoCall;
+    videoCall = "";
+    description = description
+      .split("\n")
+      .filter((l) => !l.includes(old))
+      .join("\n")
+      .trim();
+  }
+  async function copyCall() {
+    await navigator.clipboard.writeText(videoCall).catch(() => {});
+    callCopied = true;
+    setTimeout(() => (callCopied = false), 1500);
+  }
   // svelte-ignore state_referenced_locally
   let allDay = $state(event.allDay);
   let startDate = $state(startStr.slice(0, 10));
@@ -245,6 +271,7 @@
       ...($state.snapshot(event) as CalendarEvent),
       title,
       location,
+      videoCall,
       description,
       allDay,
       start,
@@ -370,6 +397,18 @@
     {/if}
 
     <div class="row"><Icon name="pin" size={17} /><input bind:value={location} placeholder={t("Location")} aria-label={t("Location")} /></div>
+
+    <div class="row">
+      <Icon name="video" size={17} />
+      {#if videoCall}
+        <span class="call" title={videoCall}>{videoCall.replace(/^https:\/\//, "")}</span>
+        <button type="button" class="ghost small" onclick={() => joinMeeting(videoCall)}>{t("Join")}</button>
+        <button type="button" class="ghost small" onclick={copyCall}>{callCopied ? t("Copied") : t("Copy link")}</button>
+        <button type="button" class="ghost tiny" aria-label={t("Remove video call")} title={t("Remove video call")} onclick={removeCall}><Icon name="close" size={13} /></button>
+      {:else}
+        <button type="button" class="secondary small" onclick={addCall}>{t("Add video call")}</button>
+      {/if}
+    </div>
 
     <div class="row top">
       <Icon name="contacts" size={17} />
@@ -513,6 +552,15 @@
   .title {
     font-size: 1.2rem;
     font-weight: 600;
+  }
+  .call {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 0.9em;
   }
   .when {
     display: grid;

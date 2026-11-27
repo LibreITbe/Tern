@@ -21,6 +21,9 @@ fn series() -> Value {
         "title": "Standup; daily, short", "description": "Line 1\nLine 2 \\ end",
         "start": "2026-12-01T09:00:00", "timeZone": "Europe/Amsterdam", "duration": "PT15M",
         "locations": {"l": {"@type": "Location", "name": "Room 2"}},
+        "virtualLocations": {"v": {"@type": "VirtualLocation", "name": "Video call",
+            "uri": "https://meet.jit.si/TernStandup", "features": {"video": true, "audio": true}},
+            "x": {"@type": "VirtualLocation", "uri": "javascript:alert(1)"}},
         "updated": "2026-11-20T10:00:00Z", "created": "2026-11-01T08:00:00Z",
         "recurrenceRules": [{"@type": "RecurrenceRule", "frequency": "daily", "until": "2026-12-20T23:59:59"}],
         "recurrenceOverrides": {
@@ -77,6 +80,11 @@ fn exports_a_series_with_overrides_alerts_and_people() {
     assert!(has(&ics, r"SUMMARY:Standup\; daily\, short"));
     assert!(has(&ics, "DESCRIPTION:Line 1\\nLine 2 \\\\ end"));
     assert!(has(&ics, "LOCATION:Room 2"));
+    assert!(has(
+        &ics,
+        "CONFERENCE;VALUE=URI;FEATURE=AUDIO,VIDEO;LABEL=Video call:https://meet.jit.si/TernStandup"
+    ));
+    assert!(!ics.contains("javascript"));
     assert!(has(&ics, "DTSTART;TZID=Europe/Amsterdam:20261201T090000"));
     assert!(has(&ics, "DURATION:PT15M"));
     assert!(has(&ics, "DTSTAMP:20261120T100000Z"));

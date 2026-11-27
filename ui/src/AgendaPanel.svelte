@@ -20,6 +20,8 @@
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import { modal } from "./dialog";
   import FolderDialog from "./FolderDialog.svelte";
+  import JoinButton from "./JoinButton.svelte";
+  import { joinable } from "./meeting";
   import Icon from "./Icon.svelte";
   import { mailDrag, type DraggedMail, type DropKind } from "./maildrag.svelte";
   import { dateFormat, t } from "./i18n.svelte";
@@ -78,7 +80,7 @@
   let error = $state<string | null>(null);
   let showDone = $state(false);
   let now = $state(new Date());
-  const ticker = setInterval(() => (now = new Date()), 60_000);
+  const ticker = setInterval(() => (now = new Date()), 30_000);
 
   const calendarAccounts = $derived(accounts.list.filter((a) => !a.sharedFrom && a.capabilities.includes(CALENDARS_CAPABILITY)));
 
@@ -334,6 +336,9 @@
                 <span class="time">{r.allDay ? t("All day") : timeLabel(fromUnix(r.startUtc))}</span>
                 <span class="what">{r.title || t("(no title)")}{#if r.location}<small>{r.location}</small>{/if}</span>
               </button>
+              {#if r.meeting && joinable(r, now.getTime() / 1000)}
+                <div class="join-row"><JoinButton meeting={r.meeting} small /></div>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -536,6 +541,9 @@
     font-size: 0.82em;
     font-weight: 600;
     margin-bottom: 0.15rem;
+  }
+  .join-row {
+    padding: 0.1rem 0.3rem 0.3rem calc(3px + 4.2rem + 0.9rem);
   }
   .event {
     display: grid;

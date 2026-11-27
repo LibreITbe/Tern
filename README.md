@@ -87,6 +87,7 @@ calendars, contacts and settings stay in sync.
   who isn't among the recipients
 - Recipient suggestions from contacts and people you've written to; contact groups expand
 - Drafts saved continuously and synced to the server; offline drafts wait until you're online
+- **Insert a video call link** (a new Jitsi Meet room) into a message
 - **Quick compose** from anywhere with a keyboard shortcut of your choice (also from the tray)
 - Default mail app for `mailto:` links
 
@@ -127,6 +128,9 @@ calendars, contacts and settings stay in sync.
 - Events with repeats (also exceptions), reminders, locations, time zones and attendees;
   **drag events** to another time or day, or drag their edge to change how long they last
 - **Invitations**: send them, and answer Accept / Maybe / Decline from the message itself
+- **Video calls**: "Add video call" gives an event a Jitsi Meet room (meet.jit.si, or your
+  own Jitsi server); a **Join** button appears in Today, the side panel and the calendar from
+  10 minutes before, also for Zoom, Teams, Google Meet, Webex and Whereby links in invitations
 - **Free/busy** and a suggested time when everyone is free
 - **Tasks** with due dates, and a side panel next to your mail with the coming week and tasks
 - Drag a message onto the side panel to turn it into a **task or event**

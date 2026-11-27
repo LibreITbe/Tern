@@ -11,6 +11,8 @@
   import Icon from "./Icon.svelte";
   import { dateFormat, t, tn } from "./i18n.svelte";
   import { labelDef, labelName, shownLabels } from "./labels.svelte";
+  import JoinButton from "./JoinButton.svelte";
+  import { joinable } from "./meeting";
 
   let { onOpen, onPlace }: { onOpen: (row: Row) => void; onPlace: (view: "unread" | "flagged") => void } = $props();
 
@@ -49,8 +51,11 @@
     if (e.type === "synced") void load();
   });
   const ticker = setInterval(() => void load(), 5 * 60_000);
+  // "Join" appears 10 minutes before a call: the clock moves between loads.
+  const clock = setInterval(() => (now = new Date()), 30_000);
   onDestroy(() => {
     clearInterval(ticker);
+    clearInterval(clock);
     unlisten.then((f) => f());
   });
 
@@ -120,6 +125,11 @@
                   <strong>{m.title || t("(no title)")}</strong>
                   {#if m.location}<span class="muted">{m.location}</span>{/if}
                 </span>
+                {#if m.meeting && joinable(m, now.getTime() / 1000)}
+                  <JoinButton meeting={m.meeting} small />
+                {:else if m.meeting}
+                  <span class="call-mark" title={t("Video call")}><Icon name="video" size={15} /></span>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -253,6 +263,14 @@
     padding: 0;
     display: grid;
     gap: 0.5rem;
+  }
+  .call-mark {
+    margin-left: auto;
+    color: var(--muted);
+  }
+  .meeting > :global(.join) {
+    margin-left: auto;
+    align-self: center;
   }
   .meeting {
     display: flex;

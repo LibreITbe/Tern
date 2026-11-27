@@ -34,6 +34,7 @@
   import TemplatesMenu from "./TemplatesMenu.svelte";
   import PgpToggles from "./PgpToggles.svelte";
   import { prefs } from "./prefs.svelte";
+  import { newMeetingUrl } from "./meeting";
   import { accountLabel, accounts } from "./accounts.svelte";
   import { t } from "./i18n.svelte";
 
@@ -89,6 +90,14 @@
   let confirmDiscard = $state(false);
   let pickingFiles = $state(false);
   let templatesMenu = $state<TemplatesMenu | null>(null);
+
+  /** A new video call on the user's Jitsi server, as a line at the caret. */
+  function insertCall() {
+    const url = newMeetingUrl(prefs.value.videoServer);
+    const [before, after = ""] = t("Join the video call: {url}", { url: "\u0000" }).split("\u0000");
+    const link = `<a href="${escapeHtml(url)}">${escapeHtml(url)}</a>`;
+    void rich?.insertAtCaret(`<p>${escapeHtml(before)}${link}${escapeHtml(after)}</p>`);
+  }
   // Text shortcuts: `;name` + space becomes the template named "Name" (cached list, refreshed in the background).
   let templateShortcuts = $state<Record<string, string>>({});
   const shortcutName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, "-").replace(/[^\p{L}\p{N}_-]/gu, "");
@@ -437,6 +446,9 @@
       onInsert={(html) => void rich?.insertAtCaret(html)}
       onError={(m) => (message = m)}
     />
+    <button class="ghost" title={t("Insert a video call link")} aria-label={t("Insert a video call link")} disabled={sending} onclick={insertCall}
+      ><Icon name="video" size={17} /></button
+    >
     {#if hasFiles}
       <button class="ghost" title={t("Attach from Files")} onclick={() => (pickingFiles = true)}><Icon name="cloud" size={17} />{t("From Files")}</button>
     {/if}

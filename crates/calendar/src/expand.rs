@@ -28,6 +28,8 @@ pub struct Occurrence {
     pub location: String,
     pub status: String,
     pub recurring: bool,
+    /// The video call to join, if any (`crate::meeting_link`).
+    pub meeting: Option<crate::MeetingLink>,
 }
 
 #[derive(Clone, Copy)]
@@ -273,6 +275,7 @@ fn occurrence(
             .to_owned(),
         status: v["status"].as_str().unwrap_or("confirmed").to_owned(),
         recurring,
+        meeting: crate::meeting_link(v),
     })
 }
 

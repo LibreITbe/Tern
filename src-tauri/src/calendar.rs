@@ -40,6 +40,8 @@ pub struct Invitation {
     pub end_utc: i64,
     pub all_day: bool,
     pub location: String,
+    /// The video call to join, if the invitation has one.
+    pub meeting: Option<tern_calendar::MeetingLink>,
     pub organizer: Option<String>,
     /// Whether one of my addresses is invited (so I can answer).
     pub invited: bool,
@@ -422,6 +424,7 @@ pub async fn invitation(
         end_utc: occ.as_ref().map_or(0, |o| o.end_utc),
         all_day: view.all_day,
         location: view.location.clone(),
+        meeting: tern_calendar::meeting_link(&ev),
         organizer: view.organizer.clone(),
         invited: my_status(&view, &own).is_some(),
         my_status: current

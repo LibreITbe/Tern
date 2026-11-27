@@ -49,6 +49,7 @@
   import { isDecryptedPart } from "./pgp";
   import { addressList, displayName, fileSize, longDate, shortDate } from "./format";
   import { prefs, theme } from "./prefs.svelte";
+  import JoinButton from "./JoinButton.svelte";
   import Icon from "./Icon.svelte";
   import SmartCards from "./SmartCards.svelte";
   import SourceDialog from "./SourceDialog.svelte";
@@ -1059,6 +1060,7 @@
             <div class="inv-text">
               <strong>{invite.method === "cancel" ? t("Cancelled: {title}", { title: invite.title || t("(no title)") }) : invite.title || t("(no title)")}</strong>
               <span>{inviteWhen(invite)}{invite.location ? ` · ${invite.location}` : ""}</span>
+              {#if invite.meeting && invite.method !== "cancel"}<span class="inv-call"><JoinButton meeting={invite.meeting} small /></span>{/if}
               {#if invite.method === "reply"}<span class="muted-small">{t("An answer to your invitation (your calendar is updated).")}</span>
               {:else if invite.method === "cancel"}<span class="muted-small">{t("The organizer cancelled this event.")}</span>
               {:else if invite.organizer}<span class="muted-small">{t("From {name}", { name: invite.organizer })}</span>{/if}
@@ -1744,5 +1746,8 @@
     padding: 0;
     border-radius: 50%;
     background: none;
+  }
+  .inv-call {
+    margin-top: 0.2rem;
   }
 </style>

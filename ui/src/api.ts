@@ -818,6 +818,8 @@ export interface Settings {
   quietVips: boolean;
   /** World clocks in the calendar (IANA zone names). */
   worldClocks: string[];
+  /** Jitsi Meet server for new video calls ("https://meet.jit.si" by default). */
+  videoServer: string;
   /** Quick compose from anywhere ("Ctrl+Alt+M"); "" = off. Per device. */
   composeShortcut: string;
   /** Windows 11: Mica (the desktop shows through) in Glass and Aurora. Per device. */
@@ -1210,6 +1212,13 @@ export interface CalendarInfo {
   subscription: string | null;
 }
 
+/** A video call to join (found by Rust: the event's virtual location, else a
+ *  known service's link in its location or description; https only). */
+export interface MeetingLink {
+  url: string;
+  provider: "jitsi" | "zoom" | "teams" | "meet" | "webex" | "whereby" | "other";
+}
+
 export interface OccurrenceRow {
   account: string;
   calendarId: string;
@@ -1224,6 +1233,7 @@ export interface OccurrenceRow {
   location: string;
   status: string;
   recurring: boolean;
+  meeting: MeetingLink | null;
   myStatus: ParticipationStatus | null;
 }
 
@@ -1276,6 +1286,8 @@ export interface CalendarEvent {
   title: string;
   description: string;
   location: string;
+  /** The video call's link ("" = none). */
+  videoCall: string;
   start: string;
   timeZone: string | null;
   allDay: boolean;
@@ -1298,6 +1310,7 @@ export interface Invitation {
   endUtc: number;
   allDay: boolean;
   location: string;
+  meeting: MeetingLink | null;
   organizer: string | null;
   invited: boolean;
   myStatus: ParticipationStatus | null;
@@ -1401,6 +1414,7 @@ export const emptyEvent = (): CalendarEvent => ({
   title: "",
   description: "",
   location: "",
+  videoCall: "",
   start: "",
   timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? null,
   allDay: false,

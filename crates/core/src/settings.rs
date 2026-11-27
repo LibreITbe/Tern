@@ -132,6 +132,9 @@ pub struct Settings {
     pub quiet_vips: bool,
     /// World clocks in the calendar (IANA zone names, e.g. `America/New_York`).
     pub world_clocks: Vec<String>,
+    /// The Jitsi Meet server for new video calls (`https://host[/path]`, no
+    /// trailing slash). Synced.
+    pub video_server: String,
     /// Quick compose from anywhere: a system-wide shortcut ("Ctrl+Alt+M") that
     /// opens a new message; empty = off. Per device.
     pub compose_shortcut: String,
@@ -214,6 +217,7 @@ impl Default for Settings {
             quiet_weekends: true,
             quiet_vips: true,
             world_clocks: Vec::new(),
+            video_server: DEFAULT_VIDEO_SERVER.into(),
             compose_shortcut: String::new(),
             mica: true,
             notify_new_mail: true,
@@ -317,6 +321,7 @@ impl Settings {
         clocks.dedup();
         clocks.truncate(6);
         self.world_clocks = clocks;
+        self.video_server = video_server(&self.video_server);
         self.compose_shortcut = self.compose_shortcut.trim().chars().take(64).collect();
         self.quiet_from = time(&self.quiet_from, "22:00");
         self.quiet_to = time(&self.quiet_to, "07:00");
@@ -330,9 +335,72 @@ impl Settings {
     }
 }
 
+/// The public Jitsi Meet server: the default until an own one is set.
+pub const DEFAULT_VIDEO_SERVER: &str = "https://meet.jit.si";
+
+/// A Jitsi server address as typed ("meet.example.org", "https://…/jitsi/")
+/// → `https://host[:port][/path]`; anything else (http, user names, queries,
+/// odd hosts) falls back to the public server.
+pub fn video_server(input: &str) -> String {
+    let t = input.trim();
+    let with_scheme = if t.contains("://") {
+        t.to_owned()
+    } else {
+        format!("https://{t}")
+    };
+    let Ok(u) = url::Url::parse(&with_scheme) else {
+        return DEFAULT_VIDEO_SERVER.into();
+    };
+    let host_ok = u.host_str().is_some_and(|h| {
+        h.contains('.')
+            && h.chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
+    });
+    if u.scheme() != "https"
+        || !host_ok
+        || !u.username().is_empty()
+        || u.password().is_some()
+        || u.query().is_some()
+        || u.fragment().is_some()
+        || with_scheme.len() > 200
+    {
+        return DEFAULT_VIDEO_SERVER.into();
+    }
+    u.as_str().trim_end_matches('/').to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn video_servers() {
+        assert_eq!(video_server("meet.libreit.be"), "https://meet.libreit.be");
+        assert_eq!(
+            video_server(" https://Meet.LibreIT.be/ "),
+            "https://meet.libreit.be"
+        );
+        assert_eq!(
+            video_server("https://example.org/jitsi/"),
+            "https://example.org/jitsi"
+        );
+        assert_eq!(
+            video_server("https://example.org:8443"),
+            "https://example.org:8443"
+        );
+        for bad in [
+            "",
+            "http://meet.example.org",
+            "https://u:p@meet.example.org",
+            "https://meet.example.org/?x=1",
+            "javascript:alert(1)",
+            "localhost",
+        ] {
+            assert_eq!(video_server(bad), DEFAULT_VIDEO_SERVER, "{bad}");
+        }
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.video_server, DEFAULT_VIDEO_SERVER);
+    }
 
     #[test]
     fn missing_fields_take_defaults() {

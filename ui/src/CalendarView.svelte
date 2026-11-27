@@ -51,6 +51,7 @@
   } from "./caltime";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import EventEditor from "./EventEditor.svelte";
+  import JoinButton from "./JoinButton.svelte";
   import Icon from "./Icon.svelte";
   import { t, tn } from "./i18n.svelte";
 
@@ -154,6 +155,7 @@
         endDate: b.endDate,
         title: b.age ? t("{name} turns {age}", { name: b.name, age: b.age }) : t("{name}'s birthday", { name: b.name }),
         location: "",
+        meeting: null,
         status: "confirmed",
         recurring: true,
         myStatus: null,
@@ -869,7 +871,7 @@
                   <button class="ag-item" style:--c={colorOf(r.account, r.calendarId)} onclick={() => open(r)}>
                     <span class="sw"></span>
                     <span class="ag-time">{r.allDay ? t("All day") : `${timeLabel(fromUnix(r.startUtc))} – ${timeLabel(fromUnix(r.endUtc))}`}</span>
-                    <span class="ag-title">{r.title || t("(no title)")}{#if r.location}<small> · {r.location}</small>{/if}</span>
+                    <span class="ag-title">{r.title || t("(no title)")}{#if r.location}<small> · {r.location}</small>{/if}{#if r.meeting}<span class="ag-call" title={t("Video call")}><Icon name="video" size={13} /></span>{/if}</span>
                     {#if r.myStatus === "needs-action"}<span class="tag">{t("Invitation")}</span>{/if}
                   </button>
                 {/each}
@@ -987,6 +989,7 @@
       <p class="info-line"><Icon name="clock" size={16} />{when(r)}</p>
       {#if r.recurring}<p class="info-line"><Icon name="repeat" size={16} />{t("Repeats")}</p>{/if}
       {#if r.location}<p class="info-line"><Icon name="pin" size={16} />{r.location}</p>{/if}
+      {#if r.meeting}<p class="info-line"><Icon name="video" size={16} /><JoinButton meeting={r.meeting} /></p>{/if}
       <p class="info-line"><Icon name="calendar" size={16} />{calName(calendars.find((c) => c.account === r.account && c.id === r.calendarId))}{several ? ` · ${accountLabel(accountOf(r.account))}` : ""}</p>
       {#if detail?.participants.length}
         <div class="people">
@@ -1842,5 +1845,10 @@
   }
   .quick-add:focus-within {
     border-color: var(--accent);
+  }
+  .ag-call {
+    margin-left: 0.4rem;
+    color: var(--muted);
+    vertical-align: -0.1em;
   }
 </style>
