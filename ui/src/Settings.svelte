@@ -985,7 +985,8 @@
     backdrop-filter: blur(14px) saturate(140%);
     border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   }
-  h4 {
+  /* Section headings, also in the settings components (delivery times, labels, …). */
+  .content :global(h4) {
     margin: 2rem 0 0.4rem;
     color: var(--muted);
     font-size: 0.74rem;
@@ -1005,8 +1006,12 @@
     color: var(--fg);
     font-weight: 550;
   }
-  /* Checkbox rows: text on the left, a switch on the right. */
-  .check {
+  /* Checkbox rows: text on the left, a switch on the right, centred. Global
+     within the page, so the settings components (delivery times, quick
+     compose, invoices, …) look the same. */
+  .content :global(label.check) {
+    display: flex;
+    align-items: center;
     justify-content: space-between;
     flex-direction: row-reverse;
     gap: 1.2rem;
@@ -1014,7 +1019,7 @@
     font-weight: 550;
     cursor: pointer;
   }
-  .row .check {
+  .content :global(:is(.row, .stack) label.check) {
     padding: 0;
     font-weight: 400;
     color: var(--muted);

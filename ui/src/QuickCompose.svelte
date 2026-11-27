@@ -72,11 +72,6 @@
     display: grid;
     gap: 0.45rem;
   }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-  }
   .keys {
     display: flex;
     align-items: center;

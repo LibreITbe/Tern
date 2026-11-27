@@ -72,11 +72,6 @@
   .invoices {
     margin-top: 1.6rem;
   }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-  }
   .hint {
     margin: 0.3rem 0;
     color: var(--muted);
