@@ -154,6 +154,23 @@ fn fragment(req: &WindowRequest) -> Result<String, CommandError> {
     Ok(url.query().unwrap_or_default().to_owned())
 }
 
+impl WindowRequest {
+    /// A new, empty message (quick compose).
+    pub fn new_message(account: String) -> Self {
+        Self {
+            kind: WindowKind::Compose,
+            account,
+            thread_id: None,
+            email_id: None,
+            mailbox_id: None,
+            draft_id: None,
+            compose: None,
+            edit_server_draft: false,
+            title: None,
+        }
+    }
+}
+
 fn window_title(req: &WindowRequest) -> String {
     let subject: String = req
         .title

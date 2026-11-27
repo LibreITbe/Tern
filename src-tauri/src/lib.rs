@@ -5,6 +5,7 @@ mod accounts;
 mod app_passwords;
 mod cleanup;
 mod desktop_integration;
+mod shortcut;
 mod system_accent;
 mod titlebar;
 // Single-instance is registered in release builds only (see `run`); keep the
@@ -467,6 +468,9 @@ async fn save_settings(
     let saved = settings::save(&svc, settings).await?;
     notify::apply_settings(&app, &saved);
     titlebar::apply(&app, &saved);
+    if before.compose_shortcut != saved.compose_shortcut {
+        shortcut::apply(&app, &saved.compose_shortcut);
+    }
     settings_sync::local_changed(&app, &before, &saved).await;
     Ok(saved)
 }
@@ -1618,6 +1622,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(shortcut::plugin())
         .manage(mailto::PendingMailto::default())
         .manage(print::PrintDocs::default())
         .manage(pdf::PdfDocs::default())
@@ -1687,6 +1692,8 @@ pub fn run() {
             webmenu::restrict(&main);
             titlebar::apply_effects(&main);
             notify::setup(app.handle(), &prefs);
+            app.manage(shortcut::ShortcutStatus::default());
+            shortcut::apply(app.handle(), &prefs.compose_shortcut);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1789,6 +1796,7 @@ pub fn run() {
             list_calendars,
             list_occurrences,
             list_birthdays,
+            shortcut::shortcut_status,
             get_event,
             save_event,
             delete_event,

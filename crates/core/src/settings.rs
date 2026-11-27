@@ -132,6 +132,9 @@ pub struct Settings {
     pub quiet_vips: bool,
     /// World clocks in the calendar (IANA zone names, e.g. `America/New_York`).
     pub world_clocks: Vec<String>,
+    /// Quick compose from anywhere: a system-wide shortcut ("Ctrl+Alt+M") that
+    /// opens a new message; empty = off. Per device.
+    pub compose_shortcut: String,
     /// Windows 11: the desktop shows through the window (Mica) in Glass and Aurora
     /// with the integrated title bar. Per device.
     pub mica: bool,
@@ -211,6 +214,7 @@ impl Default for Settings {
             quiet_weekends: true,
             quiet_vips: true,
             world_clocks: Vec::new(),
+            compose_shortcut: String::new(),
             mica: true,
             notify_new_mail: true,
             close_to_tray: false,
@@ -313,6 +317,7 @@ impl Settings {
         clocks.dedup();
         clocks.truncate(6);
         self.world_clocks = clocks;
+        self.compose_shortcut = self.compose_shortcut.trim().chars().take(64).collect();
         self.quiet_from = time(&self.quiet_from, "22:00");
         self.quiet_to = time(&self.quiet_to, "07:00");
         let hex = self.accent.trim_start_matches('#');

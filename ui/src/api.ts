@@ -802,6 +802,8 @@ export interface Settings {
   quietVips: boolean;
   /** World clocks in the calendar (IANA zone names). */
   worldClocks: string[];
+  /** Quick compose from anywhere ("Ctrl+Alt+M"); "" = off. Per device. */
+  composeShortcut: string;
   /** Windows 11: Mica (the desktop shows through) in Glass and Aurora. Per device. */
   mica: boolean;
   /** Inbox tabs: All / People / Newsletters / Notifications. */
@@ -1220,6 +1222,9 @@ export interface BirthdayRow {
   endUtc: number;
   age: number | null;
 }
+
+/** Why the quick compose shortcut isn't working (null: it is, or it's off). */
+export const shortcutStatus = (): Promise<string | null> => invoke<string | null>("shortcut_status");
 
 export const listBirthdays = (from: number, to: number): Promise<BirthdayRow[]> => invoke<BirthdayRow[]>("list_birthdays", { from, to });
 

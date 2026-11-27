@@ -31,6 +31,7 @@
   import { micaStatus } from "./api";
   import DeliverySettings from "./DeliverySettings.svelte";
   import DefaultMailApp from "./DefaultMailApp.svelte";
+  import QuickCompose from "./QuickCompose.svelte";
   import { prefs, resolvedAccent, updatePrefs } from "./prefs.svelte";
   import { refreshGravatars } from "./people.svelte";
   import { t } from "./i18n.svelte";
@@ -564,6 +565,7 @@
       {:else if tab === "writing"}
         <h3>{t("Writing")}</h3>
         <DefaultMailApp />
+        <QuickCompose />
         <div class="row">
           <label class="label" for="from">{t("Send from")}</label>
           <select id="from" value={defaultFrom} onchange={(e) => set({ defaultIdentity: e.currentTarget.value || null })}>

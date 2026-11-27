@@ -43,6 +43,7 @@ const defaults: Settings = {
   quietWeekends: true,
   quietVips: true,
   worldClocks: [],
+  composeShortcut: "",
   deliveryTimes: [],
   mica: true,
   // Rust decides the real default per platform (loaded before the UI mounts).

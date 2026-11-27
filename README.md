@@ -60,6 +60,7 @@ calendars, contacts and settings stay in sync.
 - Read receipts, shared folders, attachments view across all mail, print / save as PDF
 - Drag a message onto the side panel to turn it into a **task or calendar event**
 - Import mbox/.eml (Thunderbird and Apple Mail folders), export folders as mbox
+- **Quick compose** from anywhere with a keyboard shortcut of your choice (also from the tray)
 - Command palette (Ctrl+K), keyboard-first, focus mode, default mail app (mailto:), new-mail
   notifications (optionally with a sound), tray icon
 
