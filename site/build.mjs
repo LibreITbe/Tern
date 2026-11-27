@@ -24,18 +24,19 @@ const pageFile = (p) => (p === "index" ? "index.html" : `${p}.html`);
 const pageHref = (p) => (p === "index" ? "./" : `${p}.html`);
 
 function shotPath(c, name) {
-  for (const l of [c.lang]) {
-    if (existsSync(join(ROOT, "img", l, `${name}.webp`))) return `${up(c)}img/${l}/${name}.webp`;
-  }
+  if (existsSync(join(ROOT, "img", c.lang, `${name}.webp`))) return `${up(c)}img/${c.lang}/${name}.webp`;
   warnings.push(`${c.lang}: no screenshot "${name}", left out`);
   return null;
 }
 
-function figure(c, name, caption, { eager = false, cls = "" } = {}) {
+/** A screenshot: the small version in the page, the full one in the lightbox
+ *  (or as a plain link without JavaScript). `group` lets the lightbox browse. */
+function figure(c, name, caption, { eager = false, cls = "", group = "", alt = "" } = {}) {
   const src = shotPath(c, name);
   if (!src) return "";
+  const thumb = src.replace(/\/([^/]+)$/, "/t/$1");
   return `<figure class="shot ${cls}">
-  <a href="${src}" class="frame"><img src="${src}" alt="${esc(caption)}" width="1600" height="1000"${eager ? ' fetchpriority="high"' : ' loading="lazy"'} decoding="async"></a>
+  <a href="${src}" class="frame" data-lightbox${group ? ` data-group="${group}"` : ""} data-caption="${esc(caption || alt)}"><img src="${thumb}" alt="${esc(alt || caption)}" width="960" height="592"${eager ? ' fetchpriority="high"' : ' loading="lazy"'} decoding="async"></a>
   ${caption ? `<figcaption>${esc(caption)}</figcaption>` : ""}
 </figure>`;
 }
@@ -61,12 +62,13 @@ function layout(c, page, title, body) {
   <meta name="theme-color" content="#0f1020">
   <meta property="og:title" content="${esc(title)}">
   <meta property="og:description" content="${esc(c.meta.description)}">
-  <meta property="og:image" content="${SITE}/img/${c.lang}/reader-pr.webp">
+  <meta property="og:image" content="${SITE}/img/${c.lang}/hero.webp">
   <meta property="og:type" content="website">
   <link rel="canonical" href="${SITE}/${c.dir}${page === "index" ? "" : pageFile(page)}">
   ${alt}
   <link rel="icon" href="${up(c)}img/tern.svg" type="image/svg+xml">
   <link rel="stylesheet" href="${up(c)}assets/style.css">
+  <script src="${up(c)}assets/site.js" defer></script>
 </head>
 <body class="page-${page}">
 <a class="skip" href="#main">${esc(c.nav.skip)}</a>
@@ -85,6 +87,12 @@ function layout(c, page, title, body) {
 <main id="main">
 ${body}
 </main>
+<dialog class="lightbox" aria-label="${esc(c.nav.zoom)}">
+  <figure><img alt=""><figcaption></figcaption></figure>
+  <button class="lb-close" aria-label="${esc(c.nav.close)}">×</button>
+  <button class="lb-prev" aria-label="${esc(c.nav.prev)}">‹</button>
+  <button class="lb-next" aria-label="${esc(c.nav.next)}">›</button>
+</dialog>
 <footer class="bottom">
   <div class="wrap foot">
     <div>
@@ -105,46 +113,75 @@ ${body}
 `;
 }
 
+const ICONS = {
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
+  shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+};
+const icon = (n) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
+
 function home(c) {
   const h = c.home;
-  const sections = h.sections
-    .map(
-      (s, i) => `<section class="feature ${i % 2 ? "flip" : ""}">
-  <div class="wrap split">
-    <div class="copy">
-      <p class="kicker">${esc(s.kicker)}</p>
-      <h2>${esc(s.title)}</h2>
-      <p>${esc(s.text)}</p>
-      ${s.link ? `<p><a class="more" href="${s.link[1]}">${esc(s.link[0])} →</a></p>` : ""}
-    </div>
-    ${figure(c, s.img, "")}
-  </div>
-</section>`,
-    )
-    .join("\n");
   return `<section class="hero">
+  <div class="glow" aria-hidden="true"></div>
   <div class="wrap">
-    <p class="eyebrow">${esc(h.eyebrow)}</p>
-    <h1>${h.heading}</h1>
+    <p class="eyebrow"><span class="dot"></span>${esc(h.eyebrow)}</p>
+    <h1>${esc(h.heading)}<br><span class="grad">${esc(h.headingAccent)}</span></h1>
     <p class="lead">${esc(h.lead)}</p>
-    <p class="actions"><a class="button" href="download.html">${esc(h.ctaDownload)}</a> <a class="button ghost" href="features.html">${esc(h.ctaFeatures)}</a></p>
+    <p class="actions"><a class="button" href="download.html">${esc(h.ctaDownload)}</a> <a class="button ghost" href="features.html">${esc(h.ctaFeatures)} →</a></p>
     <p class="muted small">${VERSION ? `v${esc(VERSION)} · ` : ""}${esc(h.version)}</p>
-    ${figure(c, "reader-pr", "", { eager: true, cls: "hero-shot" }).replace(/alt=""/, `alt="${esc(h.heroAlt)}"`)}
+    <div class="window">
+      <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+      ${figure(c, "hero", "", { eager: true, cls: "hero-shot", group: "home", alt: h.heroAlt })}
+    </div>
+  </div>
+</section>
+<section class="stats">
+  <div class="wrap stats-row">
+    ${h.stats.map(([n, t]) => `<div><strong>${esc(n)}</strong><span>${esc(t)}</span></div>`).join("\n    ")}
   </div>
 </section>
 <section class="pillars">
   <div class="wrap grid4">
-    ${h.pillars.map((p) => `<div><h3>${esc(p.title)}</h3><p>${esc(p.text)}</p></div>`).join("\n    ")}
+    ${h.pillars.map((p) => `<div class="pillar"><span class="ic">${icon(p.icon)}</span><h3>${esc(p.title)}</h3><p>${esc(p.text)}</p></div>`).join("\n    ")}
   </div>
 </section>
-${sections}
+<section class="bento-section">
+  <div class="wrap">
+    <h2 class="center">${esc(h.bento.title)}</h2>
+    <p class="lead center">${esc(h.bento.lead)}</p>
+    <div class="bento">
+      ${h.bento.items
+        .map(
+          (b) => `<article class="tile ${b.size ?? ""}">
+        <div class="tile-copy"><p class="kicker">${esc(b.kicker)}</p><h3>${esc(b.title)}</h3><p>${esc(b.text)}</p></div>
+        ${figure(c, b.img, "", { group: "home", alt: `${b.kicker}: ${b.title}` })}
+      </article>`,
+        )
+        .join("\n      ")}
+    </div>
+    <p class="center"><a class="button ghost" href="features.html">${esc(h.ctaFeatures)} →</a></p>
+  </div>
+</section>
 <section class="looks">
   <div class="wrap">
-    <h2>${esc(h.looks.title)}</h2>
-    <p class="lead">${esc(h.looks.text)}</p>
-    <div class="gallery">
-      ${h.looks.items.map(([img, name]) => figure(c, img, name)).join("\n      ")}
+    <h2 class="center">${esc(h.looks.title)}</h2>
+    <p class="lead center">${esc(h.looks.text)}</p>
+    <div class="looks-strip">
+      ${h.looks.items.map(([img, name]) => figure(c, img, name, { group: "looks" })).join("\n      ")}
     </div>
+  </div>
+</section>
+<section class="feature">
+  <div class="wrap split">
+    <div class="copy">
+      <p class="kicker">${esc(c.nav.privacy)}</p>
+      <h2>${esc(h.privacy.title)}</h2>
+      <p>${esc(h.privacy.text)}</p>
+      <p><a class="more" href="privacy.html">${esc(h.privacy.link)} →</a></p>
+    </div>
+    ${figure(c, h.privacy.img, "", { group: "home", alt: h.privacy.title })}
   </div>
 </section>
 <section class="band">
@@ -155,7 +192,9 @@ ${sections}
   </div>
 </section>
 <section class="final">
+  <div class="glow" aria-hidden="true"></div>
   <div class="wrap center">
+    <img src="${up(c)}img/tern.svg" alt="" width="72" height="72" class="final-mark">
     <h2>${esc(h.final.title)}</h2>
     <p class="lead">${esc(h.final.text)}</p>
     <p class="actions"><a class="button" href="download.html">${esc(h.ctaDownload)}</a></p>
@@ -169,34 +208,29 @@ function features(c) {
   <div class="wrap">
     <h1>${esc(f.heading)}</h1>
     <p class="lead">${esc(f.lead)}</p>
-    <nav class="toc" aria-label="${esc(f.toc)}">
-      ${f.groups.map((g) => `<a href="#${g.id}">${esc(g.title)}</a>`).join("\n      ")}
-    </nav>
   </div>
 </section>
+<div class="wrap tour">
+  <nav class="toc" aria-label="${esc(f.toc)}">
+    <p class="toc-title">${esc(f.toc)}</p>
+    ${f.groups.map((g) => `<a href="#${g.id}">${esc(g.title)}</a>`).join("\n    ")}
+  </nav>
+  <div class="tour-body">
 ${f.groups
   .map(
-    (g) => `<section class="group" id="${g.id}">
-  <div class="wrap">
+    (g) => `  <section class="group" id="${g.id}">
     <h2>${esc(g.title)}</h2>
     <p class="lead">${esc(g.intro)}</p>
-    <div class="group-body">
-      <ul class="points">
-        ${g.points.map((p) => `<li>${esc(p)}</li>`).join("\n        ")}
-      </ul>
-      <div class="shots">
-        ${g.shots.map(([img, cap]) => figure(c, img, cap)).join("\n        ")}
-      </div>
+    ${g.points.length ? `<ul class="points">${g.points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
+    <div class="shots">
+      ${g.shots.map(([img, cap]) => figure(c, img, cap, { group: g.id })).join("\n      ")}
     </div>
-  </div>
-</section>`,
+  </section>`,
   )
   .join("\n")}
-<section class="band">
-  <div class="wrap narrow center">
-    <p>${esc(f.more)} <a href="${REPO}/blob/main/docs/FEATURES.md">${esc(f.moreLink)}</a>.</p>
+    <p class="muted center more-docs">${esc(f.more)} <a href="${REPO}/blob/main/docs/FEATURES.md">${esc(f.moreLink)}</a>.</p>
   </div>
-</section>`;
+</div>`;
 }
 
 function download(c) {
@@ -246,7 +280,7 @@ function stalwart(c) {
     <h2>${esc(s.admin.title)}</h2>
     <ul>${s.admin.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>
     <p class="muted">${esc(s.other)}</p>
-    ${figure(c, "settings-server", "")}
+    ${figure(c, "set-server", "", { alt: c.stalwart.admin.title })}
   </div>
 </section>`;
 }

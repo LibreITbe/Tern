@@ -7,8 +7,12 @@ without dependencies. English is at the root, Dutch under `/nl/`.
 - `build.mjs`: renders the pages into `dist/` (git-ignored), copies `img/` and `assets/`,
   writes `CNAME`, and fails on a broken local link. A screenshot missing in one language is
   left out with a warning.
-- `img/en`, `img/nl`: screenshots as WebP (1600×1000, quality 82). They show demo data from
-  `scripts/demo.sh` (with `tests/seed_showcase.py`) in the dark Business look.
+- `content/<lang>-tour.mjs`: the home page and the feature tour (screenshot names + captions).
+- `img/en`, `img/nl`: screenshots as WebP (1720×1060, quality 80), with 960 px thumbnails in
+  `img/<lang>/t/` (same names). Pages show the thumbnail; `assets/site.js` opens the full picture
+  in a lightbox (arrows browse the section, Esc closes; without JavaScript it's a plain link).
+  They show demo data from `scripts/demo.sh` (with `tests/seed_showcase.py`) in the dark
+  Business look with the side panel on.
 
 ```sh
 node site/build.mjs
