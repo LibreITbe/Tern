@@ -547,7 +547,7 @@
   }
   .event {
     display: grid;
-    grid-template-columns: 3px 4.2rem 1fr;
+    grid-template-columns: 3px 4.2rem minmax(0, 1fr);
     gap: 0.45rem;
     align-items: start;
     width: 100%;
@@ -572,6 +572,10 @@
   .what small {
     display: block;
     color: var(--muted);
+    /* A long location (a meeting link) mustn't widen the panel. */
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
   .add {
     display: grid;

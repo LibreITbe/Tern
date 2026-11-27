@@ -2382,7 +2382,7 @@
     backdrop-filter: blur(3px);
   }
   .shortcuts {
-    width: min(26rem, 92vw);
+    width: min(34rem, 92vw);
     padding: 1.4rem 1.6rem;
     border-radius: 16px;
     background: var(--surface);
