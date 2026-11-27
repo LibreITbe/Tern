@@ -28,80 +28,147 @@ calendars, contacts and settings stay in sync.
 
 ## Features
 
-**Mail**
-- Unified inboxes across accounts, conversations or separate messages, a fast offline cache
-  with instant push updates
-- **Today**: your day at a glance — meetings, tasks due, unread mail from people, sent mail
-  nobody answered yet, flagged mail
-- Smart inbox: People · Newsletters · Notifications, and one-click unsubscribe
-- **Newsletters** as a calm reading list: next issue, archive and next, mark all as read
-- **Smart cards**: flights, trains, hotels, restaurant bookings, events and parcels described in
-  the mail itself become a card with *Add to calendar* or *Track parcel* (read locally)
-- **One-time codes** spotted in new mail, with a *Copy code* button (and in the notification)
-- **Labels** in colour, stored on the server as standard keywords (Thunderbird-compatible), and
-  **saved searches** as smart folders in the sidebar
-- **Quick actions** on hover (archive, delete, read, flag, snooze) and touchpad swipe (archive /
-  snooze)
+### Reading and organising mail
+- Several accounts side by side, each with its own colour and order; **All inboxes**, **Unread**
+  and **Flagged** across all of them
+- A fast offline cache: everything you've seen opens instantly, also without a connection;
+  changes made offline are queued and sent when you're back online
+- Instant updates through push (new mail, changes from webmail or your phone)
+- Conversations or separate messages, newest first, with replies drawn as a tree
+- Reading pane on the right, at the bottom or off; resizable sidebar and panes; focus mode (`z`)
+- **Smart inbox**: tabs for People · Newsletters · Notifications (known senders always count as
+  people)
+- **Newsletters as a reading list**: next issue, archive and next, mark all as read
+- **Screener** for first-time senders: their mail waits in a Screener folder until you let them
+  in or block them (stored as a server-side Sieve script, so it works even with Tern closed)
+- **Labels** in colour (server keywords, compatible with Thunderbird) and **saved searches** as
+  smart folders
+- **Reply later** stack, **VIPs** with their own view and badge, **snooze** until a chosen time
+- **Mute** a conversation: new replies skip your inbox, on every device
+- **Follow-up reminders**: "remind me if nobody replies" brings a sent message back
+- **Quick actions** on hover (archive, delete, read, flag, snooze, reply later) and touchpad
+  swipe (archive / snooze)
+- Undo for archive, delete, move and snooze (Ctrl+Z)
+- Right-click menus for messages and folders; create, rename and delete folders;
+  mark a whole folder as read
+- **Attachments view**: every attachment across your mail, with thumbnails, type filters and search
 - **Clean up**: who fills your inbox, with archive-all, delete-all, unsubscribe or a rule per sender
-- Screener for first-time senders (server-side Sieve, so it works with Tern closed)
-- Undo for archive/delete/move, send later, undo send, snooze, follow-up reminders
-- **Report spam / Not spam**, which also trains Stalwart's spam filter
-- **Reply later** stack, **VIPs**, and **delivery times** (new mail only at set times; VIPs
-  always come through); **do not disturb** hours and weekends for notifications
-- **Mute** a noisy conversation: new replies skip your inbox (on every device)
-- **Person card**: click a sender for recent mail, attachments and meetings together
+- One-click **unsubscribe** (the standard one-click method when the sender offers it)
+- **Search** across a folder, an account or everything, with `from:` `to:` `subject:`
+  `has:attachment` `is:unread` `label:` `is:vip` `before:` `after:`; works offline too
+- **Person card**: click a sender for their contact details, recent mail, attachments and
+  meetings together
+- **Smart cards**: flights, trains, buses, hotels, restaurant bookings, events, rental cars and
+  parcels described in the mail itself become a card with *Add to calendar* or *Track parcel*
+- **One-time codes** spotted in new mail, with *Copy code* (and the code in the notification)
 - View **PDF attachments** in Tern and **image attachments** as a gallery
-- A check before sending: a mentioned attachment that isn't there, or a greeting to someone
-  who isn't a recipient
-- Templates (also as `;shortcuts` while typing), rich-text composer, signatures shared with your
-  server (designed HTML signatures with your own logo included), send later at the recipient's
-  morning
-- Rules from a message ("always move mail from …"), full filter editor, out of office
-- Read receipts, shared folders, attachments view across all mail, print / save as PDF
-- Drag a message onto the side panel to turn it into a **task or calendar event**
-- Import mbox/.eml (Thunderbird and Apple Mail folders), export folders as mbox
-- **Quick compose** from anywhere with a keyboard shortcut of your choice (also from the tray)
-- Command palette (Ctrl+K), keyboard-first, focus mode, default mail app (mailto:), new-mail
-  notifications (optionally with a sound), tray icon
+- Messages in their own window; print a message or a whole conversation (or save as PDF);
+  save as .eml
+- Dark mode for plain messages (designed mail keeps its own look); message zoom with the text size
+- Read receipts: answer requests (ask / always / never) and request them yourself
+- **Delivery times**: new mail only shows at set times (VIPs always come through)
+- **Report spam / Not spam**, which also trains Stalwart's spam filter
 
-**Privacy and security**
-- Remote images blocked by default; mail is sanitized in Rust and shown in a sandboxed,
-  script-free frame; tracking pixels are named and never loaded, links lose their tracking
-  parameters
-- Sender verification (SPF / DKIM / DMARC) and phishing warnings for deceptive links and
-  dangerous attachments
-- OpenPGP: sign, encrypt, decrypt and verify (Autocrypt, WKD), plus Stalwart's encryption at
-  rest; private keys only in the system keyring
+### Writing mail
+- Rich-text composer with formatting, tables, inline images and attachments (also from Files)
+- Reply, reply all, forward; write above or below the quote
+- **Signatures** stored on your server (shared with webmail), with HTML import and your own
+  logo; the signature follows the sender you pick
+- Several identities per account; send from any account
+- **Undo send** (5–30 s), **send later**, and *their morning*: send at 09:00 in the recipient's
+  time zone
+- **Templates**, also typed as `;shortcuts`
+- **A check before sending**: a mentioned attachment that isn't there, or a greeting to someone
+  who isn't among the recipients
+- Recipient suggestions from contacts and people you've written to; contact groups expand
+- Drafts saved continuously and synced to the server; offline drafts wait until you're online
+- **Quick compose** from anywhere with a keyboard shortcut of your choice (also from the tray)
+- Default mail app for `mailto:` links
+
+### Rules and out of office
+- **Filters**: from / to / subject / body rules that move, mark read, flag, forward or delete,
+  plus your own Sieve; all on the server
+- "Always move / mark as read / delete mail from …" straight from a message, optionally applied
+  to existing mail too
+- **Out of office** with dates, kept on the server
+
+### Privacy and security
+- Remote images blocked by default (allow per message or per sender); mail is sanitized in
+  Rust and shown in a sandboxed frame where no script can run
+- Tracking pixels are named and never loaded; links lose their tracking parameters
+- Sender verification (SPF / DKIM / DMARC) with a *Verified* badge, warnings for forged senders,
+  deceptive links and dangerous attachments; Stalwart's spam score and rules per message
+- **OpenPGP**: sign, encrypt, decrypt and verify; keys generated or imported, Autocrypt and WKD,
+  fingerprint verification; private keys only in the system keyring
+- Stalwart's **encryption at rest** switched on from Tern
 - No telemetry. Passwords and tokens live in the system keyring. Sign in with a password,
   Stalwart's own OAuth (works with 2FA) or an OpenID provider such as Authentik
 - Manage your Stalwart **app passwords** (for phones and other mail apps) from Tern
 - Gravatar pictures only if you switch them on, and only for people you write to
 
-**Calendar, contacts, files**
-- Calendar with month/week/day/agenda, quick add in plain English or Dutch ("lunch with Carol
-  friday 12:30"), invitations, reminders, tasks, shared calendars, .ics import/export,
-  subscriptions and free/busy; contacts' **birthdays** as a calendar; a **world clock**
-- A side panel next to your mail with the coming week and your tasks
-- Contacts with groups, birthdays and vCard import/export; Files with upload, preview and
-  save-to-Files from mail
+### Notifications
+- New-mail notifications per account (optionally with a sound), only for VIPs if you like
+- **Do not disturb**: quiet hours and weekends, with VIPs optionally let through
+- Calendar reminders as desktop notifications
+- Tray icon with the unread count; close to the tray if you want
 
-**Statistics**
+### Today
+- Your day at a glance, first in the rail: meetings, tasks due, unread mail from people, sent
+  mail nobody answered yet, and flagged mail
+
+### Calendar
+- Month, week, day and agenda views; several calendars with their own colours
+- **Quick add** in plain English or Dutch ("lunch with Carol friday 12:30 at De Kas")
+- Events with repeats (also exceptions), reminders, locations, time zones and attendees
+- **Invitations**: send them, and answer Accept / Maybe / Decline from the message itself
+- **Free/busy** and a suggested time when everyone is free
+- **Tasks** with due dates, and a side panel next to your mail with the coming week and tasks
+- Drag a message onto the side panel to turn it into a **task or event**
+- Import and export .ics; subscribe to calendars on the web (refreshed every 12 hours)
+- Shared calendars (yours with others, theirs with you)
+- Contacts' **birthdays** as a calendar you can switch on and off
+- A **world clock** in the calendar, and an event's time in those places while you plan it
+
+### Contacts
+- Address books with photos, emails, phones, organisation, birthday and notes
+- **Groups**, usable as recipients
+- vCard import (with duplicate handling) and export
+- Photos and contacts appear as avatars in your mail
+
+### Files
+- Your Stalwart Files: browse, upload (drag and drop), download, rename, move and delete
+- Previews of images and text; attach files to mail and save attachments to Files
+
+### Sharing
+- Share mail folders and calendars with other users (read, or read and change), and see what's
+  shared with you, all from Settings
+
+### Statistics
 - How much mail comes and goes, your busiest hours and days, who writes most and how fast you
   usually reply: computed on your own computer, nothing is sent anywhere
 
-**Your server at a glance**
+### Your server at a glance
 - A server page for every user: the TLS certificate, your storage, and SPF / DKIM / DMARC /
-  MX checks of your mail domain (public DNS only; Tern never changes anything); Stalwart's
-  spam score and rules for each message
+  MX checks of your mail domain (public DNS only; Tern never changes anything)
 - Signed in as a Stalwart administrator, it also shows the outgoing queue, DMARC/TLS reports,
   storage across all accounts, and your domains' expected DNS records compared with the live ones
+- Storage use per account in the sidebar
 
-**Looks**
+### Import and export
+- Import mbox and .eml (Thunderbird and Apple Mail folders, with read/flag states); export
+  folders as mbox
+- Calendars as .ics, contacts as vCard
+
+### Looks and comfort
 - Five looks — Aurora, Glass, Business, Classic and Minimal — in light and dark, with your
   accent colour or the system's
-- Integrated title bar with rounded corners (optional), Mica on Windows 11, Aurora
-  backgrounds, text size, reading pane right/bottom/off
+- Integrated title bar with rounded corners (optional), Mica on Windows 11, Aurora backgrounds,
+  density, message preview lines and text size
+- **Command palette** (Ctrl+K) for every action, place, person and message; keyboard shortcuts
+  for everything (`?` shows them)
+- Accessible: keyboard navigation, screen-reader labels, contrast checked, reduced motion
 - Settings sync between your devices (stored in your own Files on the server)
+- A welcome tour; automatic updates
 - English and Dutch
 
 ## Install
