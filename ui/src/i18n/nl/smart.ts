@@ -63,6 +63,12 @@ export default {
   "{name} turns {age}": "{name} wordt {age}",
   "{name}'s birthday": "{name} jarig",
   "From your contacts (read-only)": "Uit je contacten (alleen lezen)",
+  "same time": "zelfde tijd",
+  "World clock": "Wereldklok",
+  "Add a place": "Plaats toevoegen",
+  "e.g. America/New_York": "bv. America/New_York",
+  "Time zone": "Tijdzone",
+  "See what time it is elsewhere.": "Zie hoe laat het elders is.",
   "Track parcel": "Pakket volgen",
   "Mail still arrives; only the notifications stay quiet. Calendar reminders still show.": "Mail komt gewoon binnen; alleen de meldingen blijven stil. Agendaherinneringen verschijnen wel.",
 };

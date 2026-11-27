@@ -4,29 +4,91 @@
 //! "verification" or "inlogcode" counts; years, amounts, times, phone numbers
 //! and links don't.
 
-const KEYWORDS: &[&str] = &[
-    "code",
-    "otp",
-    "verif",
-    "passcode",
-    "one-time",
-    "one time",
-    "eenmalig",
-    "pin",
-    "2fa",
-    "two-factor",
-    "two factor",
-    "tweestaps",
-    "token",
-    "sign in",
-    "sign-in",
-    "log in",
-    "login",
-    "inlog",
-    "aanmeld",
-    "bevestig",
-    "confirm",
-    "authenticat",
+/// Words that mean "a code to type in". `whole`: only as a word of its own
+/// ("pin", not "shipping"); otherwise also inside a word ("inlogcode",
+/// "verification").
+const STRONG: &[(&str, bool)] = &[
+    ("code", false),
+    ("otp", true),
+    ("verif", false),
+    ("passcode", false),
+    ("one-time", false),
+    ("one time", false),
+    ("eenmalig", false),
+    ("pin", true),
+    ("2fa", true),
+    ("two-factor", false),
+    ("two factor", false),
+    ("tweestaps", false),
+    ("token", true),
+    ("authenticat", false),
+];
+
+/// Weaker hints ("sign in", "confirm"): enough for a number, not for a
+/// letter code (a booking reference "is confirmed").
+const WEAK: &[&str] = &[
+    "sign in", "sign-in", "log in", "login", "inlog", "aanmeld", "bevestig", "confirm",
+];
+
+/// "…code" words that aren't one-time codes.
+const NOT_CODES: &[&str] = &[
+    "postcode",
+    "barcode",
+    "zipcode",
+    "zip code",
+    "promocode",
+    "promo code",
+    "kortingscode",
+    "couponcode",
+    "coupon code",
+    "discount code",
+    "actiecode",
+    "cadeaucode",
+    "vouchercode",
+    "voucher code",
+    "qr-code",
+    "qr code",
+    "dresscode",
+    "dress code",
+    "source code",
+    "broncode",
+];
+
+/// Words just before a number that make it a reference, not a code.
+const REFERENCES: &[&str] = &[
+    "booking",
+    "boeking",
+    "order",
+    "bestel",
+    "invoice",
+    "factuur",
+    "reservation",
+    "reserver",
+    "ticket",
+    "tracking",
+    "track",
+    "account",
+    "klant",
+    "customer",
+    "reference",
+    "referentie",
+    "dossier",
+    "case",
+    "member",
+    "lid",
+    "flight",
+    "vlucht",
+    "seat",
+    "gate",
+    "room",
+    "kamer",
+    "discount",
+    "korting",
+    "promo",
+    "coupon",
+    "voucher",
+    "gift",
+    "cadeau",
 ];
 
 /// How far (characters) after a keyword the code may be, or before it
@@ -103,20 +165,64 @@ fn candidates(text: &str) -> Vec<Candidate> {
     out
 }
 
-/// Byte offsets of keyword occurrences (lower-cased ASCII search; the lowering
-/// keeps offsets because only ASCII letters change).
-fn keyword_positions(text: &str) -> Vec<(usize, usize)> {
+/// Keyword occurrences: (start, end, strong). Lower-casing ASCII keeps the
+/// byte offsets.
+fn keyword_positions(text: &str) -> Vec<(usize, usize, bool)> {
     let lower = text.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let alpha = |i: Option<usize>| {
+        i.and_then(|i| bytes.get(i))
+            .is_some_and(u8::is_ascii_alphabetic)
+    };
     let mut out = Vec::new();
-    for k in KEYWORDS {
+    let mut find = |k: &str, whole: bool, strong: bool| {
         let mut from = 0;
         while let Some(p) = lower[from..].find(k) {
             let at = from + p;
-            out.push((at, at + k.len()));
-            from = at + k.len();
+            let end = at + k.len();
+            from = end;
+            if whole && (alpha(at.checked_sub(1)) || alpha(Some(end))) {
+                continue;
+            }
+            let not_code = NOT_CODES.iter().any(|n| {
+                let (ns, ne) = (end.saturating_sub(n.len()), (at + n.len()).min(lower.len()));
+                lower.get(ns..end) == Some(n) || lower.get(at..ne) == Some(n)
+            });
+            if !not_code {
+                out.push((at, end, strong));
+            }
         }
+    };
+    for (k, whole) in STRONG {
+        find(k, *whole, true);
+    }
+    for k in WEAK {
+        find(k, false, false);
     }
     out
+}
+
+/// A reference number ("booking RXJ34P", "order 5551234")?
+fn is_reference(text: &str, start: usize) -> bool {
+    let before = text[..start].to_ascii_lowercase();
+    let tail: String = before
+        .chars()
+        .rev()
+        .take(30)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    // The last word or two before the candidate.
+    let words: Vec<&str> = tail
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    words
+        .iter()
+        .rev()
+        .take(3)
+        .any(|w| REFERENCES.iter().any(|r| w.starts_with(r)))
 }
 
 fn in_link(text: &str, at: usize) -> bool {
@@ -133,15 +239,17 @@ fn find(text: &str) -> Option<String> {
     }
     candidates(text)
         .into_iter()
-        .filter(|c| !in_link(text, c.start))
-        .filter(|c| {
-            keys.iter().any(|&(ks, ke)| {
-                (c.start >= ke && text[ke..c.start].chars().count() <= NEAR)
-                    || (c.end <= ks && text[c.end..ks].chars().count() <= 40)
+        // Codes have digits; "VERIFY" in capitals isn't one.
+        .filter(|c| c.code.chars().any(|d| d.is_ascii_digit()))
+        .filter(|c| !in_link(text, c.start) && !is_reference(text, c.start))
+        .find(|c| {
+            let letters = c.code.chars().any(|d| d.is_ascii_uppercase());
+            keys.iter().any(|&(ks, ke, strong)| {
+                (strong || !letters)
+                    && ((c.start >= ke && text[ke..c.start].chars().count() <= NEAR)
+                        || (c.end <= ks && text[c.end..ks].chars().count() <= 40))
             })
         })
-        // Codes have digits; "VERIFY" in capitals isn't one.
-        .find(|c| c.code.chars().any(|d| d.is_ascii_digit()))
         .map(|c| c.code)
 }
 
@@ -154,12 +262,20 @@ pub fn one_time_code(subject: &str, text: &str) -> Option<String> {
     let head: String = text.chars().take(1500).collect();
     // A subject about a code makes a lone code in the text count too.
     find(&head).or_else(|| {
-        if keyword_positions(subject).is_empty() {
+        let keys = keyword_positions(subject);
+        if keys.is_empty() {
             return None;
         }
+        // Letter codes only under a real code word.
+        let letters_ok = keys.iter().any(|k| k.2);
         let found: Vec<Candidate> = candidates(&head)
             .into_iter()
-            .filter(|c| !in_link(&head, c.start) && c.code.chars().any(|d| d.is_ascii_digit()))
+            .filter(|c| {
+                !in_link(&head, c.start)
+                    && !is_reference(&head, c.start)
+                    && c.code.chars().any(|d| d.is_ascii_digit())
+                    && (letters_ok || c.code.chars().all(|d| d.is_ascii_digit()))
+            })
             .collect();
         (found.len() == 1).then(|| found[0].code.clone())
     })
@@ -193,6 +309,37 @@ mod tests {
         assert_eq!(
             one_time_code("Security alert", "Your security code is 0042."),
             Some("0042".into())
+        );
+    }
+
+    #[test]
+    fn references_and_other_codes_are_not_one_time_codes() {
+        assert_eq!(
+            one_time_code(
+                "Your booking RXJ34P: Amsterdam - Barcelona",
+                "Booking RXJ34P is confirmed."
+            ),
+            None
+        );
+        assert_eq!(
+            one_time_code("Delivery", "Postcode 1234 AB, shipping 4 days"),
+            None
+        );
+        assert_eq!(
+            one_time_code("Discount code inside", "Use SAVE20 at checkout"),
+            None
+        );
+        assert_eq!(
+            one_time_code("Order confirmation", "Order 5551234 is confirmed."),
+            None
+        );
+        assert_eq!(
+            one_time_code("Je inlogcode", "Gebruik 774411 om in te loggen."),
+            Some("774411".into())
+        );
+        assert_eq!(
+            one_time_code("Confirm your sign-in", "Enter 3391 to continue."),
+            Some("3391".into())
         );
     }
 

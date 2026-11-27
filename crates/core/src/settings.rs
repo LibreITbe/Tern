@@ -130,6 +130,8 @@ pub struct Settings {
     pub quiet_weekends: bool,
     /// VIPs still notify during quiet hours.
     pub quiet_vips: bool,
+    /// World clocks in the calendar (IANA zone names, e.g. `America/New_York`).
+    pub world_clocks: Vec<String>,
     /// Windows 11: the desktop shows through the window (Mica) in Glass and Aurora
     /// with the integrated title bar. Per device.
     pub mica: bool,
@@ -208,6 +210,7 @@ impl Default for Settings {
             quiet_to: "07:00".into(),
             quiet_weekends: true,
             quiet_vips: true,
+            world_clocks: Vec::new(),
             mica: true,
             notify_new_mail: true,
             close_to_tray: false,
@@ -295,6 +298,21 @@ impl Settings {
                 .filter(|&(h, m)| h < 24 && m < 60)
                 .map_or_else(|| default.to_owned(), |(h, m)| format!("{h:02}:{m:02}"))
         };
+        // Zone names only (checked again by the UI's Intl); they go into no markup.
+        let mut clocks: Vec<String> = self
+            .world_clocks
+            .iter()
+            .map(|z| z.trim().to_owned())
+            .filter(|z| {
+                !z.is_empty()
+                    && z.len() <= 64
+                    && z.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || "/_+-".contains(c))
+            })
+            .collect();
+        clocks.dedup();
+        clocks.truncate(6);
+        self.world_clocks = clocks;
         self.quiet_from = time(&self.quiet_from, "22:00");
         self.quiet_to = time(&self.quiet_to, "07:00");
         let hex = self.accent.trim_start_matches('#');

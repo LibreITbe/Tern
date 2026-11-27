@@ -800,6 +800,8 @@ export interface Settings {
   quietWeekends: boolean;
   /** VIPs still notify during quiet hours. */
   quietVips: boolean;
+  /** World clocks in the calendar (IANA zone names). */
+  worldClocks: string[];
   /** Windows 11: Mica (the desktop shows through) in Glass and Aurora. Per device. */
   mica: boolean;
   /** Inbox tabs: All / People / Newsletters / Notifications. */

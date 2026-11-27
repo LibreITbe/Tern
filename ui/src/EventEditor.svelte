@@ -15,6 +15,8 @@
   } from "./api";
   import { accountLabel, accountOf, accounts } from "./accounts.svelte";
   import { localTimeZone, timeLabel, wallInZone, zonedToUnix } from "./caltime";
+  import { otherDay, timeIn, zoneCity } from "./zones";
+  import { prefs } from "./prefs.svelte";
   import { dateFormat, t, tn } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import RecipientInput from "./RecipientInput.svelte";
@@ -311,6 +313,12 @@
         {#if !allDay}<input type="time" bind:value={endTime} aria-label={t("End time")} />{/if}
       </div>
       {#if otherZone && !allDay}<p class="hint">{t("Times in {zone}.", { zone: timeZone })}</p>{/if}
+      {#if !allDay && prefs.value.worldClocks.length && Number.isFinite(startUnix)}
+        {@const at = new Date(startUnix * 1000)}
+        <p class="hint elsewhere">
+          {prefs.value.worldClocks.map((z) => `${zoneCity(z)} ${timeIn(z, at)}${otherDay(z, at) ? ` (${otherDay(z, at)})` : ""}`).join(" · ")}
+        </p>
+      {/if}
     </div>
 
     {#if !recurrenceId}

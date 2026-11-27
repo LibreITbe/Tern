@@ -163,8 +163,9 @@
   }
   .card {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
-    gap: 0.8rem;
+    gap: 0.6rem 0.8rem;
     padding: 0.75rem 0.9rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
@@ -189,11 +190,11 @@
   .body {
     display: grid;
     gap: 0.1rem;
-    flex: 1;
+    flex: 1 1 12rem;
     min-width: 0;
   }
   .body > * {
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
   .route {
     font-weight: 600;
@@ -209,10 +210,11 @@
   }
   .actions {
     display: flex;
-    flex-direction: column;
-    align-items: flex-end;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
     gap: 0.35rem;
-    flex-shrink: 0;
+    margin-left: auto;
   }
   .status {
     font-size: 0.78em;

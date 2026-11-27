@@ -1,4 +1,5 @@
 <script lang="ts">
+  import WorldClock from "./WorldClock.svelte";
   import type { EventHint } from "./api";
   import { modal } from "./dialog";
   import { onDestroy } from "svelte";
@@ -713,6 +714,7 @@
         </div>
       {/if}
     </div>
+    <WorldClock />
     <div class="cal-tools">
       <button class="ghost" onclick={startImport}><Icon name="upload" size={15} />{t("Import events…")}</button>
       <button class="ghost" onclick={startSubscribe}><Icon name="cloud" size={15} />{t("Subscribe to calendar…")}</button>
