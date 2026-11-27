@@ -122,6 +122,14 @@ pub struct Settings {
     pub vip_notify_only: bool,
     /// Batched delivery: new mail shows and notifies only at these times (`HH:MM`); empty = off.
     pub delivery_times: Vec<String>,
+    /// Do not disturb: no new-mail notifications from `quiet_from` to `quiet_to`
+    /// (local `HH:MM`, may pass midnight), and all weekend with `quiet_weekends`.
+    pub quiet_hours: bool,
+    pub quiet_from: String,
+    pub quiet_to: String,
+    pub quiet_weekends: bool,
+    /// VIPs still notify during quiet hours.
+    pub quiet_vips: bool,
     /// Windows 11: the desktop shows through the window (Mica) in Glass and Aurora
     /// with the integrated title bar. Per device.
     pub mica: bool,
@@ -195,6 +203,11 @@ impl Default for Settings {
             vips: Vec::new(),
             vip_notify_only: false,
             delivery_times: Vec::new(),
+            quiet_hours: false,
+            quiet_from: "22:00".into(),
+            quiet_to: "07:00".into(),
+            quiet_weekends: true,
+            quiet_vips: true,
             mica: true,
             notify_new_mail: true,
             close_to_tray: false,
@@ -275,6 +288,15 @@ impl Settings {
         times.dedup();
         times.truncate(8);
         self.delivery_times = times;
+        let time = |t: &str, default: &str| {
+            t.trim()
+                .split_once(':')
+                .and_then(|(h, m)| Some((h.parse::<u32>().ok()?, m.parse::<u32>().ok()?)))
+                .filter(|&(h, m)| h < 24 && m < 60)
+                .map_or_else(|| default.to_owned(), |(h, m)| format!("{h:02}:{m:02}"))
+        };
+        self.quiet_from = time(&self.quiet_from, "22:00");
+        self.quiet_to = time(&self.quiet_to, "07:00");
         let hex = self.accent.trim_start_matches('#');
         // "auto": the system's accent colour (resolved by the app; `#rrggbb` otherwise).
         if self.accent != "auto" && !(hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))

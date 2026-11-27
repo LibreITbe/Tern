@@ -25,6 +25,7 @@
   } from "./api";
   import { addressList, escapeHtml, fileSize, longDate } from "./format";
   import Icon from "./Icon.svelte";
+  import { checkBeforeSend, type SendWarning } from "./sendcheck";
   import RichEditor from "./RichEditor.svelte";
   import RecipientInput from "./RecipientInput.svelte";
   import FilePicker from "./FilePicker.svelte";
@@ -278,12 +279,28 @@
       .catch(() => {});
   });
 
-  async function send(at: number | null = null) {
+  /** Asking "send anyway?" (a missing attachment, a greeting to someone else). */
+  let warnings = $state<{ list: SendWarning[]; at: number | null } | null>(null);
+
+  async function send(at: number | null = null, checked = false) {
     later = false;
+    warnings = null;
     sending = true;
     message = null;
     await save();
-    if (status === "error" || (pgpBox && !(await pgpBox.beforeSend()))) {
+    if (status === "error") {
+      sending = false;
+      return;
+    }
+    if (!checked) {
+      const list = checkBeforeSend(draft.html, draft.subject, draft.attachments.length, [...draft.to, ...draft.cc, ...draft.bcc]);
+      if (list.length) {
+        warnings = { list, at };
+        sending = false;
+        return;
+      }
+    }
+    if (pgpBox && !(await pgpBox.beforeSend())) {
       sending = false;
       return;
     }
@@ -435,6 +452,26 @@
     {/if}
   </div>
 
+  {#if warnings}
+    <div class="send-check" role="alert">
+      <Icon name="paperclip" size={17} />
+      <div>
+        {#each warnings.list as w (w.kind)}
+          <p>
+            {#if w.kind === "attachment"}
+              {t("You mention an attachment, but nothing is attached.")}
+            {:else}
+              {t("You greet {name}, but {name} isn't among the recipients.", { name: w.name })}
+            {/if}
+          </p>
+        {/each}
+      </div>
+      <span class="spacer"></span>
+      <button class="secondary small" onclick={() => (warnings = null)}>{t("Go back")}</button>
+      <button class="small" onclick={() => warnings && void send(warnings.at, true)}>{t("Send anyway")}</button>
+    </div>
+  {/if}
+
   <div class="fields">
     <label>
       <span>{t("From")}</span>
@@ -557,6 +594,21 @@
   }
   .fields label:focus-within {
     border-bottom-color: var(--accent);
+  }
+  .send-check {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0 0.8rem 0.4rem;
+    padding: 0.5rem 0.7rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .send-check p {
+    margin: 0;
+  }
+  .send-check .spacer {
+    flex: 1;
   }
   .attachments {
     display: flex;

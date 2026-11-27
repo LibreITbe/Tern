@@ -425,6 +425,7 @@ async fn actions_apply_locally_and_queue_even_when_offline() {
         let email = tern_core::EmailSummary {
             category: Default::default(),
             labels: vec![],
+            code: None,
             unsubscribe: None,
             id: "e1".into(),
             thread_id: "t1".into(),
@@ -495,6 +496,7 @@ async fn search_falls_back_to_the_local_index_when_offline() {
     let mut email = tern_core::EmailSummary {
         category: Default::default(),
         labels: vec![],
+        code: None,
         unsubscribe: None,
         id: "e1".into(),
         thread_id: "t1".into(),
@@ -826,6 +828,7 @@ async fn unified_inbox_and_search_span_accounts() {
     let mail = |id: &str, at: i64, subject: &str| tern_core::EmailSummary {
         category: Default::default(),
         labels: vec![],
+        code: None,
         unsubscribe: None,
         id: id.into(),
         thread_id: format!("t-{id}"),

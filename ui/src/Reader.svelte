@@ -11,11 +11,12 @@
     | { kind: "snooze"; until: number }
     | { kind: "cancelScheduled"; emailId: string }
     | { kind: "label"; keyword: string; value: boolean }
-    | { kind: "spam"; spam: boolean };
+    | { kind: "spam"; spam: boolean }
+    | { kind: "mute"; muted: boolean };
 </script>
 
 <script lang="ts">
-  import { REPLY_LATER, isReplyLater, labelDef, labelName, shownLabels } from "./labels.svelte";
+  import { REPLY_LATER, isMuted, isReplyLater, labelDef, labelName, shownLabels } from "./labels.svelte";
   import ImageGallery from "./ImageGallery.svelte";
   import {
     addToContacts,
@@ -162,6 +163,18 @@
   // If the open message left the conversation (e.g. a discarded reply draft),
   // fall back to the default one instead of showing nothing.
   const open = $derived(shown.find((e) => e.id === openId) ?? shown.find((e) => e.id === initialOpen(shown)) ?? null);
+
+  /** "Copy code" was used for the open message (then "Delete message" is offered). */
+  let codeCopiedFor = $state<string | null>(null);
+  const codeCopied = $derived(!!open && codeCopiedFor === open.id);
+  async function copyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      codeCopiedFor = open?.id ?? null;
+    } catch {
+      // No clipboard access: the code is selectable (user-select: all).
+    }
+  }
 
   /** Reply tree: a message's parent is the last of its References in this conversation;
    *  `parent` only holds the indented (branching) links that get a connector. */
@@ -553,6 +566,13 @@
       : mailbox?.role === "junk"
         ? [{ label: t("Not spam"), icon: "inbox", onSelect: () => onAction({ kind: "spam", spam: false }) }]
         : [{ label: t("Report spam"), icon: "spam", onSelect: () => onAction({ kind: "spam", spam: true }) }]),
+    ...(onLabels && !inDrafts && !inScheduled && !["sent", "trash", "junk"].includes(mailbox?.role ?? "")
+      ? [
+          isMuted(labels)
+            ? { label: t("Unmute conversation"), icon: "bell", onSelect: () => onAction({ kind: "mute", muted: false }) }
+            : { label: t("Mute conversation"), icon: "bell", onSelect: () => onAction({ kind: "mute", muted: true }) },
+        ]
+      : []),
   ]);
 
   /** Ctrl+Shift+P prints the conversation (Ctrl+P is the command palette). */
@@ -684,6 +704,12 @@
 
   <div class="scroll">
     <h2>{emails[0]?.subject || t("(no subject)")}</h2>
+    {#if isMuted(labels)}
+      <p class="muted-line">
+        <Icon name="bell" size={14} />{t("Muted: new replies skip your inbox.")}
+        <button class="link" onclick={() => onAction({ kind: "mute", muted: false })}>{t("Unmute")}</button>
+      </p>
+    {/if}
     {#if shownLabels(labels).length}
       <div class="labels">
         {#each shownLabels(labels) as k (k)}
@@ -922,6 +948,19 @@
               <button class="secondary small" onclick={() => allowRemote(open!, sender)}>
                 {t("Always from {sender}", { sender })}
               </button>
+            {/if}
+          </div>
+        {/if}
+        {#if open.code}
+          <div class="otp" role="region" aria-label={t("One-time code")}>
+            <Icon name="key" size={18} />
+            <span class="otp-label">{t("Code")}</span>
+            <code>{open.code}</code>
+            <button class="small" onclick={() => void copyCode(open!.code!)}>
+              <Icon name={codeCopied ? "check" : "file"} size={14} />{codeCopied ? t("Copied") : t("Copy code")}
+            </button>
+            {#if codeCopied && !shared}
+              <button class="small secondary" onclick={() => onAction({ kind: "delete" })}>{t("Delete message")}</button>
             {/if}
           </div>
         {/if}
@@ -1467,6 +1506,23 @@
       display: none;
     }
   }
+  .muted-line {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0 1.1rem 0.5rem;
+    color: var(--muted);
+    font-size: 0.85em;
+  }
+  .muted-line .link {
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--accent);
+    cursor: pointer;
+    font: inherit;
+    text-decoration: underline;
+  }
   .labels {
     display: flex;
     flex-wrap: wrap;
@@ -1480,6 +1536,30 @@
     font-weight: 600;
     background: color-mix(in srgb, var(--lc) 18%, transparent);
     color: color-mix(in srgb, var(--lc) 75%, var(--fg));
+  }
+  .otp {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0 1.1rem 0.7rem;
+    padding: 0.55rem 0.8rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  .otp :global(svg) {
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+  .otp-label {
+    color: var(--muted);
+  }
+  .otp code {
+    font-size: 1.35em;
+    font-weight: 650;
+    letter-spacing: 0.12em;
+    font-variant-numeric: tabular-nums;
+    user-select: all;
   }
   .trackers {
     display: flex;

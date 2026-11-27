@@ -45,6 +45,11 @@ pub const SYNCED: &[&str] = &[
     "vips",
     "vipNotifyOnly",
     "deliveryTimes",
+    "quietHours",
+    "quietFrom",
+    "quietTo",
+    "quietWeekends",
+    "quietVips",
     "notifyNewMail",
     "readingPane",
 ];

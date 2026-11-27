@@ -192,7 +192,10 @@ fn has_keyword(e: &Email, keyword: &str) -> bool {
 pub(crate) fn convert_summary(e: &Email, thread_size: u32) -> EmailSummary {
     let headers = list_header_values(e);
     let from = addresses(e.from());
+    let subject = e.subject().unwrap_or_default().to_owned();
+    let preview = e.preview().unwrap_or_default().to_owned();
     EmailSummary {
+        code: tern_core::one_time_code(&subject, &preview),
         category: tern_core::classify(&headers, from.first().map(|a| a.email.as_str())),
         unsubscribe: tern_core::unsubscribe_info(&headers),
         id: e.id().unwrap_or_default().to_owned(),
@@ -200,8 +203,8 @@ pub(crate) fn convert_summary(e: &Email, thread_size: u32) -> EmailSummary {
         mailbox_ids: e.mailbox_ids().into_iter().map(str::to_owned).collect(),
         from,
         to: addresses(e.to()),
-        subject: e.subject().unwrap_or_default().to_owned(),
-        preview: e.preview().unwrap_or_default().to_owned(),
+        subject,
+        preview,
         received_at: e.received_at().unwrap_or_default(),
         seen: has_keyword(e, "$seen"),
         flagged: has_keyword(e, "$flagged"),

@@ -1207,6 +1207,7 @@ mod drafts;
 mod files;
 mod followup;
 mod logo;
+mod mute;
 mod pgp;
 mod screener;
 mod search;

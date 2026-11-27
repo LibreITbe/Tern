@@ -251,6 +251,7 @@
           </span>
           <span class="mid">
             <span class="subject">{e.subject || t("(no subject)")}</span>
+            {#if e.code && Date.now() / 1000 - e.receivedAt < 86400}<span class="code-chip" title={t("One-time code")}><Icon name="key" size={12} />{e.code}</span>{/if}
             {#if e.followUp}<span class="follow-up" title={t("Nobody has replied yet")}>{t("Follow up")}</span>{/if}
             {#each shownLabels(e.labels) as k (k)}
               {@const d = labelDef(k)}
@@ -545,6 +546,20 @@
     background: var(--surface-2);
     border: 1px solid var(--border);
     color: var(--muted);
+  }
+  .code-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-shrink: 0;
+    font-size: 0.78em;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+    font-variant-numeric: tabular-nums;
+    padding: 0 0.45rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    color: var(--fg);
   }
   .follow-up {
     flex-shrink: 0;

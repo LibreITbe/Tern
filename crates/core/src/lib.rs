@@ -15,6 +15,7 @@ mod mail;
 mod mailto;
 pub mod mbox;
 mod ops;
+mod otp;
 mod pgp;
 mod search;
 mod secret;
@@ -49,7 +50,7 @@ pub use filters::{
     sieve_script_fitting, sieve_script_with, validate as validate_filters,
 };
 pub use labels::{
-    LabelDef, REPLY_LATER, default_labels, is_cached_keyword, is_label_keyword, keyword_for,
+    LabelDef, MUTED, REPLY_LATER, default_labels, is_cached_keyword, is_label_keyword, keyword_for,
     normalize_labels, resolve_label,
 };
 pub use later::{
@@ -62,6 +63,7 @@ pub use mail::{
 };
 pub use mailto::{MAX_MAILTO_LEN, Mailto, mailto_from_args, parse_mailto};
 pub use ops::{EmailOp, MailboxTarget, QueuedOp};
+pub use otp::one_time_code;
 pub use pgp::{PgpProblem, PgpSignature, PgpView};
 pub use search::{SearchQuery, parse_date, parse_search};
 pub use secret::Secret;

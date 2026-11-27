@@ -20,6 +20,7 @@ mod session;
 
 use std::sync::{Arc, Mutex};
 
+use tern_core::EmailOp;
 use tern_jmap::{JmapError, MailServer, PageStart};
 use tern_store::{StateKind, Store, StoreError};
 
@@ -173,6 +174,9 @@ impl<S: MailServer + 'static> SyncEngine<S> {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);
         let followed_up = self.settle_follow_ups(now).await?;
+        let (muted, refused) = self.settle_muted().await?;
+        rejected.extend(refused);
+        let followed_up = followed_up || muted;
         self.mark_synced();
         Ok(SyncReport {
             mailboxes: mailboxes || followed_up,
@@ -184,6 +188,51 @@ impl<S: MailServer + 'static> SyncEngine<S> {
             identities,
             rejected,
         })
+    }
+
+    /// New mail in a muted conversation: marked read and muted, then archived
+    /// (queued like the user's own actions, sent at once).
+    async fn settle_muted(&self) -> Result<(bool, Vec<String>), SyncError> {
+        let account = self.account.clone();
+        let found = with_db(&self.db, move |s| s.muted_arrivals(&account)).await?;
+        if found.is_empty() {
+            return Ok((false, Vec::new()));
+        }
+        let mut by_inbox: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+        for (id, inbox) in found {
+            by_inbox.entry(inbox).or_default().push(id);
+        }
+        for (inbox, ids) in by_inbox {
+            let ops = [
+                EmailOp::SetKeyword {
+                    email_ids: ids.clone(),
+                    keyword: tern_core::MUTED.into(),
+                    value: true,
+                },
+                EmailOp::SetKeyword {
+                    email_ids: ids.clone(),
+                    keyword: "$seen".into(),
+                    value: true,
+                },
+                EmailOp::Move {
+                    email_ids: ids,
+                    from: inbox,
+                    to: tern_core::MailboxTarget::Role {
+                        role: "archive".into(),
+                        name: "Archive".into(),
+                    },
+                },
+            ];
+            let account = self.account.clone();
+            with_db(&self.db, move |s| {
+                for op in &ops {
+                    s.enqueue(&account, op)?;
+                }
+                Ok(())
+            })
+            .await?;
+        }
+        Ok((true, self.flush_queue().await?))
     }
 
     /// Scheduled mail that went out → Sent, snoozed mail that is due → Inbox.

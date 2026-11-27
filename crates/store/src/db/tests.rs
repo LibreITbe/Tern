@@ -1836,6 +1836,26 @@ fn undoing_a_move_restores_counters() {
 }
 
 #[test]
+fn muted_conversations_report_new_inbox_mail() {
+    let mut s = queue_store();
+    assert!(s.muted_arrivals(A).unwrap().is_empty());
+    s.enqueue(
+        A,
+        &EmailOp::SetKeyword {
+            email_ids: vec!["e1".into()],
+            keyword: "$muted".into(),
+            value: true,
+        },
+    )
+    .unwrap();
+    // e2 shares the conversation and has no keyword yet.
+    assert_eq!(
+        s.muted_arrivals(A).unwrap(),
+        vec![("e2".to_owned(), "inbox".to_owned())]
+    );
+}
+
+#[test]
 fn labels_apply_locally_are_searchable_and_roll_back() {
     let mut s = queue_store();
     let tag = |value: bool| EmailOp::SetKeyword {

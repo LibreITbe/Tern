@@ -324,6 +324,19 @@ pub async fn render_email(
     };
 
     let rendered = tern_render::render(&chunks, &images, &remote);
+    let code = {
+        let text: String = email
+            .body
+            .iter()
+            .map(|part| match part {
+                BodyPart::Html(h) => tern_render::html_to_text(h),
+                BodyPart::Text(t) => t.clone(),
+                BodyPart::Image { .. } => String::new(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        tern_core::one_time_code(&email.subject, &text)
+    };
     let attachments: Vec<Attachment> = email
         .attachments
         .into_iter()
@@ -366,6 +379,7 @@ pub async fn render_email(
         own_colors: rendered.own_colors,
         link_warnings: rendered.link_warnings,
         trackers: rendered.trackers,
+        code,
         spam: email.spam.clone(),
         risky_attachments: attachments
             .iter()

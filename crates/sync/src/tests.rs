@@ -452,6 +452,7 @@ fn email(id: &str, thread: &str, at: i64, mailbox: &str) -> EmailSummary {
     EmailSummary {
         category: Default::default(),
         labels: vec![],
+        code: None,
         unsubscribe: None,
         id: id.into(),
         thread_id: thread.into(),

@@ -550,6 +550,7 @@ mod tests {
         EmailSummary {
             category: Default::default(),
             labels: vec![],
+            code: None,
             unsubscribe: None,
             id: id.into(),
             thread_id: thread.into(),

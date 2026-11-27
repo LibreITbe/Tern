@@ -36,6 +36,32 @@ pub fn last_slot_in<Tz: TimeZone>(slots: &[String], now: DateTime<Tz>) -> Option
         .or_else(|| at(today.pred_opt()?, *minutes.last()?))
 }
 
+/// Do not disturb: is `now` inside the quiet hours (`from`..`to`, which may pass
+/// midnight; equal = never) or, with `weekends`, on a Saturday or Sunday?
+pub fn is_quiet_in<Tz: TimeZone>(from: &str, to: &str, weekends: bool, now: DateTime<Tz>) -> bool {
+    use chrono::{Datelike, Timelike, Weekday};
+    if weekends && matches!(now.weekday(), Weekday::Sat | Weekday::Sun) {
+        return true;
+    }
+    let (Some(from), Some(to)) = (parse_slot(from), parse_slot(to)) else {
+        return false;
+    };
+    let m = now.hour() * 60 + now.minute();
+    if from <= to {
+        (from..to).contains(&m)
+    } else {
+        m >= from || m < to
+    }
+}
+
+/// [`is_quiet_in`] for the computer's own zone.
+pub fn is_quiet(from: &str, to: &str, weekends: bool, now: i64) -> bool {
+    Local
+        .timestamp_opt(now, 0)
+        .single()
+        .is_some_and(|n| is_quiet_in(from, to, weekends, n))
+}
+
 /// [`last_slot_in`] for the computer's own zone.
 pub fn last_slot(slots: &[String], now: i64) -> Option<i64> {
     last_slot_in(slots, Local.timestamp_opt(now, 0).single()?)
@@ -45,6 +71,21 @@ pub fn last_slot(slots: &[String], now: i64) -> Option<i64> {
 mod tests {
     use super::*;
     use chrono::{FixedOffset, TimeZone};
+
+    #[test]
+    fn quiet_hours_pass_midnight_and_cover_weekends() {
+        let tz = FixedOffset::east_opt(3600).unwrap();
+        // 2026-11-26 is a Thursday.
+        let at = |d, h, m| tz.with_ymd_and_hms(2026, 11, d, h, m, 0).unwrap();
+        assert!(is_quiet_in("22:00", "07:00", false, at(26, 23, 30)));
+        assert!(is_quiet_in("22:00", "07:00", false, at(26, 6, 59)));
+        assert!(!is_quiet_in("22:00", "07:00", false, at(26, 7, 0)));
+        assert!(!is_quiet_in("22:00", "07:00", false, at(26, 12, 0)));
+        assert!(is_quiet_in("12:00", "13:00", false, at(26, 12, 30)));
+        assert!(is_quiet_in("22:00", "07:00", true, at(28, 12, 0)));
+        assert!(!is_quiet_in("22:00", "07:00", false, at(28, 12, 0)));
+        assert!(!is_quiet_in("09:00", "09:00", false, at(26, 9, 0)));
+    }
 
     #[test]
     fn latest_passed_slot() {

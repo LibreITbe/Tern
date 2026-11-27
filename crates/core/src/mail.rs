@@ -88,6 +88,9 @@ pub struct EmailSummary {
     /// Label keywords on the email (`tern_core::is_label_keyword`), sorted.
     #[serde(default)]
     pub labels: Vec<String>,
+    /// A one-time code in the subject or preview (`one_time_code`).
+    #[serde(default)]
+    pub code: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +164,9 @@ pub struct EmailView {
     /// Domains of tracking pixels in the message (never loaded).
     #[serde(default)]
     pub trackers: Vec<String>,
+    /// A one-time code in the message ("Copy code").
+    #[serde(default)]
+    pub code: Option<String>,
     /// Stalwart's spam verdict.
     #[serde(default)]
     pub spam: Option<crate::SpamInfo>,

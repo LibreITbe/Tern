@@ -124,6 +124,7 @@ pub(super) fn fill_split(
             e.unsubscribe = unsubscribe.as_deref().map(from_json).transpose()?;
             e.labels = from_json(&labels).unwrap_or_default();
         }
+        e.code = tern_core::one_time_code(&e.subject, &e.preview);
     }
     Ok(())
 }

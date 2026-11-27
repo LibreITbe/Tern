@@ -37,6 +37,11 @@ const defaults: Settings = {
   swipeActions: true,
   vips: [],
   vipNotifyOnly: false,
+  quietHours: false,
+  quietFrom: "22:00",
+  quietTo: "07:00",
+  quietWeekends: true,
+  quietVips: true,
   deliveryTimes: [],
   mica: true,
   // Rust decides the real default per platform (loaded before the UI mounts).

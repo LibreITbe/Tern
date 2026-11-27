@@ -49,10 +49,15 @@ pub fn is_label_keyword(keyword: &str) -> bool {
 /// "Reply later": a conversation waiting for an answer (Tern's own keyword; cached
 /// and filtered like labels, but not shown as one).
 pub const REPLY_LATER: &str = "$replylater";
+/// A muted conversation (RFC 8621 registered keyword): new mail in it is archived.
+pub const MUTED: &str = "$muted";
 
-/// Keywords the cache keeps in `email.labels`: labels plus [`REPLY_LATER`].
+/// Keywords the cache keeps in `email.labels`: labels plus [`REPLY_LATER`] and
+/// [`MUTED`].
 pub fn is_cached_keyword(keyword: &str) -> bool {
-    is_label_keyword(keyword) || keyword.eq_ignore_ascii_case(REPLY_LATER)
+    is_label_keyword(keyword)
+        || keyword.eq_ignore_ascii_case(REPLY_LATER)
+        || keyword.eq_ignore_ascii_case(MUTED)
 }
 
 /// JMAP keywords: 1–255 ASCII characters %x21–%x7E without `( ) { ] % * " \`.

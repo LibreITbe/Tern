@@ -62,7 +62,7 @@
   import MessageList, { type QuickAction } from "./MessageList.svelte";
   import LabelMenu from "./LabelMenu.svelte";
   import PersonCard from "./PersonCard.svelte";
-  import { REPLY_LATER, isReplyLater } from "./labels.svelte";
+  import { MUTED, REPLY_LATER, isMuted, isReplyLater } from "./labels.svelte";
   import { isVip, lastDelivery, nextDelivery, rowIsVip, toggleVip } from "./vip.svelte";
   import { displayName } from "./format";
   import Reader, { type ReaderAction } from "./Reader.svelte";
@@ -801,6 +801,7 @@
       a.kind === "move" ||
       a.kind === "snooze" ||
       a.kind === "spam" ||
+      (a.kind === "mute" && a.muted && box.role !== "archive") ||
       (a.kind === "flag" && !a.flagged && place?.kind === "unified" && place.view === "flagged");
     let next: Row | null = null;
     if (leaves && isOpenTarget) {
@@ -828,7 +829,13 @@
     } else if (a.kind === "read") await run(account, { type: "markRead", ...base, seen: true }, only);
     else if (a.kind === "flag") await run(account, { type: "flag", ...base, flagged: a.flagged }, only);
     else if (a.kind === "label") await run(account, { type: "label", ...base, keyword: a.keyword, value: a.value }, only);
-    else if (a.kind === "spam") {
+    else if (a.kind === "mute") {
+      // The whole conversation, also in the one-message-per-row view.
+      await run(account, { type: "label", ...base, keyword: MUTED, value: a.muted }, undefined);
+      if (a.muted && box.role !== "archive" && !accountOf(account)?.sharedFrom)
+        offerUndo(account, await run(account, { type: "archive", ...base }, undefined), t("Conversation muted: new replies skip your inbox."));
+      else showToast(a.muted ? t("Conversation muted: new replies skip your inbox.") : t("Conversation unmuted."), false);
+    } else if (a.kind === "spam") {
       const token = await run(account, { type: "spam", ...base, spam: a.spam }, only);
       offerUndo(account, token, a.spam ? t("Reported as spam.") : t("Not spam: moved to the Inbox."));
     }
@@ -853,6 +860,17 @@
     const shared = !!accountOf(row.account)?.sharedFrom;
     const go = (a: ReaderAction) => () => void act(rowTarget(row), row, a);
     const out: QuickAction[] = [];
+    const code = row.code && Date.now() / 1000 - row.receivedAt < 86400 ? row.code : null;
+    if (code)
+      out.push({
+        icon: "key",
+        label: t("Copy code {code}", { code }),
+        run: () =>
+          void navigator.clipboard
+            .writeText(code)
+            .then(() => showToast(t("Code {code} copied.", { code }), false))
+            .catch(() => {}),
+      });
     if (!shared && role !== "archive") out.push({ icon: "archive", label: t("Archive"), run: go({ kind: "archive" }) });
     if (role !== "trash" && !shared) out.push({ icon: "trash", label: t("Delete"), run: go({ kind: "delete" }), danger: true });
     out.push(
@@ -960,6 +978,12 @@
       if (showAgenda && onEventFrom) items.push({ label: t("Make an event"), icon: "calendar", onSelect: make("event") });
       if (showAgenda) items.push({ label: t("Make a task"), icon: "check", onSelect: make("task") });
       items.push({ label: t("Label…"), icon: "tag", onSelect: () => (labelMenu = { x, y, target, row, active: row.labels ?? [] }) });
+      if (role !== "sent" && role !== "trash" && role !== "junk")
+        items.push(
+          isMuted(row.labels)
+            ? { label: t("Unmute conversation"), icon: "bell", onSelect: go({ kind: "mute", muted: false }) }
+            : { label: t("Mute conversation"), icon: "bell", onSelect: go({ kind: "mute", muted: true }) },
+        );
       if (!shared && role === "junk") items.push({ label: t("Not spam"), icon: "inbox", onSelect: go({ kind: "spam", spam: false }) });
       else if (!shared && role !== "sent" && role !== "trash") items.push({ label: t("Report spam"), icon: "spam", onSelect: go({ kind: "spam", spam: true }) });
     }

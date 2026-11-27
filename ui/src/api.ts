@@ -315,6 +315,8 @@ export interface EmailSummary {
   category?: MailCategory;
   /** Label keywords (`$label1`, `work`, …), sorted. */
   labels?: string[];
+  /** A one-time code in the subject or preview. */
+  code?: string | null;
 }
 
 /** A label's name and colour; the keyword is what the server stores on the emails. */
@@ -415,6 +417,8 @@ export interface EmailView {
   linkWarnings?: number;
   /** Domains of tracking pixels (never loaded). */
   trackers?: string[];
+  /** A one-time code in the message. */
+  code?: string | null;
   /** Stalwart's spam verdict: score and the rules that added points. */
   spam?: { spam: boolean; score: string | null; rules: [string, string][] } | null;
   /** Blob ids of attachments that can run code when opened. */
@@ -759,6 +763,13 @@ export interface Settings {
   vipNotifyOnly: boolean;
   /** Batched delivery: new mail shows at these times ("HH:MM"); empty = as it arrives. */
   deliveryTimes: string[];
+  /** Do not disturb: no new-mail notifications from quietFrom to quietTo ("HH:MM"), and at weekends. */
+  quietHours: boolean;
+  quietFrom: string;
+  quietTo: string;
+  quietWeekends: boolean;
+  /** VIPs still notify during quiet hours. */
+  quietVips: boolean;
   /** Windows 11: Mica (the desktop shows through) in Glass and Aurora. Per device. */
   mica: boolean;
   /** Inbox tabs: All / People / Newsletters / Notifications. */

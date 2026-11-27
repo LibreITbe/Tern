@@ -40,6 +40,27 @@
   </div>
 {/if}
 
+<h4>{t("Do not disturb")}</h4>
+<label class="check">
+  <input type="checkbox" checked={prefs.value.quietHours} onchange={(e) => void updatePrefs({ quietHours: e.currentTarget.checked })} />
+  {t("No new-mail notifications during quiet hours")}
+</label>
+{#if prefs.value.quietHours}
+  <div class="times">
+    <label class="inline">{t("From")} <input type="time" value={prefs.value.quietFrom} onchange={(e) => e.currentTarget.value && void updatePrefs({ quietFrom: e.currentTarget.value })} /></label>
+    <label class="inline">{t("until")} <input type="time" value={prefs.value.quietTo} onchange={(e) => e.currentTarget.value && void updatePrefs({ quietTo: e.currentTarget.value })} /></label>
+  </div>
+  <label class="check">
+    <input type="checkbox" checked={prefs.value.quietWeekends} onchange={(e) => void updatePrefs({ quietWeekends: e.currentTarget.checked })} />
+    {t("Quiet all weekend")}
+  </label>
+  <label class="check">
+    <input type="checkbox" checked={prefs.value.quietVips} onchange={(e) => void updatePrefs({ quietVips: e.currentTarget.checked })} />
+    {t("VIPs still come through")}
+  </label>
+  <p class="hint">{t("Mail still arrives; only the notifications stay quiet. Calendar reminders still show.")}</p>
+{/if}
+
 <h4>{t("VIPs")}</h4>
 <p class="hint">{t("Important people: a VIP badge, their own view in the sidebar, and their mail never waits for a delivery time.")}</p>
 <label class="check">
@@ -88,5 +109,10 @@
   .add input {
     flex: 1;
     max-width: 18rem;
+  }
+  .inline {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
   }
 </style>

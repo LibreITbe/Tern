@@ -122,6 +122,7 @@ mod tests {
             category: Default::default(),
             unsubscribe: None,
             labels: vec![],
+            code: None,
             id: id.into(),
             thread_id: format!("t-{id}"),
             mailbox_ids: vec![mailbox.into()],

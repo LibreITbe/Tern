@@ -106,6 +106,10 @@ fn subject(e: &EmailSummary, lang: Lang) -> String {
 pub fn wording(new: &[&EmailSummary], account: Option<&str>, lang: Lang) -> (String, String) {
     if let [one] = new {
         let mut body = subject(one, lang);
+        if let Some(code) = &one.code {
+            // "Code" in both languages.
+            body = format!("Code: {code}\n{body}");
+        }
         if let Some(a) = account {
             body = format!("{body}\n{a}");
         }
@@ -289,7 +293,17 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
                     continue;
                 }
                 seen.extend(new.iter().map(|e| e.id.clone()));
-                let new: Vec<&EmailSummary> = if snap.settings.vip_notify_only {
+                let quiet = snap.settings.quiet_hours
+                    && tern_calendar::is_quiet(
+                        &snap.settings.quiet_from,
+                        &snap.settings.quiet_to,
+                        snap.settings.quiet_weekends,
+                        now(),
+                    );
+                // Do not disturb: nothing (or only VIPs); what arrived stays unannounced.
+                let new: Vec<&EmailSummary> = if quiet && !snap.settings.quiet_vips {
+                    Vec::new()
+                } else if snap.settings.vip_notify_only || quiet {
                     new.into_iter().filter(|e| is_vip(e)).collect()
                 } else {
                     new

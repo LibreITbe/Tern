@@ -43,5 +43,9 @@ export function shownLabels(keywords: string[] | undefined): string[] {
 
 export const isReplyLater = (keywords: string[] | undefined) => (keywords ?? []).includes(REPLY_LATER);
 
+/** A muted conversation (RFC 8621 keyword): new mail in it is archived on arrival. */
+export const MUTED = "$muted";
+export const isMuted = (keywords: string[] | undefined) => (keywords ?? []).includes(MUTED);
+
 /** Colours offered for new labels. */
 export const LABEL_COLORS = ["#e5484d", "#f59e0b", "#16a34a", "#0d9488", "#2563eb", "#4f46e5", "#9333ea", "#db2777", "#64748b"];
