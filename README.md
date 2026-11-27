@@ -34,6 +34,10 @@ calendars, contacts and settings stay in sync.
 - **Today**: your day at a glance — meetings, tasks due, unread mail from people, sent mail
   nobody answered yet, flagged mail
 - Smart inbox: People · Newsletters · Notifications, and one-click unsubscribe
+- **Newsletters** as a calm reading list: next issue, archive and next, mark all as read
+- **Smart cards**: flights, trains, hotels, restaurant bookings, events and parcels described in
+  the mail itself become a card with *Add to calendar* or *Track parcel* (read locally)
+- **One-time codes** spotted in new mail, with a *Copy code* button (and in the notification)
 - **Labels** in colour, stored on the server as standard keywords (Thunderbird-compatible), and
   **saved searches** as smart folders in the sidebar
 - **Quick actions** on hover (archive, delete, read, flag, snooze) and touchpad swipe (archive /
@@ -43,9 +47,12 @@ calendars, contacts and settings stay in sync.
 - Undo for archive/delete/move, send later, undo send, snooze, follow-up reminders
 - **Report spam / Not spam**, which also trains Stalwart's spam filter
 - **Reply later** stack, **VIPs**, and **delivery times** (new mail only at set times; VIPs
-  always come through)
+  always come through); **do not disturb** hours and weekends for notifications
+- **Mute** a noisy conversation: new replies skip your inbox (on every device)
 - **Person card**: click a sender for recent mail, attachments and meetings together
 - View **PDF attachments** in Tern and **image attachments** as a gallery
+- A check before sending: a mentioned attachment that isn't there, or a greeting to someone
+  who isn't a recipient
 - Templates (also as `;shortcuts` while typing), rich-text composer, signatures shared with your
   server (designed HTML signatures with your own logo included), send later at the recipient's
   morning
@@ -72,9 +79,9 @@ calendars, contacts and settings stay in sync.
 **Calendar, contacts, files**
 - Calendar with month/week/day/agenda, quick add in plain English or Dutch ("lunch with Carol
   friday 12:30"), invitations, reminders, tasks, shared calendars, .ics import/export,
-  subscriptions and free/busy
+  subscriptions and free/busy; contacts' **birthdays** as a calendar; a **world clock**
 - A side panel next to your mail with the coming week and your tasks
-- Contacts with groups and vCard import/export; Files with upload, preview and
+- Contacts with groups, birthdays and vCard import/export; Files with upload, preview and
   save-to-Files from mail
 
 **Statistics**
