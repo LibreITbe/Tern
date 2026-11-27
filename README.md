@@ -194,7 +194,7 @@ Get the latest version from the [releases page](https://github.com/LibreITbe/Ter
 | Windows 10/11 | `_x64-setup.exe` — installs for you, no admin rights needed (signed) |
 | Windows (companies) | `.msi` — per machine, for Intune / Group Policy / silent installs (signed) |
 
-Tern checks for updates itself (Settings › Help) and installs them on restart. Flatpak
+Tern checks for updates itself (Settings › System) and installs them on restart. Flatpak
 installs are updated by Flatpak.
 
 Then sign in with your Stalwart address and password, or with the browser (needed when your

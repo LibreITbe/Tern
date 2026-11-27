@@ -33,6 +33,7 @@
   import DefaultMailApp from "./DefaultMailApp.svelte";
   import QuickCompose from "./QuickCompose.svelte";
   import VideoCallSettings from "./VideoCallSettings.svelte";
+  import WorldClock from "./WorldClock.svelte";
   import IdentitySettings from "./IdentitySettings.svelte";
   import { prefs, resolvedAccent, updatePrefs } from "./prefs.svelte";
   import { refreshGravatars } from "./people.svelte";
@@ -42,7 +43,20 @@
   import { startTour } from "./tour.svelte";
   import { openImport } from "./transfer.svelte";
 
-  type Tab = "appearance" | "reading" | "writing" | "vacation" | "rules" | "sharing" | "encryption" | "server" | "accounts" | "help";
+  type Tab =
+    | "appearance"
+    | "reading"
+    | "writing"
+    | "calendar"
+    | "notifications"
+    | "vacation"
+    | "rules"
+    | "sharing"
+    | "encryption"
+    | "server"
+    | "accounts"
+    | "system"
+    | "help";
 
   let {
     initialTab = "appearance",
@@ -82,18 +96,22 @@
   let notice = $state<string | null>(null);
 
   // Labels are translated where rendered, so a language change shows at once.
-  const TABS: [Tab, string, IconName][] = [
+  const hasCalendar = $derived(accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY)));
+  const TABS: [Tab, string, IconName][] = $derived([
     ["appearance", "Appearance", "palette"],
     ["reading", "Reading", "mail"],
     ["writing", "Writing", "compose"],
+    ...(hasCalendar ? [["calendar", "Calendar", "calendar"] as [Tab, string, IconName]] : []),
+    ["notifications", "Notifications", "bell"],
     ["vacation", "Out of office", "clock"],
     ["rules", "Filters", "filter"],
     ["sharing", "Sharing", "contacts"],
     ["encryption", "Encryption", "lock"],
     ["server", "Server", "shieldCheck"],
     ["accounts", accounts.list.length > 1 ? "Accounts" : "Account", "user"],
+    ["system", "System", "settings"],
     ["help", "Help", "book"],
-  ];
+  ]);
 
   /** Own accounts with Files: where synced preferences can be kept. */
   const syncCandidates = $derived(accounts.list.filter((a) => !a.sharedFrom && a.capabilities.includes(FILES_CAPABILITY)));
@@ -453,15 +471,6 @@
             </label>
           </div>
         {/if}
-        {#if accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY))}
-          <div class="row">
-            <span class="label">{t("Side panel")}</span>
-            <label class="check">
-              <input type="checkbox" checked={p.agendaPanel} onchange={(e) => set({ agendaPanel: e.currentTarget.checked })} />
-              {t("Show the coming week and your tasks next to your mail")}
-            </label>
-          </div>
-        {/if}
       {:else if tab === "reading"}
         <h3>{t("Reading")}</h3>
         <div class="row">
@@ -514,22 +523,6 @@
           {t("Swipe with two fingers on the touchpad")}
         </label>
         <p class="hint">{t("Over a message: swipe left to archive, right to snooze.")}</p>
-        <DeliverySettings />
-        <h4>{t("Notifications")}</h4>
-        <label class="check">
-          <input type="checkbox" checked={p.notifyNewMail} onchange={(e) => set({ notifyNewMail: e.currentTarget.checked })} />
-          {t("Notify me of new mail")}
-        </label>
-        <p class="hint">{t("A desktop notification for new unread mail in your inboxes, while Tern isn't the active window.")}</p>
-        <label class="check">
-          <input type="checkbox" checked={p.newMailSound} disabled={!p.notifyNewMail} onchange={(e) => set({ newMailSound: e.currentTarget.checked })} />
-          {t("Play a sound with it")}
-        </label>
-        <label class="check">
-          <input type="checkbox" checked={p.closeToTray} onchange={(e) => set({ closeToTray: e.currentTarget.checked })} />
-          {t("Keep running in the tray when the window is closed")}
-        </label>
-        <p class="hint">{t("Quit Tern from its tray icon. Without a tray icon on this system, closing the window still quits.")}</p>
         <h4>{t("Profile pictures")}</h4>
         <label class="check">
           <input
@@ -566,9 +559,6 @@
         <LabelSettings />
       {:else if tab === "writing"}
         <h3>{t("Writing")}</h3>
-        <DefaultMailApp />
-        <QuickCompose />
-        <VideoCallSettings />
         <div class="row">
           <label class="label" for="from">{t("Send from")}</label>
           <select id="from" value={defaultFrom} onchange={(e) => set({ defaultIdentity: e.currentTarget.value || null })}>
@@ -672,6 +662,44 @@
             {t("Importing replaces the signature above; check it before saving. Images from the web are sent as links (recipients' mail apps may ask before showing them); embedded images don't fit, since the server keeps signatures under 2 KB.")}
           </p>
         {/if}
+      {:else if tab === "calendar"}
+        <h3>{t("Calendar")}</h3>
+        <VideoCallSettings />
+        <div class="row">
+          <span class="label">{t("Side panel")}</span>
+          <label class="check">
+            <input type="checkbox" checked={p.agendaPanel} onchange={(e) => set({ agendaPanel: e.currentTarget.checked })} />
+            {t("Show the coming week and your tasks next to your mail")}
+          </label>
+        </div>
+        <div class="row">
+          <span class="label">{t("World clock")}</span>
+          <div class="clock-box"><WorldClock heading={false} /></div>
+        </div>
+      {:else if tab === "notifications"}
+        <h3>{t("Notifications")}</h3>
+        <label class="check">
+          <input type="checkbox" checked={p.notifyNewMail} onchange={(e) => set({ notifyNewMail: e.currentTarget.checked })} />
+          {t("Notify me of new mail")}
+        </label>
+        <p class="hint">{t("A desktop notification for new unread mail in your inboxes, while Tern isn't the active window.")}</p>
+        <label class="check">
+          <input type="checkbox" checked={p.newMailSound} disabled={!p.notifyNewMail} onchange={(e) => set({ newMailSound: e.currentTarget.checked })} />
+          {t("Play a sound with it")}
+        </label>
+        <DeliverySettings />
+      {:else if tab === "system"}
+        <h3>{t("System")}</h3>
+        <DefaultMailApp />
+        <QuickCompose />
+        <UpdatePanel />
+        <DesktopIntegration />
+        <h4>{t("Closing the window")}</h4>
+        <label class="check">
+          <input type="checkbox" checked={p.closeToTray} onchange={(e) => set({ closeToTray: e.currentTarget.checked })} />
+          {t("Keep running in the tray when the window is closed")}
+        </label>
+        <p class="hint">{t("Quit Tern from its tray icon. Without a tray icon on this system, closing the window still quits.")}</p>
       {:else if tab === "vacation"}
         <h3>{t("Out of office")}</h3>
         <MailRules section="vacation" bind:account={rulesAccount} />
@@ -696,8 +724,6 @@
           </div>
         </div>
         <p class="hint">{t("Press Ctrl+K for the command palette and ? for all keyboard shortcuts.")}</p>
-        <DesktopIntegration />
-        <UpdatePanel />
       {:else}
         <h3>{several ? t("Accounts") : t("Account")}</h3>
         {#if syncCandidates.length}
@@ -1332,5 +1358,8 @@
   }
   .mica-status.ok {
     color: var(--ok, #16a34a);
+  }
+  .clock-box {
+    max-width: 18rem;
   }
 </style>

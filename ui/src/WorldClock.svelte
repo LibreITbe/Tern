@@ -7,6 +7,8 @@
   import { prefs, updatePrefs } from "./prefs.svelte";
   import { aheadLabel, aheadMinutes, allZones, otherDay, timeIn, validZone, zoneCity } from "./zones";
 
+  /** Settings › Calendar shows the clocks under its own label. */
+  let { heading = true }: { heading?: boolean } = $props();
   let now = $state(new Date());
   const ticker = setInterval(() => (now = new Date()), 30_000);
   onDestroy(() => clearInterval(ticker));
@@ -28,7 +30,7 @@
 
 <div class="clocks">
   <div class="head">
-    <span>{t("World clock")}</span>
+    <span>{heading ? t("World clock") : ""}</span>
     <button class="ghost tiny" aria-label={t("Add a place")} title={t("Add a place")} onclick={() => (adding = !adding)}><Icon name="plus" size={13} /></button>
   </div>
   {#each prefs.value.worldClocks as z (z)}

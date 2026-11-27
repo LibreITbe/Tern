@@ -38,7 +38,7 @@
     },
     {
       title: t("Looks and themes"),
-      text: t("Settings › Appearance has four looks (Aurora, Glass, Classic, Minimal), light and dark themes, accent colours, text size and where the reading pane goes."),
+      text: t("Settings › Appearance has five looks (Aurora, Glass, Business, Classic, Minimal), light and dark themes, accent colours, text size and where the reading pane goes."),
       target: ["aside.sidebar .gear"],
       keys: [","],
     },

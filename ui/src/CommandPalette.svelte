@@ -167,10 +167,13 @@
         ["appearance", t("Settings: Appearance")],
         ["reading", t("Settings: Reading")],
         ["writing", t("Settings: Writing")],
+        ["calendar", t("Settings: Calendar")],
+        ["notifications", t("Settings: Notifications")],
         ["vacation", t("Settings: Out of office")],
         ["rules", t("Settings: Filters")],
         ["sharing", t("Settings: Sharing")],
         ["accounts", t("Settings: Accounts")],
+        ["system", t("Settings: System")],
       ];
       for (const [tab, label] of tabs) add(`settings-${tab}`, label, "settings", inMail(() => mail.openSettings(tab)));
       add("shortcuts", t("Keyboard shortcuts"), "keyboard", inMail(() => mail.showShortcuts()), "?");

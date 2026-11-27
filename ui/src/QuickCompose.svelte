@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Settings › Writing: quick compose from anywhere, a system-wide shortcut that
+  // Settings › System: quick compose from anywhere, a system-wide shortcut that
   // opens a new message window (registered in Rust, shortcut.rs). Per device.
   import { shortcutStatus, translateMessage } from "./api";
   import { t } from "./i18n.svelte";

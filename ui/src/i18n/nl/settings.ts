@@ -268,4 +268,5 @@ export default {
   "Mica needs the integrated title bar.": "Mica vraagt de geïntegreerde titelbalk.",
   "Off.": "Uit.",
   "Windows didn't apply Mica: {reason}": "Windows paste Mica niet toe: {reason}",
+  "Closing the window": "Het venster sluiten",
 } satisfies Record<string, string>;

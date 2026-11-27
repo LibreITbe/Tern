@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Settings › Writing: the Jitsi Meet server for new video calls (events'
+  // Settings › Calendar: the Jitsi Meet server for new video calls (events'
   // "Add video call", the composer's link button). Synced; checked in Rust.
   import { t } from "./i18n.svelte";
   import { prefs, updatePrefs } from "./prefs.svelte";

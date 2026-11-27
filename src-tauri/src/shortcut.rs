@@ -1,4 +1,4 @@
-//! Quick compose from anywhere (Settings › Writing): a system-wide shortcut that
+//! Quick compose from anywhere (Settings › System): a system-wide shortcut that
 //! opens a new message window, also while Tern is hidden in the tray. Off by
 //! default (`Settings::compose_shortcut` empty); per device. Registered from Rust
 //! only (the webview gets no global-shortcut permission). Wayland desktops often

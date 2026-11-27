@@ -13,8 +13,8 @@ export default {
   "The Screener is off by default. When you switch it on (Settings › Filters), mail from people you've never written to waits in a Screener folder until you let them in or block them.":
     "De Screener staat standaard uit. Zet je hem aan (Instellingen › Filters), dan wacht mail van mensen naar wie je nog nooit hebt geschreven in een Screener-map tot je ze toelaat of blokkeert.",
   "Looks and themes": "Uiterlijk en thema's",
-  "Settings › Appearance has four looks (Aurora, Glass, Classic, Minimal), light and dark themes, accent colours, text size and where the reading pane goes.":
-    "In Instellingen › Weergave kies je uit vier uiterlijken (Aurora, Glas, Klassiek, Minimaal), een licht en donker thema, accentkleuren, de tekstgrootte en de plek van het leesvenster.",
+  "Settings › Appearance has five looks (Aurora, Glass, Business, Classic, Minimal), light and dark themes, accent colours, text size and where the reading pane goes.":
+    "In Instellingen › Weergave kies je uit vijf uiterlijken (Aurora, Glas, Business, Klassiek, Minimaal), een licht en donker thema, accentkleuren, de tekstgrootte en de plek van het leesvenster.",
   "Almost everything has a key: J and K move through your mail, E archives, R replies. Press ? to see them all.":
     "Bijna alles heeft een toets: J en K bladeren door je mail, E archiveert, R beantwoordt. Druk op ? om ze allemaal te zien.",
   "Step {n} of {total}": "Stap {n} van {total}",

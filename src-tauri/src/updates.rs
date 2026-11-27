@@ -5,7 +5,7 @@
 //! key are in `tauri.conf.json`; every download is checked against that key
 //! (minisign) and, with `requireSignedVersion`, against the version it was
 //! signed for. Checked 30 s after start and every 6 hours when
-//! `Settings::check_updates` is on, or on demand (Settings › Help). An update
+//! `Settings::check_updates` is on, or on demand (Settings › System). An update
 //! is downloaded in the background and installed when the user picks
 //! "Restart to update". Progress and results go to the UI as `tern-update`
 //! events carrying [`UpdateStatus`].
