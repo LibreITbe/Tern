@@ -17,6 +17,9 @@ without dependencies. English is at the root, Dutch under `/nl/`.
   must exist in both languages), the window tilts back and straightens on scroll, and floating
   cards (`home.floats`). Sections fade in below the fold. All motion is skipped with
   `prefers-reduced-motion`; without JavaScript the switcher stays hidden.
+- Share card for LinkedIn, Mastodon, Slack… (`og:image`, also the GitHub social preview):
+  `img/share-<lang>.png`, 1280×640, rendered from `share/card.html` (see the comment there).
+  Re-render it when the hero screenshot changes. `share/` is not published.
 - `style.css` and `site.js` are linked with a content hash (`?v=`), so a changed file is fetched
   at once.
   They show demo data from `scripts/demo.sh` (with `tests/seed_showcase.py`) in the dark

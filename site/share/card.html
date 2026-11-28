@@ -1,0 +1,63 @@
+<!doctype html>
+<!-- Share card (Open Graph / GitHub social preview), 1280×640.
+     Rendered to PNG with:
+       firefox --headless --screenshot img/share-en.png --window-size=1280,640 "file://$PWD/share/card.html#en"
+     (from site/; same with #nl). Not part of the built site. -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { width: 1280px; height: 640px; overflow: hidden; }
+  body {
+    background: #08091a; color: #eef0fb; position: relative;
+    font-family: "Inter", "Noto Sans", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+  }
+  .glow { position: absolute; inset: 0;
+    background:
+      radial-gradient(520px 380px at 12% 8%, rgba(109, 94, 252, 0.45), transparent 70%),
+      radial-gradient(520px 420px at 88% 100%, rgba(232, 121, 249, 0.22), transparent 70%),
+      radial-gradient(420px 320px at 100% 0%, rgba(56, 189, 248, 0.18), transparent 70%); }
+  .copy { position: absolute; left: 76px; top: 0; bottom: 0; width: 600px; display: flex; flex-direction: column; justify-content: center; }
+  .brand { display: flex; align-items: center; gap: 16px; font-size: 34px; font-weight: 800; letter-spacing: -0.01em; margin-bottom: 34px; }
+  .brand img { width: 64px; height: 64px; border-radius: 15px; box-shadow: 0 12px 34px rgba(109, 94, 252, 0.45); }
+  h1 { font-size: 54px; line-height: 1.08; font-weight: 800; letter-spacing: -0.025em; }
+  .grad { background: linear-gradient(100deg, #9488ff 0%, #e879f9 45%, #38bdf8 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  p { margin-top: 24px; font-size: 23px; line-height: 1.45; color: #a3a8c3; max-width: 540px; }
+  .url { margin-top: 30px; display: inline-flex; align-self: flex-start; gap: 10px; align-items: center; font-size: 19px; font-weight: 600; color: #eef0fb;
+    padding: 9px 18px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.05); }
+  .url i { width: 9px; height: 9px; border-radius: 50%; background: #34d399; box-shadow: 0 0 10px #34d399; }
+  .shot { position: absolute; left: 700px; top: 92px; width: 900px; border-radius: 16px; padding: 0 9px 9px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.03));
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 40px 100px rgba(0, 0, 0, 0.7), 0 0 120px rgba(109, 94, 252, 0.3);
+    transform: perspective(1800px) rotateY(-14deg) rotateX(4deg); transform-origin: 0 50%; }
+  .bar { display: flex; gap: 7px; padding: 11px 5px; }
+  .bar b { width: 11px; height: 11px; border-radius: 50%; background: rgba(255, 255, 255, 0.2); }
+  .shot img { display: block; width: 100%; border-radius: 9px; }
+</style>
+</head>
+<body>
+<div class="glow"></div>
+<div class="copy">
+  <div class="brand"><img src="../img/tern.svg" alt="">Tern</div>
+  <h1 id="h1"></h1>
+  <p id="p"></p>
+  <span class="url"><i></i>tern.libreit.be</span>
+</div>
+<div class="shot"><div class="bar"><b></b><b></b><b></b></div><img id="shot" alt=""></div>
+<script>
+  const T = {
+    en: ["Your mail, on your own server.", "In an app that respects that.",
+      "A fast, private desktop app for mail, calendar, contacts and files. Made for Stalwart. Linux and Windows."],
+    nl: ["Je mail, op je eigen server.", "In een app die dat respecteert.",
+      "Een snel, privé programma voor mail, agenda, contacten en bestanden. Gemaakt voor Stalwart. Linux en Windows."],
+  };
+  const lang = location.hash.slice(1) === "nl" ? "nl" : "en";
+  const [a, b, c] = T[lang];
+  document.getElementById("h1").innerHTML = `${a}<br><span class="grad">${b}</span>`;
+  document.getElementById("p").textContent = c;
+  document.getElementById("shot").src = `../img/${lang}/hero.webp`;
+</script>
+</body>
+</html>

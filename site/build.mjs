@@ -67,8 +67,17 @@ function layout(c, page, title, body) {
   <meta name="theme-color" content="#0f1020">
   <meta property="og:title" content="${esc(title)}">
   <meta property="og:description" content="${esc(c.meta.description)}">
-  <meta property="og:image" content="${SITE}/img/${c.lang}/hero.webp">
   <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Tern">
+  <meta property="og:url" content="${SITE}/${c.dir}${page === "index" ? "" : pageFile(page)}">
+  <meta property="og:locale" content="${c.lang === "nl" ? "nl_BE" : "en_GB"}">
+  ${LANGS.filter((l) => l !== c).map((l) => `<meta property="og:locale:alternate" content="${l.lang === "nl" ? "nl_BE" : "en_GB"}">`).join("\n  ")}
+  <meta property="og:image" content="${SITE}/img/share-${c.lang}.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="${esc(`Tern: ${c.home.heading} ${c.home.headingAccent}`)}">
+  <meta name="twitter:card" content="summary_large_image">
   <link rel="canonical" href="${SITE}/${c.dir}${page === "index" ? "" : pageFile(page)}">
   ${alt}
   <link rel="icon" href="${up(c)}img/tern.svg" type="image/svg+xml">
