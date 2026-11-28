@@ -107,6 +107,7 @@ p { margin: 0 0 1em; }
 }
 .shot .frame:hover { transform: translateY(-3px); border-color: rgba(148, 136, 255, 0.5); box-shadow: 0 30px 70px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(148, 136, 255, 0.25), 0 0 50px rgba(109, 94, 252, 0.18); }
 @media (prefers-reduced-motion: reduce) { .shot .frame, .shot .frame:hover { transition: none; transform: none; } }
+.shot .frame img { width: 100%; height: auto; }
 .shot figcaption { color: var(--muted); font-size: 0.9rem; margin-top: 10px; line-height: 1.4; }
 
 /* Home: hero */
@@ -152,10 +153,10 @@ p { margin: 0 0 1em; }
 .tile.wide { grid-column: span 2; }
 .tile h3 { margin-bottom: 0.35em; }
 .tile-copy p:last-child { color: var(--muted); font-size: 0.97rem; margin: 0; }
-.tile .shot { margin-top: auto; }
-.tile .shot .frame { height: 260px; border-radius: 10px 10px 0 0; border-bottom: 0; box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.35); }
-.tile .shot img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; }
-.tile.wide .shot .frame { height: 300px; }
+.tile .shot { flex: 1; display: flex; flex-direction: column; }
+.tile .shot .frame { flex: 1; min-height: 260px; border-radius: 10px 10px 0 0; border-bottom: 0; box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.35); }
+.tile .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; }
+.tile.wide .shot .frame { min-height: 300px; }
 .kicker { color: var(--accent-2); font-weight: 700; font-size: 0.78rem; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 8px; }
 
 /* Home: looks, privacy, band, final */
@@ -187,9 +188,10 @@ p { margin: 0 0 1em; }
 .points { list-style: none; padding: 0; margin: 22px 0 32px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 28px; }
 .points li { position: relative; padding-left: 26px; color: var(--muted); font-size: 0.98rem; }
 .points li::before { content: ""; position: absolute; left: 2px; top: 0.5em; width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle, var(--accent-2) 0 3px, rgba(148, 136, 255, 0.18) 4px); }
-.shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 30px 22px; }
-.shots .shot:first-child { grid-column: span 2; grid-row: span 2; }
-.shots .shot:first-child figcaption { font-size: 0.98rem; color: var(--text); }
+/* Two columns; with an odd count the first shot spans both, so no row is left half empty. */
+.shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 34px 26px; align-items: start; }
+.shots .lead-shot { grid-column: 1 / -1; }
+.shots .lead-shot figcaption { font-size: 0.98rem; color: var(--text); }
 .more-docs { margin: 10px 0 60px; }
 .prose h2 { font-size: 1.5rem; margin-top: 1.8em; }
 .prose p, .prose li { color: var(--muted); }
@@ -269,9 +271,10 @@ p { margin: 0 0 1em; }
 @media (max-width: 700px) {
   body { font-size: 16px; }
   .grid4, .bento, .looks-strip, .shots, .cards2, .uses, .points { grid-template-columns: 1fr; }
-  .tile.wide, .shots .shot:first-child { grid-column: auto; grid-row: auto; }
+  .tile.wide, .shots .lead-shot { grid-column: auto; }
   .hero { padding-top: 50px; }
 }
 /* Same shape for every thumbnail (a portrait PDF mustn't break the grid). */
 .shots .frame, .looks-strip .frame { aspect-ratio: 1600 / 985; }
+.shots .lead-shot .frame { aspect-ratio: auto; }
 .shots .frame img, .looks-strip .frame img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; }

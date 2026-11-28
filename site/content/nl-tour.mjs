@@ -29,7 +29,7 @@ export const home = {
       { img: "today", size: "wide", kicker: "Vandaag", title: "Je dag op één pagina", text: "Afspraken met een knop Deelnemen, taken die moeten gebeuren, mail van mensen en gesprekken die op antwoord wachten." },
       { img: "orders", kicker: "Bestellingen & reizen", title: "Boekingen en pakketten, voor je gevonden", text: "Vluchten, hotels, treinen, restaurants en pakketten uit al je accounts." },
       { img: "code", kicker: "Eenmalige codes", title: "Code kopiëren, klaar", text: "Inlogcodes krijgen een knop Kopiëren, in de lijst en in de melding." },
-      { img: "phishing", kicker: "Veiligheid", title: "Liegende links worden betrapt", text: "Misleidende links en vermomde bijlagen krijgen een duidelijke waarschuwing." },
+      { img: "phishing", size: "wide", kicker: "Veiligheid", title: "Liegende links worden betrapt", text: "Misleidende links en vermomde bijlagen krijgen een duidelijke waarschuwing." },
       { img: "week", size: "wide", kicker: "Agenda", title: "Een agenda die videogesprekken kent", text: "Dag, week, maand en agenda, uitnodigingen, beschikbaarheid, wereldklokken en verjaardagen." },
       { img: "team", kicker: "Teams", title: "Een gedeeld postvak dat werkt", text: "Wijs gesprekken toe en laat teamnotities achter die klanten nooit zien." },
       { img: "compose-later", kicker: "Schrijven", title: "Versturen om hun 9 uur", text: "Later versturen, verzenden ongedaan maken, herinneringen en controles voor het versturen." },
@@ -57,7 +57,7 @@ export const home = {
   },
   stalwart: {
     title: "Gemaakt voor Stalwart",
-    text: "Stalwart is een alles-in-één-mailserver die JMAP spreekt. Tern gebruikt hem voor alles: mail, agenda's, contacten, bestanden, filters en delen. Omdat alles via open standaarden gaat, werkt Tern zij aan zij met webmail en je telefoon.",
+    text: "Stalwart is een alles-in-één-mailserver die JMAP spreekt. Tern gebruikt hem voor alles: mail, agenda's, contacten, bestanden, filters en delen. Omdat alles via open standaarden gaat, werkt Tern zij aan zij met webmail zoals Bulwark en je telefoon.",
     link: "Waarom Stalwart en JMAP",
   },
   final: {

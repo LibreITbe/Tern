@@ -86,6 +86,10 @@ export default {
         title: "Everything on your server",
         text: "Signatures, filters, out-of-office, labels, templates, notes and even Tern's settings are stored on your Stalwart server with standard JMAP and Sieve. Webmail and other apps see the same thing, and a new computer is set up in a minute.",
       },
+      {
+        title: "Works with Bulwark Webmail",
+        text: "Bulwark is a webmail for Stalwart that also speaks JMAP. Use Tern on your computer and Bulwark in the browser: they share the same folders, sender addresses and signatures, contacts and calendars, because both keep them on your server. A signature changed in Bulwark shows up in Tern's composer within seconds, and the other way round.",
+      },
     ],
     uses: {
       title: "What Tern uses",
@@ -150,6 +154,7 @@ export default {
     heading: "Questions and answers",
     items: [
       ["Does Tern work with Gmail, Outlook or my provider?", "No. Tern only speaks JMAP and is made for Stalwart. If your provider runs Stalwart, it works. IMAP and POP aren't supported, on purpose."],
+      ["Can I use Tern together with Bulwark Webmail?", "Yes. Tern and Bulwark both keep everything on your Stalwart server with JMAP, so folders, sender addresses, signatures, contacts and calendars are the same in both. A change in one shows up in the other right away."],
       ["Is Tern free?", "Yes. Tern is free software under the GPL-3.0-or-later licence. You can use it, read the code and change it."],
       ["Does it work on macOS?", "Not yet. Tern is built for Linux and Windows. A macOS version may come later."],
       ["My account uses two-factor authentication. Can I sign in?", "Yes: choose the browser sign-in. You enter your code on your server's own page. You can also create an app password in Stalwart (or in Tern, Settings › Accounts) and use that."],

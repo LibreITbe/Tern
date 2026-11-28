@@ -86,6 +86,10 @@ export default {
         title: "Alles op je server",
         text: "Handtekeningen, filters, afwezigheidsbericht, labels, sjablonen, notities en zelfs de instellingen van Tern staan op je Stalwart-server, met standaard JMAP en Sieve. Webmail en andere apps zien hetzelfde, en een nieuwe computer is in een minuut klaar.",
       },
+      {
+        title: "Werkt samen met Bulwark Webmail",
+        text: "Bulwark is een webmail voor Stalwart die ook JMAP spreekt. Gebruik Tern op je computer en Bulwark in de browser: ze delen dezelfde mappen, afzenderadressen en handtekeningen, contacten en agenda's, omdat beide ze op je server bewaren. Een handtekening die je in Bulwark aanpast, staat binnen enkele seconden in de opsteller van Tern, en omgekeerd.",
+      },
     ],
     uses: {
       title: "Wat Tern gebruikt",
@@ -150,6 +154,7 @@ export default {
     heading: "Vragen en antwoorden",
     items: [
       ["Werkt Tern met Gmail, Outlook of mijn provider?", "Nee. Tern spreekt alleen JMAP en is gemaakt voor Stalwart. Als je provider Stalwart gebruikt, werkt het. IMAP en POP worden bewust niet ondersteund."],
+      ["Kan ik Tern samen met Bulwark Webmail gebruiken?", "Ja. Tern en Bulwark bewaren allebei alles op je Stalwart-server met JMAP, dus mappen, afzenderadressen, handtekeningen, contacten en agenda's zijn in beide hetzelfde. Een wijziging in de ene zie je meteen in de andere."],
       ["Is Tern gratis?", "Ja. Tern is vrije software onder de licentie GPL-3.0-or-later. Je mag het gebruiken, de code lezen en aanpassen."],
       ["Werkt het op macOS?", "Nog niet. Tern is gemaakt voor Linux en Windows. Een versie voor macOS komt misschien later."],
       ["Mijn account gebruikt tweestapsverificatie. Kan ik aanmelden?", "Ja: kies aanmelden via de browser. Je vult je code in op de eigen pagina van je server. Je kunt ook een app-wachtwoord maken in Stalwart (of in Tern, Instellingen › Accounts) en dat gebruiken."],

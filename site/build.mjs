@@ -36,7 +36,7 @@ function figure(c, name, caption, { eager = false, cls = "", group = "", alt = "
   if (!src) return "";
   const thumb = src.replace(/\/([^/]+)$/, "/t/$1");
   return `<figure class="shot ${cls}">
-  <a href="${src}" class="frame" data-lightbox${group ? ` data-group="${group}"` : ""} data-caption="${esc(caption || alt)}"><img src="${thumb}" alt="${esc(alt || caption)}" width="960" height="592"${eager ? ' fetchpriority="high"' : ' loading="lazy"'} decoding="async"></a>
+  <a href="${src}" class="frame" data-lightbox${group ? ` data-group="${group}"` : ""} data-caption="${esc(caption || alt)}"><img src="${thumb}"${eager ? ` srcset="${thumb} 960w, ${src} 1720w" sizes="(max-width: 1140px) 100vw, 1100px"` : ""} alt="${esc(alt || caption)}" width="960" height="592"${eager ? ' fetchpriority="high"' : ' loading="lazy"'} decoding="async"></a>
   ${caption ? `<figcaption>${esc(caption)}</figcaption>` : ""}
 </figure>`;
 }
@@ -223,7 +223,7 @@ ${f.groups
     <p class="lead">${esc(g.intro)}</p>
     ${g.points.length ? `<ul class="points">${g.points.map((p) => `<li>${esc(p)}</li>`).join("")}</ul>` : ""}
     <div class="shots">
-      ${g.shots.map(([img, cap]) => figure(c, img, cap, { group: g.id })).join("\n      ")}
+      ${g.shots.map(([img, cap], i) => figure(c, img, cap, { group: g.id, cls: i === 0 && g.shots.length % 2 ? "lead-shot" : "" })).join("\n      ")}
     </div>
   </section>`,
   )

@@ -29,7 +29,7 @@ export const home = {
       { img: "today", size: "wide", kicker: "Today", title: "Your day on one page", text: "Meetings with a Join button, tasks that are due, mail from people and conversations waiting for a reply." },
       { img: "orders", kicker: "Orders & trips", title: "Bookings and parcels, found for you", text: "Flights, hotels, trains, restaurants and parcels from all your accounts." },
       { img: "code", kicker: "One-time codes", title: "Copy the code, done", text: "Sign-in codes get a Copy button, in the list and in the notification." },
-      { img: "phishing", kicker: "Safety", title: "Links that lie get caught", text: "Misleading links and disguised attachments get a clear warning." },
+      { img: "phishing", size: "wide", kicker: "Safety", title: "Links that lie get caught", text: "Misleading links and disguised attachments get a clear warning." },
       { img: "week", size: "wide", kicker: "Calendar", title: "A calendar that knows video calls", text: "Day, week, month and agenda, invitations, free/busy, world clocks and birthdays." },
       { img: "team", kicker: "Teams", title: "A shared inbox that works", text: "Assign conversations and leave team notes customers never see." },
       { img: "compose-later", kicker: "Writing", title: "Send at their 9 o'clock", text: "Send later, undo send, follow-up reminders and checks before sending." },
@@ -57,7 +57,7 @@ export const home = {
   },
   stalwart: {
     title: "Built for Stalwart",
-    text: "Stalwart is an all-in-one mail server that speaks JMAP. Tern uses it for everything: mail, calendars, contacts, files, filters and sharing. Because it all goes through open standards, Tern works side by side with webmail and your phone.",
+    text: "Stalwart is an all-in-one mail server that speaks JMAP. Tern uses it for everything: mail, calendars, contacts, files, filters and sharing. Because it all goes through open standards, Tern works side by side with webmail such as Bulwark and your phone.",
     link: "Why Stalwart and JMAP",
   },
   final: {
