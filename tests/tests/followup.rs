@@ -75,6 +75,9 @@ async fn email(c: &JmapClient, id: &str) -> Value {
 }
 
 /// Every email with this (unique) subject: sent copy, delivered copy, "Re:".
+/// Looks through the newest mail instead of searching: Stalwart indexes new mail for search
+/// a moment later, so a subject search right after creating the reply could miss it (and the
+/// leftover reply then broke `read.rs`, which counts the inbox).
 async fn by_subject(c: &JmapClient, subject: &str) -> Vec<String> {
     let account = c.account("x").jmap_account_id;
     let r = c
@@ -83,7 +86,7 @@ async fn by_subject(c: &JmapClient, subject: &str) -> Vec<String> {
             vec![
                 (
                     "Email/query",
-                    json!({"accountId": account, "filter": {"subject": subject}, "limit": 50}),
+                    json!({"accountId": account, "sort": [{"property": "receivedAt", "isAscending": false}], "limit": 100}),
                 ),
                 (
                     "Email/get",
