@@ -41,6 +41,15 @@ if ($existing.Status -eq "Valid") {
     exit 0
 }
 
+# NSIS hands over the uninstaller as a .tmp file, which CodeSignTool refuses
+# ("Unsupported"): sign a copy named .exe and put it back.
+$target = $File
+$extension = [IO.Path]::GetExtension($File).ToLowerInvariant()
+if ($extension -notin ".exe", ".dll", ".msi", ".sys", ".cab", ".ps1") {
+    $File = Join-Path ([IO.Path]::GetTempPath()) ("tern-sign-" + [guid]::NewGuid() + ".exe")
+    Copy-Item -LiteralPath $target -Destination $File
+}
+
 # Java: the one bundled with the Windows CodeSignTool, else whatever is on PATH.
 # The jar is run directly rather than through CodeSignTool.bat so cmd.exe never
 # re-parses the password (characters such as % ^ & would break it).
@@ -103,8 +112,9 @@ if ($code -ne 0 -or $log -match "(?im)^\s*error" -or -not (Test-Path -LiteralPat
     $tail = ($shown -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 8) -join " | "
     throw "CodeSignTool could not sign $File (exit code $code): $tail"
 }
-Move-Item -LiteralPath $signed -Destination $File -Force
+Move-Item -LiteralPath $signed -Destination $target -Force
 Remove-Item -Recurse -Force $out
+if ($File -ne $target) { Remove-Item -Force -LiteralPath $File -ErrorAction SilentlyContinue }
 
 $signature = Get-AuthenticodeSignature -LiteralPath $File
 if ($signature.Status -ne "Valid") {

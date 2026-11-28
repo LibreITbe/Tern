@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.4" date="2026-11-28">
+      <description>
+        <p>The first Tern for Android, and a signed uninstaller on Windows.</p>
+      </description>
+    </release>
     <release version="0.1.3" date="2026-11-28">
       <description>
         <p>Search finds parts of words, each device can keep its own look, layout and notifications, and fixes for the calendar, profile pictures and the attachment filters.</p>
