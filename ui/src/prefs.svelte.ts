@@ -27,6 +27,7 @@ const defaults: Settings = {
   closeToTray: false,
   stayConnected: true,
   ownLook: false,
+  ownNotifications: false,
   labels: [
     { keyword: "$label1", name: "Important", color: "#e5484d" },
     { keyword: "$label2", name: "Work", color: "#f59e0b" },

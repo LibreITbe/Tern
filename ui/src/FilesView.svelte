@@ -53,7 +53,9 @@
 
   // Phone layout: accounts in a drawer; a file's details cover the list.
   let drawer = $state(false);
-  backLayer(() => selected && "details", () => (selectedId = null));
+  backLayer(() => selected && "details", () => {
+    selectedId = null;
+  });
   backLayer(() => drawer && "drawer", () => (drawer = false));
   const quota = $derived(accounts.quotas[account]);
 

@@ -215,12 +215,12 @@
   // Phone layout: folders in a drawer; a message or the composer covers the list and
   // Android's back gesture closes it (compact.svelte.ts).
   let drawer = $state(false);
-  let composer = $state<{ closeSaved: () => Promise<void> } | null>(null);
+  let composer = $state<{ closeSaved: () => Promise<void>; requestClose: () => boolean } | null>(null);
   backLayer(
     () => (compose ? "compose" : open ? "open" : null),
     () => {
-      if (compose) void composer?.closeSaved();
-      else backToList();
+      if (compose) return composer?.requestClose() === false ? "stay" : undefined;
+      backToList();
     },
   );
   backLayer(() => drawer && "drawer", () => (drawer = false));

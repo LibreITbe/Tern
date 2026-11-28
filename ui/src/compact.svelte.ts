@@ -45,21 +45,22 @@ if (typeof window !== "undefined") {
 // layer opened in the phone layout (the folder drawer, a message, the composer)
 // is remembered here; going back closes the newest. Nothing open: Android's usual
 // back (Tern goes to the background).
-type Layer = { close: () => void };
+/** `close` may return "stay": the layer stays open (e.g. it asked a question first). */
+type Layer = { close: () => unknown };
 const layers: Layer[] = [];
 
 if (typeof window !== "undefined") {
   (window as unknown as { ternBack: () => boolean }).ternBack = () => {
     const layer = layers.pop();
     if (!layer) return false;
-    layer.close();
+    if (layer.close() === "stay") layers.push(layer);
     return true;
   };
 }
 
 /** A layer opened: `close` runs when the user goes back. Call the returned
  * function when the layer closes another way. */
-export function openLayer(close: () => void): () => void {
+export function openLayer(close: () => unknown): () => void {
   const layer = { close };
   layers.push(layer);
   return () => {
@@ -71,7 +72,7 @@ export function openLayer(close: () => void): () => void {
 /** In a component: while `key()` is set in the phone layout, the back gesture runs
  * `close`. Give each depth its own key ("compose", "open", …) so that when going
  * back reveals a layer underneath, that one is registered again. */
-export function backLayer(key: () => string | false | null | undefined, close: () => void) {
+export function backLayer(key: () => string | false | null | undefined, close: () => unknown) {
   $effect(() => {
     if (!compact.on || !key()) return;
     return openLayer(close);

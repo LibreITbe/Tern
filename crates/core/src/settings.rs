@@ -158,6 +158,9 @@ pub struct Settings {
     /// accent, density, text size) instead of sharing it through settings sync.
     /// Per device.
     pub own_look: bool,
+    /// This device keeps its own notification preferences
+    /// (`settings_sync::NOTIFY`). Per device.
+    pub own_notifications: bool,
     /// "integrated" (the app draws the title bar: window buttons and drag area in
     /// its own top strip) or "system" (the desktop's title bar). Per device; the
     /// default is integrated on Windows, the system's on Linux.
@@ -239,6 +242,7 @@ impl Default for Settings {
             close_to_tray: false,
             stay_connected: true,
             own_look: false,
+            own_notifications: false,
             title_bar: default_title_bar().into(),
             sync_settings: true,
             sync_account: None,

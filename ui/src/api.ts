@@ -847,6 +847,8 @@ export interface Settings {
   stayConnected: boolean;
   /** This device keeps its own look instead of sharing it (settings sync). */
   ownLook: boolean;
+  /** This device keeps its own notification preferences (settings sync). */
+  ownNotifications: boolean;
   titleBar: "integrated" | "system";
   labels: LabelDef[];
   savedSearches: SavedSearch[];

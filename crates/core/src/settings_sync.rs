@@ -58,16 +58,49 @@ pub const SYNCED: &[&str] = &[
     "readingPane",
 ];
 
-/// The look: synced unless the device keeps its own (`Settings::own_look`).
-pub const LOOK: &[&str] = &["theme", "accent", "density", "style", "textScale"];
+/// Look and layout: synced unless the device keeps its own (`Settings::own_look`).
+pub const LOOK: &[&str] = &[
+    "theme",
+    "accent",
+    "density",
+    "style",
+    "textScale",
+    "threaded",
+    "previewLines",
+    "readingPane",
+    "agendaPanel",
+];
 
-/// The look part of synced preferences.
+/// Notifications: synced unless the device keeps its own
+/// (`Settings::own_notifications`).
+pub const NOTIFY: &[&str] = &[
+    "notifyNewMail",
+    "newMailSound",
+    "vipNotifyOnly",
+    "deliveryTimes",
+    "quietHours",
+    "quietFrom",
+    "quietTo",
+    "quietWeekends",
+    "quietVips",
+    "briefing",
+];
+
+/// The part of synced preferences a device may keep for itself (both groups):
+/// what it writes back unchanged while it keeps its own.
 pub fn look_part(settings: &Map<String, Value>) -> Map<String, Value> {
     settings
         .iter()
-        .filter(|(k, _)| LOOK.contains(&k.as_str()))
+        .filter(|(k, _)| LOOK.contains(&k.as_str()) || NOTIFY.contains(&k.as_str()))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect()
+}
+
+impl Settings {
+    /// This device keeps `key` for itself (not shared through settings sync).
+    pub fn keeps_own(&self, key: &str) -> bool {
+        (self.own_look && LOOK.contains(&key)) || (self.own_notifications && NOTIFY.contains(&key))
+    }
 }
 
 /// The file on the server.
@@ -122,7 +155,7 @@ impl Settings {
         };
         all.into_iter()
             .filter(|(k, _)| SYNCED.contains(&k.as_str()))
-            .filter(|(k, _)| !(self.own_look && LOOK.contains(&k.as_str())))
+            .filter(|(k, _)| !self.keeps_own(k))
             .collect()
     }
 
@@ -131,7 +164,7 @@ impl Settings {
     pub fn with_synced(&self, remote: &Map<String, Value>) -> Settings {
         let mut current = self.clone();
         for key in SYNCED {
-            if self.own_look && LOOK.contains(key) {
+            if self.keeps_own(key) {
                 continue;
             }
             let Some(v) = remote.get(*key) else { continue };
@@ -160,9 +193,12 @@ impl SettingsFile {
             updated: meta.updated,
             device: meta.device.clone(),
             settings: {
+                // What this device keeps for itself goes back as last shared.
                 let mut part = settings.synced_part();
-                if settings.own_look {
-                    part.extend(meta.shared_look.clone());
+                for (k, v) in &meta.shared_look {
+                    if settings.keeps_own(k) {
+                        part.insert(k.clone(), v.clone());
+                    }
                 }
                 part
             },
@@ -198,9 +234,7 @@ pub fn sync_step(local: &Settings, meta: &SyncMeta, remote: Option<&SettingsFile
         };
     }
     let mut theirs = remote.settings.clone();
-    if local.own_look {
-        theirs.retain(|k, _| !LOOK.contains(&k.as_str()));
-    }
+    theirs.retain(|k, _| !local.keeps_own(k));
     if meta.dirty || theirs != local.synced_part() {
         SyncStep::Upload
     } else {
@@ -234,7 +268,10 @@ mod tests {
         // The phone keeps Business but takes the other preferences.
         let phone = Settings {
             style: "business".into(),
+            threaded: false,
             own_look: true,
+            notify_new_mail: false,
+            own_notifications: true,
             ..Settings::default()
         };
         let SyncStep::Apply(next) = sync_step(&phone, &meta("phone", 5, false), Some(&shared))
@@ -242,6 +279,8 @@ mod tests {
             panic!("the newer file applies");
         };
         assert_eq!(next.style, "business");
+        assert!(!next.threaded, "\"Show mail as\" stays as set on the phone");
+        assert!(!next.notify_new_mail, "so do its notifications");
         assert_eq!(next.theme, phone.theme);
         assert_eq!(next.undo_send_secs, 20);
         // Its part has no look, and a later upload writes the shared look back.
@@ -252,6 +291,11 @@ mod tests {
         };
         let upload = SettingsFile::new(&next, &phone_meta);
         assert_eq!(upload.settings.get("style"), Some(&Value::from("aurora")));
+        assert_eq!(upload.settings.get("threaded"), Some(&Value::from(true)));
+        assert_eq!(
+            upload.settings.get("notifyNewMail"),
+            Some(&Value::from(true))
+        );
         // In step: the look on the server is not a reason to upload again.
         let in_step = SettingsFile::new(&next, &meta("win", 20, false));
         let mut in_step = in_step;

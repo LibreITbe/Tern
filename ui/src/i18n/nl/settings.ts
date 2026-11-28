@@ -236,11 +236,15 @@ export default {
   Aurora: "Aurora",
   "Deep colour and light, glass panels with lit edges": "Diepe kleuren en licht, glazen panelen met oplichtende randen",
   Notifications: "Meldingen",
-  "Own look on this device": "Eigen uiterlijk op dit apparaat",
-  "Look, theme, accent colour, density and text size stay as set here; your other devices keep theirs. Everything else is still shared.":
-    "Uiterlijk, thema, accentkleur, dichtheid en tekstgrootte blijven zoals hier ingesteld; je andere apparaten houden het hunne. Al het andere wordt nog steeds gedeeld.",
-  "Look, theme, accent colour, density and text size are the same on all your devices (with settings shared). Turn this on to give this device its own.":
-    "Uiterlijk, thema, accentkleur, dichtheid en tekstgrootte zijn op al je apparaten hetzelfde (als instellingen gedeeld worden). Zet dit aan om dit apparaat een eigen uiterlijk te geven.",
+  "Own look and layout on this device": "Eigen uiterlijk en indeling op dit apparaat",
+  "Look, theme, accent colour, density, text size, \"Show mail as\", preview lines, reading pane and side panel stay as set here; your other devices keep theirs. Everything else is still shared.":
+    "Uiterlijk, thema, accentkleur, dichtheid, tekstgrootte, \"Mail tonen als\", voorbeeldregels, leesvenster en zijpaneel blijven zoals hier ingesteld; je andere apparaten houden het hunne. Al het andere wordt nog steeds gedeeld.",
+  "Look, theme, accent colour, density, text size, \"Show mail as\", preview lines, reading pane and side panel are the same on all your devices (with settings shared). Turn this on to give this device its own.":
+    "Uiterlijk, thema, accentkleur, dichtheid, tekstgrootte, \"Mail tonen als\", voorbeeldregels, leesvenster en zijpaneel zijn op al je apparaten hetzelfde (als instellingen gedeeld worden). Zet dit aan om dit apparaat een eigen te geven.",
+  "Own notification settings on this device": "Eigen meldingsinstellingen op dit apparaat",
+  "Everything on this page stays as set here; your other devices keep theirs.": "Alles op deze pagina blijft zoals hier ingesteld; je andere apparaten houden het hunne.",
+  "The settings on this page are the same on all your devices (with settings shared). Turn this on to give this device its own, e.g. other quiet hours on your phone.":
+    "De instellingen op deze pagina zijn op al je apparaten hetzelfde (als instellingen gedeeld worden). Zet dit aan om dit apparaat eigen instellingen te geven, bv. andere stille uren op je telefoon.",
   // Tern for Android
   "A notification for new unread mail in your inboxes, while Tern isn't on screen.":
     "Een melding bij nieuwe ongelezen mail in je inboxen, terwijl Tern niet op het scherm staat.",

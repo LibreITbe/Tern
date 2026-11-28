@@ -41,6 +41,7 @@
   import { CALENDARS_CAPABILITY } from "./api";
   import { accountLabel, accounts } from "./accounts.svelte";
   import { lang, t, tn } from "./i18n.svelte";
+  import { compact } from "./compact.svelte";
 
   let {
     account: initialAccount,
@@ -375,10 +376,30 @@
     }
   }
 
-  /** Save and close (the close button; Android's back gesture in the phone layout). */
+  /** Save and close (the close button on desktop). */
   export async function closeSaved() {
     await save();
     onClose(null);
+  }
+
+  // Phone layout: closing a message that has something in it asks whether to keep
+  // it (the trash button is out of reach at the end of the action row there).
+  let askClose = $state(false);
+  /** Close, or first ask (phone). False: still open, the question shows. A second
+   * back gesture while asking keeps the draft. */
+  export function requestClose(): boolean {
+    if (!compact.on || askClose) {
+      askClose = false;
+      void closeSaved();
+      return true;
+    }
+    if (status === "idle") {
+      // Never touched: nothing worth keeping.
+      void discard();
+      return true;
+    }
+    askClose = true;
+    return false;
   }
 
   async function discard() {
@@ -443,6 +464,16 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <section class="composer" aria-label={t("New message")} onkeydown={onKeydown}>
+  {#if askClose}
+    <div class="close-ask" role="alertdialog" aria-label={t("Keep this message as a draft?")}>
+      <span>{t("Keep this message as a draft?")}</span>
+      <div class="close-ask-buttons">
+        <button onclick={() => requestClose()}>{t("Keep draft")}</button>
+        <button class="danger" onclick={() => ((askClose = false), void discard())}>{t("Discard")}</button>
+        <button class="secondary" onclick={() => (askClose = false)}>{t("Continue writing")}</button>
+      </div>
+    </div>
+  {/if}
   <header class="head">
     <h2>{kind === "forward" ? t("Forward") : context || kind ? t("Reply") : t("New message")}</h2>
     <span class="status" role="status">{statusText}</span>
@@ -462,7 +493,7 @@
       class="ghost"
       title={t("Close (saved as a draft)")}
       aria-label={t("Close")}
-      onclick={closeSaved}><Icon name="close" size={18} /></button
+      onclick={() => requestClose()}><Icon name="close" size={18} /></button
     >
   </header>
 
@@ -794,5 +825,20 @@
   }
   :global(:root[data-compact]) .actions > :global(*) {
     flex: none;
+  }
+  .close-ask {
+    display: grid;
+    gap: 0.6rem;
+    margin: 0.6rem 0.9rem 0;
+    padding: 0.8rem 0.9rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    font-weight: 600;
+  }
+  .close-ask-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
   }
 </style>

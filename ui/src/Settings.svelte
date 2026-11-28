@@ -332,12 +332,12 @@
         {#if p.syncSettings}
           <label class="check">
             <input type="checkbox" checked={p.ownLook} onchange={(e) => set({ ownLook: e.currentTarget.checked })} />
-            {t("Own look on this device")}
+            {t("Own look and layout on this device")}
           </label>
           <p class="hint">
             {p.ownLook
-              ? t("Look, theme, accent colour, density and text size stay as set here; your other devices keep theirs. Everything else is still shared.")
-              : t("Look, theme, accent colour, density and text size are the same on all your devices (with settings shared). Turn this on to give this device its own.")}
+              ? t("Look, theme, accent colour, density, text size, \"Show mail as\", preview lines, reading pane and side panel stay as set here; your other devices keep theirs. Everything else is still shared.")
+              : t("Look, theme, accent colour, density, text size, \"Show mail as\", preview lines, reading pane and side panel are the same on all your devices (with settings shared). Turn this on to give this device its own.")}
           </p>
         {/if}
         <div class="row">
@@ -698,6 +698,17 @@
         </div>
       {:else if tab === "notifications"}
         <h3>{t("Notifications")}</h3>
+        {#if p.syncSettings}
+          <label class="check">
+            <input type="checkbox" checked={p.ownNotifications} onchange={(e) => set({ ownNotifications: e.currentTarget.checked })} />
+            {t("Own notification settings on this device")}
+          </label>
+          <p class="hint">
+            {p.ownNotifications
+              ? t("Everything on this page stays as set here; your other devices keep theirs.")
+              : t("The settings on this page are the same on all your devices (with settings shared). Turn this on to give this device its own, e.g. other quiet hours on your phone.")}
+          </p>
+        {/if}
         <label class="check">
           <input type="checkbox" checked={p.notifyNewMail} onchange={(e) => set({ notifyNewMail: e.currentTarget.checked })} />
           {t("Notify me of new mail")}

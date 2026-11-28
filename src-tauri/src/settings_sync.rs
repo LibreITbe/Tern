@@ -103,22 +103,27 @@ pub fn wants_check(event: &AppEvent) -> Option<String> {
 /// Preferences were saved on this device.
 pub async fn local_changed(app: &AppHandle, before: &Settings, after: &Settings) {
     let svc = app.state::<AccountService>();
-    if before.own_look != after.own_look {
-        // Own look switched on: keep sharing the look this device had (nothing to
-        // upload). Switched off: take the shared look (and the rest) from the server.
+    // A device's own look or notifications switched on: keep sharing the values it
+    // had (nothing to upload). Switched off: take the shared ones from the server.
+    let switched_on = (!before.own_look && after.own_look)
+        || (!before.own_notifications && after.own_notifications);
+    let switched_off = (before.own_look && !after.own_look)
+        || (before.own_notifications && !after.own_notifications);
+    if switched_on || switched_off {
         if let Some(mut meta) = load_meta(&svc).await {
-            if after.own_look {
-                if meta.shared_look.is_empty() {
-                    meta.shared_look = look_part(&before.synced_part());
+            if switched_on {
+                for (k, v) in look_part(&before.synced_part()) {
+                    meta.shared_look.entry(k).or_insert(v);
                 }
-            } else {
+            }
+            if switched_off {
                 meta.updated = 0;
                 meta.dirty = false;
                 meta.seen_blob = None;
             }
             save_meta(&svc, meta).await;
         }
-        if !after.own_look
+        if switched_off
             && after.sync_settings
             && let Some(account) = sync_account(&svc, after).await
         {
