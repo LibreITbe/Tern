@@ -36,18 +36,48 @@ pub async fn search(
             offline: false,
         });
     }
+    let key = svc.require(account).await?.key.as_str().to_owned();
     if let Some(engine) = svc.engine(account)
-        && let Ok((items, total)) = engine
+        && let Ok((mut items, total)) = engine
             .search_server(&query, mailbox.as_deref(), position, limit)
             .await
     {
+        // The server matches whole words; the cache also finds parts of words
+        // ("contact" → "Contactformulier", Dutch compounds). Those come after the
+        // server's results.
+        let Some(server_total) = total else {
+            return Ok(SearchResult {
+                items,
+                total,
+                offline: false,
+            });
+        };
+        let end = position + items.len() as u32;
+        let room = limit.saturating_sub(items.len() as u32);
+        let take = if end >= server_total { room } else { 0 };
+        let offset = position.saturating_sub(server_total);
+        let (q, mb) = (query.clone(), mailbox.clone());
+        let (extra, extra_total) = with_db(svc.db(), move |s| {
+            s.search_word_parts(&key, &q, mb.as_deref(), offset, take.max(1))
+        })
+        .await
+        .unwrap_or_default();
+        if take > 0 {
+            let shown: std::collections::HashSet<String> =
+                items.iter().map(|e| e.thread_id.clone()).collect();
+            items.extend(
+                extra
+                    .into_iter()
+                    .filter(|e| !shown.contains(&e.thread_id))
+                    .take(take as usize),
+            );
+        }
         return Ok(SearchResult {
             items,
-            total,
+            total: Some(server_total + extra_total),
             offline: false,
         });
     }
-    let key = svc.require(account).await?.key.as_str().to_owned();
     let (items, total) = with_db(svc.db(), move |s| {
         s.search(&key, &query, mailbox.as_deref(), position, limit)
     })

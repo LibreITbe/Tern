@@ -784,6 +784,34 @@ fn search_follows_inserts_updates_and_deletes() {
 }
 
 #[test]
+fn word_parts_find_what_a_whole_word_search_misses() {
+    let mut s = store();
+    let mut compound = email("c1", "tc", 100, &["inbox"]);
+    compound.subject = "Nieuw contactformulier ingevuld".into();
+    let mut word = email("c2", "td", 200, &["inbox"]);
+    word.subject = "Contact details".into();
+    s.apply_email_changes(A, &[compound, word], &[], None)
+        .unwrap();
+    let parts = |query: &str| -> Vec<String> {
+        s.search_word_parts(A, &parse_search(query), None, 0, 50)
+            .unwrap()
+            .0
+            .into_iter()
+            .map(|e| e.id)
+            .collect()
+    };
+    // The whole word "Contact" is the server's; only the compound is extra.
+    assert_eq!(parts("contact"), ["c1"]);
+    assert_eq!(
+        parts("Contactformulier"),
+        Vec::<String>::new(),
+        "a whole word"
+    );
+    assert_eq!(parts("subject:contact"), ["c1"]);
+    assert!(parts("is:unread").is_empty(), "no words, nothing extra");
+}
+
+#[test]
 fn search_covers_senders_bodies_and_ignores_diacritics() {
     let s = searchable();
     assert_eq!(found(&s, "from:dave"), ["b1"]);

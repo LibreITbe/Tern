@@ -49,6 +49,11 @@ class ConnectionService : Service() {
       .setContentIntent(open)
       .setOngoing(true)
       .setShowWhen(false)
+      // Not part of the app icon's badge: the channel says so too, but several
+      // launchers (Samsung, Xiaomi, OnePlus…) count every notification unless the
+      // notification itself asks not to.
+      .setNumber(0)
+      .setBadgeIconType(Notification.BADGE_ICON_NONE)
       .build()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
       startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)

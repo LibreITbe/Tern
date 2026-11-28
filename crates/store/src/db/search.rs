@@ -14,13 +14,28 @@ fn quote(term: &str) -> String {
 /// The MATCH expression for the text parts of a query, or None if it has none.
 /// Every term must match; the last word of each term matches as a prefix.
 pub fn fts_match(q: &SearchQuery) -> Option<String> {
+    fts_expr(q, true)
+}
+
+/// Matches only as part of a word: the prefix match minus the whole-word one
+/// ("contact" finds "Contactformulier" but not "contact"). What a server search
+/// by whole words misses, e.g. in compound words.
+pub fn fts_word_parts(q: &SearchQuery) -> Option<String> {
+    Some(format!(
+        "({}) NOT ({})",
+        fts_expr(q, true)?,
+        fts_expr(q, false)?
+    ))
+}
+
+fn fts_expr(q: &SearchQuery, prefix: bool) -> Option<String> {
     let mut parts = Vec::new();
     let mut add = |column: Option<&str>, term: &str| {
         let term = term.trim();
         if term.is_empty() {
             return;
         }
-        let phrase = format!("{}*", quote(term));
+        let phrase = format!("{}{}", quote(term), if prefix { "*" } else { "" });
         parts.push(match column {
             Some(c) => format!("{c} : {phrase}"),
             None => phrase,
@@ -53,13 +68,41 @@ impl Store {
         offset: u32,
         limit: u32,
     ) -> Result<(Vec<EmailSummary>, u32)> {
+        self.search_with(account, q, fts_match(q), mailbox, offset, limit)
+    }
+
+    /// Conversations in the cache whose text matches only as part of a word
+    /// (`fts_word_parts`); none for a query without words.
+    pub fn search_word_parts(
+        &self,
+        account: &str,
+        q: &SearchQuery,
+        mailbox: Option<&str>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<EmailSummary>, u32)> {
+        match fts_word_parts(q) {
+            Some(m) => self.search_with(account, q, Some(m), mailbox, offset, limit),
+            None => Ok((Vec::new(), 0)),
+        }
+    }
+
+    fn search_with(
+        &self,
+        account: &str,
+        q: &SearchQuery,
+        fts: Option<String>,
+        mailbox: Option<&str>,
+        offset: u32,
+        limit: u32,
+    ) -> Result<(Vec<EmailSummary>, u32)> {
         let mut conditions = vec!["e.account = ?1".to_owned()];
         let mut args: Vec<Box<dyn ToSql>> = vec![Box::new(account.to_owned())];
         let arg = |v: Box<dyn ToSql>, args: &mut Vec<Box<dyn ToSql>>| {
             args.push(v);
             format!("?{}", args.len())
         };
-        let from = match fts_match(q) {
+        let from = match fts {
             Some(m) => {
                 let p = arg(Box::new(m), &mut args);
                 conditions.push(format!("email_fts MATCH {p}"));
