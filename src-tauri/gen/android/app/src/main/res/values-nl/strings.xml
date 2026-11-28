@@ -1,0 +1,5 @@
+<resources>
+    <string name="connection_channel">Verbinding</string>
+    <string name="connection_title">Tern is verbonden</string>
+    <string name="connection_text">Nieuwe mail wordt meteen gemeld.</string>
+</resources>

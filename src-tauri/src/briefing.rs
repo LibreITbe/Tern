@@ -174,7 +174,9 @@ pub fn run(app: AppHandle) {
                 continue;
             };
             let (title, body) = wording(&day, Lang::resolve(&settings.language));
-            if let Err(e) = app.notification().builder().title(title).body(body).show() {
+            if let Err(e) =
+                crate::notify::styled(app.notification().builder().title(title).body(body)).show()
+            {
                 eprintln!("morning briefing: {e}");
             }
         }

@@ -45,6 +45,7 @@
   import { startTour } from "./tour.svelte";
   import { backupAccount, openImport } from "./transfer.svelte";
   import { compact, isAndroid } from "./compact.svelte";
+  import { allowNotifications, androidState, askBatteryExemption } from "./android.svelte";
 
   type Tab =
     | "appearance"
@@ -692,6 +693,25 @@
           <input type="checkbox" checked={p.newMailSound} disabled={!p.notifyNewMail} onchange={(e) => set({ newMailSound: e.currentTarget.checked })} />
           {t("Play a sound with it")}
         </label>
+        {#if isAndroid}
+          {#if !androidState.notifications}
+            <p class="hint">
+              {t("Android doesn't let Tern show notifications yet.")}
+              <button class="secondary small" onclick={allowNotifications}>{t("Allow notifications")}</button>
+            </p>
+          {/if}
+          <label class="check">
+            <input type="checkbox" checked={p.stayConnected} onchange={(e) => set({ stayConnected: e.currentTarget.checked })} />
+            {t("Stay connected in the background")}
+          </label>
+          <p class="hint">{t("Keeps the connection to your server open while Tern isn't on screen, so new mail is announced at once. Android shows a small \"Tern is connected\" notification for this; you can hide it in Android's settings. Uses some battery.")}</p>
+          {#if p.stayConnected && !androidState.batteryExempt}
+            <p class="hint">
+              {t("Android may still cut the connection while the phone sleeps.")}
+              <button class="secondary small" onclick={askBatteryExemption}>{t("Let Tern run in the background")}</button>
+            </p>
+          {/if}
+        {/if}
         <h4>{t("Morning briefing")}</h4>
         <label class="check">
           <input type="checkbox" checked={!!p.briefing} onchange={(e) => set({ briefing: e.currentTarget.checked ? "08:00" : "" })} />

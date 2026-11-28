@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">"Tern"</string>
     <string name="main_activity_title">"Tern"</string>
+    <string name="connection_channel">Connection</string>
+    <string name="connection_title">Tern is connected</string>
+    <string name="connection_text">New mail is announced as it arrives.</string>
 </resources>

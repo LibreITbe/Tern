@@ -236,6 +236,14 @@ export default {
   Aurora: "Aurora",
   "Deep colour and light, glass panels with lit edges": "Diepe kleuren en licht, glazen panelen met oplichtende randen",
   Notifications: "Meldingen",
+  // Tern for Android
+  "Android doesn't let Tern show notifications yet.": "Android staat Tern nog geen meldingen toe.",
+  "Allow notifications": "Meldingen toestaan",
+  "Stay connected in the background": "Verbonden blijven op de achtergrond",
+  "Keeps the connection to your server open while Tern isn't on screen, so new mail is announced at once. Android shows a small \"Tern is connected\" notification for this; you can hide it in Android's settings. Uses some battery.":
+    "Houdt de verbinding met je server open terwijl Tern niet op het scherm staat, zodat nieuwe mail meteen gemeld wordt. Android toont daarvoor een kleine melding \"Tern is verbonden\"; die kun je in de instellingen van Android verbergen. Kost wat batterij.",
+  "Android may still cut the connection while the phone sleeps.": "Android kan de verbinding nog verbreken terwijl de telefoon slaapt.",
+  "Let Tern run in the background": "Tern op de achtergrond laten werken",
   "Notify me of new mail": "Melding bij nieuwe mail",
   "A desktop notification for new unread mail in your inboxes, while Tern isn't the active window.":
     "Een bureaubladmelding voor nieuwe ongelezen mail in je inboxen, als Tern niet het actieve venster is.",

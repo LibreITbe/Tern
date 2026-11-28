@@ -25,6 +25,7 @@ const defaults: Settings = {
   gravatar: false,
   notifyNewMail: true,
   closeToTray: false,
+  stayConnected: true,
   labels: [
     { keyword: "$label1", name: "Important", color: "#e5484d" },
     { keyword: "$label2", name: "Work", color: "#f59e0b" },

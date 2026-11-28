@@ -1,6 +1,13 @@
 package dev.tern.app
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
@@ -23,6 +30,7 @@ class MainActivity : TauriActivity() {
   // Only numbers are exposed; mail is shown in script-less frames anyway.
   override fun onWebViewCreate(webView: WebView) {
     webView.addJavascriptInterface(insets, "TernInsets")
+    webView.addJavascriptInterface(Bridge(), "TernAndroid")
     ViewCompat.setOnApplyWindowInsetsListener(webView) { view, all ->
       val density = view.resources.displayMetrics.density
       val bars = all.getInsets(
@@ -50,6 +58,51 @@ class MainActivity : TauriActivity() {
       }
     }
     onBackPressedDispatcher.addCallback(this, back)
+  }
+
+  /** What the UI may ask of Android (window.TernAndroid; android.svelte.ts). */
+  inner class Bridge {
+    /** "Stay connected" on or off (Settings › Notifications). */
+    @JavascriptInterface
+    fun setStayConnected(on: Boolean) {
+      runOnUiThread { ConnectionService.setEnabled(this@MainActivity, on) }
+    }
+
+    @JavascriptInterface
+    fun notificationsAllowed(): Boolean =
+      Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    /** Android 13+ asks the user once; later the app's settings page is the way. */
+    @JavascriptInterface
+    fun askNotifications() {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+      runOnUiThread { requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }
+    }
+
+    @JavascriptInterface
+    fun openNotificationSettings() {
+      runOnUiThread {
+        startActivity(
+          Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        )
+      }
+    }
+
+    @JavascriptInterface
+    fun batteryExempt(): Boolean =
+      getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+
+    /** The system dialog "Let Tern always run in the background?". */
+    @JavascriptInterface
+    fun askBatteryExemption() {
+      runOnUiThread {
+        startActivity(
+          Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+        )
+      }
+    }
   }
 
   class Insets {

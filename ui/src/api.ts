@@ -843,6 +843,8 @@ export interface Settings {
   notifyNewMail: boolean;
   /** Closing the main window hides it to the tray instead of quitting. */
   closeToTray: boolean;
+  /** Android: keep the server connection open in the background (per device). */
+  stayConnected: boolean;
   titleBar: "integrated" | "system";
   labels: LabelDef[];
   savedSearches: SavedSearch[];

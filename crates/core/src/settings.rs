@@ -150,6 +150,10 @@ pub struct Settings {
     pub notify_new_mail: bool,
     /// Closing the main window hides it to the tray instead of quitting.
     pub close_to_tray: bool,
+    /// Android: keep the connection to the server open in the background (a
+    /// foreground service with its required notification), so new mail is
+    /// announced while Tern isn't on screen. Per device.
+    pub stay_connected: bool,
     /// "integrated" (the app draws the title bar: window buttons and drag area in
     /// its own top strip) or "system" (the desktop's title bar). Per device; the
     /// default is integrated on Windows, the system's on Linux.
@@ -229,6 +233,7 @@ impl Default for Settings {
             mica: true,
             notify_new_mail: true,
             close_to_tray: false,
+            stay_connected: true,
             title_bar: default_title_bar().into(),
             sync_settings: true,
             sync_account: None,

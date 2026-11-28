@@ -1,5 +1,6 @@
 <script lang="ts">
   import { compact } from "./compact.svelte";
+  import { askNotificationsOnce, hasBridge, setStayConnected } from "./android.svelte";
   import { loadPrefs, prefs, updatePrefs } from "./prefs.svelte";
   import { onDestroy } from "svelte";
   import { listen } from "@tauri-apps/api/event";
@@ -156,6 +157,15 @@
     if (editable || (selection && !selection.isCollapsed && selection.toString().trim())) return;
     e.preventDefault();
   }
+
+  // Android, once signed in: the background connection as set (Settings ›
+  // Notifications), and the one-time question whether Tern may notify.
+  $effect(() => {
+    if (!hasBridge || extra) return;
+    const signedIn = view.name === "main" && accounts.list.length > 0;
+    setStayConnected(signedIn && prefs.value.stayConnected);
+    if (signedIn && prefs.value.notifyNewMail) askNotificationsOnce();
+  });
 
   // The welcome tour: once per device, after the first sign-in (shortly, so the
   // mail view has drawn what it points at). Always in Mail.

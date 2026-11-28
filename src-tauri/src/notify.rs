@@ -212,8 +212,34 @@ async fn snapshot(svc: &AccountService, key: Option<String>) -> Option<Snapshot>
 }
 
 fn main_window_focused(app: &AppHandle) -> bool {
+    if cfg!(mobile) {
+        // Android's window can't say (always "not focused"): the page tells us.
+        return ON_SCREEN.load(Ordering::Relaxed);
+    }
     app.get_webview_window("main")
         .is_some_and(|w| w.is_focused().unwrap_or(false) && w.is_visible().unwrap_or(true))
+}
+
+/// A notification with Tern's look on Android: the status bar icon
+/// (res/drawable/ic_stat_tern in the Android project). Desktop uses the app icon.
+pub(crate) fn styled(
+    note: tauri_plugin_notification::NotificationBuilder<tauri::Wry>,
+) -> tauri_plugin_notification::NotificationBuilder<tauri::Wry> {
+    if cfg!(mobile) {
+        note.icon("ic_stat_tern")
+    } else {
+        note
+    }
+}
+
+/// Android: Tern is on screen (set by the page's visibility, `app_on_screen`).
+static ON_SCREEN: AtomicBool = AtomicBool::new(true);
+
+/// The page became visible or hidden (Android: new mail is announced only while
+/// Tern isn't on screen). Desktop asks the window instead.
+#[tauri::command]
+pub fn app_on_screen(on: bool) {
+    ON_SCREEN.store(on, Ordering::Relaxed);
 }
 
 /// The notifier task: wakes on synced emails (and every 30 s for the tray).
@@ -319,8 +345,9 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
                 }
                 let label = (snap.own_accounts > 1).then_some(snap.label.as_str());
                 let (title, body) = wording(&new, label, lang);
-                let mut note = app.notification().builder().title(title).body(body);
-                if snap.settings.new_mail_sound {
+                let mut note = styled(app.notification().builder().title(title).body(body));
+                // Android: the notification channel has the sound (the user sets it there).
+                if snap.settings.new_mail_sound && cfg!(desktop) {
                     // The desktop's own new-mail sound (freedesktop sound theme / Windows "Mail").
                     note = note.sound(if cfg!(windows) {
                         "Mail"
