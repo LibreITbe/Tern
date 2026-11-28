@@ -45,7 +45,7 @@
   import { startTour } from "./tour.svelte";
   import { backupAccount, openImport } from "./transfer.svelte";
   import { compact, isAndroid } from "./compact.svelte";
-  import { allowNotifications, androidState, askBatteryExemption } from "./android.svelte";
+  import { allowNotifications, androidState, askBatteryExemption, hideConnectionNotification } from "./android.svelte";
 
   type Tab =
     | "appearance"
@@ -734,6 +734,12 @@
             {t("Stay connected in the background")}
           </label>
           <p class="hint">{t("Keeps the connection to your server open while Tern isn't on screen, so new mail is announced at once. Android shows a small \"Tern is connected\" notification for this; you can hide it in Android's settings. Uses some battery.")}</p>
+          {#if p.stayConnected}
+            <p class="hint">
+              {t("Some phones count that notification in the number on Tern's icon. Hiding it keeps Tern connected.")}
+              <button class="secondary small" onclick={hideConnectionNotification}>{t("Hide the connection notification")}</button>
+            </p>
+          {/if}
           {#if p.stayConnected && !androidState.batteryExempt}
             <p class="hint">
               {t("Android may still cut the connection while the phone sleeps.")}

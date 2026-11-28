@@ -264,6 +264,10 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
             }
         }
         let mut announced: HashMap<String, HashSet<String>> = HashMap::new();
+        // Notifications still showing and the mail they're about: removed once all of
+        // it is read (here or anywhere else) or gone from the inbox.
+        let mut showing: Vec<Showing> = Vec::new();
+        let mut next_id: i32 = 1;
         let mut last_tooltip = String::new();
         // Batched delivery: the delivery time last acted on.
         let mut last_release: Option<i64> = None;
@@ -291,6 +295,11 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
             // A delivery time just passed: announce what waited, for every account.
             let release = tern_calendar::last_slot(&snap.settings.delivery_times, now());
             let mut keys: Vec<String> = key.into_iter().collect();
+            for s in &showing {
+                if !keys.contains(&s.account) {
+                    keys.push(s.account.clone());
+                }
+            }
             if release.is_some() && release != last_release {
                 if last_release.is_some() || keys.is_empty() {
                     keys = since.keys().cloned().collect();
@@ -308,6 +317,7 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
                 let Some(inbox) = snap.inbox.as_ref() else {
                     continue;
                 };
+                clear_read(&app, &mut showing, &key, inbox);
                 let first = *since.entry(key.clone()).or_insert_with(now);
                 let seen = announced.entry(key).or_default();
                 // Batched: held mail waits for the delivery time (VIPs never wait), so the
@@ -351,7 +361,9 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
                 }
                 let label = (snap.own_accounts > 1).then_some(snap.label.as_str());
                 let (title, body) = wording(&new, label, lang);
-                let mut note = styled(app.notification().builder().title(title).body(body));
+                let id = next_id;
+                next_id = next_id.wrapping_add(1).max(1);
+                let mut note = styled(app.notification().builder().id(id).title(title).body(body));
                 // Android: the notification channel has the sound (the user sets it there).
                 if snap.settings.new_mail_sound && cfg!(desktop) {
                     // The desktop's own new-mail sound (freedesktop sound theme / Windows "Mail").
@@ -361,12 +373,53 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
                         "message-new-email"
                     });
                 }
-                if let Err(e) = note.show() {
-                    eprintln!("new-mail notification: {e}");
+                match note.show() {
+                    Ok(()) => showing.push(Showing {
+                        id,
+                        account: snap.key.clone().unwrap_or_default(),
+                        emails: new.iter().map(|e| e.id.clone()).collect(),
+                    }),
+                    Err(e) => eprintln!("new-mail notification: {e}"),
                 }
             }
         }
     });
+}
+
+/// A new-mail notification on screen.
+struct Showing {
+    id: i32,
+    account: String,
+    emails: Vec<String>,
+}
+
+/// Remove the account's notifications whose mail is all read or no longer among
+/// the newest inbox mail (moved, deleted). Android only: the desktop plugin can't
+/// take a notification back (the system's notification centre keeps it).
+fn clear_read(app: &AppHandle, showing: &mut Vec<Showing>, account: &str, inbox: &[EmailSummary]) {
+    let unread: HashSet<&str> = inbox
+        .iter()
+        .filter(|e| !e.seen)
+        .map(|e| e.id.as_str())
+        .collect();
+    let done: Vec<i32> = showing
+        .iter()
+        .filter(|s| s.account == account && !s.emails.iter().any(|id| unread.contains(id.as_str())))
+        .map(|s| s.id)
+        .collect();
+    if done.is_empty() {
+        return;
+    }
+    showing.retain(|s| !done.contains(&s.id));
+    #[cfg(mobile)]
+    {
+        use tauri_plugin_notification::NotificationExt;
+        if let Err(e) = app.notification().remove_active(done) {
+            eprintln!("removing read-mail notifications: {e}");
+        }
+    }
+    #[cfg(desktop)]
+    let _ = (app, done);
 }
 
 #[cfg_attr(mobile, allow(dead_code))] // tray, quick compose, second launch: desktop

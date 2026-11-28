@@ -246,6 +246,9 @@ export default {
   "The settings on this page are the same on all your devices (with settings shared). Turn this on to give this device its own, e.g. other quiet hours on your phone.":
     "De instellingen op deze pagina zijn op al je apparaten hetzelfde (als instellingen gedeeld worden). Zet dit aan om dit apparaat eigen instellingen te geven, bv. andere stille uren op je telefoon.",
   // Tern for Android
+  "Some phones count that notification in the number on Tern's icon. Hiding it keeps Tern connected.":
+    "Sommige telefoons tellen die melding mee in het getal op het icoon van Tern. Verbergen houdt Tern verbonden.",
+  "Hide the connection notification": "De verbindingsmelding verbergen",
   "A notification for new unread mail in your inboxes, while Tern isn't on screen.":
     "Een melding bij nieuwe ongelezen mail in je inboxen, terwijl Tern niet op het scherm staat.",
   "Android doesn't let Tern show notifications yet.": "Android staat Tern nog geen meldingen toe.",

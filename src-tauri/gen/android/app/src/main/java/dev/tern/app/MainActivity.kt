@@ -90,6 +90,19 @@ class MainActivity : TauriActivity() {
       }
     }
 
+    /** Android's page for the "Tern is connected" notification (to hide it: some
+     *  launchers count it in the app icon's badge). */
+    @JavascriptInterface
+    fun openConnectionNotificationSettings() {
+      runOnUiThread {
+        startActivity(
+          Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            .putExtra(Settings.EXTRA_CHANNEL_ID, "connection")
+        )
+      }
+    }
+
     @JavascriptInterface
     fun batteryExempt(): Boolean =
       getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)

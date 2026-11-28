@@ -8,6 +8,7 @@ type Bridge = {
   notificationsAllowed(): boolean;
   askNotifications(): void;
   openNotificationSettings(): void;
+  openConnectionNotificationSettings(): void;
   batteryExempt(): boolean;
   askBatteryExemption(): void;
 };
@@ -53,6 +54,11 @@ export function allowNotifications() {
   if (!bridge) return;
   if (localStorage.getItem("tern.askedNotifications")) bridge.openNotificationSettings();
   else askNotificationsOnce();
+}
+
+/** Android's settings for the "Tern is connected" notification (hide it there). */
+export function hideConnectionNotification() {
+  bridge?.openConnectionNotificationSettings();
 }
 
 export function askBatteryExemption() {
