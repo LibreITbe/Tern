@@ -905,6 +905,10 @@ fn settings_sync_meta_is_kept_apart_from_the_settings() {
         dirty: true,
         account: Some("a@b".into()),
         seen_blob: None,
+        shared_look: serde_json::json!({"style": "aurora"})
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
     };
     s.save_settings_sync_meta(&meta).unwrap();
     assert_eq!(s.settings_sync_meta().unwrap(), meta);
