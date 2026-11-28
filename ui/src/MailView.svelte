@@ -224,6 +224,32 @@
     },
   );
   backLayer(() => drawer && "drawer", () => (drawer = false));
+  // Wide views (attachments, clean up, …) have no list header: on a phone they get
+  // their own bar with the menu button; going back returns to the last folder.
+  let listPlace = $state<Place | null>(null);
+  $effect(() => {
+    if (place && !wideView) listPlace = place;
+  });
+  const wideTitle = $derived(
+    place?.kind === "attachments"
+      ? t("Attachments")
+      : place?.kind === "cleanup"
+        ? t("Clean up")
+        : place?.kind === "newsletters"
+          ? t("Newsletters")
+          : place?.kind === "notes"
+            ? t("Notes")
+            : place?.kind === "orders"
+              ? t("Orders & trips")
+              : "",
+  );
+  backLayer(
+    () => wideView && !compose && !open && "wide",
+    () => {
+      const back = listPlace ?? home();
+      if (back) selectPlace(back);
+    },
+  );
   // Whatever the drawer opened (the composer, a message, Settings) replaces it.
   $effect(() => {
     if (compose || open || settingsOpen) drawer = false;
@@ -1475,6 +1501,14 @@
 
   <!-- One surface in looks that join the panes (Aurora); `display: contents` elsewhere. -->
   <div class="sheet" bind:this={sheetEl}>
+  {#if compact.on && wideView && !compose}
+    <div class="phone-head wide-head">
+      <button class="ghost drawer-button" aria-label={t("Folders and views")} title={t("Folders and views")} onclick={() => (drawer = true)}>
+        <Icon name="menu" size={20} />
+      </button>
+      <h1>{wideTitle}</h1>
+    </div>
+  {/if}
   {#if place?.kind === "attachments" && !compose}
     <AttachmentsView onOpenConversation={openAttachment} />
   {:else if place?.kind === "newsletters" && !compose}
@@ -1490,6 +1524,11 @@
     <CleanupView onToast={(m, err = true) => showToast(m, err)} onRule={(account, sender) => (ruleFor = { account, sender, kind: "move" })} />
   {:else}
   <section class="list-pane" aria-label={title ? t("{folder} messages", { folder: title }) : t("Messages")}>
+    {#if compact.on && !open && !compose && !drawer}
+      <button class="fab" aria-label={t("New message")} title={t("New message")} onclick={() => startCompose(null)}>
+        <Icon name="compose" size={22} />
+      </button>
+    {/if}
     <form
       class="search"
       role="search"
@@ -2537,5 +2576,33 @@
     grid-column: 1 / -1;
     margin: 0;
     border-radius: 0;
+  }
+  /* Phone layout, wide views: their bar above the view. */
+  .layout.compact.wide {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "head" "main";
+  }
+  .wide-head {
+    grid-area: head;
+  }
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.compact.wide > .sheet {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "head" "main";
+  }
+  /* Phone layout: "New message" floats above the bottom bar. */
+  .fab {
+    position: fixed;
+    z-index: 30;
+    right: 1.1rem;
+    bottom: calc(var(--safe-bottom, 0px) + var(--rail-h, 0px) + 1.1rem);
+    display: grid;
+    place-items: center;
+    width: 3.6rem;
+    height: 3.6rem;
+    padding: 0;
+    border-radius: 1.2rem;
+    background: var(--primary-bg, var(--accent));
+    color: var(--primary-fg, #fff);
+    box-shadow: 0 8px 22px -6px color-mix(in srgb, var(--accent) 70%, transparent);
   }
 </style>

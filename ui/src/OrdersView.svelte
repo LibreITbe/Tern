@@ -136,4 +136,8 @@
     align-items: center;
     gap: 0.3rem;
   }
+  /* Phone layout: the title is in the bar above (MailView). */
+  :global(:root[data-compact]) h1 {
+    display: none;
+  }
 </style>

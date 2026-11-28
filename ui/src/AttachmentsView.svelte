@@ -408,16 +408,16 @@
     padding: 0.25rem 0.75rem;
     border-radius: 999px;
     border: 1px solid var(--border);
-    background-color: transparent;
+    background: transparent; /* not just the colour: buttons default to a gradient image */
     color: var(--muted);
     font-weight: 500;
   }
   .chip:hover {
-    background-color: var(--hover);
+    background: var(--hover);
     color: var(--fg);
   }
   .chip[aria-pressed="true"] {
-    background-color: var(--accent-soft);
+    background: var(--accent-soft);
     border-color: var(--accent);
     color: var(--fg);
   }
@@ -552,5 +552,9 @@
   }
   select {
     max-width: 14rem;
+  }
+  /* Phone layout: the title is in the bar above (MailView). */
+  :global(:root[data-compact]) h1 {
+    display: none;
   }
 </style>

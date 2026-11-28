@@ -44,7 +44,7 @@
   import { backdrop, chooseBackdropImage, loadBackdrop, removeBackdropImage } from "./backdrop.svelte";
   import { startTour } from "./tour.svelte";
   import { backupAccount, openImport } from "./transfer.svelte";
-  import { isAndroid } from "./compact.svelte";
+  import { compact, isAndroid } from "./compact.svelte";
 
   type Tab =
     | "appearance"
@@ -287,6 +287,12 @@
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && onClose()}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div class="dialog" role="dialog" aria-modal="true" use:modal={{ onClose }} aria-label={t("Settings")} tabindex="-1">
+    {#if compact.on}
+      <header class="phone-title">
+        <button class="ghost" aria-label={t("Close settings")} title={t("Close settings")} onclick={onClose}><Icon name="left" size={20} /></button>
+        <h2>{t("Settings")}</h2>
+      </header>
+    {/if}
     <nav aria-label={t("Settings sections")}>
       <h2>{t("Settings")}</h2>
       {#each TABS as [id, name, icon] (id)}
@@ -1402,7 +1408,7 @@
   }
   :global(:root[data-compact]) .dialog {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
     width: 100%;
     height: 100%;
     border-radius: 0;
@@ -1410,7 +1416,7 @@
   :global(:root[data-compact]) nav {
     flex-direction: row;
     overflow-x: auto;
-    padding: 0.6rem 3.2rem 0.6rem 0.6rem;
+    padding: 0.4rem 0.6rem 0.6rem;
     border-right: 0;
     border-bottom: 1px solid var(--border);
   }
@@ -1425,15 +1431,27 @@
     padding: 0 1rem 1.5rem;
   }
   :global(:root[data-compact]) .close {
-    top: 0.55rem;
-    right: 0.5rem;
+    display: none;
   }
   :global(:root[data-compact]) nav {
-    margin-right: 2.8rem;
     padding-right: 0.6rem;
+  }
+  .phone-title {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.5rem 0.6rem 0.1rem;
+  }
+  .phone-title h2 {
+    margin: 0;
+    font-size: 1.2rem;
+    font-weight: 750;
   }
   /* Label above its control; wide controls (segments, looks, colours) scroll
      sideways rather than leave the screen. */
+  :global(:root[data-compact]) .row + .hint {
+    margin-left: 0;
+  }
   :global(:root[data-compact]) .row {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.45rem;

@@ -157,4 +157,8 @@
     margin-right: 0.3rem;
     vertical-align: -0.15em;
   }
+  /* Phone layout: the title is in the bar above (MailView). */
+  :global(:root[data-compact]) h1 {
+    display: none;
+  }
 </style>

@@ -228,4 +228,8 @@
       display: none;
     }
   }
+  /* Phone layout: the title is in the bar above (MailView). */
+  :global(:root[data-compact]) h1 {
+    display: none;
+  }
 </style>
