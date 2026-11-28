@@ -18,6 +18,7 @@ export default {
     download: "Download",
     language: "Nederlands",
     skip: "Skip to content",
+    github: "Tern on GitHub",
     menu: "Menu",
     zoom: "Enlarged screenshot",
     close: "Close",

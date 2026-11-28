@@ -74,6 +74,8 @@ p { margin: 0 0 1em; }
 .top nav a[aria-current="page"] { color: var(--text); background: rgba(255, 255, 255, 0.07); }
 .top nav a.button { color: #fff; margin-left: 8px; }
 .top nav .lang { border: 1px solid var(--line); font-size: 0.85rem; }
+.top nav .gh { display: inline-grid; place-items: center; width: 38px; height: 38px; padding: 0; }
+.top nav .gh span { display: none; }
 .menu-toggle, .menu-button { display: none; }
 
 /* Buttons */
@@ -266,6 +268,8 @@ p { margin: 0 0 1em; }
   .top nav { display: none; position: absolute; top: 66px; left: 0; right: 0; flex-direction: column; align-items: stretch; gap: 0; background: var(--bg-2); border-bottom: 1px solid var(--line); padding: 8px 24px 16px; }
   .top nav a { padding: 12px 6px; border-radius: 0; border-bottom: 1px solid var(--line); }
   .top nav a.button, .top nav .lang { border-radius: 10px; text-align: center; justify-content: center; margin: 10px 0 0; }
+  .top nav .gh { display: flex; width: auto; height: auto; padding: 12px 6px; gap: 10px; justify-content: flex-start; }
+  .top nav .gh span { display: inline; }
   .menu-toggle:checked ~ nav { display: flex; }
   .menu-toggle:focus-visible + .menu-button { outline: 2px solid var(--accent-2); border-radius: 8px; }
   .lightbox figure { padding: 60px 12px 30px; }

@@ -18,6 +18,7 @@ export default {
     download: "Downloaden",
     language: "English",
     skip: "Naar de inhoud",
+    github: "Tern op GitHub",
     menu: "Menu",
     zoom: "Vergrote schermafbeelding",
     close: "Sluiten",
