@@ -336,6 +336,7 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
     });
 }
 
+#[cfg_attr(mobile, allow(dead_code))] // tray, quick compose, second launch: desktop
 pub(crate) fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         #[cfg(desktop)]

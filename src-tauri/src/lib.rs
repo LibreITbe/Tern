@@ -1773,7 +1773,8 @@ pub fn run() {
     // anything else starts. Release builds only: the lock is per app identifier,
     // so a development build would otherwise hand itself to an installed Tern
     // and quit (the dev build can't run next to it).
-    #[cfg(not(debug_assertions))]
+    // Desktop only: Android starts one instance by itself.
+    #[cfg(all(desktop, not(debug_assertions)))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
         mailto::second_instance(app, argv);
     }));
