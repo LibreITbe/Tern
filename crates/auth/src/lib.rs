@@ -32,13 +32,31 @@ pub trait SecretStore: Send + Sync {
 }
 
 /// Secrets in the OS keyring: Secret Service on Linux, Credential Manager on
-/// Windows. Entries use service [`APP_ID`] and the account key as user name.
+/// Windows, the Keystore on Android. Entries use service [`APP_ID`] and the account key as user name.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct KeyringStore;
 
 impl KeyringStore {
+    #[cfg(not(target_os = "android"))]
     fn entry(key: &AccountKey) -> Result<keyring::Entry, AuthError> {
         keyring::Entry::new(APP_ID, key.as_str()).map_err(map_keyring)
+    }
+
+    /// Android: the keyring crate has no default store, so the keyring project's
+    /// Android store is set up on first use (SharedPreferences, encrypted with a
+    /// key in the Android Keystore). Tauri provides the app context it needs.
+    #[cfg(target_os = "android")]
+    fn entry(key: &AccountKey) -> Result<keyring_core::Entry, AuthError> {
+        static STORE: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+        STORE
+            .get_or_init(|| {
+                android_native_keyring_store::Store::new()
+                    .map(|store| keyring_core::set_default_store(store))
+                    .map_err(|e| e.to_string())
+            })
+            .clone()
+            .map_err(AuthError::Keyring)?;
+        keyring_core::Entry::new(APP_ID, key.as_str()).map_err(map_keyring)
     }
 }
 

@@ -21,6 +21,12 @@ thiserror = "2"
 tokio = { version = "1", features = ["net", "time", "io-util", "rt", "macros", "sync"] }
 url = "2"
 
+# Android: the keyring crate has no default store there; secrets go to the Android
+# Keystore through the keyring project's own store (see `KeyringStore`).
+[target.'cfg(target_os = "android")'.dependencies]
+keyring-core = "1"
+android-native-keyring-store = "1"
+
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread"] }
 wiremock = "0.6.5"
