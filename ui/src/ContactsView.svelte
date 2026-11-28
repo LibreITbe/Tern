@@ -35,6 +35,7 @@
   import Icon from "./Icon.svelte";
   import { dateFormat, t, tn } from "./i18n.svelte";
   import { forgetPeople, loadPhoto, photoFor } from "./people.svelte";
+  import { backLayer, compact } from "./compact.svelte";
 
   let {
     active,
@@ -171,6 +172,21 @@
   // Probable duplicates (cache); shown in the detail area when chosen.
   let dupes = $state<DuplicateGroup[]>([]);
   let showDupes = $state(false);
+
+  // Phone layout: address books in a drawer; a card (or the editor) covers the list.
+  let drawer = $state(false);
+  const detailOpen = $derived(!!selected || !!editing || showDupes);
+  function closeDetail() {
+    if (editing) {
+      editing = null;
+      error = null;
+    } else {
+      selected = null;
+      showDupes = false;
+    }
+  }
+  backLayer(() => (editing ? "edit" : detailOpen ? "card" : null), closeDetail);
+  backLayer(() => drawer && "drawer", () => (drawer = false));
   const loadDupes = () =>
     void contactDuplicates(null)
       .then((d) => (dupes = d))
@@ -494,8 +510,12 @@
   const primary = (c: Contact | ContactRow) => c.emails[0]?.value ?? "";
 </script>
 
-<div class="layout">
-  <aside class="books">
+<div class="layout" class:drawer-open={compact.on && drawer} class:detail-open={detailOpen}>
+  {#if compact.on && drawer}
+    <button class="drawer-backdrop" aria-label={t("Close the list of address books")} onclick={() => (drawer = false)}></button>
+  {/if}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <aside class="books" onclick={(e) => (e.target as Element).closest("button") && (drawer = false)}>
     <h2>{t("Contacts")}</h2>
     <button class="new" onclick={startNew} disabled={!contactAccounts.length}><Icon name="plus" size={17} />{t("New contact")}</button>
     <nav aria-label={t("Address books")}>
@@ -557,6 +577,14 @@
   </aside>
 
   <section class="list-pane" aria-label={t("Contact list")}>
+    {#if compact.on}
+      <div class="phone-head">
+        <button class="ghost drawer-button" aria-label={t("Address books")} title={t("Address books")} onclick={() => (drawer = true)}>
+          <Icon name="menu" size={20} />
+        </button>
+        <h1>{t("Contacts")}</h1>
+      </div>
+    {/if}
     <form class="search" role="search" onsubmit={(e) => e.preventDefault()}>
       <Icon name="search" size={16} />
       <input type="search" bind:value={query} placeholder={t("Search contacts")} aria-label={t("Search contacts")} oninput={loadList} />
@@ -588,6 +616,11 @@
   </section>
 
   <section class="detail">
+    {#if compact.on && detailOpen}
+      <div class="phone-back">
+        <button class="ghost" onclick={closeDetail}><Icon name="left" size={16} /><span>{t("Back to the list")}</span></button>
+      </div>
+    {/if}
     {#if showDupes && !editing}
       <DuplicatesView groups={dupes} {several} onChanged={() => { loadDupes(); void loadList(); void loadGroups(); }} />
     {:else if editing}
@@ -1511,5 +1544,15 @@
     font-size: 0.88em;
     color: var(--muted);
     overflow-wrap: anywhere;
+  }
+  /* Phone layout: list or card, one at a time (the drawer is in app.css). */
+  :global(:root[data-compact]) .layout > .list-pane,
+  :global(:root[data-compact]) .layout > .detail {
+    grid-area: 1 / 1;
+    min-height: 0;
+  }
+  :global(:root[data-compact]) .layout.detail-open > .list-pane,
+  :global(:root[data-compact]) .layout:not(.detail-open) > .detail {
+    display: none;
   }
 </style>

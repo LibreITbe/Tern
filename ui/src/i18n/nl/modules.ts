@@ -5,6 +5,9 @@ export default {
   // --- calendar -----------------------------------------------------------------
   Calendar: "Agenda",
   "New event": "Nieuwe afspraak",
+  Calendars: "Agenda's",
+  "Close the list of calendars": "Lijst met agenda's sluiten",
+  "Close the list of accounts": "Lijst met accounts sluiten",
   "New event (c)": "Nieuwe afspraak (c)",
   "Previous month": "Vorige maand",
   "Next month": "Volgende maand",
@@ -99,6 +102,7 @@ export default {
   Contacts: "Contacten",
   "New contact": "Nieuw contact",
   "Address books": "Adresboeken",
+  "Close the list of address books": "Lijst met adresboeken sluiten",
   "All contacts": "Alle contacten",
   Personal: "Persoonlijk",
   "None of your accounts' servers offer contacts.": "Geen van de servers van je accounts biedt contacten.",

@@ -22,6 +22,7 @@
   import { fileSize, shortDate, usage } from "./format";
   import Icon from "./Icon.svelte";
   import { t, tn } from "./i18n.svelte";
+  import { backLayer, compact } from "./compact.svelte";
 
   let { active }: { active: boolean } = $props();
 
@@ -49,6 +50,11 @@
 
   const online = $derived(accounts.statuses[account]?.state === "online");
   const selected = $derived(view.items.find((n) => n.id === selectedId) ?? null);
+
+  // Phone layout: accounts in a drawer; a file's details cover the list.
+  let drawer = $state(false);
+  backLayer(() => selected && "details", () => (selectedId = null));
+  backLayer(() => drawer && "drawer", () => (drawer = false));
   const quota = $derived(accounts.quotas[account]);
 
   async function load() {
@@ -247,9 +253,13 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="layout" class:single={!several}>
+<div class="layout" class:single={!several} class:drawer-open={compact.on && drawer} class:details-open={!!selected}>
+  {#if compact.on && drawer}
+    <button class="drawer-backdrop" aria-label={t("Close the list of accounts")} onclick={() => (drawer = false)}></button>
+  {/if}
   {#if several}
-    <aside class="accounts">
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <aside class="accounts" onclick={(e) => (e.target as Element).closest("button") && (drawer = false)}>
       <h2>{t("Files")}</h2>
       {#each fileAccounts as a (a.key)}
         <button class="acc" class:selected={a.key === account} style:--acc={a.color} onclick={() => open(null, a.key)}>
@@ -277,6 +287,11 @@
     ondrop={onDrop}
   >
     <header class="bar">
+      {#if compact.on && several}
+        <button class="ghost drawer-button" aria-label={t("Accounts")} title={t("Accounts")} onclick={() => (drawer = true)}>
+          <Icon name="menu" size={20} />
+        </button>
+      {/if}
       <nav class="crumbs" aria-label={t("Folder path")}>
         <button class="crumb" onclick={() => open(null)}><Icon name="cloud" size={16} />{several ? accountLabel(accounts.list.find((a) => a.key === account)) : t("Files")}</button>
         {#each view.path as p (p.id)}
@@ -374,6 +389,11 @@
   </section>
 
   <aside class="details">
+    {#if compact.on && selected}
+      <div class="phone-back">
+        <button class="ghost" onclick={() => (selectedId = null)}><Icon name="left" size={16} /><span>{t("Back to the list")}</span></button>
+      </div>
+    {/if}
     {#if selected}
       {@const n = selected}
       <div class="info">
@@ -728,5 +748,24 @@
   .placeholder p {
     margin: 0;
     color: var(--muted);
+  }
+  /* Phone layout: the folder or a file's details, one at a time; no date column. */
+  :global(:root[data-compact]) .layout > .main,
+  :global(:root[data-compact]) .layout > .details {
+    grid-area: 1 / 1;
+    min-height: 0;
+  }
+  :global(:root[data-compact]) .layout.details-open > .main,
+  :global(:root[data-compact]) .layout:not(.details-open) > .details {
+    display: none;
+  }
+  :global(:root[data-compact]) .row {
+    grid-template-columns: minmax(0, 1fr) 5rem;
+  }
+  :global(:root[data-compact]) .row > :nth-child(3) {
+    display: none;
+  }
+  :global(:root[data-compact]) .bar {
+    flex-wrap: wrap;
   }
 </style>

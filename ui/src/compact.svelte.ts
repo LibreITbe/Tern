@@ -67,3 +67,13 @@ export function openLayer(close: () => void): () => void {
     if (i >= 0) layers.splice(i, 1);
   };
 }
+
+/** In a component: while `key()` is set in the phone layout, the back gesture runs
+ * `close`. Give each depth its own key ("compose", "open", …) so that when going
+ * back reveals a layer underneath, that one is registered again. */
+export function backLayer(key: () => string | false | null | undefined, close: () => void) {
+  $effect(() => {
+    if (!compact.on || !key()) return;
+    return openLayer(close);
+  });
+}

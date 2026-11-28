@@ -83,7 +83,7 @@
   import ScreenerView from "./ScreenerView.svelte";
   import { t, tn, dateFormat } from "./i18n.svelte";
   import { focusMode, setFocusMode } from "./focus.svelte";
-  import { compact, openLayer } from "./compact.svelte";
+  import { backLayer, compact } from "./compact.svelte";
   import type { MailtoDraft } from "./updates.svelte";
   import type { ComponentProps } from "svelte";
 
@@ -216,18 +216,14 @@
   // Android's back gesture closes it (compact.svelte.ts).
   let drawer = $state(false);
   let composer = $state<{ closeSaved: () => Promise<void> } | null>(null);
-  const layerUp = $derived(compact.on && (!!open || !!compose));
-  $effect(() => {
-    if (!layerUp) return;
-    return openLayer(() => {
+  backLayer(
+    () => (compose ? "compose" : open ? "open" : null),
+    () => {
       if (compose) void composer?.closeSaved();
       else backToList();
-    });
-  });
-  $effect(() => {
-    if (!(compact.on && drawer)) return;
-    return openLayer(() => (drawer = false));
-  });
+    },
+  );
+  backLayer(() => drawer && "drawer", () => (drawer = false));
   // Whatever the drawer opened (the composer, a message, Settings) replaces it.
   $effect(() => {
     if (compose || open || settingsOpen) drawer = false;
@@ -2534,18 +2530,6 @@
     transform: none;
     visibility: visible;
     transition: transform 0.22s var(--ease);
-  }
-  .drawer-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 39;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: rgb(0 0 0 / 0.35);
-  }
-  .drawer-button {
-    margin-left: -0.4rem;
   }
   :global(:is([data-style="aurora"], [data-style="business"])) .layout.compact > .sheet {
     grid-column: 1 / -1;

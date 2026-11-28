@@ -54,6 +54,7 @@
   import JoinButton from "./JoinButton.svelte";
   import Icon from "./Icon.svelte";
   import { t, tn } from "./i18n.svelte";
+  import { backLayer, compact } from "./compact.svelte";
 
   let {
     active,
@@ -67,7 +68,14 @@
   type View = "month" | "week" | "day" | "agenda";
   const HOUR = 48; // px per hour in the time grid
 
-  let view = $state<View>((localStorage.getItem("tern.calendarView") as View) ?? "week");
+  // A phone starts on one day (a week's seven columns don't fit); agenda or month
+  // stay as chosen.
+  const storedView = localStorage.getItem("tern.calendarView") as View | null;
+  let view = $state<View>(compact.on && (!storedView || storedView === "week") ? "day" : (storedView ?? "week"));
+
+  // Phone layout: the side column (mini month, calendars) is a drawer.
+  let drawer = $state(false);
+  backLayer(() => drawer && "drawer", () => (drawer = false));
   $effect(() => localStorage.setItem("tern.calendarView", view));
   let anchor = $state(startOfDay(new Date()));
   let rows = $state<OccurrenceRow[]>([]);
@@ -769,8 +777,12 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="layout">
-  <aside class="side">
+<div class="layout" class:drawer-open={compact.on && drawer}>
+  {#if compact.on && drawer}
+    <button class="drawer-backdrop" aria-label={t("Close the list of calendars")} onclick={() => (drawer = false)}></button>
+  {/if}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <aside class="side" onclick={(e) => (e.target as Element).closest("button") && (drawer = false)}>
     <h2>{t("Calendar")}</h2>
     <button class="new" onclick={() => newEvent()} title={t("New event (c)")}><Icon name="plus" size={17} />{t("New event")}</button>
     <div class="mini">
@@ -827,6 +839,11 @@
 
   <section class="main" aria-label={t("Calendar")}>
     <header class="bar">
+      {#if compact.on}
+        <button class="ghost drawer-button" aria-label={t("Calendars")} title={t("Calendars")} onclick={() => (drawer = true)}>
+          <Icon name="menu" size={20} />
+        </button>
+      {/if}
       <button class="secondary" onclick={() => (anchor = startOfDay(new Date()))} title={t("Today (t)")}>{t("Today")}</button>
       <button class="ghost" aria-label={t("Previous")} title={t("Previous (k)")} onclick={() => move(-1)}><Icon name="left" /></button>
       <button class="ghost" aria-label={t("Next")} title={t("Next (j)")} onclick={() => move(1)}><Icon name="right" /></button>
@@ -1856,5 +1873,14 @@
     margin-left: 0.4rem;
     color: var(--muted);
     vertical-align: -0.1em;
+  }
+  /* Phone layout: the bar wraps (quick add on its own line). */
+  :global(:root[data-compact]) .bar {
+    flex-wrap: wrap;
+    row-gap: 0.4rem;
+  }
+  :global(:root[data-compact]) .bar .quick-add {
+    order: 10;
+    flex: 1 1 100%;
   }
 </style>

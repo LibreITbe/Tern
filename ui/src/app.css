@@ -929,3 +929,61 @@ kbd {
   padding-top: var(--safe-top);
   padding-bottom: var(--safe-bottom);
 }
+
+/* Phone layout: the side column of Calendar, Contacts and Files is a drawer
+   (Mail's sidebar has its own rules in MailView). One column for the rest. */
+:root[data-compact] body .layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+:root[data-compact] .layout > :is(aside.side, aside.books, aside.accounts) {
+  position: fixed;
+  z-index: 40;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: min(86vw, 21rem);
+  padding-top: var(--safe-top, 0px);
+  padding-bottom: var(--safe-bottom, 0px);
+  box-sizing: border-box;
+  overflow-y: auto;
+  background-color: var(--surface);
+  box-shadow: 0 0 40px rgb(0 0 0 / 0.3);
+  transform: translateX(-105%);
+  visibility: hidden;
+  transition:
+    transform 0.22s var(--ease),
+    visibility 0s linear 0.22s;
+}
+:root[data-compact] .layout.drawer-open > :is(aside.side, aside.books, aside.accounts) {
+  transform: none;
+  visibility: visible;
+  transition: transform 0.22s var(--ease);
+}
+.drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: rgb(0 0 0 / 0.35);
+}
+.drawer-button {
+  margin-left: -0.4rem;
+}
+/* A full-screen layer's way back (the back gesture does the same). */
+.phone-back {
+  display: flex;
+  flex: none;
+  padding: 0.4rem 0.6rem 0;
+}
+.phone-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.9rem 0.2rem;
+}
+.phone-head h1 {
+  margin: 0;
+  font-size: 1.35rem;
+}
