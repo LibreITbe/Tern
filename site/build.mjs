@@ -63,6 +63,8 @@ function layout(c, page, title, body) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${esc(title)}</title>
   <meta name="description" content="${esc(c.meta.description)}">
+  <meta name="author" content="LibreIT">
+  <meta property="article:author" content="LibreIT">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#0f1020">
   <meta property="og:title" content="${esc(title)}">
