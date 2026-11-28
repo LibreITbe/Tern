@@ -165,6 +165,29 @@ the metainfo with real ones (`packaging/screenshots/`), add an `<update_contact>
 `flatpak run --command=flatpak-builder-lint org.flatpak.Builder manifest dev.tern.app.yml`.
 Each release then needs a PR to the Flathub repo updating those two lines.
 
+## 7. Android (APK)
+
+`release.yml` calls `.github/workflows/android.yml`, which builds a release-signed APK for 64-bit
+ARM (`Tern_<version>_android-arm64.apk`) and adds it to the draft. The website's download page
+shows an Android section as soon as the latest release has that file.
+
+- **Signing key:** `~/.tauri/tern-android-release.jks` (PKCS12, alias `tern`, RSA 4096, valid 30
+  years) with its password in `~/.tauri/tern-android-release.pass`. GitHub secrets:
+  `ANDROID_KEYSTORE` (the `.jks` as base64) and `ANDROID_KEYSTORE_PASSWORD`. **Keep a backup of
+  both files** (password manager): every update must be signed with the same key, or Android
+  refuses to install it over the old version and people have to uninstall first.
+  SHA-256 of the certificate: `1B:40:3F:64:BC:56:33:B4:88:DA:D4:D1:A1:A2:70:77:48:87:E5:30:8D:05:F1:D5:92:2C:71:71:AB:5A:7D:40`.
+- **Try the build without a release:** Actions › Android › Run workflow (a branch); the signed APK
+  is kept as the workflow artifact `tern-android`.
+- **Version:** Tauri derives the Android `versionCode` from the version in `Cargo.toml`, so a new
+  release always counts as newer.
+- **Updates:** Tern's updater doesn't run on Android (an app may not install itself). People
+  install the new APK over the old one, or use Obtainium (follows GitHub releases).
+- **Test builds:** `~/Android/tern-test.jks` is only for local test APKs; an APK signed with it
+  can't be updated by a release APK (uninstall first).
+- F-Droid and Google Play sign with their own keys: an APK from GitHub and one from a store can't
+  update each other.
+
 ## Building locally
 
 ```sh

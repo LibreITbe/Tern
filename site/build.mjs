@@ -43,6 +43,7 @@ const VERSION =
 const PACKAGES = {
   linux: [/\.AppImage$/, /\.deb$/, /\.rpm$/, /\.flatpak$/],
   windows: [/-setup\.exe$/, /\.msi$/],
+  android: [/_android-arm64\.apk$/],
 };
 const asset = (re) => RELEASE?.assets.find((a) => re.test(a.name));
 const mb = (n) => `${Math.max(1, Math.round(n / 1048576))} MB`;
@@ -312,6 +313,12 @@ function download(c) {
   <div class="wrap narrow cards2">
     <div class="card"><h2>${esc(d.linux.title)}</h2>${list(d.linux.items, PACKAGES.linux)}</div>
     <div class="card"><h2>${esc(d.windows.title)}</h2>${list(d.windows.items, PACKAGES.windows)}</div>
+    ${
+      // Only once a release has an APK.
+      asset(PACKAGES.android[0])
+        ? `<div class="card wide"><h2>${esc(d.android.title)}</h2>${list(d.android.items, PACKAGES.android)}<p class="note">${d.android.note}</p></div>`
+        : ""
+    }
   </div>
 </section>
 <section>

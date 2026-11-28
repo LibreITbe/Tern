@@ -57,6 +57,11 @@ export default {
         ["MSI", "Installeert voor alle gebruikers; voor bedrijven en uitrolsoftware."],
       ],
     },
+    android: {
+      title: "Android",
+      items: [["APK", "Voor telefoons en tablets met Android 7 of nieuwer (64-bit). Je browser of bestandsbeheer vraagt één keer of het apps mag installeren."]],
+      note: 'Updates: installeer een nieuwe APK over de oude, of laat <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> (een gratis app) de versies van Tern op GitHub volgen en elke update aanbieden. Tern voor Android is nieuw: laat ons op GitHub weten wat werkt en wat niet.',
+    },
     updates: {
       title: "Updates",
       text: "Tern zoekt om de paar uur naar updates en installeert ze wanneer je herstart. Updates zijn ondertekend; Tern weigert een update die dat niet is. Uitzetten kan in Instellingen › Systeem.",

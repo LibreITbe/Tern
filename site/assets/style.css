@@ -201,6 +201,8 @@ p { margin: 0 0 1em; }
 .prose strong { color: var(--text); }
 .prose .shot { margin-top: 40px; }
 .cards2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.cards2 > .wide { grid-column: 1 / -1; }
+.card .note { margin: 14px 0 0; color: var(--muted); font-size: 0.95rem; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px; }
 .card h2 { font-size: 1.35rem; }
 .pkgs { list-style: none; padding: 0; margin: 0; }

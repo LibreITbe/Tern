@@ -2,8 +2,9 @@ name: Release
 
 # Push a tag like v0.2.0 (see docs/RELEASING.md). Builds Linux (AppImage, .deb,
 # .rpm) and Windows (MSI, signed with SSL.com eSigner), creates a DRAFT GitHub
-# release with every file plus latest.json for the in-app updater, and builds
-# the Flatpak from the .deb. Nothing is published until you publish the draft.
+# release with every file plus latest.json for the in-app updater, builds the
+# Flatpak from the .deb and the Android APK (android.yml). Nothing is published
+# until you publish the draft.
 on:
   push:
     tags: ["v*"]
@@ -164,6 +165,15 @@ jobs:
           name: deb
           path: target/release/bundle/deb/*.deb
           if-no-files-found: error
+
+  android:
+    name: Android
+    needs: create-release
+    uses: ./.github/workflows/android.yml
+    with:
+      ref: ${{ github.event.inputs.tag || github.ref_name }}
+      tag: ${{ github.event.inputs.tag || github.ref_name }}
+    secrets: inherit
 
   flatpak:
     name: Flatpak

@@ -57,6 +57,11 @@ export default {
         ["MSI", "Installs for all users; for companies and deployment tools."],
       ],
     },
+    android: {
+      title: "Android",
+      items: [["APK", "For phones and tablets with Android 7 or newer (64-bit). Your browser or file manager asks once whether it may install apps."]],
+      note: 'Updates: install a new APK over the old one, or let <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> (a free app) follow Tern\'s releases on GitHub and offer each update. Tern for Android is new: tell us on GitHub what works and what doesn\'t.',
+    },
     updates: {
       title: "Updates",
       text: "Tern checks for updates every few hours and installs them when you restart. Updates are signed; Tern refuses an update that isn't. You can switch this off in Settings › System.",
