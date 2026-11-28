@@ -267,9 +267,15 @@ fn print_then_close<R: Runtime>(window: WebviewWindow<R>) {
 
 /// Elsewhere `print()` opens the dialog without telling when it's done: the
 /// window stays as a preview.
-#[cfg(not(target_os = "linux"))]
+#[cfg(all(desktop, not(target_os = "linux")))]
 fn print_then_close<R: Runtime>(window: WebviewWindow<R>) {
     let _ = window.print();
+}
+
+/// Android: the webview can't print (the UI doesn't offer it there).
+#[cfg(mobile)]
+fn print_then_close<R: Runtime>(window: WebviewWindow<R>) {
+    let _ = window.close();
 }
 
 #[cfg(test)]

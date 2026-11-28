@@ -1715,9 +1715,7 @@ async fn save_attachment(
         if let Ok(dir) = path.download_dir().or_else(|_| path.home_dir()) {
             dialog = dialog.set_directory(dir);
         }
-        if let Some(window) = windows::dialog_parent(&dialog_app) {
-            dialog = dialog.set_parent(&window);
-        }
+        dialog = crate::windows::parented(dialog, crate::windows::dialog_parent(&dialog_app));
         dialog.blocking_save_file()
     })
     .await?
@@ -1779,12 +1777,15 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
         mailto::second_instance(app, argv);
     }));
-    builder
+    let builder = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(shortcut::plugin())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+    // System-wide shortcuts exist on desktop only.
+    #[cfg(desktop)]
+    let builder = builder.plugin(shortcut::plugin());
+    builder
         .manage(mailto::PendingMailto::default())
         .manage(print::PrintDocs::default())
         .manage(pdf::PdfDocs::default())
@@ -1858,9 +1859,9 @@ pub fn run() {
 
             // Built here rather than in tauri.conf.json so we can police navigation.
             app.manage(titlebar::TitleBar::new(&prefs));
-            let main = windows::secure_window(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Tern")
-                .decorations(!titlebar::integrated(app.handle()))
+            let builder = windows::secure_window(app, "main", WebviewUrl::App("index.html".into()))
+                .title("Tern");
+            let main = windows::decorated(builder, !titlebar::integrated(app.handle()))
                 .transparent(titlebar::transparent_for(app.handle(), "main"))
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(720.0, 480.0)

@@ -7,9 +7,13 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem};
+#[cfg(desktop)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, Wry};
+use tauri::{AppHandle, Manager};
+#[cfg(desktop)]
+use tauri::{Emitter, Wry};
 use tern_core::{EmailSummary, Settings};
 use tern_sync::with_db;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -23,6 +27,7 @@ const MAX_AGE_SECS: i64 = 10 * 60;
 const LOOK_AT: u32 = 50;
 /// Lines listed in a summary notification.
 const SUMMARY_LINES: usize = 3;
+#[cfg(desktop)]
 const TRAY_ID: &str = "main";
 
 /// Tray state shared with the window handlers and `save_settings`.
@@ -245,6 +250,7 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
             let lang = Lang::resolve(&snap.settings.language);
             let tip = tooltip(snap.unread, lang);
             if tip != last_tooltip {
+                #[cfg(desktop)]
                 if let Some(tray) = app.tray_by_id(TRAY_ID) {
                     let _ = tray.set_tooltip(Some(&tip));
                 }
@@ -332,12 +338,14 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
 
 pub(crate) fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        #[cfg(desktop)]
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
     }
 }
 
+#[cfg(desktop)]
 fn menu(app: &AppHandle, lang: Lang) -> tauri::Result<Menu<Wry>> {
     let (open, new, quit) = match lang {
         Lang::En => ("Open Tern", "New message", "Quit"),
@@ -353,6 +361,7 @@ fn menu(app: &AppHandle, lang: Lang) -> tauri::Result<Menu<Wry>> {
     )
 }
 
+#[cfg(desktop)]
 fn build_tray(app: &AppHandle, lang: Lang) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Tern")
@@ -386,17 +395,21 @@ fn build_tray(app: &AppHandle, lang: Lang) -> tauri::Result<()> {
 }
 
 /// Create the tray icon. Without one (e.g. no AppIndicator library on Linux,
-/// which makes the tray code panic) the app runs on without it.
+/// which makes the tray code panic) the app runs on without it. Android has no tray.
 pub fn setup(app: &AppHandle, settings: &Settings) {
     let tray = app.state::<Tray>();
     tray.close_to_tray
         .store(settings.close_to_tray, Ordering::Relaxed);
-    let lang = Lang::resolve(&settings.language);
-    let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build_tray(app, lang)));
-    match built {
-        Ok(Ok(())) => tray.available.store(true, Ordering::Relaxed),
-        Ok(Err(e)) => eprintln!("tray icon: {e}"),
-        Err(_) => eprintln!("tray icon: not available on this system"),
+    #[cfg(desktop)]
+    {
+        let lang = Lang::resolve(&settings.language);
+        let built =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build_tray(app, lang)));
+        match built {
+            Ok(Ok(())) => tray.available.store(true, Ordering::Relaxed),
+            Ok(Err(e)) => eprintln!("tray icon: {e}"),
+            Err(_) => eprintln!("tray icon: not available on this system"),
+        }
     }
 }
 
@@ -405,6 +418,7 @@ pub fn apply_settings(app: &AppHandle, settings: &Settings) {
     let tray = app.state::<Tray>();
     tray.close_to_tray
         .store(settings.close_to_tray, Ordering::Relaxed);
+    #[cfg(desktop)]
     if let Some(icon) = app.tray_by_id(TRAY_ID)
         && let Ok(m) = menu(app, Lang::resolve(&settings.language))
     {

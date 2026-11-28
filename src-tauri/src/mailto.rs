@@ -19,7 +19,9 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tern_core::{Address, Mailto};
 
-use crate::error::{CommandError, ErrorKind};
+use crate::error::CommandError;
+#[cfg(any(target_os = "linux", windows))]
+use crate::error::ErrorKind;
 
 /// The link waiting for the main window (the newest wins).
 #[derive(Default)]

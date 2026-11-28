@@ -103,9 +103,7 @@ pub async fn pick_file(app: AppHandle) -> Result<Option<PickedFile>, CommandErro
             .dialog()
             .file()
             .add_filter("iCalendar", &["ics", "ical", "ifb", "icalendar"]);
-        if let Some(window) = crate::windows::dialog_parent(&dialog_app) {
-            dialog = dialog.set_parent(&window);
-        }
+        dialog = crate::windows::parented(dialog, crate::windows::dialog_parent(&dialog_app));
         dialog.blocking_pick_file()
     })
     .await?;
@@ -218,9 +216,7 @@ pub async fn export(
         if let Ok(dir) = path.download_dir().or_else(|_| path.home_dir()) {
             dialog = dialog.set_directory(dir);
         }
-        if let Some(window) = crate::windows::dialog_parent(&dialog_app) {
-            dialog = dialog.set_parent(&window);
-        }
+        dialog = crate::windows::parented(dialog, crate::windows::dialog_parent(&dialog_app));
         dialog.blocking_save_file()
     })
     .await?

@@ -294,9 +294,7 @@ pub async fn download(
         if let Ok(dir) = path.download_dir().or_else(|_| path.home_dir()) {
             dialog = dialog.set_directory(dir);
         }
-        if let Some(window) = dialog_app.get_webview_window("main") {
-            dialog = dialog.set_parent(&window);
-        }
+        dialog = crate::windows::parented(dialog, dialog_app.get_webview_window("main"));
         dialog.blocking_save_file()
     })
     .await?

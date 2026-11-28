@@ -150,9 +150,7 @@ pub async fn import_open(
     }
     let picked = tokio::task::spawn_blocking(move || {
         let mut dialog = app.dialog().file().add_filter("vCard", &["vcf", "vcard"]);
-        if let Some(window) = crate::windows::dialog_parent(&app) {
-            dialog = dialog.set_parent(&window);
-        }
+        dialog = crate::windows::parented(dialog, crate::windows::dialog_parent(&app));
         dialog.blocking_pick_file().and_then(|p| p.into_path().ok())
     })
     .await?;
@@ -456,9 +454,7 @@ pub async fn export(
         if let Ok(dir) = path.document_dir().or_else(|_| path.home_dir()) {
             dialog = dialog.set_directory(dir);
         }
-        if let Some(window) = crate::windows::dialog_parent(&dialog_app) {
-            dialog = dialog.set_parent(&window);
-        }
+        dialog = crate::windows::parented(dialog, crate::windows::dialog_parent(&dialog_app));
         dialog.blocking_save_file()
     })
     .await?

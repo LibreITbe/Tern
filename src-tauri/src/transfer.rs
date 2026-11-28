@@ -708,11 +708,9 @@ pub async fn import(
     let dialog_app = app.clone();
     let sources = tokio::task::spawn_blocking(move || {
         let mut dialog = dialog_app.dialog().file();
-        if let Some(window) = crate::windows::dialog_parent(&dialog_app) {
-            dialog = dialog.set_parent(&window);
-        }
+        dialog = crate::windows::parented(dialog, crate::windows::dialog_parent(&dialog_app));
         if directory {
-            let dir = dialog.blocking_pick_folder()?.into_path().ok()?;
+            let dir = crate::windows::pick_folder(dialog)?;
             Some(plan_directory(&dir))
         } else {
             // No filter: Thunderbird's folder files have no extension, and
@@ -798,9 +796,7 @@ fn save_dialog(app: &AppHandle, name: String, filter: (&str, &[&str])) -> Option
     if let Ok(dir) = path.download_dir().or_else(|_| path.home_dir()) {
         dialog = dialog.set_directory(dir);
     }
-    if let Some(window) = crate::windows::dialog_parent(app) {
-        dialog = dialog.set_parent(&window);
-    }
+    dialog = crate::windows::parented(dialog, crate::windows::dialog_parent(app));
     dialog.blocking_save_file()?.into_path().ok()
 }
 
@@ -1001,10 +997,8 @@ pub async fn backup(
         if let Ok(dir) = path.document_dir().or_else(|_| path.home_dir()) {
             dialog = dialog.set_directory(dir);
         }
-        if let Some(window) = crate::windows::dialog_parent(&dialog_app) {
-            dialog = dialog.set_parent(&window);
-        }
-        dialog.blocking_pick_folder()?.into_path().ok()
+        dialog = crate::windows::parented(dialog, crate::windows::dialog_parent(&dialog_app));
+        crate::windows::pick_folder(dialog)
     })
     .await?
     else {

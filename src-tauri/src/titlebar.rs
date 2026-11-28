@@ -120,9 +120,11 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, settings: &tern_core::Settings) {
         style.clone_from(&settings.style);
     }
     let on = settings.title_bar == "integrated";
+    #[cfg_attr(mobile, allow(unused_variables))]
     let changed = state.0.swap(on, Ordering::Relaxed) != on;
     for (label, window) in app.webview_windows() {
         if app_window(&label) {
+            #[cfg(desktop)]
             if changed {
                 let _ = window.set_decorations(!on);
             }
@@ -132,12 +134,16 @@ pub fn apply<R: Runtime>(app: &AppHandle<R>, settings: &tern_core::Settings) {
 }
 
 #[tauri::command]
+#[cfg_attr(mobile, allow(unused_variables))]
 pub fn window_minimize(window: WebviewWindow) {
+    #[cfg(desktop)]
     let _ = window.minimize();
 }
 
 #[tauri::command]
+#[cfg_attr(mobile, allow(unused_variables))]
 pub fn window_toggle_maximize(window: WebviewWindow) {
+    #[cfg(desktop)]
     if window.is_maximized().unwrap_or(false) {
         let _ = window.unmaximize();
     } else {
@@ -154,7 +160,9 @@ pub fn window_close(window: WebviewWindow) {
 
 /// Start moving the window (pointer pressed on the title strip).
 #[tauri::command]
+#[cfg_attr(mobile, allow(unused_variables))]
 pub fn window_drag(window: WebviewWindow) {
+    #[cfg(desktop)]
     let _ = window.start_dragging();
 }
 

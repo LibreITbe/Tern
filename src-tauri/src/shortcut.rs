@@ -3,18 +3,24 @@
 //! default (`Settings::compose_shortcut` empty); per device. Registered from Rust
 //! only (the webview gets no global-shortcut permission). Wayland desktops often
 //! don't let apps grab keys: the registration error is shown in Settings.
+//! Desktop only: Android has no system-wide shortcuts (`apply` does nothing there).
 
 use std::sync::Mutex;
 
-use tauri::{AppHandle, Manager, Wry, plugin::TauriPlugin};
+use tauri::AppHandle;
+#[cfg(desktop)]
+use tauri::{Manager, Wry, plugin::TauriPlugin};
+#[cfg(desktop)]
 use tauri_plugin_global_shortcut::{Builder, GlobalShortcutExt, Shortcut, ShortcutState};
 
+#[cfg(desktop)]
 use crate::accounts::AccountService;
 
 /// Why the shortcut isn't active (None: active or off).
 #[derive(Default)]
 pub struct ShortcutStatus(Mutex<Option<String>>);
 
+#[cfg(desktop)]
 pub fn plugin() -> TauriPlugin<Wry> {
     Builder::new()
         .with_handler(|app, _shortcut, event| {
@@ -26,6 +32,7 @@ pub fn plugin() -> TauriPlugin<Wry> {
         .build()
 }
 
+#[cfg(desktop)]
 /// The account a quick message is written from: the default identity's, else
 /// the first own account.
 async fn account_for(app: &AppHandle) -> Option<String> {
@@ -47,6 +54,7 @@ async fn account_for(app: &AppHandle) -> Option<String> {
     preferred.or_else(|| own.into_iter().next())
 }
 
+#[cfg(desktop)]
 async fn compose(app: AppHandle) {
     let Some(account) = account_for(&app).await else {
         // Not signed in yet: show Tern instead.
@@ -65,6 +73,7 @@ async fn compose(app: AppHandle) {
     }
 }
 
+#[cfg(desktop)]
 /// "Ctrl+Alt+M" → a shortcut, if it is one (and has a modifier: a bare key
 /// would swallow ordinary typing everywhere).
 pub fn parse(text: &str) -> Result<Shortcut, String> {
@@ -78,6 +87,7 @@ pub fn parse(text: &str) -> Result<Shortcut, String> {
     Ok(shortcut)
 }
 
+#[cfg(desktop)]
 /// Register the preference's shortcut (or none), replacing the previous one.
 pub fn apply(app: &AppHandle, text: &str) {
     let gs = app.global_shortcut();
@@ -102,6 +112,9 @@ pub fn apply(app: &AppHandle, text: &str) {
         *s = problem;
     }
 }
+
+#[cfg(mobile)]
+pub fn apply(_app: &AppHandle, _text: &str) {}
 
 /// Why the quick compose shortcut isn't working, if it isn't.
 #[tauri::command]

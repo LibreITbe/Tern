@@ -42,6 +42,17 @@ pub(crate) fn secure_window<'a, R: Runtime, M: Manager<R>>(
         })
 }
 
+/// The system frame on or off (desktop; Android windows have none).
+#[cfg_attr(mobile, allow(unused_variables))]
+pub(crate) fn decorated<'a, R: Runtime, M: Manager<R>>(
+    builder: WebviewWindowBuilder<'a, R, M>,
+    on: bool,
+) -> WebviewWindowBuilder<'a, R, M> {
+    #[cfg(desktop)]
+    let builder = builder.decorations(on);
+    builder
+}
+
 /// Which window holds which draft (by draft id), and the next label number.
 #[derive(Default)]
 pub struct OpenWindows {
@@ -73,6 +84,7 @@ impl OpenWindows {
 }
 
 fn focus<R: Runtime>(w: &WebviewWindow<R>) {
+    #[cfg(desktop)]
     let _ = w.unminimize();
     let _ = w.show();
     let _ = w.set_focus();
@@ -156,6 +168,7 @@ fn fragment(req: &WindowRequest) -> Result<String, CommandError> {
 
 impl WindowRequest {
     /// A new, empty message (quick compose).
+    #[cfg(desktop)]
     pub fn new_message(account: String) -> Self {
         Self {
             kind: WindowKind::Compose,
@@ -214,9 +227,8 @@ pub async fn open_window(
         (900.0, 750.0)
     };
     let url = WebviewUrl::App(format!("index.html#{fragment}").into());
-    let window = secure_window(&app, &label, url)
-        .title(window_title(&request))
-        .decorations(!crate::titlebar::integrated(&app))
+    let builder = secure_window(&app, &label, url).title(window_title(&request));
+    let window = decorated(builder, !crate::titlebar::integrated(&app))
         .transparent(crate::titlebar::transparent_for(&app, &label))
         .inner_size(w, h)
         .min_inner_size(480.0, 400.0)
@@ -280,6 +292,33 @@ pub(crate) fn dialog_parent<R: Runtime>(app: &AppHandle<R>) -> Option<WebviewWin
         .into_values()
         .find(|w| w.is_focused().unwrap_or(false))
         .or_else(|| app.get_webview_window("main"))
+}
+
+/// Attaches a file dialog to `window` (desktop). Android's pickers have no parent window.
+#[cfg_attr(mobile, allow(unused_variables))]
+pub(crate) fn parented<R: Runtime>(
+    dialog: tauri_plugin_dialog::FileDialogBuilder<R>,
+    window: Option<WebviewWindow<R>>,
+) -> tauri_plugin_dialog::FileDialogBuilder<R> {
+    #[cfg(desktop)]
+    if let Some(window) = window {
+        return dialog.set_parent(&window);
+    }
+    dialog
+}
+
+/// Lets the user choose a folder. Android's dialog has no folder picker: there it
+/// returns `None`, like a cancelled dialog (the UI hides those actions on Android).
+pub(crate) fn pick_folder<R: Runtime>(
+    dialog: tauri_plugin_dialog::FileDialogBuilder<R>,
+) -> Option<std::path::PathBuf> {
+    #[cfg(desktop)]
+    return dialog.blocking_pick_folder()?.into_path().ok();
+    #[cfg(mobile)]
+    {
+        drop(dialog);
+        None
+    }
 }
 
 #[cfg(test)]

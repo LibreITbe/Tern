@@ -935,9 +935,7 @@ pub(crate) fn pick_files(app: &AppHandle, images_only: bool) -> Vec<std::path::P
         dialog = dialog.add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp"]);
     }
     // The composer may be in a window of its own: the dialog goes over that one.
-    if let Some(window) = crate::windows::dialog_parent(app) {
-        dialog = dialog.set_parent(&window);
-    }
+    dialog = crate::windows::parented(dialog, crate::windows::dialog_parent(app));
     let picked = if images_only {
         dialog.blocking_pick_file().into_iter().collect::<Vec<_>>()
     } else {
