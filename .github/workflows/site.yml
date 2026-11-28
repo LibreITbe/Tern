@@ -1,6 +1,6 @@
 # Builds the website (site/) and publishes it on GitHub Pages (tern.libreit.be).
 # Runs when the site changes on main, when a release is published (the version
-# on the site comes from Cargo.toml), and by hand.
+# and download links come from the latest release), and by hand.
 name: Website
 
 on:
@@ -29,6 +29,9 @@ jobs:
         with:
           node-version: 20
       - run: node site/build.mjs
+        env:
+          # Read-only lookup of the latest release for the download links.
+          GITHUB_TOKEN: ${{ github.token }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site/dist

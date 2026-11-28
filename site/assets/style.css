@@ -202,8 +202,11 @@ p { margin: 0 0 1em; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 26px; }
 .card h2 { font-size: 1.35rem; }
 .pkgs { list-style: none; padding: 0; margin: 0; }
-.pkgs li { display: grid; gap: 2px; padding: 12px 0; border-top: 1px solid var(--line); }
+.pkgs li { padding: 16px 0; border-top: 1px solid var(--line); }
+.pkgs li > div { display: grid; gap: 2px; }
 .pkgs li span { color: var(--muted); font-size: 0.95rem; }
+.button.get { margin-top: 12px; min-width: 10.8rem; justify-content: center; padding: 8px 16px; font-size: 0.9rem; white-space: nowrap; }
+.button.get small { font-weight: 500; opacity: 0.75; margin-left: 4px; }
 .uses { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; }
 .uses div { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
 .uses dt { font-weight: 700; }

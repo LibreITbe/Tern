@@ -35,6 +35,7 @@ export default {
   home,
   features,
   download: {
+    get: "Downloaden",
     title: "Downloaden — Tern",
     heading: "Tern downloaden",
     lead: "Tern is gratis. Kies het pakket voor je systeem; elke versie staat met toelichting op GitHub.",

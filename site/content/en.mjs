@@ -35,6 +35,7 @@ export default {
   home,
   features,
   download: {
+    get: "Download",
     title: "Download — Tern",
     heading: "Download Tern",
     lead: "Tern is free. Pick the package for your system; every release is on GitHub with its notes.",

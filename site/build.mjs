@@ -17,7 +17,35 @@ const SITE = "https://tern.libreit.be";
 const REPO = "https://github.com/LibreITbe/Tern";
 const LANGS = [en, nl];
 const PAGES = ["index", "features", "download", "stalwart", "privacy", "faq", "about"];
-const VERSION = (readFileSync(join(ROOT, "..", "Cargo.toml"), "utf8").match(/^version\s*=\s*"([^"]+)"/m) || [])[1] ?? "";
+// The latest published release (version, files and sizes) for the download links. Asked
+// from GitHub at build time; without an answer the page links to the releases page only.
+// Cargo.toml's version is only a fallback for the version shown (it may be ahead of a release).
+async function latestRelease() {
+  try {
+    const headers = { accept: "application/vnd.github+json", "user-agent": "tern-site-build" };
+    if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
+    const r = await fetch("https://api.github.com/repos/LibreITbe/Tern/releases/latest", { headers, signal: AbortSignal.timeout(10000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const j = await r.json();
+    return {
+      version: String(j.tag_name).replace(/^v/, ""),
+      assets: j.assets.map((a) => ({ name: a.name, url: a.browser_download_url, size: a.size })),
+    };
+  } catch (e) {
+    console.warn(`latest release unknown (${e.message}): download page without direct links`);
+    return null;
+  }
+}
+const RELEASE = await latestRelease();
+const VERSION =
+  RELEASE?.version ?? (readFileSync(join(ROOT, "..", "Cargo.toml"), "utf8").match(/^version\s*=\s*"([^"]+)"/m) || [])[1] ?? "";
+// Release file per download item, in the order of content download.linux / .windows items.
+const PACKAGES = {
+  linux: [/\.AppImage$/, /\.deb$/, /\.rpm$/, /\.flatpak$/],
+  windows: [/-setup\.exe$/, /\.msi$/],
+};
+const asset = (re) => RELEASE?.assets.find((a) => re.test(a.name));
+const mb = (n) => `${Math.max(1, Math.round(n / 1048576))} MB`;
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const warnings = [];
@@ -264,18 +292,25 @@ ${f.groups
 
 function download(c) {
   const d = c.download;
-  const list = (items) => `<ul class="pkgs">${items.map(([n, t]) => `<li><strong>${esc(n)}</strong><span>${esc(t)}</span></li>`).join("")}</ul>`;
+  const list = (items, kinds) =>
+    `<ul class="pkgs">${items
+      .map(([n, t], i) => {
+        const a = asset(kinds[i]);
+        const get = a ? `<a class="button get" href="${esc(a.url)}" download aria-label="${esc(`${d.get} ${n} (${mb(a.size)})`)}">${esc(d.get)} <small>${mb(a.size)}</small></a>` : "";
+        return `<li><div><strong>${esc(n)}</strong><span>${esc(t)}</span></div>${get}</li>`;
+      })
+      .join("")}</ul>`;
   return `<section class="page-head">
   <div class="wrap narrow">
     <h1>${esc(d.heading)}</h1>
     <p class="lead">${esc(d.lead)}</p>
-    <p class="actions"><a class="button" href="${REPO}/releases/latest">${esc(d.latest)}${VERSION ? ` (v${esc(VERSION)})` : ""}</a></p>
+    <p class="actions"><a class="button${RELEASE ? " ghost" : ""}" href="${REPO}/releases/latest">${esc(d.latest)}${VERSION ? ` (v${esc(VERSION)})` : ""}</a></p>
   </div>
 </section>
 <section>
   <div class="wrap narrow cards2">
-    <div class="card"><h2>${esc(d.linux.title)}</h2>${list(d.linux.items)}</div>
-    <div class="card"><h2>${esc(d.windows.title)}</h2>${list(d.windows.items)}</div>
+    <div class="card"><h2>${esc(d.linux.title)}</h2>${list(d.linux.items, PACKAGES.linux)}</div>
+    <div class="card"><h2>${esc(d.windows.title)}</h2>${list(d.windows.items, PACKAGES.windows)}</div>
   </div>
 </section>
 <section>
