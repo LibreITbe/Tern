@@ -236,10 +236,16 @@ pub(crate) fn styled(
 static ON_SCREEN: AtomicBool = AtomicBool::new(true);
 
 /// The page became visible or hidden (Android: new mail is announced only while
-/// Tern isn't on screen). Desktop asks the window instead.
+/// Tern isn't on screen; desktop asks the window instead). Back on screen, every
+/// session is woken: Android may have paused Tern or cut its network, and the
+/// connection should come back now rather than at the next retry.
 #[tauri::command]
-pub fn app_on_screen(on: bool) {
-    ON_SCREEN.store(on, Ordering::Relaxed);
+pub async fn app_on_screen(svc: tauri::State<'_, AccountService>, on: bool) -> Result<(), ()> {
+    let was = ON_SCREEN.swap(on, Ordering::Relaxed);
+    if on && !was {
+        svc.kick_all().await;
+    }
+    Ok(())
 }
 
 /// The notifier task: wakes on synced emails (and every 30 s for the tray).
