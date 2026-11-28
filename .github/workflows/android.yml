@@ -68,8 +68,13 @@ jobs:
       - name: Install the Tauri CLI
         run: cargo install tauri-cli --locked --version "${{ env.TAURI_CLI_VERSION }}"
 
+      # tauri.conf.json has no version (desktop takes it from Cargo.toml), but the
+      # Android build needs one: versionName and versionCode (major·1000000 +
+      # minor·1000 + patch, so every release counts as newer) come from it.
       - name: Build the APK
-        run: cargo tauri android build --apk --target aarch64
+        run: |
+          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          cargo tauri android build --apk --target aarch64 --config "{\"version\":\"$version\"}"
 
       # Signed with the release key (secrets ANDROID_KEYSTORE, base64 of the .jks,
       # and ANDROID_KEYSTORE_PASSWORD). Every update must carry the same key.

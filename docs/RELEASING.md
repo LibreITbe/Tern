@@ -179,8 +179,10 @@ shows an Android section as soon as the latest release has that file.
   SHA-256 of the certificate: `1B:40:3F:64:BC:56:33:B4:88:DA:D4:D1:A1:A2:70:77:48:87:E5:30:8D:05:F1:D5:92:2C:71:71:AB:5A:7D:40`.
 - **Try the build without a release:** Actions › Android › Run workflow (a branch); the signed APK
   is kept as the workflow artifact `tern-android`.
-- **Version:** Tauri derives the Android `versionCode` from the version in `Cargo.toml`, so a new
-  release always counts as newer.
+- **Version:** `tauri.conf.json` has no version, so `android.yml` passes the one from `Cargo.toml`
+  (`--config '{"version":"…"}'`); Tauri derives `versionCode` from it (0.1.3 → 1003), so every
+  release counts as newer. Without it the APK would be 1.0 / versionCode 1 every time. Local
+  APKs: pass the same `--config`.
 - **Updates:** Tern's updater doesn't run on Android (an app may not install itself). People
   install the new APK over the old one, or use Obtainium (follows GitHub releases).
 - **Test builds:** `~/Android/tern-test.jks` is only for local test APKs; an APK signed with it
