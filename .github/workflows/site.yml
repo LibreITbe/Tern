@@ -1,6 +1,8 @@
 # Builds the website (site/) and publishes it on GitHub Pages (tern.libreit.be).
 # Runs when the site changes on main, when a release is published (the version
 # and download links come from the latest release), and by hand.
+# GitHub Pages only accepts deployments from main: a published release (whose run
+# belongs to its tag) starts this workflow again on main instead of deploying.
 name: Website
 
 on:
@@ -21,7 +23,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  from-main:
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run site.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   build:
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
