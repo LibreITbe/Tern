@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.3" date="2026-11-28">
+      <description>
+        <p>Search finds parts of words, each device can keep its own look, layout and notifications, and fixes for the calendar, profile pictures and the attachment filters.</p>
+      </description>
+    </release>
     <release version="0.1.2" date="2026-11-27">
       <description>
         <p>First public release: mail, calendar, contacts and files for Stalwart, with fixes for image previews in Files, the search header and the composer.</p>
