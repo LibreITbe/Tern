@@ -25,6 +25,16 @@ foreach ($name in "CODESIGNTOOL_DIR", "ES_USERNAME", "ES_PASSWORD", "ES_TOTP_SEC
 $File = (Resolve-Path -LiteralPath $File).Path
 $tool = $env:CODESIGNTOOL_DIR
 
+# A file that already has a valid signature stays as it is: a third-party part
+# that comes signed by its maker (Tauri's NSIS plugin nsis_tauri_utils.dll, which
+# CodeSignTool refuses with exit code 7), or tern.exe signed earlier in the same
+# build (Tauri signs it once for the MSI and again for the setup.exe).
+$existing = Get-AuthenticodeSignature -LiteralPath $File
+if ($existing.Status -eq "Valid") {
+    Write-Host "Already signed by $($existing.SignerCertificate.Subject): $File"
+    exit 0
+}
+
 # Java: the one bundled with the Windows CodeSignTool, else whatever is on PATH.
 # The jar is run directly rather than through CodeSignTool.bat so cmd.exe never
 # re-parses the password (characters such as % ^ & would break it).
@@ -83,7 +93,9 @@ Write-Host $shown
 $signed = Join-Path $out (Split-Path -Leaf $File)
 if ($code -ne 0 -or $log -match "(?im)^\s*error" -or -not (Test-Path -LiteralPath $signed)) {
     Remove-Item -Recurse -Force $out -ErrorAction SilentlyContinue
-    throw "CodeSignTool could not sign $File (exit code $code)"
+    # Tauri shows only the error when signing fails: put CodeSignTool's own words in it.
+    $tail = ($shown -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 8) -join " | "
+    throw "CodeSignTool could not sign $File (exit code $code): $tail"
 }
 Move-Item -LiteralPath $signed -Destination $File -Force
 Remove-Item -Recurse -Force $out
