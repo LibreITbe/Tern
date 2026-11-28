@@ -112,12 +112,13 @@ if ($code -ne 0 -or $log -match "(?im)^\s*error" -or -not (Test-Path -LiteralPat
     $tail = ($shown -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 8) -join " | "
     throw "CodeSignTool could not sign $File (exit code $code): $tail"
 }
+# Check the signed copy while it still has its own name (a .tmp uninstaller is
+# signed as .exe), then put it in place of the original.
+$signature = Get-AuthenticodeSignature -LiteralPath $signed
+if ($signature.Status -ne "Valid") {
+    throw "Signature of $target is not valid: $($signature.Status) $($signature.StatusMessage)"
+}
 Move-Item -LiteralPath $signed -Destination $target -Force
 Remove-Item -Recurse -Force $out
 if ($File -ne $target) { Remove-Item -Force -LiteralPath $File -ErrorAction SilentlyContinue }
-
-$signature = Get-AuthenticodeSignature -LiteralPath $File
-if ($signature.Status -ne "Valid") {
-    throw "Signature of $File is not valid: $($signature.Status) $($signature.StatusMessage)"
-}
 Write-Host "Signed by $($signature.SignerCertificate.Subject)"
