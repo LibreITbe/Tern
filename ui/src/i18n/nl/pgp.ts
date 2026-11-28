@@ -13,8 +13,8 @@ export default {
   "Found a key for {address}. Compare its fingerprint with them before you mark it verified.":
     "Sleutel gevonden voor {address}. Vergelijk de vingerafdruk met die persoon voordat je hem als geverifieerd markeert.",
   "Your public key is on the clipboard.": "Je openbare sleutel staat op het klembord.",
-  "With an OpenPGP key you can sign messages (recipients see they're really from you) and encrypt them (only the recipients can read them). Your private key stays in your system's keyring on this computer.":
-    "Met een OpenPGP-sleutel kun je berichten ondertekenen (ontvangers zien dat ze echt van jou komen) en versleutelen (alleen de ontvangers kunnen ze lezen). Je privésleutel blijft in de sleutelbos van je systeem op deze computer.",
+  "With an OpenPGP key you can sign messages (recipients see they're really from you) and encrypt them (only the recipients can read them). Your private key stays in your system's keyring on this device.":
+    "Met een OpenPGP-sleutel kun je berichten ondertekenen (ontvangers zien dat ze echt van jou komen) en versleutelen (alleen de ontvangers kunnen ze lezen). Je privésleutel blijft in de sleutelbos van je systeem op dit apparaat.",
   "Your keys": "Jouw sleutels",
   "No key yet for this account.": "Nog geen sleutel voor dit account.",
   "Private key missing": "Privésleutel ontbreekt",

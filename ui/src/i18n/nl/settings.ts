@@ -236,7 +236,14 @@ export default {
   Aurora: "Aurora",
   "Deep colour and light, glass panels with lit edges": "Diepe kleuren en licht, glazen panelen met oplichtende randen",
   Notifications: "Meldingen",
+  "Own look on this device": "Eigen uiterlijk op dit apparaat",
+  "Look, theme, accent colour, density and text size stay as set here; your other devices keep theirs. Everything else is still shared.":
+    "Uiterlijk, thema, accentkleur, dichtheid en tekstgrootte blijven zoals hier ingesteld; je andere apparaten houden het hunne. Al het andere wordt nog steeds gedeeld.",
+  "Look, theme, accent colour, density and text size are the same on all your devices (with settings shared). Turn this on to give this device its own.":
+    "Uiterlijk, thema, accentkleur, dichtheid en tekstgrootte zijn op al je apparaten hetzelfde (als instellingen gedeeld worden). Zet dit aan om dit apparaat een eigen uiterlijk te geven.",
   // Tern for Android
+  "A notification for new unread mail in your inboxes, while Tern isn't on screen.":
+    "Een melding bij nieuwe ongelezen mail in je inboxen, terwijl Tern niet op het scherm staat.",
   "Android doesn't let Tern show notifications yet.": "Android staat Tern nog geen meldingen toe.",
   "Allow notifications": "Meldingen toestaan",
   "Stay connected in the background": "Verbonden blijven op de achtergrond",

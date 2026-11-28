@@ -54,7 +54,7 @@ export default {
 
   // Settings sync
   "Settings on all devices": "Instellingen op al je apparaten",
-  "Use the same settings on every computer where you use Tern": "Dezelfde instellingen gebruiken op elke computer waarop je Tern gebruikt",
+  "Use the same settings on every device where you use Tern": "Dezelfde instellingen gebruiken op elk apparaat waar je Tern gebruikt",
   "Kept in": "Bewaard in",
   "Look, theme, reading and writing preferences are kept in a small file in the Files of {account} (folder .tern). Other apps that show your files can see that folder; Tern hides it. Things about this computer (sidebar width, background picture, closing to the tray) stay here.":
     "Uiterlijk, thema en voorkeuren voor lezen en schrijven worden bewaard in een klein bestand in de Bestanden van {account} (map .tern). Andere apps die je bestanden tonen, zien die map; Tern verbergt hem. Wat over deze computer gaat (breedte van de zijbalk, achtergrondafbeelding, sluiten naar het systeemvak) blijft hier.",

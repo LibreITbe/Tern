@@ -90,7 +90,8 @@ pub use settings::{
     Settings, Theme, video_server,
 };
 pub use settings_sync::{
-    SETTINGS_FILE, SETTINGS_FOLDER, SYNCED, SettingsFile, SyncMeta, SyncStep, sync_step,
+    LOOK, SETTINGS_FILE, SETTINGS_FOLDER, SYNCED, SettingsFile, SyncMeta, SyncStep, look_part,
+    sync_step,
 };
 pub use signature::{SignatureDetails, signature_details};
 pub use spam::{SpamInfo, spam_info};

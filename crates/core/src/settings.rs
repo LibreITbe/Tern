@@ -154,6 +154,10 @@ pub struct Settings {
     /// foreground service with its required notification), so new mail is
     /// announced while Tern isn't on screen. Per device.
     pub stay_connected: bool,
+    /// This device keeps its own look (`settings_sync::LOOK`: style, theme,
+    /// accent, density, text size) instead of sharing it through settings sync.
+    /// Per device.
+    pub own_look: bool,
     /// "integrated" (the app draws the title bar: window buttons and drag area in
     /// its own top strip) or "system" (the desktop's title bar). Per device; the
     /// default is integrated on Windows, the system's on Linux.
@@ -234,6 +238,7 @@ impl Default for Settings {
             notify_new_mail: true,
             close_to_tray: false,
             stay_connected: true,
+            own_look: false,
             title_bar: default_title_bar().into(),
             sync_settings: true,
             sync_account: None,

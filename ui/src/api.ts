@@ -845,6 +845,8 @@ export interface Settings {
   closeToTray: boolean;
   /** Android: keep the server connection open in the background (per device). */
   stayConnected: boolean;
+  /** This device keeps its own look instead of sharing it (settings sync). */
+  ownLook: boolean;
   titleBar: "integrated" | "system";
   labels: LabelDef[];
   savedSearches: SavedSearch[];

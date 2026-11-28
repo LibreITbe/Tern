@@ -53,7 +53,7 @@
   import EventEditor from "./EventEditor.svelte";
   import JoinButton from "./JoinButton.svelte";
   import Icon from "./Icon.svelte";
-  import { t, tn } from "./i18n.svelte";
+  import { dateFormat, t, tn } from "./i18n.svelte";
   import { backLayer, compact } from "./compact.svelte";
 
   let {
@@ -192,19 +192,32 @@
   // --- navigation -------------------------------------------------------------------
 
   function move(step: number) {
-    if (view === "month") anchor = new Date(anchor.getFullYear(), anchor.getMonth() + step, 1);
+    if (view === "month") {
+      // Keep the day (clamped to the month's length), so Day/Week/Agenda don't
+      // jump to the 1st afterwards; back in the current month means today.
+      const first = new Date(anchor.getFullYear(), anchor.getMonth() + step, 1);
+      const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+      const today = startOfDay(new Date());
+      anchor =
+        first.getFullYear() === today.getFullYear() && first.getMonth() === today.getMonth()
+          ? today
+          : new Date(first.getFullYear(), first.getMonth(), Math.min(anchor.getDate(), last));
+    }
     else if (view === "week") anchor = addDays(anchor, 7 * step);
     else if (view === "day") anchor = addDays(anchor, step);
     else anchor = addDays(anchor, 30 * step);
   }
 
+  // Phone layout: a short date, so the title keeps to one line.
+  const shortDay = (d: Date) =>
+    compact.on ? dateFormat({ weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(d) : dayTitle(d);
   const title = $derived(
     view === "day"
-      ? dayTitle(anchor)
+      ? shortDay(anchor)
       : view === "week"
         ? monthTitle(addDays(startOfWeek(anchor), 3))
         : view === "agenda"
-          ? t("From {date}", { date: dayTitle(anchor) })
+          ? t("From {date}", { date: shortDay(anchor) })
           : monthTitle(anchor),
   );
 
@@ -371,7 +384,111 @@
   }
 
   function cancelDrag() {
-    drag = null;
+    // A touch pick (pointer -1) is ended by its own touch events: the webview
+    // cancels the pointer as soon as it sees a long press.
+    if (drag?.pointer !== -1) drag = null;
+  }
+
+  // Touch (the mouse keeps click-drag and double click): a tap on an empty spot
+  // opens a new event at that half hour; a long press and then a drag picks a range
+  // (a plain drag keeps scrolling the grid).
+  const LONG_PRESS = 450;
+  function touchGrid(node: HTMLElement, day: Date) {
+    let current = day;
+    let start: { x: number; y: number; at: number } | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let picking = false;
+    const reset = () => {
+      clearTimeout(timer);
+      start = null;
+      picking = false;
+    };
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1 || onEvent(e)) return reset();
+      const p = e.touches[0];
+      start = { x: p.clientX, y: p.clientY, at: Date.now() };
+      timer = setTimeout(() => {
+        if (!start) return;
+        picking = true;
+        const slot = slotAt(node, start.y);
+        drag = { day: ymd(current), date: current, from: slot, to: slot, pointer: -1 };
+        navigator.vibrate?.(15);
+      }, LONG_PRESS);
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!start) return;
+      const p = e.touches[0];
+      if (picking) {
+        e.preventDefault(); // pick, don't scroll
+        if (drag) drag.to = slotAt(node, p.clientY);
+      } else if (Math.hypot(p.clientX - start.x, p.clientY - start.y) > 10) {
+        reset(); // scrolling (or swiping)
+      }
+    };
+    const onEnd = (e: TouchEvent) => {
+      const s = start;
+      const wasPicking = picking;
+      reset();
+      if (wasPicking) {
+        e.preventDefault();
+        const r = drag;
+        drag = null;
+        if (!r) return;
+        const from = Math.min(r.from, r.to);
+        const to = Math.max(r.from, r.to) + 1;
+        newEvent(slotTime(r.date, from), false, (to - from) * SLOT * 60);
+      } else if (s && Date.now() - s.at < LONG_PRESS) {
+        e.preventDefault(); // no click afterwards
+        const slot = slotAt(node, s.y);
+        newEvent(slotTime(current, slot - (slot % 2)));
+      }
+    };
+    const onCancel = () => {
+      if (picking) drag = null;
+      reset();
+    };
+    node.addEventListener("touchstart", onStart, { passive: true });
+    node.addEventListener("touchmove", onMove, { passive: false });
+    node.addEventListener("touchend", onEnd, { passive: false });
+    node.addEventListener("touchcancel", onCancel);
+    return {
+      update(next: Date) {
+        current = next;
+      },
+      destroy() {
+        reset();
+        node.removeEventListener("touchstart", onStart);
+        node.removeEventListener("touchmove", onMove);
+        node.removeEventListener("touchend", onEnd);
+        node.removeEventListener("touchcancel", onCancel);
+      },
+    };
+  }
+
+  /** Touch: a quick horizontal swipe goes to the next or previous day/week/month. */
+  function swipeNav(node: HTMLElement) {
+    let start: { x: number; y: number; at: number } | null = null;
+    const onStart = (e: TouchEvent) => {
+      const p = e.touches[0];
+      start = e.touches.length === 1 ? { x: p.clientX, y: p.clientY, at: Date.now() } : null;
+    };
+    const onEnd = (e: TouchEvent) => {
+      const s = start;
+      start = null;
+      if (!s || drag || evDrag || editing) return;
+      const p = e.changedTouches[0];
+      const dx = p.clientX - s.x;
+      const dy = p.clientY - s.y;
+      if (Math.abs(dx) > 70 && Math.abs(dx) > 2 * Math.abs(dy) && Date.now() - s.at < 700) move(dx < 0 ? 1 : -1);
+    };
+    node.addEventListener("touchstart", onStart, { passive: true });
+    node.addEventListener("touchend", onEnd, { passive: true });
+    return {
+      destroy() {
+        node.removeEventListener("touchstart", onStart);
+        node.removeEventListener("touchend", onEnd);
+      },
+    };
   }
 
   // --- moving and resizing events (week and day views) --------------------------------
@@ -842,17 +959,18 @@
     {#if notice}<p class="notice" role="status">{notice}<button class="ghost tiny" aria-label={t("Close")} onclick={() => (notice = null)}><Icon name="close" size={12} /></button></p>{/if}
   </aside>
 
-  <section class="main" aria-label={t("Calendar")}>
+  <section class="main" aria-label={t("Calendar")} use:swipeNav>
     <header class="bar">
       {#if compact.on}
         <button class="ghost drawer-button" aria-label={t("Calendars")} title={t("Calendars")} onclick={() => (drawer = true)}>
           <Icon name="menu" size={20} />
         </button>
       {/if}
-      <button class="secondary" onclick={() => (anchor = startOfDay(new Date()))} title={t("Today (t)")}>{t("Today")}</button>
+      <button class="secondary today-button" onclick={() => (anchor = startOfDay(new Date()))} title={t("Today (t)")}>{t("Today")}</button>
       <button class="ghost" aria-label={t("Previous")} title={t("Previous (k)")} onclick={() => move(-1)}><Icon name="left" /></button>
       <button class="ghost" aria-label={t("Next")} title={t("Next (j)")} onclick={() => move(1)}><Icon name="right" /></button>
       <h1>{title}</h1>
+      {#if compact.on}<span class="row-break"></span>{/if}
       <form class="quick-add" onsubmit={quickAdd}>
         <Icon name="plus" size={15} />
         <input
@@ -950,6 +1068,7 @@
               onpointerup={gridUp}
               onpointercancel={cancelDrag}
               onpointerleave={() => (hover = null)}
+              use:touchGrid={d}
               ondblclick={(e) => {
                 if (onEvent(e)) return;
                 newEvent(slotTime(d, slotAt(e.currentTarget, e.clientY)));
@@ -1879,10 +1998,40 @@
     color: var(--muted);
     vertical-align: -0.1em;
   }
-  /* Phone layout: the bar wraps (quick add on its own line). */
+  /* Phone layout: always the same three rows: menu, title and arrows; Today and
+     the views; quick add. */
   :global(:root[data-compact]) .bar {
     flex-wrap: wrap;
-    row-gap: 0.4rem;
+    row-gap: 0.45rem;
+  }
+  :global(:root[data-compact]) .bar h1 {
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 1.1rem;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  :global(:root[data-compact]) .bar > button.ghost:not(.drawer-button) {
+    order: 2;
+  }
+  .row-break {
+    order: 3;
+    flex-basis: 100%;
+    height: 0;
+  }
+  :global(:root[data-compact]) .bar .today-button {
+    order: 4;
+  }
+  :global(:root[data-compact]) .bar .views {
+    order: 5;
+    flex: 1 1 auto;
+    display: flex;
+  }
+  :global(:root[data-compact]) .bar .views button {
+    flex: 1 1 0;
+    padding: 0.3rem 0.4rem;
   }
   :global(:root[data-compact]) .bar .quick-add {
     order: 10;

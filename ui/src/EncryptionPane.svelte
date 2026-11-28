@@ -190,7 +190,7 @@
 {/if}
 
 <p class="hint">
-  {t("With an OpenPGP key you can sign messages (recipients see they're really from you) and encrypt them (only the recipients can read them). Your private key stays in your system's keyring on this computer.")}
+  {t("With an OpenPGP key you can sign messages (recipients see they're really from you) and encrypt them (only the recipients can read them). Your private key stays in your system's keyring on this device.")}
 </p>
 
 {#if error}<p class="error" role="alert">{error}</p>{/if}

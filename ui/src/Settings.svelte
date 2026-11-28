@@ -115,7 +115,8 @@
     ["accounts", accounts.list.length > 1 ? "Accounts" : "Account", "user"],
     // Mail links, quick compose, updates, menu entry, tray: desktop only.
     ...(isAndroid ? [] : [["system", "System", "settings"] as [Tab, string, IconName]]),
-    ["help", "Help", "book"],
+    // The welcome tour and keyboard hints are about the desktop window.
+    ...(isAndroid ? [] : [["help", "Help", "book"] as [Tab, string, IconName]]),
   ]);
 
   /** Own accounts with Files: where synced preferences can be kept. */
@@ -317,7 +318,7 @@
             {/each}
           </div>
         </div>
-        <p class="hint">{t("Also with Ctrl + and Ctrl −; Ctrl 0 goes back to 100%.")}</p>
+        {#if !isAndroid}<p class="hint">{t("Also with Ctrl + and Ctrl −; Ctrl 0 goes back to 100%.")}</p>{/if}
         <div class="row">
           <div class="label" id="language-label">{t("Language")}</div>
           <div class="segmented" role="radiogroup" aria-labelledby="language-label">
@@ -328,6 +329,17 @@
             {/each}
           </div>
         </div>
+        {#if p.syncSettings}
+          <label class="check">
+            <input type="checkbox" checked={p.ownLook} onchange={(e) => set({ ownLook: e.currentTarget.checked })} />
+            {t("Own look on this device")}
+          </label>
+          <p class="hint">
+            {p.ownLook
+              ? t("Look, theme, accent colour, density and text size stay as set here; your other devices keep theirs. Everything else is still shared.")
+              : t("Look, theme, accent colour, density and text size are the same on all your devices (with settings shared). Turn this on to give this device its own.")}
+          </p>
+        {/if}
         <div class="row">
           <div class="label">{t("Look")}</div>
           <div class="looks" role="radiogroup" aria-label={t("Look")}>
@@ -524,11 +536,13 @@
           {t("Sort the inbox into People, Newsletters and Notifications")}
         </label>
         <p class="hint">{t("Tabs above the inbox list. Mail from your contacts and people you've written to always counts as People.")}</p>
-        <label class="check">
-          <input type="checkbox" checked={p.swipeActions} onchange={(e) => set({ swipeActions: e.currentTarget.checked })} />
-          {t("Swipe with two fingers on the touchpad")}
-        </label>
-        <p class="hint">{t("Over a message: swipe left to archive, right to snooze.")}</p>
+        {#if !isAndroid}
+          <label class="check">
+            <input type="checkbox" checked={p.swipeActions} onchange={(e) => set({ swipeActions: e.currentTarget.checked })} />
+            {t("Swipe with two fingers on the touchpad")}
+          </label>
+          <p class="hint">{t("Over a message: swipe left to archive, right to snooze.")}</p>
+        {/if}
         <h4>{t("Profile pictures")}</h4>
         <label class="check">
           <input
@@ -688,7 +702,11 @@
           <input type="checkbox" checked={p.notifyNewMail} onchange={(e) => set({ notifyNewMail: e.currentTarget.checked })} />
           {t("Notify me of new mail")}
         </label>
-        <p class="hint">{t("A desktop notification for new unread mail in your inboxes, while Tern isn't the active window.")}</p>
+        <p class="hint">
+          {isAndroid
+            ? t("A notification for new unread mail in your inboxes, while Tern isn't on screen.")
+            : t("A desktop notification for new unread mail in your inboxes, while Tern isn't the active window.")}
+        </p>
         <label class="check">
           <input type="checkbox" checked={p.newMailSound} disabled={!p.notifyNewMail} onchange={(e) => set({ newMailSound: e.currentTarget.checked })} />
           {t("Play a sound with it")}
@@ -768,7 +786,7 @@
             <span class="label">{t("Settings on all devices")}</span>
             <label class="check">
               <input type="checkbox" checked={p.syncSettings} onchange={(e) => set({ syncSettings: e.currentTarget.checked })} />
-              {t("Use the same settings on every computer where you use Tern")}
+              {t("Use the same settings on every device where you use Tern")}
             </label>
           </div>
           {#if p.syncSettings && syncCandidates.length > 1}

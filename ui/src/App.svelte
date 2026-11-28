@@ -17,7 +17,7 @@
   import { focusMode } from "./focus.svelte";
   import StandaloneComposer from "./StandaloneComposer.svelte";
   import StandaloneReader from "./StandaloneReader.svelte";
-  import { forgetPeople, refreshGravatars } from "./people.svelte";
+  import { forgetPeople, refreshGravatars, refreshGravatarsSoon } from "./people.svelte";
   import { t } from "./i18n.svelte";
   import AuroraBackdrop from "./AuroraBackdrop.svelte";
   import TitleBar from "./TitleBar.svelte";
@@ -87,6 +87,7 @@
   // Contact changes (here or elsewhere): photos and "is a contact" are asked again.
   const unlisten = onAppEvent((e) => {
     if (e.type === "synced" && e.contacts) forgetPeople();
+    if (e.type === "synced") refreshGravatarsSoon();
     else if (e.type === "avatarsChanged") refreshGravatars();
     // Preferences taken from another device (settings sync).
     else if (e.type === "settingsChanged") void loadPrefs();

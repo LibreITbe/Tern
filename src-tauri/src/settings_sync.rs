@@ -17,7 +17,8 @@ use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
 use tern_core::{
-    Account, SETTINGS_FILE, SETTINGS_FOLDER, Settings, SettingsFile, SyncMeta, SyncStep, sync_step,
+    Account, SETTINGS_FILE, SETTINGS_FOLDER, Settings, SettingsFile, SyncMeta, SyncStep, look_part,
+    sync_step,
 };
 use tern_store::StateKind;
 use tern_sync::with_db;
@@ -102,6 +103,32 @@ pub fn wants_check(event: &AppEvent) -> Option<String> {
 /// Preferences were saved on this device.
 pub async fn local_changed(app: &AppHandle, before: &Settings, after: &Settings) {
     let svc = app.state::<AccountService>();
+    if before.own_look != after.own_look {
+        // Own look switched on: keep sharing the look this device had (nothing to
+        // upload). Switched off: take the shared look (and the rest) from the server.
+        if let Some(mut meta) = load_meta(&svc).await {
+            if after.own_look {
+                if meta.shared_look.is_empty() {
+                    meta.shared_look = look_part(&before.synced_part());
+                }
+            } else {
+                meta.updated = 0;
+                meta.dirty = false;
+                meta.seen_blob = None;
+            }
+            save_meta(&svc, meta).await;
+        }
+        if !after.own_look
+            && after.sync_settings
+            && let Some(account) = sync_account(&svc, after).await
+        {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                check(&app, account.key.as_str()).await;
+            });
+        }
+        return;
+    }
     let changed = before.synced_differs(after);
     if changed && let Some(mut meta) = load_meta(&svc).await {
         meta.updated = now_ms();
@@ -304,6 +331,10 @@ pub async fn check(app: &AppHandle, key: &str) {
         save_meta(&svc, meta).await;
         return;
     };
+    let look = look_part(&remote.settings);
+    if !look.is_empty() {
+        meta.shared_look = look;
+    }
     match sync_step(&prefs, &meta, Some(&remote)) {
         SyncStep::Apply(next) => {
             let next = *next;

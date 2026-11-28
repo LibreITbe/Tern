@@ -60,6 +60,18 @@ export function refreshGravatars() {
   void loadGravatars(Object.keys(people.byEmail));
 }
 
+/** After a sync: who may get a Gravatar grows as Sent mail and contacts arrive
+ * (only people written to or contacts are asked), so ask again for everyone shown,
+ * at most every 20 s. Otherwise a new device showed them only after a restart. */
+let gravatarTimer: ReturnType<typeof setTimeout> | undefined;
+export function refreshGravatarsSoon() {
+  if (!prefs.value.gravatar || gravatarTimer) return;
+  gravatarTimer = setTimeout(() => {
+    gravatarTimer = undefined;
+    refreshGravatars();
+  }, 20_000);
+}
+
 const photoKey = (account: string, id: string) => `${account}/${id}`;
 
 export async function loadPhoto(account: string, id: string) {

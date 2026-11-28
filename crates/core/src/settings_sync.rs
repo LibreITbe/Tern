@@ -58,6 +58,18 @@ pub const SYNCED: &[&str] = &[
     "readingPane",
 ];
 
+/// The look: synced unless the device keeps its own (`Settings::own_look`).
+pub const LOOK: &[&str] = &["theme", "accent", "density", "style", "textScale"];
+
+/// The look part of synced preferences.
+pub fn look_part(settings: &Map<String, Value>) -> Map<String, Value> {
+    settings
+        .iter()
+        .filter(|(k, _)| LOOK.contains(&k.as_str()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
+
 /// The file on the server.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,7 +84,7 @@ pub struct SettingsFile {
 }
 
 /// This device's side of the sync (stored next to the preferences).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SyncMeta {
     pub device: String,
@@ -86,6 +98,9 @@ pub struct SyncMeta {
     pub account: Option<String>,
     /// The server blob last looked at (unchanged: nothing to download).
     pub seen_blob: Option<String>,
+    /// The shared look as last seen on the server: what this device writes back
+    /// while it keeps its own look, so the others keep theirs.
+    pub shared_look: Map<String, Value>,
 }
 
 /// What to do after reading the server's file.
@@ -107,6 +122,7 @@ impl Settings {
         };
         all.into_iter()
             .filter(|(k, _)| SYNCED.contains(&k.as_str()))
+            .filter(|(k, _)| !(self.own_look && LOOK.contains(&k.as_str())))
             .collect()
     }
 
@@ -115,6 +131,9 @@ impl Settings {
     pub fn with_synced(&self, remote: &Map<String, Value>) -> Settings {
         let mut current = self.clone();
         for key in SYNCED {
+            if self.own_look && LOOK.contains(key) {
+                continue;
+            }
             let Some(v) = remote.get(*key) else { continue };
             let Ok(Value::Object(mut all)) = serde_json::to_value(&current) else {
                 break;
@@ -140,7 +159,13 @@ impl SettingsFile {
             format: 1,
             updated: meta.updated,
             device: meta.device.clone(),
-            settings: settings.synced_part(),
+            settings: {
+                let mut part = settings.synced_part();
+                if settings.own_look {
+                    part.extend(meta.shared_look.clone());
+                }
+                part
+            },
         }
     }
 
@@ -172,7 +197,11 @@ pub fn sync_step(local: &Settings, meta: &SyncMeta, remote: Option<&SettingsFile
             SyncStep::Apply(Box::new(next))
         };
     }
-    if meta.dirty || remote.settings != local.synced_part() {
+    let mut theirs = remote.settings.clone();
+    if local.own_look {
+        theirs.retain(|k, _| !LOOK.contains(&k.as_str()));
+    }
+    if meta.dirty || theirs != local.synced_part() {
         SyncStep::Upload
     } else {
         SyncStep::Nothing
@@ -191,6 +220,46 @@ mod tests {
             dirty,
             ..SyncMeta::default()
         }
+    }
+
+    #[test]
+    fn a_device_with_its_own_look_keeps_it_and_passes_the_shared_one_on() {
+        let windows = Settings {
+            style: "aurora".into(),
+            theme: Theme::Dark,
+            undo_send_secs: 20,
+            ..Settings::default()
+        };
+        let shared = SettingsFile::new(&windows, &meta("win", 10, false));
+        // The phone keeps Business but takes the other preferences.
+        let phone = Settings {
+            style: "business".into(),
+            own_look: true,
+            ..Settings::default()
+        };
+        let SyncStep::Apply(next) = sync_step(&phone, &meta("phone", 5, false), Some(&shared))
+        else {
+            panic!("the newer file applies");
+        };
+        assert_eq!(next.style, "business");
+        assert_eq!(next.theme, phone.theme);
+        assert_eq!(next.undo_send_secs, 20);
+        // Its part has no look, and a later upload writes the shared look back.
+        assert!(!next.synced_part().contains_key("style"));
+        let phone_meta = SyncMeta {
+            shared_look: look_part(&shared.settings),
+            ..meta("phone", 20, true)
+        };
+        let upload = SettingsFile::new(&next, &phone_meta);
+        assert_eq!(upload.settings.get("style"), Some(&Value::from("aurora")));
+        // In step: the look on the server is not a reason to upload again.
+        let in_step = SettingsFile::new(&next, &meta("win", 20, false));
+        let mut in_step = in_step;
+        in_step.settings.extend(look_part(&shared.settings));
+        assert_eq!(
+            sync_step(&next, &meta("phone", 20, false), Some(&in_step)),
+            SyncStep::Nothing
+        );
     }
 
     #[test]
