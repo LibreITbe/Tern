@@ -42,39 +42,39 @@ pub async fn search(
             .search_server(&query, mailbox.as_deref(), position, limit)
             .await
     {
-        // The server matches whole words; the cache also finds parts of words
-        // ("contact" → "Contactformulier", Dutch compounds). Those come after the
-        // server's results.
-        let Some(server_total) = total else {
-            return Ok(SearchResult {
-                items,
-                total,
-                offline: false,
-            });
-        };
-        let end = position + items.len() as u32;
-        let room = limit.saturating_sub(items.len() as u32);
-        let take = if end >= server_total { room } else { 0 };
-        let offset = position.saturating_sub(server_total);
-        let (q, mb) = (query.clone(), mailbox.clone());
-        let (extra, extra_total) = with_db(svc.db(), move |s| {
-            s.search_word_parts(&key, &q, mb.as_deref(), offset, take.max(1))
-        })
-        .await
-        .unwrap_or_default();
-        if take > 0 {
+        // The server matches whole words (with word forms); the cache also finds
+        // parts of words ("contact" → "Contactformulier", Dutch compounds). Added
+        // when all of the server's results are on this first page, so duplicates
+        // (the server's word forms can overlap) are filtered out completely;
+        // everything is then sorted by date.
+        let all_here = position == 0 && total.is_some_and(|t| t as usize <= items.len());
+        if all_here && (items.len() as u32) < limit {
+            let room = limit - items.len() as u32;
+            let (q, mb) = (query.clone(), mailbox.clone());
+            let (extra, _) = with_db(svc.db(), move |s| {
+                s.search_word_parts(&key, &q, mb.as_deref(), 0, room + 50)
+            })
+            .await
+            .unwrap_or_default();
             let shown: std::collections::HashSet<String> =
                 items.iter().map(|e| e.thread_id.clone()).collect();
             items.extend(
                 extra
                     .into_iter()
                     .filter(|e| !shown.contains(&e.thread_id))
-                    .take(take as usize),
+                    .take(room as usize),
             );
+            items.sort_by_key(|e| std::cmp::Reverse(e.received_at));
+            let total = Some(items.len() as u32);
+            return Ok(SearchResult {
+                items,
+                total,
+                offline: false,
+            });
         }
         return Ok(SearchResult {
             items,
-            total: Some(server_total + extra_total),
+            total,
             offline: false,
         });
     }
