@@ -1,9 +1,14 @@
 // Phone layout ("compact"): the screen is narrower than any desktop window may get
-// (the app's minimum window width is 720 px), so desktop never switches to it.
+// (the app's minimum window width is 720 px), or it is a touch screen too low for
+// the wide layout (a phone held sideways; tablets are taller). Desktop never
+// switches to it.
 // One thing at a time: the list fills the screen, a message opens over it, folders
 // slide in as a drawer, and the module rail becomes a bar at the bottom.
 
-const query = typeof window !== "undefined" ? window.matchMedia("(max-width: 699px)") : null;
+const query =
+  typeof window !== "undefined"
+    ? window.matchMedia("(max-width: 699px), (max-height: 499px) and (pointer: coarse)")
+    : null;
 
 export const compact = $state({ on: query?.matches ?? false });
 
@@ -24,13 +29,16 @@ if (query) {
 
 // Android: the system bars and keyboard around the app (MainActivity.kt passes
 // them in CSS pixels; the WebView reports only part of them to env()).
-type AndroidInsets = { top(): number; bottom(): number };
+type AndroidInsets = { top(): number; bottom(): number; left(): number; right(): number };
 function applyInsets() {
   const bridge = (window as unknown as { TernInsets?: AndroidInsets }).TernInsets;
   if (!bridge) return;
   const style = document.documentElement.style;
   style.setProperty("--safe-top", `${bridge.top()}px`);
   style.setProperty("--safe-bottom", `${bridge.bottom()}px`);
+  // Sideways, the navigation bar or the camera cut-out can be on a side.
+  style.setProperty("--safe-left", `${bridge.left()}px`);
+  style.setProperty("--safe-right", `${bridge.right()}px`);
   // The on-screen keyboard is open (far more than a navigation bar).
   if (bridge.bottom() > 120) document.documentElement.dataset.keyboard = "";
   else delete document.documentElement.dataset.keyboard;

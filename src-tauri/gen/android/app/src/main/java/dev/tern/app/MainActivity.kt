@@ -39,6 +39,8 @@ class MainActivity : TauriActivity() {
       val keyboard = all.getInsets(WindowInsetsCompat.Type.ime())
       insets.top = bars.top / density
       insets.bottom = maxOf(bars.bottom, keyboard.bottom) / density
+      insets.left = bars.left / density
+      insets.right = bars.right / density
       webView.evaluateJavascript("window.dispatchEvent(new Event('tern-insets'))", null)
       ViewCompat.onApplyWindowInsets(view, all)
     }
@@ -121,8 +123,12 @@ class MainActivity : TauriActivity() {
   class Insets {
     @Volatile var top = 0f
     @Volatile var bottom = 0f
+    @Volatile var left = 0f
+    @Volatile var right = 0f
 
     @JavascriptInterface fun top(): Float = top
     @JavascriptInterface fun bottom(): Float = bottom
+    @JavascriptInterface fun left(): Float = left
+    @JavascriptInterface fun right(): Float = right
   }
 }

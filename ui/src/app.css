@@ -928,6 +928,9 @@ kbd {
   height: 100dvh;
   padding-top: var(--safe-top);
   padding-bottom: var(--safe-bottom);
+  padding-left: var(--safe-left, 0px);
+  padding-right: var(--safe-right, 0px);
+  box-sizing: border-box;
 }
 
 /* Phone layout: the side column of Calendar, Contacts and Files is a drawer
@@ -941,9 +944,10 @@ kbd {
   top: 0;
   bottom: 0;
   left: 0;
-  width: min(86vw, 21rem);
+  width: calc(min(86vw, 21rem) + var(--safe-left, 0px));
   padding-top: var(--safe-top, 0px);
   padding-bottom: var(--safe-bottom, 0px);
+  padding-left: var(--safe-left, 0px);
   box-sizing: border-box;
   overflow-y: auto;
   background-color: var(--surface);

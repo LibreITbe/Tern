@@ -2555,9 +2555,10 @@
     top: 0;
     bottom: 0;
     left: 0;
-    width: min(86vw, 21rem);
+    width: calc(min(86vw, 21rem) + var(--safe-left, 0px));
     padding-top: var(--safe-top, 0px);
     padding-bottom: var(--safe-bottom, 0px);
+    padding-left: var(--safe-left, 0px);
     box-sizing: border-box;
     background-color: var(--surface);
     box-shadow: 0 0 40px rgb(0 0 0 / 0.3);
@@ -2593,7 +2594,7 @@
   .fab {
     position: fixed;
     z-index: 30;
-    right: 1.1rem;
+    right: calc(var(--safe-right, 0px) + 1.1rem);
     bottom: calc(var(--safe-bottom, 0px) + var(--rail-h, 0px) + 1.1rem);
     display: grid;
     place-items: center;
