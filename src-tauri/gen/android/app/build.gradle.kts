@@ -69,7 +69,29 @@ rust {
     rootDirRel = "../../../"
 }
 
+// rustls-platform-verifier's Kotlin component must have exactly the version of the
+// rustls-platform-verifier-android crate in Cargo.lock (else it crashes at runtime).
+abstract class RustlsVersion : ValueSource<String, RustlsVersion.Params> {
+    interface Params : ValueSourceParameters {
+        val lockFile: RegularFileProperty
+    }
+
+    override fun obtain(): String {
+        val lines = parameters.lockFile.get().asFile.readLines()
+        val at = lines.indexOfFirst { it.trim() == "name = \"rustls-platform-verifier-android\"" }
+        return lines.drop(at + 1).firstOrNull { it.trimStart().startsWith("version = ") }
+            ?.substringAfter('"')?.substringBefore('"')
+            ?.takeIf { at >= 0 && it.isNotEmpty() }
+            ?: error("rustls-platform-verifier-android not found in Cargo.lock")
+    }
+}
+
+val rustlsPlatformVerifierVersion = providers.of(RustlsVersion::class.java) {
+    parameters.lockFile.set(layout.projectDirectory.file("../../../../Cargo.lock"))
+}
+
 dependencies {
+    implementation("org.rustls:rustls-platform-verifier:${rustlsPlatformVerifierVersion.get()}")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.10.1")

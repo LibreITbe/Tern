@@ -6164,8 +6164,11 @@ name = "tern"
 version = "0.1.2"
 dependencies = [
  "futures-util",
+ "jni 0.22.4",
+ "ndk-context",
  "reqwest",
  "ring",
+ "rustls-platform-verifier",
  "serde",
  "serde_json",
  "tauri",

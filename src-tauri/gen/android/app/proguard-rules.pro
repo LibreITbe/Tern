@@ -19,3 +19,5 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# rustls-platform-verifier's Kotlin component is called from Rust over JNI only.
+-keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }

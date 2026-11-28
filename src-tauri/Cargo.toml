@@ -44,6 +44,13 @@ futures-util = "0.3"
 ring = "0.17"
 
 # The webview's own right-click menu (see `webmenu.rs`); the versions Tauri uses.
+# Android: certificate checks need the app's Java context (see `android.rs`); the
+# versions already in the build (via reqwest and Tauri).
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22"
+ndk-context = "0.1"
+rustls-platform-verifier = "0.7"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "2.0"
 

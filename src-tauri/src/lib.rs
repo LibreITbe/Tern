@@ -2,6 +2,8 @@
 //! commands and events. The UI never talks to the mail server directly.
 
 mod accounts;
+#[cfg(target_os = "android")]
+mod android;
 mod app_passwords;
 mod cleanup;
 mod desktop_integration;
@@ -1794,6 +1796,9 @@ pub fn run() {
         .register_uri_scheme_protocol(print::SCHEME, print::protocol)
         .register_asynchronous_uri_scheme_protocol(pdf::SCHEME, pdf::protocol)
         .setup(|app| {
+            // Before anything goes online: https certificate checks on Android.
+            #[cfg(target_os = "android")]
+            android::init_tls();
             // An integrated AppImage that was moved: point the menu entry at it again.
             desktop_integration::keep_current();
             let store = Store::open(&app.path().app_data_dir()?.join("tern.db"))?;

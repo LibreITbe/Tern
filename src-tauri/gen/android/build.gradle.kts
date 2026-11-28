@@ -13,6 +13,12 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        // The Android half of rustls-platform-verifier (TLS certificate checks through
+        // Android's trust store), published by the rustls project; only that group.
+        maven {
+            url = uri("https://github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven/")
+            content { includeGroup("org.rustls") }
+        }
     }
 }
 
