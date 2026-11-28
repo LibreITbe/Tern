@@ -192,8 +192,27 @@ pub fn find_dates(text: &str, sent: i64, now: i64, max: usize) -> Vec<DateMentio
         .filter(|l| !l.trim_start().starts_with('>'))
         .take(400);
     for line in lines {
-        let raw: Vec<&str> = line.split_whitespace().collect();
-        let words: Vec<String> = raw.iter().map(|w| clean(w)).collect();
+        // "3:00 PM" (also with a narrow no-break space, as calendar servers write it)
+        // is one time: "pm"/"am" joins the number before it.
+        let mut raw: Vec<String> = Vec::new();
+        let mut words: Vec<String> = Vec::new();
+        for r in line.split_whitespace() {
+            let w = clean(r);
+            let meridiem = matches!(w.as_str(), "am" | "pm" | "a.m" | "p.m");
+            match words.last_mut() {
+                Some(prev) if meridiem && prev.ends_with(|c: char| c.is_ascii_digit()) => {
+                    prev.push_str(if w.starts_with('p') { "pm" } else { "am" });
+                    if let Some(last) = raw.last_mut() {
+                        last.push(' ');
+                        last.push_str(r);
+                    }
+                }
+                _ => {
+                    raw.push(r.to_owned());
+                    words.push(w);
+                }
+            }
+        }
         let mut i = 0;
         while i < words.len() && out.len() < max {
             let Some((day, n)) = date_at(&words, i, base) else {
@@ -348,6 +367,25 @@ mod tests {
         );
         assert_eq!(numeric[0].start_utc, at(2027, 1, 15, 0, 0));
         assert_eq!(numeric[1].start_utc, at(2027, 1, 4, 14, 0));
+    }
+
+    #[test]
+    fn am_and_pm_as_separate_words() {
+        let sent = at(2026, 11, 27, 10, 0);
+        // As Stalwart writes invitations: a narrow no-break space before "PM".
+        let found = find_dates(
+            "Invitation: Roadmap review (video) @ Tuesday, December 1, 2026 at 3:00\u{202f}PM (Europe/Amsterdam)",
+            sent,
+            sent,
+            3,
+        );
+        assert_eq!(found[0].start_utc, at(2026, 12, 1, 15, 0), "{found:?}");
+        let found = find_dates("Lunch on Thursday at 12:30 p.m., OK?", sent, sent, 3);
+        assert_eq!(found[0].start_utc, at(2026, 12, 3, 12, 30), "{found:?}");
+        // Sent on a Friday: "Friday" is that day.
+        let found = find_dates("Call Friday 9 am", sent, sent, 3);
+        assert_eq!(found[0].start_utc, at(2026, 11, 27, 9, 0), "{found:?}");
+        assert_eq!(found[0].phrase, "Friday 9 am");
     }
 
     #[test]
