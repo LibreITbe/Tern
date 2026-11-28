@@ -10,6 +10,12 @@ export const home = {
   ctaFeatures: "Take the tour",
   version: "Free and open source · English and Dutch",
   heroAlt: "Tern with the inbox, a conversation and the side panel with today's meetings and tasks",
+  switcher: { label: "Try a look", light: "Light", dark: "Dark" },
+  floats: [
+    { icon: "shield", title: "Verified sender", text: "SPF, DKIM and DMARC pass" },
+    { icon: "key", title: "482913", text: "Copy code" },
+    { icon: "eyeoff", title: "3 trackers blocked", text: "in this newsletter" },
+  ],
   stats: [
     ["JMAP", "one modern protocol for everything"],
     ["0", "trackers, analytics or telemetry"],

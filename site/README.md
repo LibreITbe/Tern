@@ -11,6 +11,14 @@ without dependencies. English is at the root, Dutch under `/nl/`.
 - `img/en`, `img/nl`: screenshots as WebP (1720×1060, quality 80), with 960 px thumbnails in
   `img/<lang>/t/` (same names). Pages show the thumbnail; `assets/site.js` opens the full picture
   in a lightbox (arrows browse the section, Esc closes; without JavaScript it's a plain link).
+  Home page tiles use close-up crops from `img/<lang>/c/` (cut from the full image with
+  ImageMagick `-crop`, ≤ 960 px wide); the lightbox still opens the whole screenshot.
+- Home hero: a look switcher (Business = `hero`, others `look-<look>-<light|dark>`; all ten
+  must exist in both languages), the window tilts back and straightens on scroll, and floating
+  cards (`home.floats`). Sections fade in below the fold. All motion is skipped with
+  `prefers-reduced-motion`; without JavaScript the switcher stays hidden.
+- `style.css` and `site.js` are linked with a content hash (`?v=`), so a changed file is fetched
+  at once.
   They show demo data from `scripts/demo.sh` (with `tests/seed_showcase.py`) in the dark
   Business look with the side panel on.
 

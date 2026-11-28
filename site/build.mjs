@@ -4,10 +4,14 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 import en from "./content/en.mjs";
 import nl from "./content/nl.mjs";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
+// Version stamp per asset, so browsers fetch a changed stylesheet or script at once.
+const stamp = (f) => createHash("sha256").update(readFileSync(join(ROOT, "assets", f))).digest("hex").slice(0, 10);
+const V = { css: stamp("style.css"), js: stamp("site.js") };
 const OUT = join(ROOT, "dist");
 const SITE = "https://tern.libreit.be";
 const REPO = "https://github.com/LibreITbe/Tern";
@@ -31,10 +35,11 @@ function shotPath(c, name) {
 
 /** A screenshot: the small version in the page, the full one in the lightbox
  *  (or as a plain link without JavaScript). `group` lets the lightbox browse. */
-function figure(c, name, caption, { eager = false, cls = "", group = "", alt = "" } = {}) {
+function figure(c, name, caption, { eager = false, cls = "", group = "", alt = "", crop = false } = {}) {
   const src = shotPath(c, name);
   if (!src) return "";
-  const thumb = src.replace(/\/([^/]+)$/, "/t/$1");
+  // Tiles show a close-up (img/<lang>/c/), the rest a 960 px thumbnail (img/<lang>/t/).
+  const thumb = src.replace(/\/([^/]+)$/, crop ? "/c/$1" : "/t/$1");
   return `<figure class="shot ${cls}">
   <a href="${src}" class="frame" data-lightbox${group ? ` data-group="${group}"` : ""} data-caption="${esc(caption || alt)}"><img src="${thumb}"${eager ? ` srcset="${thumb} 960w, ${src} 1720w" sizes="(max-width: 1140px) 100vw, 1100px"` : ""} alt="${esc(alt || caption)}" width="960" height="592"${eager ? ' fetchpriority="high"' : ' loading="lazy"'} decoding="async"></a>
   ${caption ? `<figcaption>${esc(caption)}</figcaption>` : ""}
@@ -67,8 +72,8 @@ function layout(c, page, title, body) {
   <link rel="canonical" href="${SITE}/${c.dir}${page === "index" ? "" : pageFile(page)}">
   ${alt}
   <link rel="icon" href="${up(c)}img/tern.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="${up(c)}assets/style.css">
-  <script src="${up(c)}assets/site.js" defer></script>
+  <link rel="stylesheet" href="${up(c)}assets/style.css?v=${V.css}">
+  <script src="${up(c)}assets/site.js?v=${V.js}" defer></script>
 </head>
 <body class="page-${page}">
 <a class="skip" href="#main">${esc(c.nav.skip)}</a>
@@ -117,8 +122,11 @@ const ICONS = {
   bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
   shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M16 7l3 3M14 9l2 2"/>',
+  eyeoff: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.6 3.4M6.6 6.6C4 8.4 2.5 12 2.5 12S6 19 12 19c1.8 0 3.4-.5 4.7-1.3"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
 };
+const LOOKS = ["Business", "Aurora", "Glass", "Classic", "Minimal"];
 const icon = (n) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
 
 function home(c) {
@@ -131,9 +139,19 @@ function home(c) {
     <p class="lead">${esc(h.lead)}</p>
     <p class="actions"><a class="button" href="download.html">${esc(h.ctaDownload)}</a> <a class="button ghost" href="features.html">${esc(h.ctaFeatures)} →</a></p>
     <p class="muted small">${VERSION ? `v${esc(VERSION)} · ` : ""}${esc(h.version)}</p>
-    <div class="window">
-      <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
-      ${figure(c, "hero", "", { eager: true, cls: "hero-shot", group: "home", alt: h.heroAlt })}
+    <div class="stage">
+      <div class="switcher" hidden data-base="${up(c)}img/${c.lang}/" data-light="${esc(h.switcher.light)}" data-dark="${esc(h.switcher.dark)}">
+        <span class="switcher-label">${esc(h.switcher.label)}</span>
+        <div class="seg" role="group" aria-label="${esc(h.switcher.label)}">
+          ${LOOKS.map((l, i) => `<button type="button" data-look="${l.toLowerCase()}" aria-pressed="${i === 0}">${l}</button>`).join("")}
+        </div>
+        <button type="button" class="mode" data-mode="dark" aria-label="${esc(h.switcher.light)}"><svg class="sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg></button>
+      </div>
+      <div class="window">
+        <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        ${figure(c, "hero", "", { eager: true, cls: "hero-shot", group: "home", alt: h.heroAlt })}
+      </div>
+      ${h.floats.map((f, i) => `<div class="float f${i + 1}" aria-hidden="true"><span class="ic">${icon(f.icon)}</span><span><strong>${esc(f.title)}</strong><small>${esc(f.text)}</small></span></div>`).join("\n      ")}
     </div>
   </div>
 </section>
@@ -156,7 +174,7 @@ function home(c) {
         .map(
           (b) => `<article class="tile ${b.size ?? ""}">
         <div class="tile-copy"><p class="kicker">${esc(b.kicker)}</p><h3>${esc(b.title)}</h3><p>${esc(b.text)}</p></div>
-        ${figure(c, b.img, "", { group: "home", alt: `${b.kicker}: ${b.title}` })}
+        ${figure(c, b.img, "", { group: "home", alt: `${b.kicker}: ${b.title}`, crop: true })}
       </article>`,
         )
         .join("\n      ")}
@@ -357,7 +375,7 @@ for (const file of walk(OUT).filter((f) => f.endsWith(".html") && !f.endsWith("4
   const html = readFileSync(file, "utf8");
   for (const [, url] of html.matchAll(/(?:href|src)="([^"#]+)/g)) {
     if (/^(https?:|mailto:)/.test(url)) continue;
-    let target = join(dirname(file), url);
+    let target = join(dirname(file), url.split("?")[0]);
     if (url.endsWith("/") || url === "./") target = join(target, "index.html");
     if (!existsSync(target)) {
       console.error(`broken link in ${file.slice(OUT.length + 1)}: ${url}`);

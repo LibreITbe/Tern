@@ -71,4 +71,110 @@
       if (el) io.observe(el);
     }
   }
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // Hero: switch the screenshot between looks, light and dark.
+  const sw = document.querySelector(".switcher");
+  const heroA = document.querySelector(".hero-shot .frame");
+  if (sw && heroA) {
+    sw.hidden = false;
+    const base = sw.dataset.base;
+    let look = "business";
+    let mode = "dark";
+    const modeBtn = sw.querySelector(".mode");
+    const name = () => (look === "business" && mode === "dark" ? "hero" : `look-${look}-${mode}`);
+    const apply = () => {
+      const n = name();
+      const cur = heroA.querySelector("img:not(.next)");
+      const next = cur.cloneNode();
+      next.className = "next";
+      next.removeAttribute("fetchpriority");
+      next.srcset = `${base}t/${n}.webp 960w, ${base}${n}.webp 1720w`;
+      next.src = `${base}t/${n}.webp`;
+      heroA.href = `${base}${n}.webp`;
+      const label = sw.querySelector(`[data-look="${look}"]`).textContent;
+      heroA.dataset.caption = `${label}, ${(mode === "dark" ? sw.dataset.dark : sw.dataset.light).toLowerCase()}`;
+      for (const old of heroA.querySelectorAll("img.next")) old.remove();
+      heroA.append(next);
+      next.decode().catch(() => {}).then(() => {
+        requestAnimationFrame(() => next.classList.add("on"));
+        setTimeout(() => {
+          if (!next.isConnected) return;
+          cur.srcset = next.srcset;
+          cur.src = next.src;
+          next.remove();
+        }, still ? 0 : 480);
+      });
+      modeBtn.dataset.mode = mode;
+      modeBtn.setAttribute("aria-label", mode === "dark" ? sw.dataset.light : sw.dataset.dark);
+      modeBtn.title = modeBtn.getAttribute("aria-label");
+    };
+    for (const b of sw.querySelectorAll("[data-look]")) {
+      b.addEventListener("click", () => {
+        look = b.dataset.look;
+        for (const o of sw.querySelectorAll("[data-look]")) o.setAttribute("aria-pressed", String(o === b));
+        apply();
+      });
+    }
+    modeBtn.title = modeBtn.getAttribute("aria-label");
+    modeBtn.addEventListener("click", () => {
+      mode = mode === "dark" ? "light" : "dark";
+      apply();
+    });
+  }
+
+  if (!still) {
+    // Hero: the window starts tilted back and straightens as the page scrolls; the cards drift.
+    const stage = document.querySelector(".stage");
+    const win = stage && stage.querySelector(".window");
+    if (stage && win) {
+      let queued = false;
+      const update = () => {
+        queued = false;
+        const p = Math.min(Math.max(window.scrollY / 520, 0), 1);
+        win.style.setProperty("--tilt", `${(1 - p) * 11}deg`);
+        stage.style.setProperty("--p", p.toFixed(3));
+      };
+      window.addEventListener("scroll", () => {
+        if (!queued) (queued = true), requestAnimationFrame(update);
+      }, { passive: true });
+      update();
+    }
+
+    // Reveal what's below the fold as it scrolls into view (what's already visible stays as is).
+    if ("IntersectionObserver" in window) {
+      const items = document.querySelectorAll(
+        ".stats-row > div, .pillar, .tile, .looks-strip .shot, .split > *, .shots .shot, .group h2, .cards2 > *, .band .wrap, .final .wrap",
+      );
+      const seen = new IntersectionObserver(
+        (entries) => {
+          for (const en of entries) {
+            if (!en.isIntersecting) continue;
+            en.target.classList.add("in");
+            seen.unobserve(en.target);
+          }
+        },
+        { rootMargin: "0px 0px -8% 0px" },
+      );
+      const fold = window.innerHeight;
+      const index = new Map();
+      for (const el of items) {
+        if (el.getBoundingClientRect().top < fold) continue;
+        const n = index.get(el.parentElement) ?? 0;
+        index.set(el.parentElement, n + 1);
+        el.style.setProperty("--i", String(n % 4));
+        el.classList.add("reveal");
+        seen.observe(el);
+      }
+    }
+
+    // A soft light that follows the pointer on cards.
+    for (const card of document.querySelectorAll(".tile, .pillar")) {
+      card.addEventListener("pointermove", (e) => {
+        const r = card.getBoundingClientRect();
+        card.style.setProperty("--mx", `${e.clientX - r.left}px`);
+        card.style.setProperty("--my", `${e.clientY - r.top}px`);
+      });
+    }
+  }
 })();

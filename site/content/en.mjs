@@ -145,7 +145,7 @@ export default {
       },
       {
         title: "This website",
-        text: "This site has no cookies, no analytics and no external fonts or scripts; one small script of its own enlarges the screenshots. It's hosted on GitHub Pages, which keeps standard server logs.",
+        text: "This site has no cookies, no analytics and no external fonts or scripts; one small script of its own enlarges the screenshots, switches the looks and adds gentle motion (off when your system asks for reduced motion). It's hosted on GitHub Pages, which keeps standard server logs.",
       },
     ],
   },

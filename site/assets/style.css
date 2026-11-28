@@ -278,3 +278,57 @@ p { margin: 0 0 1em; }
 .shots .frame, .looks-strip .frame { aspect-ratio: 1600 / 985; }
 .shots .lead-shot .frame { aspect-ratio: auto; }
 .shots .frame img, .looks-strip .frame img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; }
+
+/* Hero stage: look switcher, a window that straightens as you scroll, floating cards. */
+.stage { position: relative; max-width: 1120px; margin: 48px auto 0; perspective: 2200px; }
+.stage .window { margin-top: 22px; transform-origin: 50% 0; transform: rotateX(var(--tilt, 0deg)); }
+.switcher { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; }
+.switcher[hidden] { display: none; }
+.switcher-label { color: var(--muted); font-size: 0.88rem; }
+.seg { display: inline-flex; flex-wrap: wrap; justify-content: center; padding: 4px; gap: 2px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.04); }
+.seg button, .mode { font: inherit; font-size: 0.88rem; font-weight: 600; color: var(--muted); background: none; border: 0; padding: 7px 15px; border-radius: 999px; cursor: pointer; transition: color 0.2s, background-color 0.2s; }
+.seg button:hover, .mode:hover { color: var(--text); }
+.seg button[aria-pressed="true"] { color: #fff; background: linear-gradient(135deg, var(--accent), #8b5cf6); box-shadow: 0 6px 20px var(--glow); }
+.mode { display: inline-grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.04); }
+.seg button:focus-visible, .mode:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+.mode[data-mode="dark"] .moon, .mode[data-mode="light"] .sun { display: none; }
+.hero-shot .frame img.next { position: absolute; inset: 0; opacity: 0; transition: opacity 0.45s ease; }
+.hero-shot .frame img.next.on { opacity: 1; }
+.float {
+  position: absolute; z-index: 2; display: flex; align-items: center; gap: 11px; padding: 10px 16px 10px 10px; border-radius: 14px; text-align: left;
+  background: rgba(20, 19, 38, 0.86); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4);
+  border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: 0 22px 50px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transform: translateY(calc(var(--p, 0) * var(--d)));
+}
+.float .ic { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: #fff; flex: none; }
+.float .ic svg { width: 19px; height: 19px; }
+.float strong { display: block; font-size: 0.93rem; line-height: 1.3; color: var(--text); }
+.float small { display: block; font-size: 0.78rem; color: var(--muted); line-height: 1.3; }
+.float.f1 { left: -46px; top: 150px; --d: -70px; }
+.float.f1 .ic { background: linear-gradient(135deg, #34d399, #059669); }
+.float.f2 { right: -42px; top: 46%; --d: -35px; }
+.float.f2 .ic { background: linear-gradient(135deg, var(--accent), #a855f7); }
+.float.f2 strong { font-size: 1.05rem; letter-spacing: 0.14em; font-variant-numeric: tabular-nums; }
+.float.f3 { left: 9%; bottom: -24px; --d: -50px; }
+.float.f3 .ic { background: linear-gradient(135deg, #f472b6, #db2777); }
+@media (max-width: 1240px) { .float.f1 { left: -6px; } .float.f2 { right: -6px; } }
+@media (max-width: 860px) { .float { display: none; } }
+
+/* Gentle reveal while scrolling (site.js adds .reveal only below the fold and only without reduced motion). */
+.reveal { opacity: 0; transform: translateY(26px); transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); transition-delay: calc(var(--i, 0) * 70ms); }
+.reveal.in { opacity: 1; transform: none; }
+
+/* A soft light that follows the pointer on cards. */
+.tile, .pillar { position: relative; }
+.tile::before, .pillar::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity 0.3s;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0), rgba(148, 136, 255, 0.16), transparent 45%);
+}
+.tile:hover::before, .pillar:hover::before { opacity: 1; }
+.tile .shot .frame img { object-position: 0 0; }
+@media (max-width: 600px) {
+  .switcher-label { display: none; }
+  .seg { flex-wrap: nowrap; }
+  .seg button { padding: 6px 9px; font-size: 0.78rem; }
+  .mode { width: 34px; height: 34px; }
+}

@@ -10,6 +10,12 @@ export const home = {
   ctaFeatures: "Bekijk de rondleiding",
   version: "Gratis en open source · Nederlands en Engels",
   heroAlt: "Tern met het postvak, een gesprek en het zijpaneel met de afspraken en taken van vandaag",
+  switcher: { label: "Kies een stijl", light: "Licht", dark: "Donker" },
+  floats: [
+    { icon: "shield", title: "Afzender gecontroleerd", text: "SPF, DKIM en DMARC in orde" },
+    { icon: "key", title: "482913", text: "Code kopiëren" },
+    { icon: "eyeoff", title: "3 trackers geblokkeerd", text: "in deze nieuwsbrief" },
+  ],
   stats: [
     ["JMAP", "één modern protocol voor alles"],
     ["0", "trackers, statistieken of telemetrie"],

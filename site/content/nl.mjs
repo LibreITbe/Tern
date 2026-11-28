@@ -145,7 +145,7 @@ export default {
       },
       {
         title: "Deze website",
-        text: "Deze site heeft geen cookies, geen statistieken en geen externe lettertypes of scripts; één klein eigen script vergroot de schermafbeeldingen. Ze staat op GitHub Pages, dat gewone serverlogs bijhoudt.",
+        text: "Deze site heeft geen cookies, geen statistieken en geen externe lettertypes of scripts; één klein eigen script vergroot de schermafbeeldingen, wisselt de stijlen en zorgt voor wat rustige beweging (uit als je systeem om minder beweging vraagt). Ze staat op GitHub Pages, dat gewone serverlogs bijhoudt.",
       },
     ],
   },
