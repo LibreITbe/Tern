@@ -232,6 +232,24 @@ function home(c) {
     </div>
   </div>
 </section>
+<section class="phone">
+  <div class="wrap split">
+    <div class="copy">
+      <p class="kicker">Android</p>
+      <h2>${esc(h.android.title)}</h2>
+      <p>${esc(h.android.text)}</p>
+      <p><a class="more" href="download.html#android">${esc(h.android.link)} →</a></p>
+    </div>
+    <div class="phones">
+      ${h.android.shots
+        .map(
+          ([img, alt]) =>
+            `<a class="phone-shot" href="${up(c)}img/${c.lang}/${img}.webp" data-lightbox data-group="android" data-caption="${esc(alt)}"><img src="${up(c)}img/${c.lang}/${img}.webp" alt="${esc(alt)}" width="720" height="1600" loading="lazy" decoding="async"></a>`,
+        )
+        .join("\n      ")}
+    </div>
+  </div>
+</section>
 <section class="feature">
   <div class="wrap split">
     <div class="copy">
@@ -316,7 +334,7 @@ function download(c) {
     ${
       // Only once a release has an APK.
       asset(PACKAGES.android[0])
-        ? `<div class="card wide"><h2>${esc(d.android.title)}</h2>${list(d.android.items, PACKAGES.android)}<p class="note">${d.android.note}</p></div>`
+        ? `<div class="card wide" id="android"><h2>${esc(d.android.title)}</h2>${list(d.android.items, PACKAGES.android)}<p class="note">${d.android.note}</p></div>`
         : ""
     }
   </div>

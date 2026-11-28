@@ -55,6 +55,16 @@ export const home = {
       ["look-business-light", "Business, light"],
     ],
   },
+  android: {
+    title: "Tern on your phone",
+    text: "The same Tern on Android: your mail, calendar, contacts and files in a layout made for your phone, with new mail announced in the background. Free, like on your computer.",
+    link: "Download for Android",
+    shots: [
+      ["android-mail", "Your inboxes on Android"],
+      ["android-message", "An invitation with Join and Yes, Maybe, No"],
+      ["android-today", "Today: meetings, tasks and mail from people"],
+    ],
+  },
   privacy: {
     title: "Nobody sees when you read",
     text: "Tracking pixels are recognised and never loaded, tracking parameters are stripped from links, and remote images stay off until you allow them. Every message is cleaned before it's shown, and scripts in mail never run.",
