@@ -7,7 +7,7 @@ export default {
   name: "English",
   meta: {
     description:
-      "Tern is a fast, private desktop mail client for Linux and Windows, built for Stalwart and JMAP: mail, calendar, contacts and files in one app.",
+      "Tern is a fast, private mail client for Linux, Windows and Android, built for Stalwart and JMAP: mail, calendar, contacts and files in one app.",
   },
   nav: {
     features: "Features",
@@ -79,7 +79,7 @@ export default {
   stalwart: {
     title: "Stalwart and JMAP — Tern",
     heading: "Made for Stalwart",
-    lead: "Tern doesn't try to support every mail server. It does one thing well: be the best desktop app for Stalwart.",
+    lead: "Tern doesn't try to support every mail server. It does one thing well: be the best app for Stalwart.",
     blocks: [
       {
         title: "What is Stalwart?",
@@ -163,7 +163,7 @@ export default {
       ["Does Tern work with Gmail, Outlook or my provider?", "No. Tern only speaks JMAP and is made for Stalwart. If your provider runs Stalwart, it works. IMAP and POP aren't supported, on purpose."],
       ["Can I use Tern together with Bulwark Webmail?", "Yes. Tern and Bulwark both keep everything on your Stalwart server with JMAP, so folders, sender addresses, signatures, contacts and calendars are the same in both. A change in one shows up in the other right away."],
       ["Is Tern free?", "Yes. Tern is free software under the GPL-3.0-or-later licence. You can use it, read the code and change it."],
-      ["Does it work on macOS?", "Not yet. Tern is built for Linux and Windows. A macOS version may come later."],
+      ["Does it work on macOS or iPhone?", "Not yet. Tern is built for Linux, Windows and Android. Versions for macOS and iPhone may come later."],
       ["My account uses two-factor authentication. Can I sign in?", "Yes: choose the browser sign-in. You enter your code on your server's own page. You can also create an app password in Stalwart (or in Tern, Settings › Accounts) and use that."],
       ["Does Tern work offline?", "Yes. Everything you've opened is kept on your computer. You can read, search, archive, delete and write; Tern sends your changes when you're back online. Sending itself needs a connection."],
       ["Where are my settings stored?", "On your own server, in a hidden .tern folder in your Files, so your other computers pick them up. You can switch this off in Settings › Accounts."],

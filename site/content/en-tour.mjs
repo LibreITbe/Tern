@@ -1,11 +1,11 @@
 // English: home page and feature tour. Screenshot names refer to img/<lang>/<name>.webp.
 export const home = {
   title: "Tern — mail, calendar, contacts and files for Stalwart",
-  eyebrow: "Free desktop app for Linux and Windows",
+  eyebrow: "Free app for Linux, Windows and Android",
   heading: "Your mail, on your own server.",
   headingAccent: "In an app that respects that.",
   lead:
-    "Tern is a fast desktop app for mail, calendar, contacts and files, made for the Stalwart mail server. It speaks JMAP, works offline, and never tracks you.",
+    "Tern is a fast app for mail, calendar, contacts and files, made for the Stalwart mail server. It speaks JMAP, works offline, and never tracks you.",
   ctaDownload: "Download Tern",
   ctaFeatures: "Take the tour",
   version: "Free and open source · English and Dutch",

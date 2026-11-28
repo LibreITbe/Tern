@@ -1,7 +1,7 @@
 // Nederlands: startpagina en rondleiding. Namen verwijzen naar img/<taal>/<naam>.webp.
 export const home = {
   title: "Tern — mail, agenda, contacten en bestanden voor Stalwart",
-  eyebrow: "Gratis programma voor Linux en Windows",
+  eyebrow: "Gratis app voor Linux, Windows en Android",
   heading: "Je mail, op je eigen server.",
   headingAccent: "In een app die dat respecteert.",
   lead:

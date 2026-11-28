@@ -7,7 +7,7 @@ export default {
   name: "Nederlands",
   meta: {
     description:
-      "Tern is een snel, privé mailprogramma voor Linux en Windows, gemaakt voor Stalwart en JMAP: mail, agenda, contacten en bestanden in één app.",
+      "Tern is een snel, privé mailprogramma voor Linux, Windows en Android, gemaakt voor Stalwart en JMAP: mail, agenda, contacten en bestanden in één app.",
   },
   nav: {
     features: "Functies",
@@ -163,7 +163,7 @@ export default {
       ["Werkt Tern met Gmail, Outlook of mijn provider?", "Nee. Tern spreekt alleen JMAP en is gemaakt voor Stalwart. Als je provider Stalwart gebruikt, werkt het. IMAP en POP worden bewust niet ondersteund."],
       ["Kan ik Tern samen met Bulwark Webmail gebruiken?", "Ja. Tern en Bulwark bewaren allebei alles op je Stalwart-server met JMAP, dus mappen, afzenderadressen, handtekeningen, contacten en agenda's zijn in beide hetzelfde. Een wijziging in de ene zie je meteen in de andere."],
       ["Is Tern gratis?", "Ja. Tern is vrije software onder de licentie GPL-3.0-or-later. Je mag het gebruiken, de code lezen en aanpassen."],
-      ["Werkt het op macOS?", "Nog niet. Tern is gemaakt voor Linux en Windows. Een versie voor macOS komt misschien later."],
+      ["Werkt het op macOS of iPhone?", "Nog niet. Tern is gemaakt voor Linux, Windows en Android. Versies voor macOS en iPhone komen misschien later."],
       ["Mijn account gebruikt tweestapsverificatie. Kan ik aanmelden?", "Ja: kies aanmelden via de browser. Je vult je code in op de eigen pagina van je server. Je kunt ook een app-wachtwoord maken in Stalwart (of in Tern, Instellingen › Accounts) en dat gebruiken."],
       ["Werkt Tern offline?", "Ja. Alles wat je opende blijft op je computer. Je kunt lezen, zoeken, archiveren, verwijderen en schrijven; Tern stuurt je wijzigingen door zodra je weer online bent. Versturen zelf vraagt een verbinding."],
       ["Waar staan mijn instellingen?", "Op je eigen server, in een verborgen map .tern in je Bestanden, zodat je andere computers ze oppikken. Uitzetten kan in Instellingen › Accounts."],
