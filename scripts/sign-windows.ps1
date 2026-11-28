@@ -25,10 +25,16 @@ foreach ($name in "CODESIGNTOOL_DIR", "ES_USERNAME", "ES_PASSWORD", "ES_TOTP_SEC
 $File = (Resolve-Path -LiteralPath $File).Path
 $tool = $env:CODESIGNTOOL_DIR
 
-# A file that already has a valid signature stays as it is: a third-party part
-# that comes signed by its maker (Tauri's NSIS plugin nsis_tauri_utils.dll, which
-# CodeSignTool refuses with exit code 7), or tern.exe signed earlier in the same
-# build (Tauri signs it once for the MSI and again for the setup.exe).
+# NSIS's helper plugins (DLLs unpacked by setup.exe while it runs) stay unsigned,
+# like in most NSIS installers: Windows checks the signed setup.exe. eSigner's
+# malware scan refuses Tauri's nsis_tauri_utils.dll ("code object is a malware",
+# a false positive for Tauri's own checksum-pinned plugin) since 0.1.3.
+if ($File -match "\\nsis\\[^\\]+\\Plugins\\") {
+    Write-Host "NSIS plugin, not signed: $File"
+    exit 0
+}
+# A file that already has a valid signature stays as it is (tern.exe: Tauri signs
+# it once for the MSI and again for the setup.exe).
 $existing = Get-AuthenticodeSignature -LiteralPath $File
 if ($existing.Status -eq "Valid") {
     Write-Host "Already signed by $($existing.SignerCertificate.Subject): $File"
