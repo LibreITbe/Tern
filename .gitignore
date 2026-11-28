@@ -9,3 +9,6 @@
 # Local AI assistant notes (kept on the developer machine, not published)
 CLAUDE.md
 .claude/
+
+# Local Claude Code session file
+claude.resume
