@@ -74,6 +74,7 @@
   import { printMessages, saveEml } from "./transfer.svelte";
   import type { SenderRuleKind } from "./SenderRuleDialog.svelte";
   import { dateFormat, t, tn, lang } from "./i18n.svelte";
+  import { isAndroid } from "./compact.svelte";
 
   /** A translated sentence split around one placeholder (shown emphasized between the parts). */
   function around(text: string, placeholder: string): [string, string] {
@@ -647,8 +648,9 @@
   }
 
   const moreItems = $derived<MenuItem[]>([
-    ...(open ? [{ label: t("Print…"), icon: "print", onSelect: () => void print(open) }] : []),
-    ...(shown.length > 1
+    // Android's webview can't print.
+    ...(open && !isAndroid ? [{ label: t("Print…"), icon: "print", onSelect: () => void print(open) }] : []),
+    ...(shown.length > 1 && !isAndroid
       ? [{ label: t("Print conversation…") + " (Ctrl+Shift+P)", icon: "print", onSelect: () => void print(null) }]
       : []),
     ...(open ? [{ label: t("Save as .eml…"), icon: "download", onSelect: () => void saveAsEml(open) }] : []),

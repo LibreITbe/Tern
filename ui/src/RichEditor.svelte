@@ -584,4 +584,13 @@
     background: #fff;
     color: #1b1f23;
   }
+  /* Phone layout: one row that scrolls sideways instead of several lines. */
+  :global(:root[data-compact]) .toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  :global(:root[data-compact]) .toolbar > :global(*) {
+    flex: none;
+  }
 </style>

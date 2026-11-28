@@ -44,6 +44,7 @@
   import { backdrop, chooseBackdropImage, loadBackdrop, removeBackdropImage } from "./backdrop.svelte";
   import { startTour } from "./tour.svelte";
   import { backupAccount, openImport } from "./transfer.svelte";
+  import { isAndroid } from "./compact.svelte";
 
   type Tab =
     | "appearance"
@@ -111,7 +112,8 @@
     ["encryption", "Encryption", "lock"],
     ["server", "Server", "shieldCheck"],
     ["accounts", accounts.list.length > 1 ? "Accounts" : "Account", "user"],
-    ["system", "System", "settings"],
+    // Mail links, quick compose, updates, menu entry, tray: desktop only.
+    ...(isAndroid ? [] : [["system", "System", "settings"] as [Tab, string, IconName]]),
     ["help", "Help", "book"],
   ]);
 
@@ -267,13 +269,6 @@
     return identities.find((i) => i.identity.id === v)?.value ?? "";
   });
 
-  function onKeydown(e: KeyboardEvent) {
-    if (e.key === "Escape") {
-      e.stopPropagation();
-      onClose();
-    }
-  }
-
 
   // Windows: what Mica is doing in this window (asked again when the look or
   // the title bar changes; saving reaches Rust a moment later).
@@ -291,7 +286,7 @@
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && onClose()}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <div class="dialog" role="dialog" aria-modal="true" use:modal aria-label={t("Settings")} tabindex="-1" onkeydown={onKeydown}>
+  <div class="dialog" role="dialog" aria-modal="true" use:modal={{ onClose }} aria-label={t("Settings")} tabindex="-1">
     <nav aria-label={t("Settings sections")}>
       <h2>{t("Settings")}</h2>
       {#each TABS as [id, name, icon] (id)}
@@ -415,6 +410,7 @@
             {/each}
           </div>
         </div>
+        {#if !isAndroid}
         <div class="row">
           <div class="label" id="pane-label">{t("Reading pane")}</div>
           <div class="segmented" role="radiogroup" aria-labelledby="pane-label">
@@ -433,6 +429,7 @@
           </div>
         </div>
         <p class="hint">{t("Integrated: Tern draws the window buttons in its own top strip, without the system's title bar. Only on this device.")}</p>
+        {/if}
         {#if navigator.userAgent.includes("Windows")}
           <label class="check">
             <input type="checkbox" checked={p.mica} onchange={(e) => set({ mica: e.currentTarget.checked })} />
@@ -840,6 +837,7 @@
                       : t("Connect to import or export mail")}
                     onclick={() => openImport(a.key, null)}><Icon name="upload" size={16} />{t("Import mail…")}</button
                   >
+                  {#if !isAndroid}
                   <button
                     class="secondary"
                     disabled={accounts.statuses[a.key]?.state !== "online"}
@@ -848,6 +846,7 @@
                       : t("Connect to make a backup")}
                     onclick={() => void backupAccount(a.key)}><Icon name="download" size={16} />{t("Back up everything…")}</button
                   >
+                  {/if}
                 {/if}
                 <button
                   class="secondary"
@@ -1395,5 +1394,56 @@
     gap: 0.5rem;
     margin: 0.4rem 0 0;
     color: var(--muted);
+  }
+  /* Phone layout: full screen; the sections are a row that scrolls sideways. */
+  :global(:root[data-compact]) .backdrop {
+    padding: var(--safe-top, 0px) 0 var(--safe-bottom, 0px);
+    backdrop-filter: none;
+  }
+  :global(:root[data-compact]) .dialog {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+  }
+  :global(:root[data-compact]) nav {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 0.6rem 3.2rem 0.6rem 0.6rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  :global(:root[data-compact]) nav h2 {
+    display: none;
+  }
+  :global(:root[data-compact]) .tab {
+    flex: none;
+    white-space: nowrap;
+  }
+  :global(:root[data-compact]) .content {
+    padding: 0 1rem 1.5rem;
+  }
+  :global(:root[data-compact]) .close {
+    top: 0.55rem;
+    right: 0.5rem;
+  }
+  :global(:root[data-compact]) nav {
+    margin-right: 2.8rem;
+    padding-right: 0.6rem;
+  }
+  /* Label above its control; wide controls (segments, looks, colours) scroll
+     sideways rather than leave the screen. */
+  :global(:root[data-compact]) .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.45rem;
+  }
+  :global(:root[data-compact]) .row > :not(.label) {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  :global(:root[data-compact]) .row :is(.segmented, .looks, .swatches) {
+    flex-wrap: nowrap;
+    justify-self: start;
   }
 </style>

@@ -70,7 +70,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && onCancel()} onkeydown={onKeydown}>
-  <div class="menu" role="dialog" aria-modal="true" use:modal aria-label={title}>
+  <div class="menu" role="dialog" aria-modal="true" use:modal={{ onBack: onCancel }} aria-label={title}>
     <h2>{title}</h2>
     <ul>
       {#each options as o, i (o.label)}

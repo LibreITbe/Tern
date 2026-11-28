@@ -83,7 +83,7 @@
   import ScreenerView from "./ScreenerView.svelte";
   import { t, tn, dateFormat } from "./i18n.svelte";
   import { focusMode, setFocusMode } from "./focus.svelte";
-  import { backLayer, compact } from "./compact.svelte";
+  import { backLayer, compact, isAndroid } from "./compact.svelte";
   import type { MailtoDraft } from "./updates.svelte";
   import type { ComponentProps } from "svelte";
 
@@ -864,6 +864,7 @@
 
   /** A conversation (or, in single-message view, a message) in a window of its own. */
   function popOut(target: Target, row: Row | undefined, subject?: string) {
+    if (isAndroid) return; // one window on Android
     const box = actionMailbox(row);
     const request =
       box?.role === "drafts" && row
@@ -1103,7 +1104,8 @@
     const items: MenuItem[] = [];
     if (inDrafts) items.push({ label: t("Edit draft"), icon: "drafts", onSelect: go({ kind: "editDraft", emailId: row.id }) });
     else items.push({ label: t("Open"), icon: "mail", onSelect: () => void selectThread(row) });
-    items.push({ label: t("Open in new window"), icon: "popOut", onSelect: () => popOut(target, row) });
+    // Android apps have one window.
+    if (!isAndroid) items.push({ label: t("Open in new window"), icon: "popOut", onSelect: () => popOut(target, row) });
     if (!inDrafts && !inScheduled) {
       items.push(
         { label: t("Reply"), icon: "reply", onSelect: go({ kind: "compose", compose: "reply", emailId: row.id }) },
@@ -1662,7 +1664,7 @@
           intro={compose.intro}
           online={accounts.statuses[compose.account]?.state === "online"}
           onClose={closeCompose}
-          onPopOut={popOutCompose}
+          onPopOut={isAndroid ? undefined : popOutCompose}
         />
       {/key}
     {:else if checkedRows.length > 1}
@@ -1684,7 +1686,7 @@
           mailbox={readerMailbox}
           onRemoteAllowed={() => open && loadThread(open.account, open.threadId, false)}
           onAction={onReaderAction}
-          onPopOut={popOutOpen}
+          onPopOut={isAndroid ? undefined : popOutOpen}
           labels={openRow?.labels ?? []}
           onPerson={(who) => (personFor = who)}
           onLabels={(x, y) => open && (labelMenu = { x, y, target: { account: open.account, threadId: open.threadId, emailId: open.emailId }, row: openRow, active: openRow?.labels ?? [] })}

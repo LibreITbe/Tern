@@ -313,7 +313,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="backdrop" onclick={(e) => e.target === e.currentTarget && onCancel()}>
-  <div class="wrap" role="dialog" aria-modal="true" use:modal aria-label={isNew ? t("New event") : t("Edit event")}>
+  <div class="wrap" role="dialog" aria-modal="true" use:modal={{ onBack: onCancel }} aria-label={isNew ? t("New event") : t("Edit event")}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <form
     class="editor"

@@ -16,6 +16,7 @@
   // outside, scrolling or resizing close it. Focus returns to where it was.
   import { onMount, tick } from "svelte";
   import Icon from "./Icon.svelte";
+  import { backLayer } from "./compact.svelte";
 
   let {
     x,
@@ -24,6 +25,9 @@
     label,
     onClose,
   }: { x: number; y: number; items: MenuItem[]; label: string; onClose: () => void } = $props();
+
+  // Android: the back gesture closes the menu.
+  backLayer(() => "menu", () => onClose());
 
   let menu = $state<HTMLDivElement>();
   let left = $state(0);

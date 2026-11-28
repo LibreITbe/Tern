@@ -51,6 +51,7 @@
   import { ensureHealth, findingText, health } from "./health.svelte";
   import { t, tn } from "./i18n.svelte";
   import { startTour } from "./tour.svelte";
+  import { backLayer, isAndroid } from "./compact.svelte";
 
   let {
     place,
@@ -134,6 +135,7 @@
     menuOpen = false;
     if (refocus) accountButton?.focus();
   }
+  backLayer(() => menuOpen && "account-menu", () => closeMenu(false));
 
   function menuKey(e: KeyboardEvent) {
     const items = [...(menuEl?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
@@ -641,12 +643,15 @@
         <button role="menuitem" onclick={() => (closeMenu(false), onSettings())}>
           <Icon name="settings" size={16} /><span class="label">{t("Settings")}</span><kbd>,</kbd>
         </button>
-        <button role="menuitem" onclick={() => (closeMenu(false), onShortcuts())}>
-          <Icon name="keyboard" size={16} /><span class="label">{t("Keyboard shortcuts")}</span><kbd>?</kbd>
-        </button>
-        <button role="menuitem" onclick={() => (closeMenu(false), startTour())}>
-          <Icon name="compass" size={16} /><span class="label">{t("Welcome tour")}</span>
-        </button>
+        <!-- The shortcuts and the tour are about the desktop window. -->
+        {#if !isAndroid}
+          <button role="menuitem" onclick={() => (closeMenu(false), onShortcuts())}>
+            <Icon name="keyboard" size={16} /><span class="label">{t("Keyboard shortcuts")}</span><kbd>?</kbd>
+          </button>
+          <button role="menuitem" onclick={() => (closeMenu(false), startTour())}>
+            <Icon name="compass" size={16} /><span class="label">{t("Welcome tour")}</span>
+          </button>
+        {/if}
       </div>
     {/if}
     <button class="account" aria-haspopup="menu" aria-expanded={menuOpen} bind:this={accountButton} title={several ? tn("{n} account", "{n} accounts", accounts.list.length) : first ? accountLabel(first) : undefined} onclick={() => (menuOpen ? closeMenu(false) : openMenu())}>

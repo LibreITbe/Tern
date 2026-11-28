@@ -126,6 +126,11 @@ impl Updates {
 }
 
 fn mode() -> Mode {
+    // Android: the app store (or a new APK) updates Tern, like Flatpak does;
+    // nothing is checked (Settings › System isn't shown there).
+    if cfg!(mobile) {
+        return Mode::Flatpak;
+    }
     #[cfg(target_os = "linux")]
     if std::path::Path::new("/.flatpak-info").exists() {
         return Mode::Flatpak;

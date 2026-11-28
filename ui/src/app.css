@@ -987,3 +987,9 @@ kbd {
   margin: 0;
   font-size: 1.35rem;
 }
+
+/* Phone layout: no scrollbars (touch scrolling shows its own indicator). */
+:root[data-compact] ::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}

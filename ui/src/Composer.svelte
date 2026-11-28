@@ -786,4 +786,13 @@
   .merge-bar button {
     font-family: var(--mono, ui-monospace, monospace);
   }
+  /* Phone layout: the action row scrolls sideways instead of wrapping. */
+  :global(:root[data-compact]) .actions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  :global(:root[data-compact]) .actions > :global(*) {
+    flex: none;
+  }
 </style>

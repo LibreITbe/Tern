@@ -424,6 +424,9 @@
     grid-column: 1;
     min-height: 0;
     overflow: hidden;
+    /* Above the bar, so drawers and dialogs that reach over it take the taps. */
+    position: relative;
+    z-index: 2;
   }
   .shell.compact .rail {
     grid-row: 2;
