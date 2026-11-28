@@ -1,0 +1,69 @@
+// Phone layout ("compact"): the screen is narrower than any desktop window may get
+// (the app's minimum window width is 720 px), so desktop never switches to it.
+// One thing at a time: the list fills the screen, a message opens over it, folders
+// slide in as a drawer, and the module rail becomes a bar at the bottom.
+
+const query = typeof window !== "undefined" ? window.matchMedia("(max-width: 699px)") : null;
+
+export const compact = $state({ on: query?.matches ?? false });
+
+/** Android (the app runs there only as Tern for Android). */
+export const isAndroid = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+
+function mark() {
+  if (compact.on) document.documentElement.dataset.compact = "";
+  else delete document.documentElement.dataset.compact;
+}
+if (query) {
+  mark();
+  query.addEventListener("change", (e) => {
+    compact.on = e.matches;
+    mark();
+  });
+}
+
+// Android: the system bars and keyboard around the app (MainActivity.kt passes
+// them in CSS pixels; the WebView reports only part of them to env()).
+type AndroidInsets = { top(): number; bottom(): number };
+function applyInsets() {
+  const bridge = (window as unknown as { TernInsets?: AndroidInsets }).TernInsets;
+  if (!bridge) return;
+  const style = document.documentElement.style;
+  style.setProperty("--safe-top", `${bridge.top()}px`);
+  style.setProperty("--safe-bottom", `${bridge.bottom()}px`);
+  // The on-screen keyboard is open (far more than a navigation bar).
+  if (bridge.bottom() > 120) document.documentElement.dataset.keyboard = "";
+  else delete document.documentElement.dataset.keyboard;
+}
+if (typeof window !== "undefined") {
+  applyInsets();
+  window.addEventListener("tern-insets", applyInsets);
+  window.addEventListener("resize", applyInsets);
+}
+
+// Android's back gesture: MainActivity.kt asks `window.ternBack()` first. Every
+// layer opened in the phone layout (the folder drawer, a message, the composer)
+// is remembered here; going back closes the newest. Nothing open: Android's usual
+// back (Tern goes to the background).
+type Layer = { close: () => void };
+const layers: Layer[] = [];
+
+if (typeof window !== "undefined") {
+  (window as unknown as { ternBack: () => boolean }).ternBack = () => {
+    const layer = layers.pop();
+    if (!layer) return false;
+    layer.close();
+    return true;
+  };
+}
+
+/** A layer opened: `close` runs when the user goes back. Call the returned
+ * function when the layer closes another way. */
+export function openLayer(close: () => void): () => void {
+  const layer = { close };
+  layers.push(layer);
+  return () => {
+    const i = layers.indexOf(layer);
+    if (i >= 0) layers.splice(i, 1);
+  };
+}

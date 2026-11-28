@@ -3,6 +3,8 @@
 export default {
   // MailView
   "All inboxes": "Alle inboxen",
+  "Folders and views": "Mappen en weergaven",
+  "Close the folder list": "Mappenlijst sluiten",
   Unread: "Ongelezen",
   Flagged: "Gemarkeerd",
   "Not sent. It's back in the editor.": "Niet verzonden. Het bericht staat weer in de editor.",

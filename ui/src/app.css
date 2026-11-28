@@ -916,3 +916,16 @@ kbd {
     transition: none !important;
   }
 }
+
+/* Phone layout (compact.svelte.ts): Android draws Tern edge to edge, under the
+   status bar and the gesture bar; keep the app between them. */
+:root[data-compact] {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --app-h: calc(100dvh - var(--safe-top) - var(--safe-bottom));
+}
+:root[data-compact] main.full {
+  height: 100dvh;
+  padding-top: var(--safe-top);
+  padding-bottom: var(--safe-bottom);
+}

@@ -375,6 +375,12 @@
     }
   }
 
+  /** Save and close (the close button; Android's back gesture in the phone layout). */
+  export async function closeSaved() {
+    await save();
+    onClose(null);
+  }
+
   async function discard() {
     clearTimeout(saveTimer);
     await saving;
@@ -456,10 +462,7 @@
       class="ghost"
       title={t("Close (saved as a draft)")}
       aria-label={t("Close")}
-      onclick={async () => {
-        await save();
-        onClose(null);
-      }}><Icon name="close" size={18} /></button
+      onclick={closeSaved}><Icon name="close" size={18} /></button
     >
   </header>
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { compact } from "./compact.svelte";
   import { loadPrefs, prefs, updatePrefs } from "./prefs.svelte";
   import { onDestroy } from "svelte";
   import { listen } from "@tauri-apps/api/event";
@@ -160,7 +161,7 @@
   // mail view has drawn what it points at). Always in Mail.
   let tourOffered = false;
   $effect(() => {
-    if (extra || tourOffered || view.name !== "main" || prefs.value.tourSeen || !accounts.list.length) return;
+    if (extra || tourOffered || view.name !== "main" || prefs.value.tourSeen || !accounts.list.length || compact.on) return;
     tourOffered = true;
     setTimeout(() => (tour.open = true), 800);
   });
@@ -206,7 +207,7 @@
   {:else if view.name === "login"}
     <Login onLogin={signedIn} notice={view.notice} />
   {:else}
-    <div class="shell" class:with-rail={railShown}>
+    <div class="shell" class:with-rail={railShown} class:compact={compact.on}>
       {#if railShown}
         <nav class="rail" aria-label={t("Apps")}>
           <!-- The app's mark, with all accounts' connection as a badge (details on hover). -->
@@ -251,6 +252,7 @@
             </button>
           {/if}
           <button
+            class="stats"
             class:active={module === "stats"}
             aria-current={module === "stats" ? "page" : undefined}
             title={t("Statistics") + " (Ctrl+6)"}
@@ -404,6 +406,45 @@
     background: var(--nav-selected-bg);
     color: var(--nav-selected-fg);
     box-shadow: var(--nav-selected-shadow);
+  }
+  /* Phone layout: the rail is a bar at the bottom (no mark; Statistics only on
+     larger screens). */
+  .shell.compact.with-rail {
+    --rail-h: 3.7rem;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  :global(:root[data-keyboard]) .shell.compact.with-rail {
+    --rail-h: 0px;
+  }
+  /* Every module sizes itself by --app-h: here that is the room above the bar. */
+  .shell.compact .module {
+    --app-h: calc(100dvh - var(--safe-top, 0px) - var(--safe-bottom, 0px) - var(--rail-h, 0px));
+    grid-row: 1;
+    grid-column: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .shell.compact .rail {
+    grid-row: 2;
+    height: var(--rail-h);
+    box-sizing: border-box;
+    flex-direction: row;
+    justify-content: space-around;
+    gap: 0;
+    padding: 0.3rem 0.2rem;
+    border-right: 0;
+    border-top: 1px solid var(--border);
+  }
+  :global(:root[data-keyboard]) .shell.compact .rail,
+  .shell.compact .rail-logo,
+  .shell.compact .rail .stats {
+    display: none;
+  }
+  .shell.compact .rail button {
+    flex: 1 1 0;
+    width: auto;
+    max-width: 5.5rem;
   }
   .rail-logo {
     position: relative;

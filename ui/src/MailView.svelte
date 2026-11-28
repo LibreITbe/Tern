@@ -83,6 +83,7 @@
   import ScreenerView from "./ScreenerView.svelte";
   import { t, tn, dateFormat } from "./i18n.svelte";
   import { focusMode, setFocusMode } from "./focus.svelte";
+  import { compact, openLayer } from "./compact.svelte";
   import type { MailtoDraft } from "./updates.svelte";
   import type { ComponentProps } from "svelte";
 
@@ -100,7 +101,8 @@
   } = $props();
 
   const hasCalendar = $derived(accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY)));
-  const showAgenda = $derived(hasCalendar && prefs.value.agendaPanel && !focusMode.on);
+  const showAgenda = $derived(hasCalendar && prefs.value.agendaPanel && !focusMode.on && !compact.on);
+
 
   // Sidebar width: dragged on the handle (or arrow keys), saved on release.
   let dragWidth = $state<number | null>(null);
@@ -135,7 +137,7 @@
 
   // Reading pane: right of the list (default), below it (split saved per
   // device), or off (the list is full width; a conversation replaces it).
-  const readingPane = $derived(prefs.value.readingPane ?? "right");
+  const readingPane = $derived(compact.on ? "off" : (prefs.value.readingPane ?? "right"));
   const paneOff = $derived(readingPane === "off");
   let dragSplit = $state<number | null>(null);
   const readingSplit = $derived(dragSplit ?? prefs.value.readingSplit);
@@ -201,6 +203,7 @@
   /** Places that fill the list and reader columns with their own page. */
   const wideView = $derived(place?.kind === "attachments" || place?.kind === "cleanup" || place?.kind === "newsletters" || place?.kind === "notes" || place?.kind === "orders");
   let compose = $state<{
+
     account: string;
     draft: Draft;
     context: ComposeContext | null;
@@ -208,6 +211,27 @@
     /** A mailto: link's body (escaped HTML) for a new message. */
     intro?: string;
   } | null>(null);
+
+  // Phone layout: folders in a drawer; a message or the composer covers the list and
+  // Android's back gesture closes it (compact.svelte.ts).
+  let drawer = $state(false);
+  let composer = $state<{ closeSaved: () => Promise<void> } | null>(null);
+  const layerUp = $derived(compact.on && (!!open || !!compose));
+  $effect(() => {
+    if (!layerUp) return;
+    return openLayer(() => {
+      if (compose) void composer?.closeSaved();
+      else backToList();
+    });
+  });
+  $effect(() => {
+    if (!(compact.on && drawer)) return;
+    return openLayer(() => (drawer = false));
+  });
+  // Whatever the drawer opened (the composer, a message, Settings) replaces it.
+  $effect(() => {
+    if (compose || open || settingsOpen) drawer = false;
+  });
   let localDrafts = $state<LocalDraft[]>([]);
   const unsynced = $derived(localDrafts.filter((d) => !d.draft.serverEmailId));
   let reader = $state<Reader | null>(null);
@@ -396,6 +420,7 @@
   }
 
   function selectPlace(p: Place) {
+    drawer = false;
     place = p;
     search = null;
     searchText = "";
@@ -1412,7 +1437,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="layout" class:wide={wideView && !compose} class:with-agenda={showAgenda} class:focus={focusMode.on} class:focus-reading={focusMode.on && (!!compose || !!open)} class:leaving-focus={leavingFocus} class:resizing={dragWidth !== null} class:pane-bottom={readingPane === "bottom"} class:pane-off={paneOff} class:pane-off-reading={paneOff && (!!compose || !!open)} class:splitting={dragSplit !== null} bind:this={layoutEl} style:--sidebar-w={sidebarWidth ? `${sidebarWidth}px` : null} style:--list-h={readingSplit ? `${readingSplit}%` : null}>
+<div class="layout" class:wide={wideView && !compose} class:with-agenda={showAgenda} class:focus={focusMode.on} class:focus-reading={focusMode.on && (!!compose || !!open)} class:leaving-focus={leavingFocus} class:resizing={dragWidth !== null} class:pane-bottom={readingPane === "bottom"} class:pane-off={paneOff} class:pane-off-reading={paneOff && (!!compose || !!open)} class:splitting={dragSplit !== null} class:compact={compact.on} class:drawer-open={compact.on && drawer} bind:this={layoutEl} style:--sidebar-w={sidebarWidth ? `${sidebarWidth}px` : null} style:--list-h={readingSplit ? `${readingSplit}%` : null}>
   <Sidebar
     {place}
     {unsynced}
@@ -1428,6 +1453,9 @@
     onSearch={searchFor}
     searchTitle={search ? searchTitle : null}
   />
+  {#if compact.on && drawer}
+    <button class="drawer-backdrop" aria-label={t("Close the folder list")} onclick={() => (drawer = false)}></button>
+  {/if}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="resize"
@@ -1492,6 +1520,11 @@
       {/if}
     </form>
     <header class="pane-title">
+      {#if compact.on}
+        <button class="ghost drawer-button" aria-label={t("Folders and views")} title={t("Folders and views")} onclick={() => (drawer = true)}>
+          <Icon name="menu" size={20} />
+        </button>
+      {/if}
       {#if search}
         {#if savingSearch !== null}
           <form class="save-search" onsubmit={saveSearch}>
@@ -1625,6 +1658,7 @@
     {#if compose}
       {#key compose.account + compose.draft.id}
         <Composer
+          bind:this={composer}
           account={compose.account}
           initial={compose.draft}
           context={compose.context}
@@ -2461,5 +2495,61 @@
   .or {
     color: var(--faint);
     font-size: 0.85em;
+  }
+
+  /* ---- Phone layout (compact.svelte.ts): one column; folders in a drawer. ---- */
+  .layout.compact {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "main";
+    --sheet-cols: minmax(0, 1fr);
+    --pane-gap: 0px;
+    height: 100%;
+  }
+  .layout.compact > .resize {
+    display: none;
+  }
+  .layout.compact .list-pane,
+  .layout.compact .reader-pane {
+    margin: 0;
+  }
+  .layout.compact > :global(.sidebar) {
+    position: fixed;
+    z-index: 40;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: min(86vw, 21rem);
+    padding-top: var(--safe-top, 0px);
+    padding-bottom: var(--safe-bottom, 0px);
+    box-sizing: border-box;
+    background-color: var(--surface);
+    box-shadow: 0 0 40px rgb(0 0 0 / 0.3);
+    transform: translateX(-105%);
+    visibility: hidden;
+    transition:
+      transform 0.22s var(--ease),
+      visibility 0s linear 0.22s;
+  }
+  .layout.compact.drawer-open > :global(.sidebar) {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.22s var(--ease);
+  }
+  .drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: rgb(0 0 0 / 0.35);
+  }
+  .drawer-button {
+    margin-left: -0.4rem;
+  }
+  :global(:is([data-style="aurora"], [data-style="business"])) .layout.compact > .sheet {
+    grid-column: 1 / -1;
+    margin: 0;
+    border-radius: 0;
   }
 </style>
