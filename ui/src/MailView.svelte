@@ -1461,7 +1461,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="layout" class:wide={wideView && !compose} class:with-agenda={showAgenda} class:focus={focusMode.on} class:focus-reading={focusMode.on && (!!compose || !!open)} class:leaving-focus={leavingFocus} class:resizing={dragWidth !== null} class:pane-bottom={readingPane === "bottom"} class:pane-off={paneOff} class:pane-off-reading={paneOff && (!!compose || !!open)} class:splitting={dragSplit !== null} class:compact={compact.on} class:drawer-open={compact.on && drawer} bind:this={layoutEl} style:--sidebar-w={sidebarWidth ? `${sidebarWidth}px` : null} style:--list-h={readingSplit ? `${readingSplit}%` : null}>
+<div class="layout" class:wide={wideView && !compose} class:with-agenda={showAgenda} class:focus={focusMode.on} class:focus-reading={focusMode.on && (!!compose || !!open)} class:leaving-focus={leavingFocus} class:resizing={dragWidth !== null} class:pane-bottom={readingPane === "bottom"} class:pane-off={paneOff} class:pane-off-reading={paneOff && (!!compose || !!open)} class:splitting={dragSplit !== null} class:compact={compact.on} class:drawer-open={compact.on && drawer} class:covered={compact.on && settingsOpen} bind:this={layoutEl} style:--sidebar-w={sidebarWidth ? `${sidebarWidth}px` : null} style:--list-h={readingSplit ? `${readingSplit}%` : null}>
   <Sidebar
     {place}
     {unsynced}
@@ -2605,5 +2605,11 @@
     background: var(--primary-bg, var(--accent));
     color: var(--primary-fg, #fff);
     box-shadow: 0 8px 22px -6px color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+  /* Phone: Settings covers the whole screen; the mail view under it isn't drawn
+     at all (Android's webview briefly painted its glass layers over Settings
+     when the drawer finished closing). */
+  .layout.covered {
+    visibility: hidden;
   }
 </style>
