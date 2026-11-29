@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.7" date="2026-11-29">
+      <description>
+        <p>Android announces new versions and offers the download; links in messages, browser sign-in and unsubscribe pages open in the browser again on Android.</p>
+      </description>
+    </release>
     <release version="0.1.6" date="2026-11-29">
       <description>
         <p>Recent mail is kept offline in full, so it opens and can be searched without a connection; new-mail notifications have Archive, Mark as read and Reply buttons, and clicking one opens the message.</p>
