@@ -228,7 +228,7 @@ pub async fn check(app: &AppHandle) {
 fn show(app: &AppHandle, notes: &[(String, String)]) {
     use tauri_plugin_notification::NotificationExt;
     for (title, body) in notes.iter().take(5) {
-        let _ = crate::notify::styled(app.notification().builder().title(title).body(body)).show();
+        let _ = crate::notify::styled(app.notification().builder().title(title), body).show();
     }
 }
 

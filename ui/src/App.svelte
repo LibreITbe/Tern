@@ -4,7 +4,7 @@
   import { loadPrefs, prefs, updatePrefs } from "./prefs.svelte";
   import { onDestroy } from "svelte";
   import { listen } from "@tauri-apps/api/event";
-  import { CALENDARS_CAPABILITY, CONTACTS_CAPABILITY, FILES_CAPABILITY, onAppEvent, startAccounts, toCommandError, windowParams, type Address, type ComposeKind } from "./api";
+  import { CALENDARS_CAPABILITY, CONTACTS_CAPABILITY, FILES_CAPABILITY, notificationTapped, onAppEvent, startAccounts, toCommandError, windowParams, type Address, type ComposeKind } from "./api";
   import { accounts, refreshAccounts, overallState, overallTitle } from "./accounts.svelte";
   import CalendarView from "./CalendarView.svelte";
   import ContactsView from "./ContactsView.svelte";
@@ -29,7 +29,7 @@
   import { tour } from "./tour.svelte";
   import UpdateBanner from "./UpdateBanner.svelte";
   import { attachShared, takeAndroidShare, takeMailto } from "./updates.svelte";
-  import { takeShare } from "./android.svelte";
+  import { takeNotificationTap, takeShare } from "./android.svelte";
 
   type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
   type Module = "today" | "mail" | "calendar" | "contacts" | "files" | "stats";
@@ -101,6 +101,14 @@
         module = "mail";
         void mail?.newMessage();
       });
+  // A click or Reply on a new-mail notification (Rust shows the window first).
+  const unlistenNotified = extra
+    ? Promise.resolve(() => {})
+    : listen<Parameters<NonNullable<typeof mail>["openNotified"]>[0]>("tern-notification", (e) => {
+        if (!e.payload.account) return;
+        module = "mail";
+        void mail?.openNotified(e.payload);
+      });
   // mailto: links (Tern as the system's mail app): taken once the mail view is
   // there (at start, after signing in, and when another launch hands one over).
   async function openMailtoLink() {
@@ -114,6 +122,16 @@
     await mail.composeMailto(m);
   }
   const unlistenMailto = extra ? Promise.resolve(() => {}) : listen("tern-mailto", () => void openMailtoLink());
+  // Android: a tapped notification (the plugin doesn't say which; MainActivity does).
+  function openTappedNotification() {
+    if (extra || view.name !== "main" || !mail) return;
+    const id = takeNotificationTap();
+    if (id !== null) void notificationTapped(id).catch(() => {});
+  }
+  if (!extra) window.addEventListener("tern-notification-tap", openTappedNotification);
+  $effect(() => {
+    if (view.name === "main" && mail && accounts.list.length) openTappedNotification();
+  });
   // Android: shared while Tern was already open (MainActivity.onNewIntent).
   const onShare = () => void openMailtoLink();
   if (!extra) window.addEventListener("tern-share", onShare);
@@ -124,7 +142,9 @@
     unlisten.then((f) => f());
     unlistenCompose.then((f) => f());
     unlistenMailto.then((f) => f());
+    unlistenNotified.then((f) => f());
     window.removeEventListener("tern-share", onShare);
+    window.removeEventListener("tern-notification-tap", openTappedNotification);
   });
 
   function onKeydown(e: KeyboardEvent) {

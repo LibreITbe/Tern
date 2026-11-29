@@ -966,6 +966,8 @@ export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "
 
 export const getSettings = (): Promise<Settings> => invoke<Settings>("get_settings");
 export const saveSettings = (settings: Settings): Promise<Settings> => invoke<Settings>("save_settings", { settings });
+/** Android: a tapped notification (its id from MainActivity); Rust opens what it was about. */
+export const notificationTapped = (id: number): Promise<void> => invoke("notification_tapped", { id });
 /** Mail kept offline: [emails with contents, bytes stored]. */
 export const offlineStatus = (): Promise<[number, number]> => invoke("offline_status");
 export const setSignature = (account: string, identityId: string, html: string): Promise<void> =>

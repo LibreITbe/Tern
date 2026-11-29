@@ -3,17 +3,34 @@
 //! The sync engine knows nothing about this: after a sync that changed emails
 //! (an `AppEvent::Synced`), the app looks in the cache for unread inbox mail
 //! that arrived since the session started and that it hasn't announced yet.
+//!
+//! A notification about one message has the buttons Archive, Mark as read and Reply
+//! (in the user's language); clicking a notification opens the message (several
+//! messages: the inbox). Archive and Mark as read are queued in Rust like any action
+//! (so they work offline, and on Android without opening Tern); clicking and Reply
+//! show the main window and tell it (`tern-notification`) what to open. Clicks and
+//! buttons work on Android, Linux (the notification server must report them) and
+//! Windows (while the toast is on screen, not from the Action Center).
+//!
+//! The notification plugin's Android half doesn't send the notification back with an
+//! action (its `sourceJson` is never set), so nothing is read from it: each
+//! notification gets its own action type whose button ids carry its id
+//! (`archive:17`), and `TARGETS` (memory) knows what each id was about. Android
+//! reports a tap on the notification itself without an id: MainActivity reads it from
+//! the intent and the page asks `notification_tapped`. After a restart the targets are
+//! gone and a button only opens Tern.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use tauri::Emitter;
+#[cfg(desktop)]
+use tauri::Wry;
 #[cfg(desktop)]
 use tauri::menu::{Menu, MenuItem};
 #[cfg(desktop)]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager};
-#[cfg(desktop)]
-use tauri::{Emitter, Wry};
 use tern_core::{EmailSummary, Settings};
 use tern_sync::with_db;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
@@ -25,6 +42,44 @@ use crate::calendar::Lang;
 const MAX_AGE_SECS: i64 = 10 * 60;
 /// Inbox emails looked at per check (newest first).
 const LOOK_AT: u32 = 50;
+/// Action types are reused in this many slots (Android keeps registered types).
+const ACTION_SLOTS: i32 = 32;
+
+/// What a shown notification is about (by notification id).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Target {
+    pub account: String,
+    /// One message (None: a summary of several; opens the inbox).
+    pub email: Option<(String, String)>, // email id, thread id
+    pub mailbox: Option<String>,
+}
+
+static TARGETS: std::sync::Mutex<Vec<(i32, Target)>> = std::sync::Mutex::new(Vec::new());
+
+fn remember(id: i32, target: Target) {
+    let mut t = TARGETS.lock().unwrap_or_else(|e| e.into_inner());
+    t.retain(|(i, _)| *i != id);
+    t.push((id, target));
+    let len = t.len();
+    if len > 100 {
+        t.drain(..len - 100);
+    }
+}
+
+fn target(id: i32) -> Option<Target> {
+    TARGETS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .find(|(i, _)| *i == id)
+        .map(|(_, t)| t.clone())
+}
+
+/// "archive:17" → ("archive", 17).
+pub(crate) fn split_action(id: &str) -> Option<(&str, i32)> {
+    let (verb, n) = id.split_once(':')?;
+    Some((verb, n.parse().ok()?))
+}
 /// Lines listed in a summary notification.
 const SUMMARY_LINES: usize = 3;
 #[cfg(desktop)]
@@ -156,6 +211,7 @@ struct Snapshot {
     settings: Settings,
     /// None: unknown or shared account (not announced).
     inbox: Option<Vec<EmailSummary>>,
+    inbox_id: Option<String>,
     own: HashSet<String>,
     label: String,
     own_accounts: usize,
@@ -173,6 +229,7 @@ async fn snapshot(svc: &AccountService, key: Option<String>) -> Option<Snapshot>
             .collect();
         let mut unread = 0u32;
         let mut inbox = None;
+        let mut inbox_id = None;
         let mut own = HashSet::new();
         let mut label = String::new();
         for a in &own_accounts {
@@ -183,6 +240,7 @@ async fn snapshot(svc: &AccountService, key: Option<String>) -> Option<Snapshot>
             if key.as_deref() == Some(k) {
                 if let Some(m) = inbox_box {
                     inbox = Some(s.list_page(k, &m.id, 0, LOOK_AT, false)?);
+                    inbox_id = Some(m.id.clone());
                 }
                 label = if a.display_name.trim().is_empty() {
                     a.username.clone()
@@ -201,6 +259,7 @@ async fn snapshot(svc: &AccountService, key: Option<String>) -> Option<Snapshot>
             key: wanted,
             settings,
             inbox,
+            inbox_id,
             own,
             label,
             own_accounts: own_accounts.len(),
@@ -222,13 +281,20 @@ fn main_window_focused(app: &AppHandle) -> bool {
 
 /// A notification with Tern's look on Android: the status bar icon
 /// (res/drawable/ic_stat_tern in the Android project). Desktop uses the app icon.
+/// Our look and the text of a notification. Android: the text also as the long text,
+/// or the expanded notification (always expanded once it has buttons) shows the
+/// plugin's empty inbox list instead of it.
 pub(crate) fn styled(
     note: tauri_plugin_notification::NotificationBuilder<tauri::Wry>,
+    body: impl Into<String>,
 ) -> tauri_plugin_notification::NotificationBuilder<tauri::Wry> {
+    let body = body.into();
     if cfg!(mobile) {
         note.icon("ic_stat_tern")
+            .large_body(body.clone())
+            .body(body)
     } else {
-        note
+        note.body(body)
     }
 }
 
@@ -363,7 +429,24 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
                 let (title, body) = wording(&new, label, lang);
                 let id = next_id;
                 next_id = next_id.wrapping_add(1).max(1);
-                let mut note = styled(app.notification().builder().id(id).title(title).body(body));
+                let account = snap.key.clone().unwrap_or_default();
+                let mut note = styled(app.notification().builder().id(id).title(title), body);
+                let one = match new.as_slice() {
+                    [one] => Some((one.id.clone(), one.thread_id.clone())),
+                    _ => None,
+                };
+                // One message in a known inbox: the buttons.
+                if one.is_some() && snap.inbox_id.is_some() {
+                    note = note.action_type_id(register_actions(&app, lang, id));
+                }
+                remember(
+                    id,
+                    Target {
+                        account: account.clone(),
+                        email: one,
+                        mailbox: snap.inbox_id.clone(),
+                    },
+                );
                 // Android: the notification channel has the sound (the user sets it there).
                 if snap.settings.new_mail_sound && cfg!(desktop) {
                     // The desktop's own new-mail sound (freedesktop sound theme / Windows "Mail").
@@ -394,8 +477,8 @@ struct Showing {
 }
 
 /// Remove the account's notifications whose mail is all read or no longer among
-/// the newest inbox mail (moved, deleted). Android only: the desktop plugin can't
-/// take a notification back (the system's notification centre keeps it).
+/// the newest inbox mail (moved, deleted). Android and Linux; Windows keeps them
+/// (the plugin can't take a toast back there).
 fn clear_read(app: &AppHandle, showing: &mut Vec<Showing>, account: &str, inbox: &[EmailSummary]) {
     let unread: HashSet<&str> = inbox
         .iter()
@@ -411,18 +494,113 @@ fn clear_read(app: &AppHandle, showing: &mut Vec<Showing>, account: &str, inbox:
         return;
     }
     showing.retain(|s| !done.contains(&s.id));
-    #[cfg(mobile)]
-    {
-        use tauri_plugin_notification::NotificationExt;
-        if let Err(e) = app.notification().remove_active(done) {
-            eprintln!("removing read-mail notifications: {e}");
-        }
+    use tauri_plugin_notification::NotificationExt;
+    if let Err(e) = app.notification().remove_active(done) {
+        eprintln!("removing read-mail notifications: {e}");
     }
-    #[cfg(desktop)]
-    let _ = (app, done);
 }
 
-#[cfg_attr(mobile, allow(dead_code))] // tray, quick compose, second launch: desktop
+/// The buttons of notification `id` (one message), in the user's language: an action
+/// type of its own (in one of `ACTION_SLOTS`), button ids carrying `id`.
+fn register_actions(app: &AppHandle, lang: Lang, id: i32) -> String {
+    use tauri_plugin_notification::{Action, ActionType, NotificationExt};
+    let say = |en: &str, nl: &str| match lang {
+        Lang::En => en.to_owned(),
+        Lang::Nl => nl.to_owned(),
+    };
+    let kind = format!("tern-mail-{}", id.rem_euclid(ACTION_SLOTS));
+    let mail = ActionType::builder(kind.clone())
+        .actions(vec![
+            Action::builder(format!("archive:{id}"), say("Archive", "Archiveren")).build(),
+            Action::builder(format!("read:{id}"), say("Mark as read", "Gelezen")).build(),
+            Action::builder(format!("reply:{id}"), say("Reply", "Beantwoorden"))
+                .foreground(true)
+                .build(),
+        ])
+        .build();
+    if let Err(e) = app.notification().register_action_types(vec![mail]) {
+        eprintln!("notification buttons: {e}");
+    }
+    kind
+}
+
+/// Archive / Mark as read: queued like any action (works offline; the session is
+/// woken). A click or Reply: the main window opens the message ("reply" also
+/// starts the reply). Unknown targets (after a restart): just the window.
+pub(crate) async fn act(app: AppHandle, verb: &str, target: Option<Target>) {
+    use crate::actions::{Action, perform};
+    if let Some(t) = &target
+        && let (Some((_, thread)), Some(mailbox)) = (&t.email, &t.mailbox)
+    {
+        let action = match verb {
+            "archive" => Some(Action::Archive {
+                thread_ids: vec![thread.clone()],
+                mailbox_id: mailbox.clone(),
+            }),
+            "read" => Some(Action::MarkRead {
+                thread_ids: vec![thread.clone()],
+                mailbox_id: mailbox.clone(),
+                seen: true,
+            }),
+            _ => None,
+        };
+        if let Some(action) = action {
+            let svc = app.state::<AccountService>();
+            if let Err(e) = perform(&svc, &t.account, action, None).await {
+                eprintln!("notification action: {}", e.message);
+            }
+            app.state::<Wake>().poke(Some(t.account.clone()));
+            return;
+        }
+    }
+    if verb == "dismiss" {
+        return;
+    }
+    show_main(&app);
+    if let Some(t) = target {
+        let _ = app.emit_to(
+            "main",
+            "tern-notification",
+            serde_json::json!({
+                "account": t.account,
+                "emailId": t.email.as_ref().map(|e| &e.0),
+                "threadId": t.email.as_ref().map(|e| &e.1),
+                "mailboxId": t.mailbox,
+                "reply": verb == "reply",
+            }),
+        );
+    }
+}
+
+/// Buttons and clicks: registered once at start.
+fn listen_actions(app: &AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+    let handle = app.clone();
+    let result = app.notification().on_action(move |performed| {
+        let action = performed.action_id().to_owned();
+        // Desktop reports which notification was clicked; Android doesn't (the page
+        // asks `notification_tapped` instead).
+        let clicked = performed.notification().map(|n| n.id());
+        let (verb, target) = match split_action(&action) {
+            Some((verb, id)) => (verb.to_owned(), target(id)),
+            None if action == "tap" && clicked.is_none() && cfg!(mobile) => return,
+            None => (action.clone(), clicked.and_then(target)),
+        };
+        let handle = handle.clone();
+        tauri::async_runtime::spawn(async move { act(handle, &verb, target).await });
+    });
+    if let Err(e) = result {
+        eprintln!("notification clicks: {e}");
+    }
+}
+
+/// Android: a tap on notification `id` (MainActivity → page → here).
+#[tauri::command]
+pub async fn notification_tapped(app: AppHandle, id: i32) -> Result<(), ()> {
+    act(app, "tap", target(id)).await;
+    Ok(())
+}
+
 pub(crate) fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         #[cfg(desktop)]
@@ -484,6 +662,7 @@ fn build_tray(app: &AppHandle, lang: Lang) -> tauri::Result<()> {
 /// Create the tray icon. Without one (e.g. no AppIndicator library on Linux,
 /// which makes the tray code panic) the app runs on without it. Android has no tray.
 pub fn setup(app: &AppHandle, settings: &Settings) {
+    listen_actions(app);
     let tray = app.state::<Tray>();
     tray.close_to_tray
         .store(settings.close_to_tray, Ordering::Relaxed);
@@ -582,6 +761,24 @@ mod tests {
         assert_eq!(body.lines().count(), SUMMARY_LINES + 1);
         assert!(body.starts_with("carol@example.com: about 0"));
         assert_eq!(wording(&refs[..2], None, Lang::Nl).0, "2 nieuwe berichten");
+    }
+
+    #[test]
+    fn button_ids_carry_the_notification() {
+        assert_eq!(split_action("archive:17"), Some(("archive", 17)));
+        assert_eq!(split_action("reply:3"), Some(("reply", 3)));
+        assert_eq!(split_action("tap"), None);
+        assert_eq!(split_action("read:x"), None);
+        remember(
+            5,
+            Target {
+                account: "a".into(),
+                email: Some(("e".into(), "t".into())),
+                mailbox: Some("inbox".into()),
+            },
+        );
+        assert_eq!(target(5).map(|t| t.account), Some("a".into()));
+        assert_eq!(target(6), None);
     }
 
     #[test]

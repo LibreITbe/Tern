@@ -30,18 +30,60 @@ class MainActivity : TauriActivity() {
   /** A share or mailto: link waiting for the page (JSON; Bridge.takeShare). */
   @Volatile private var pendingShare: String? = null
 
+  /** A tapped Tern notification's id, waiting for the page (Bridge.takeNotificationTap).
+   *  The notification plugin reports a tap without saying which notification it was. */
+  @Volatile private var pendingTap: Int = -1
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     // Opened by "Share" or a mail link: the page asks for it once it's ready.
-    if (savedInstanceState == null) readShare(intent)
+    if (savedInstanceState == null) {
+      readShare(intent)
+      readTap(intent)
+    }
+  }
+
+  /** Opened by tapping one of Tern's notifications (the plugin's intent extras). */
+  private fun readTap(intent: Intent?): Boolean {
+    intent ?: return false
+    if (intent.getStringExtra("NotificationUserAction") != "tap") return false
+    val id = intent.getIntExtra("NotificationId", Int.MIN_VALUE)
+    if (id == Int.MIN_VALUE) return false
+    pendingTap = id
+    return true
+  }
+
+  /** On screen (between onResume and onPause). */
+  private var resumed = false
+
+  override fun onResume() {
+    super.onResume()
+    resumed = true
+  }
+
+  override fun onPause() {
+    resumed = false
+    super.onPause()
   }
 
   override fun onNewIntent(intent: Intent) {
+    // The notification plugin delivers its buttons through this activity, which
+    // brings Tern to the front. Archive and Mark as read are done in Rust without
+    // the page, so if Tern was in the background it goes straight back there.
+    val action = intent.getStringExtra("NotificationUserAction")
+    val background =
+      !resumed && action != null && (action.startsWith("archive:") || action.startsWith("read:"))
     super.onNewIntent(intent)
     setIntent(intent)
+    if (background) {
+      window.decorView.postDelayed({ moveTaskToBack(true) }, 300)
+    }
     if (readShare(intent)) {
       web?.evaluateJavascript("window.dispatchEvent(new Event('tern-share'))", null)
+    }
+    if (readTap(intent)) {
+      web?.evaluateJavascript("window.dispatchEvent(new Event('tern-notification-tap'))", null)
     }
   }
 
@@ -200,6 +242,14 @@ class MainActivity : TauriActivity() {
       val share = pendingShare
       pendingShare = null
       return share
+    }
+
+    /** The tapped notification's id, once (-1: none). */
+    @JavascriptInterface
+    fun takeNotificationTap(): Int {
+      val id = pendingTap
+      pendingTap = -1
+      return id
     }
 
     /** "Stay connected" on or off (Settings › Notifications). */

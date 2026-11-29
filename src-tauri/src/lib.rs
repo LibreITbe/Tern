@@ -1119,8 +1119,7 @@ fn run_reminders(app: AppHandle) {
                 continue;
             };
             for r in due {
-                let _ =
-                    notify::styled(app.notification().builder().title(r.title).body(r.body)).show();
+                let _ = notify::styled(app.notification().builder().title(r.title), r.body).show();
             }
         }
     });
@@ -2177,6 +2176,7 @@ pub fn run() {
             transfer::email_source,
             shortcut::shortcut_status,
             notify::app_on_screen,
+            notify::notification_tapped,
             get_event,
             save_event,
             delete_event,

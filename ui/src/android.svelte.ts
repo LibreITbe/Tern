@@ -12,6 +12,7 @@ type Bridge = {
   batteryExempt(): boolean;
   askBatteryExemption(): void;
   takeShare(): string | null;
+  takeNotificationTap(): number;
   canLock(): boolean;
   unlock(title: string, subtitle: string): void;
   setSecure(on: boolean): void;
@@ -72,6 +73,13 @@ export function askBatteryExemption() {
 /** What another app shared with Tern, or a mail link it opened (once; parsed by
  * Rust, `takeAndroidShare`). MainActivity fires `tern-share` when a new one comes
  * in while Tern runs. */
+/** The id of a tapped Tern notification, once (MainActivity reads it from the
+ * intent; the plugin doesn't say which one was tapped). */
+export function takeNotificationTap(): number | null {
+  const id = bridge?.takeNotificationTap() ?? -1;
+  return id >= 0 ? id : null;
+}
+
 export function takeShare(): unknown | null {
   const raw = bridge?.takeShare();
   if (!raw) return null;

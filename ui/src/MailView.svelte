@@ -851,6 +851,31 @@
     await selectThread(row);
   }
 
+  /** A click on a new-mail notification (Rust `notify.rs`, event `tern-notification`):
+   * one message opens it (Reply also starts the reply); several open the inbox. */
+  export async function openNotified(n: {
+    account?: string | null;
+    emailId?: string | null;
+    threadId?: string | null;
+    mailboxId?: string | null;
+    reply?: boolean;
+  }) {
+    if (!n.account) return;
+    if (!accounts.mailboxes[n.account]) await refreshMailboxes(n.account);
+    const inbox = n.mailboxId ?? flattenMailboxes(accounts.mailboxes[n.account] ?? []).find((x) => x.mailbox.role === "inbox")?.mailbox.id;
+    if (!inbox) return;
+    if (!(place?.kind === "mailbox" && place.account === n.account && place.mailboxId === inbox && !search)) {
+      selectPlace({ kind: "mailbox", account: n.account, mailboxId: inbox });
+    }
+    if (!n.emailId || !n.threadId) return;
+    // The list row if it's there (its read state), else enough of one to open it.
+    const row =
+      items.find((r) => r.account === n.account && r.id === n.emailId) ??
+      ({ account: n.account, id: n.emailId, threadId: n.threadId, mailboxIds: [inbox], seen: false } as Row);
+    await selectThread(row);
+    if (n.reply) await startCompose("reply", n.account, n.emailId, n.threadId);
+  }
+
   export function openSettings(tab?: SettingsTab) {
     settingsAt = tab ? { tab } : null;
     settingsOpen = true;

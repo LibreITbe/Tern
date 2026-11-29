@@ -626,6 +626,11 @@ them).
 - Optional **sound**. Optionally **only for VIPs**.
 - Never for mail you sent yourself or for the backlog when Tern starts.
 - Nothing while Tern's window is focused.
+- **Buttons** on a notification about one message: **Archive**, **Mark as read** and **Reply**.
+  Archive and Mark as read are done without opening Tern (on Android Tern stays in the
+  background; offline they are queued). Reply opens Tern with the reply started.
+- **Clicking** a notification opens that message (several messages: the inbox).
+- A notification disappears once its mail is read elsewhere (Android, Linux).
 
 ### Do not disturb
 - Quiet hours (may pass midnight) and weekends.
