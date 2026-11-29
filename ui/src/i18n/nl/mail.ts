@@ -128,6 +128,7 @@ export default {
   "deleted {date}": "verwijderd op {date}",
   "kept until {date}": "bewaard tot {date}",
   "Restoring…": "Wordt teruggezet…",
+  Restored: "Teruggezet",
   "Nothing matches.": "Niets gevonden.",
   "Nothing to recover. If you expected something, ask your administrator whether deleted items are kept (Stalwart needs a restart after switching that on).":
     "Niets om terug te halen. Verwachtte je iets, vraag dan je beheerder of verwijderde items bewaard worden (Stalwart moet daarna opnieuw gestart worden).",

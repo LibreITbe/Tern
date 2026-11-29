@@ -14,7 +14,11 @@
   let unavailable = $state(false);
   let error = $state<string | null>(null);
   let busy = $state<string | null>(null);
+  /** Restore asked for (still in the archive). */
   let restored = $state<string[]>([]);
+  /** Gone from the archive after a restore: back in the mailbox. */
+  let back = $state<ArchivedItem[]>([]);
+  let polling: ReturnType<typeof setTimeout> | undefined;
   let filter = $state("");
 
   $effect(() => {
@@ -26,7 +30,30 @@
         else items = r.items;
       })
       .catch((e) => (error = translateMessage(toCommandError(e).message)));
+    return () => clearTimeout(polling);
   });
+
+  /** The server restores in the background: look again until the asked-for
+   * items have left the archive (every 3 s, for up to a minute). */
+  function watch(tries = 20) {
+    clearTimeout(polling);
+    if (!restored.length || tries <= 0) return;
+    polling = setTimeout(async () => {
+      try {
+        const r = await archivedItems(account);
+        if (r !== "unavailable") {
+          const still = new Set(r.items.map((i) => i.id));
+          const done = (items ?? []).filter((i) => restored.includes(i.id) && !still.has(i.id));
+          back = [...back, ...done];
+          restored = restored.filter((id) => still.has(id));
+          items = r.items.filter((i) => !back.some((b) => b.id === i.id));
+        }
+      } catch {
+        // offline for a moment: try again
+      }
+      watch(tries - 1);
+    }, 3000);
+  }
 
   const shown = $derived(
     (items ?? []).filter((i) => {
@@ -41,6 +68,7 @@
     try {
       await restoreArchived(account, item.id);
       restored = [...restored, item.id];
+      watch();
     } catch (e) {
       error = translateMessage(toCommandError(e).message);
     } finally {
@@ -82,6 +110,17 @@
       {#if items.length > 8}
         <input class="filter" bind:value={filter} placeholder={t("Search by subject, name or sender")} aria-label={t("Search")} />
       {/if}
+      {#if back.length}
+        <ul class="back">
+          {#each back as item (item.id)}
+            <li>
+              <Icon name="check" size={16} />
+              <span class="what"><strong>{item.title || t("(no title)")}</strong></span>
+              <span class="ok">{t("Restored")}</span>
+            </li>
+          {/each}
+        </ul>
+      {/if}
       {#if shown.length}
         <ul>
           {#each shown as item (item.id)}
@@ -102,10 +141,10 @@
             </li>
           {/each}
         </ul>
-      {:else}
+      {:else if items.length || !back.length}
         <p class="hint">{items.length ? t("Nothing matches.") : t("Nothing to recover. If you expected something, ask your administrator whether deleted items are kept (Stalwart needs a restart after switching that on).")}</p>
       {/if}
-      {#if restored.length}<p class="hint">{t("Restored items come back where they were, or in the Inbox, within a minute.")}</p>{/if}
+      {#if restored.length || back.length}<p class="hint">{t("Restored items come back where they were, or in the Inbox, within a minute.")}</p>{/if}
     {/if}
   </div>
 </div>
@@ -187,5 +226,11 @@
   .ok {
     color: var(--muted);
     font-size: 0.85em;
+  }
+  .back li {
+    color: var(--accent);
+  }
+  .back .what {
+    color: var(--text);
   }
 </style>
