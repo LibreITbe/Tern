@@ -27,7 +27,8 @@
   import WelcomeTour from "./WelcomeTour.svelte";
   import { tour } from "./tour.svelte";
   import UpdateBanner from "./UpdateBanner.svelte";
-  import { takeMailto } from "./updates.svelte";
+  import { attachShared, takeAndroidShare, takeMailto } from "./updates.svelte";
+  import { takeShare } from "./android.svelte";
 
   type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
   type Module = "today" | "mail" | "calendar" | "contacts" | "files" | "stats";
@@ -103,12 +104,18 @@
   // there (at start, after signing in, and when another launch hands one over).
   async function openMailtoLink() {
     if (extra || view.name !== "main" || !mail) return;
-    const m = await takeMailto().catch(() => null);
+    const share = takeShare();
+    const m = share
+      ? await takeAndroidShare(share).catch(() => null)
+      : await takeMailto().catch(() => null);
     if (!m) return;
     module = "mail";
     await mail.composeMailto(m);
   }
   const unlistenMailto = extra ? Promise.resolve(() => {}) : listen("tern-mailto", () => void openMailtoLink());
+  // Android: shared while Tern was already open (MainActivity.onNewIntent).
+  const onShare = () => void openMailtoLink();
+  if (!extra) window.addEventListener("tern-share", onShare);
   $effect(() => {
     if (view.name === "main" && mail && accounts.list.length) void openMailtoLink();
   });
@@ -116,6 +123,7 @@
     unlisten.then((f) => f());
     unlistenCompose.then((f) => f());
     unlistenMailto.then((f) => f());
+    window.removeEventListener("tern-share", onShare);
   });
 
   function onKeydown(e: KeyboardEvent) {

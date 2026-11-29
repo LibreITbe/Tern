@@ -55,11 +55,10 @@ pub async fn pick(app: AppHandle) -> Result<Option<String>, CommandError> {
     };
     let target = path(&app)?;
     let url = tokio::task::spawn_blocking(move || -> Result<String, CommandError> {
-        if std::fs::metadata(&file).is_ok_and(|m| m.len() > MAX_BYTES as u64) {
-            return Err(too_large());
-        }
-        let data = std::fs::read(&file)
-            .map_err(|e| CommandError::new(ErrorKind::Storage, e.to_string()))?;
+        let data = file
+            .read_max(MAX_BYTES as u64)
+            .map_err(|e| CommandError::new(ErrorKind::Storage, e.to_string()))?
+            .ok_or_else(too_large)?;
         let url = checked_data_url(&data)?;
         if let Some(dir) = target.parent() {
             let _ = std::fs::create_dir_all(dir);

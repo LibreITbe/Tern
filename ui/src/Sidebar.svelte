@@ -319,7 +319,8 @@
       });
     }
     // Import / export (online: the mail is read from or written to the server).
-    if (!account.sharedFrom) {
+    // mbox files are a desktop thing (and are written via a temporary file).
+    if (!account.sharedFrom && !isAndroid) {
       items.push({
         label: t("Import into this folder…"),
         icon: "upload",
@@ -328,13 +329,15 @@
         onSelect: () => openImport(account.key, m.id),
       });
     }
-    items.push({
-      label: t("Export folder as mbox…"),
-      icon: "download",
-      disabled: !up || m.totalEmails === 0,
-      title: up ? undefined : t("Connect to import or export mail"),
-      onSelect: () => void exportFolder(account.key, m.id),
-    });
+    if (!isAndroid) {
+      items.push({
+        label: t("Export folder as mbox…"),
+        icon: "download",
+        disabled: !up || m.totalEmails === 0,
+        title: up ? undefined : t("Connect to import or export mail"),
+        onSelect: () => void exportFolder(account.key, m.id),
+      });
+    }
     if (!m.role && rights.mayDelete) {
       const below = subtree(account.key, m.id);
       const subfolders = below.size - 1;

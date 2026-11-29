@@ -177,16 +177,12 @@ pub async fn upload_picked(
     parent: Option<String>,
 ) -> Result<Vec<String>, CommandError> {
     svc.engine(account).ok_or_else(offline)?;
-    let paths =
+    let files =
         tokio::task::spawn_blocking(move || crate::compose::pick_files(&app, false)).await?;
     let mut done = Vec::new();
-    for path in paths {
-        let file_name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "file".into());
-        let p = path.clone();
-        let data = tokio::task::spawn_blocking(move || std::fs::read(&p))
+    for file in files {
+        let file_name = file.name();
+        let data = tokio::task::spawn_blocking(move || file.read())
             .await?
             .map_err(|e| {
                 CommandError::new(
@@ -301,15 +297,21 @@ pub async fn download(
     else {
         return Ok(None);
     };
-    let path = target
-        .into_path()
-        .map_err(|e| CommandError::new(ErrorKind::Storage, e.to_string()))?;
-    let bytes = engine
+    let path = crate::picked::Picked::from_dialog(target)
+        .ok_or_else(|| CommandError::new(ErrorKind::Storage, "can't write to that location"))?;
+    let bytes = match engine
         .server()
         .download(node.blob_id.as_deref().unwrap_or_default())
-        .await?;
+        .await
+    {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            path.discard();
+            return Err(e.into());
+        }
+    };
     let written = path.clone();
-    tokio::task::spawn_blocking(move || std::fs::write(&written, bytes))
+    tokio::task::spawn_blocking(move || written.write(bytes))
         .await?
         .map_err(|e| {
             CommandError::new(

@@ -86,11 +86,58 @@ where
     })
 }
 
+/// What another app hands Tern on Android: "Share" (text, a subject, sometimes
+/// recipients) or a mail link with the same extras (MainActivity.kt). Unlike a
+/// link these values aren't percent-encoded.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Shared {
+    pub mailto: Option<String>,
+    pub to: Vec<String>,
+    pub cc: Vec<String>,
+    pub bcc: Vec<String>,
+    pub subject: Option<String>,
+    pub text: Option<String>,
+}
+
+/// A new message from what was shared: the link first, then the extras (they
+/// add recipients and fill an empty subject or body). Cleaned like a link.
+pub fn from_shared(shared: &Shared) -> Mailto {
+    let mut m = shared
+        .mailto
+        .as_deref()
+        .and_then(parse_mailto)
+        .unwrap_or_default();
+    for (list, extra) in [
+        (&mut m.to, &shared.to),
+        (&mut m.cc, &shared.cc),
+        (&mut m.bcc, &shared.bcc),
+    ] {
+        for raw in extra.iter().take(MAX_RECIPIENTS) {
+            add_plain_addresses(list, &one_line(raw, MAX_MAILTO_LEN));
+        }
+    }
+    if m.subject.is_empty()
+        && let Some(subject) = &shared.subject
+    {
+        m.subject = one_line(subject, MAX_SUBJECT);
+    }
+    if m.body.is_empty()
+        && let Some(body) = &shared.text
+    {
+        m.body = text(body, MAX_BODY);
+    }
+    m
+}
+
 /// Decoded, valid addresses of `raw` (comma-separated, maybe with names),
 /// added to `list` without duplicates; invalid ones are skipped.
 fn add_addresses(list: &mut Vec<Address>, raw: &str) {
-    let decoded = one_line(&decode(raw), MAX_MAILTO_LEN);
-    for item in split_outside_quotes(&decoded) {
+    add_plain_addresses(list, &one_line(&decode(raw), MAX_MAILTO_LEN));
+}
+
+fn add_plain_addresses(list: &mut Vec<Address>, decoded: &str) {
+    for item in split_outside_quotes(decoded) {
         if list.len() >= MAX_RECIPIENTS {
             return;
         }
@@ -170,6 +217,45 @@ fn is_unsafe(c: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_text_and_files() {
+        // A page shared from the browser: subject + link, no recipients.
+        let m = from_shared(&Shared {
+            subject: Some("Read\r\nthis".into()),
+            text: Some("https://example.org/a%20b\r\nNice".into()),
+            ..Shared::default()
+        });
+        assert_eq!(m.subject, "Read this");
+        // Not percent-decoded: shared text is plain text.
+        assert_eq!(m.body, "https://example.org/a%20b\nNice");
+        assert!(m.to.is_empty());
+
+        // A mail link with extras (Gmail-style SENDTO): the link wins, extras add.
+        let m = from_shared(&Shared {
+            mailto: Some("mailto:a@x.org?subject=Hi".into()),
+            to: vec![
+                "B <b@y.org>".into(),
+                "not an address".into(),
+                "a@x.org".into(),
+            ],
+            cc: vec!["c@z.org".into()],
+            subject: Some("ignored".into()),
+            text: Some("Body".into()),
+            ..Shared::default()
+        });
+        assert_eq!(emails(&m.to), ["a@x.org", "b@y.org"]);
+        assert_eq!(emails(&m.cc), ["c@z.org"]);
+        assert_eq!(m.subject, "Hi");
+        assert_eq!(m.body, "Body");
+
+        // Direction overrides become spaces, as in links.
+        let m = from_shared(&Shared {
+            subject: Some("Pay\u{202e}gpj.exe".into()),
+            ..Shared::default()
+        });
+        assert_eq!(m.subject, "Pay gpj.exe");
+    }
 
     fn emails(list: &[Address]) -> Vec<&str> {
         list.iter().map(|a| a.email.as_str()).collect()

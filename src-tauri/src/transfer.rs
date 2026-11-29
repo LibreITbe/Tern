@@ -786,7 +786,11 @@ pub async fn import(
 
 // --- Export -------------------------------------------------------------------
 
-fn save_dialog(app: &AppHandle, name: String, filter: (&str, &[&str])) -> Option<PathBuf> {
+fn save_dialog(
+    app: &AppHandle,
+    name: String,
+    filter: (&str, &[&str]),
+) -> Option<crate::picked::Picked> {
     let mut dialog = app
         .dialog()
         .file()
@@ -797,7 +801,7 @@ fn save_dialog(app: &AppHandle, name: String, filter: (&str, &[&str])) -> Option
         dialog = dialog.set_directory(dir);
     }
     dialog = crate::windows::parented(dialog, crate::windows::dialog_parent(app));
-    dialog.blocking_save_file()?.into_path().ok()
+    crate::picked::Picked::from_dialog(dialog.blocking_save_file()?)
 }
 
 /// Download with a few retries on network failures.
@@ -839,6 +843,12 @@ pub async fn export(
     else {
         return Ok(None);
     };
+    // Written next to the target first (`.part`), so it needs a real path (desktop;
+    // the phone layout doesn't offer mbox export).
+    let target = target
+        .path()
+        .map(Path::to_path_buf)
+        .ok_or_else(|| CommandError::new(ErrorKind::Storage, "can't write to that location"))?;
     let (job, cancel) = app.state::<Transfers>().start();
     let mut r = Reporter::new(app.clone(), job, account, Kind::Export);
     r.p.file = Some(file_label(&target));
@@ -1200,14 +1210,20 @@ pub async fn save_eml(
     else {
         return Ok(None);
     };
-    let data = download(&client, &info.blob_id, info.size).await?;
+    let data = match download(&client, &info.blob_id, info.size).await {
+        Ok(data) => data,
+        Err(e) => {
+            target.discard();
+            return Err(e.into());
+        }
+    };
     let written = target.clone();
-    tokio::task::spawn_blocking(move || std::fs::write(&written, data))
+    tokio::task::spawn_blocking(move || written.write(data))
         .await?
         .map_err(|e| {
             CommandError::new(ErrorKind::Storage, format!("could not save the file: {e}"))
         })?;
-    Ok(Some(file_label(&target)))
+    Ok(Some(target.name()))
 }
 
 /// The original message as text ("Show original"): headers and the raw body,

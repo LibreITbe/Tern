@@ -107,28 +107,19 @@ pub async fn pick_file(app: AppHandle) -> Result<Option<PickedFile>, CommandErro
         dialog.blocking_pick_file()
     })
     .await?;
-    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+    let Some(file) = picked.and_then(crate::picked::Picked::from_dialog) else {
         return Ok(None);
     };
-    let file_name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "calendar.ics".into());
-    let p = path.clone();
-    let data = tokio::task::spawn_blocking(move || -> std::io::Result<Option<Vec<u8>>> {
-        if std::fs::metadata(&p)?.len() > MAX_IMPORT {
-            return Ok(None);
-        }
-        std::fs::read(&p).map(Some)
-    })
-    .await?
-    .map_err(|e| {
-        CommandError::new(
-            ErrorKind::Storage,
-            format!("could not read {file_name}: {e}"),
-        )
-    })?
-    .ok_or_else(|| invalid("that file is too big to import (more than 10 MB)"))?;
+    let file_name = file.name();
+    let data = tokio::task::spawn_blocking(move || file.read_max(MAX_IMPORT))
+        .await?
+        .map_err(|e| {
+            CommandError::new(
+                ErrorKind::Storage,
+                format!("could not read {file_name}: {e}"),
+            )
+        })?
+        .ok_or_else(|| invalid("that file is too big to import (more than 10 MB)"))?;
     if !tern_calendar::looks_like_icalendar(&data) {
         return Err(invalid("that isn't a calendar file (iCalendar, .ics)"));
     }
@@ -223,11 +214,10 @@ pub async fn export(
     else {
         return Ok(None);
     };
-    let path = target
-        .into_path()
-        .map_err(|e| CommandError::new(ErrorKind::Storage, e.to_string()))?;
+    let path = crate::picked::Picked::from_dialog(target)
+        .ok_or_else(|| CommandError::new(ErrorKind::Storage, "can't write to that location"))?;
     let written = path.clone();
-    tokio::task::spawn_blocking(move || std::fs::write(&written, ics))
+    tokio::task::spawn_blocking(move || written.write(ics))
         .await?
         .map_err(|e| {
             CommandError::new(

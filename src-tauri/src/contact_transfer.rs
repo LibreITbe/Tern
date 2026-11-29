@@ -151,22 +151,18 @@ pub async fn import_open(
     let picked = tokio::task::spawn_blocking(move || {
         let mut dialog = app.dialog().file().add_filter("vCard", &["vcf", "vcard"]);
         dialog = crate::windows::parented(dialog, crate::windows::dialog_parent(&app));
-        dialog.blocking_pick_file().and_then(|p| p.into_path().ok())
+        dialog
+            .blocking_pick_file()
+            .and_then(crate::picked::Picked::from_dialog)
     })
     .await?;
-    let Some(path) = picked else {
+    let Some(file) = picked else {
         return Ok(None);
     };
-    let file_name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let p = path.clone();
+    let file_name = file.name();
     let data = tokio::task::spawn_blocking(move || -> std::io::Result<Vec<u8>> {
-        if std::fs::metadata(&p)?.len() > MAX_IMPORT {
-            return Err(std::io::Error::other("too big"));
-        }
-        std::fs::read(&p)
+        file.read_max(MAX_IMPORT)?
+            .ok_or_else(|| std::io::Error::other("too big"))
     })
     .await?
     .map_err(|e| {
@@ -461,11 +457,10 @@ pub async fn export(
     else {
         return Ok(None);
     };
-    let path = target
-        .into_path()
-        .map_err(|e| CommandError::new(ErrorKind::Storage, e.to_string()))?;
+    let path = crate::picked::Picked::from_dialog(target)
+        .ok_or_else(|| CommandError::new(ErrorKind::Storage, "can't write to that location"))?;
     let written = path.clone();
-    tokio::task::spawn_blocking(move || std::fs::write(&written, text))
+    tokio::task::spawn_blocking(move || written.write(text))
         .await?
         .map_err(|e| {
             CommandError::new(

@@ -929,7 +929,7 @@ pub(crate) fn mime_for(name: &str) -> &'static str {
     }
 }
 
-pub(crate) fn pick_files(app: &AppHandle, images_only: bool) -> Vec<std::path::PathBuf> {
+pub(crate) fn pick_files(app: &AppHandle, images_only: bool) -> Vec<crate::picked::Picked> {
     let mut dialog = app.dialog().file();
     if images_only {
         dialog = dialog.add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp"]);
@@ -937,14 +937,11 @@ pub(crate) fn pick_files(app: &AppHandle, images_only: bool) -> Vec<std::path::P
     // The composer may be in a window of its own: the dialog goes over that one.
     dialog = crate::windows::parented(dialog, crate::windows::dialog_parent(app));
     let picked = if images_only {
-        dialog.blocking_pick_file().into_iter().collect::<Vec<_>>()
+        dialog.blocking_pick_file().map(|f| vec![f])
     } else {
-        dialog.blocking_pick_files().unwrap_or_default()
+        dialog.blocking_pick_files()
     };
-    picked
-        .into_iter()
-        .filter_map(|p| p.into_path().ok())
-        .collect()
+    crate::picked::all(picked)
 }
 
 /// Let the user pick files; their bytes are stored with the draft.
@@ -954,26 +951,36 @@ pub async fn add_attachments(
     account: &str,
     draft_id: &str,
 ) -> Result<Vec<DraftAttachment>, CommandError> {
+    let files = tokio::task::spawn_blocking(move || pick_files(&app, false)).await?;
+    store_files(svc, account, draft_id, files).await
+}
+
+/// Read picked or shared files into the draft (25 MB each).
+pub async fn store_files(
+    svc: &AccountService,
+    account: &str,
+    draft_id: &str,
+    files: Vec<crate::picked::Picked>,
+) -> Result<Vec<DraftAttachment>, CommandError> {
     let k = key(svc, account).await?;
-    let paths = tokio::task::spawn_blocking(move || pick_files(&app, false)).await?;
     let mut added = Vec::new();
-    for path in paths {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "attachment".into());
-        let p = path.clone();
-        let data = tokio::task::spawn_blocking(move || std::fs::read(&p))
-            .await?
+    for file in files {
+        let (name, data) = tokio::task::spawn_blocking(move || {
+            let name = file.name();
+            let data = file.read_max(MAX_ATTACHMENTS);
+            (name, data)
+        })
+        .await?;
+        let data = data
             .map_err(|e| {
                 CommandError::new(ErrorKind::Storage, format!("could not read {name}: {e}"))
+            })?
+            .ok_or_else(|| {
+                CommandError::new(
+                    ErrorKind::InvalidInput,
+                    format!("larger than 25 MB: {name}"),
+                )
             })?;
-        if data.len() as u64 > MAX_ATTACHMENTS {
-            return Err(CommandError::new(
-                ErrorKind::InvalidInput,
-                format!("larger than 25 MB: {name}"),
-            ));
-        }
         let attachment = DraftAttachment {
             id: new_id("a"),
             mime_type: mime_for(&name).to_owned(),
@@ -1039,14 +1046,14 @@ pub async fn remove_attachment(
 
 /// Pick an image to insert into the body; returned as a `data:` URL.
 pub async fn pick_inline_image(app: AppHandle) -> Result<Option<String>, CommandError> {
-    let Some(path) = tokio::task::spawn_blocking(move || pick_files(&app, true))
+    let Some(file) = tokio::task::spawn_blocking(move || pick_files(&app, true))
         .await?
         .into_iter()
         .next()
     else {
         return Ok(None);
     };
-    let data = tokio::task::spawn_blocking(move || std::fs::read(path))
+    let data = tokio::task::spawn_blocking(move || file.read())
         .await?
         .map_err(|e| CommandError::new(ErrorKind::Storage, e.to_string()))?;
     image_data_url(&data).map(Some)

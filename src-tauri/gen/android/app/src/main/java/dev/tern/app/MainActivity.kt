@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Parcelable
 import android.os.PowerManager
 import android.provider.Settings
 import android.webkit.JavascriptInterface
@@ -14,14 +15,80 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
   /** The system bars and keyboard around the app, in CSS pixels. */
   private val insets = Insets()
+  private var web: WebView? = null
+
+  /** A share or mailto: link waiting for the page (JSON; Bridge.takeShare). */
+  @Volatile private var pendingShare: String? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    // Opened by "Share" or a mail link: the page asks for it once it's ready.
+    if (savedInstanceState == null) readShare(intent)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    if (readShare(intent)) {
+      web?.evaluateJavascript("window.dispatchEvent(new Event('tern-share'))", null)
+    }
+  }
+
+  /** "Share" from another app (text, links, files) or a mailto: link. Only
+   *  plain values go to the page: the files are content:// URIs Android lets Tern
+   *  read (Rust opens them, picked.rs). */
+  private fun readShare(intent: Intent?): Boolean {
+    intent ?: return false
+    val share = JSONObject()
+    when (intent.action) {
+      Intent.ACTION_SENDTO, Intent.ACTION_VIEW -> {
+        val data = intent.data ?: return false
+        if (!data.scheme.equals("mailto", ignoreCase = true)) return false
+        share.put("mailto", data.toString())
+      }
+      Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE -> {
+        val files = JSONArray()
+        streams(intent).forEach { files.put(it.toString()) }
+        share.put("files", files)
+      }
+      else -> return false
+    }
+    intent.getStringArrayExtra(Intent.EXTRA_EMAIL)?.let { share.put("to", JSONArray(it.toList())) }
+    intent.getStringArrayExtra(Intent.EXTRA_CC)?.let { share.put("cc", JSONArray(it.toList())) }
+    intent.getStringArrayExtra(Intent.EXTRA_BCC)?.let { share.put("bcc", JSONArray(it.toList())) }
+    intent.getStringExtra(Intent.EXTRA_SUBJECT)?.let { share.put("subject", it) }
+    intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.let { share.put("text", it.toString()) }
+    pendingShare = share.toString()
+    // Handled: don't hand the same intent over again (rotation, coming back).
+    intent.action = null
+    return true
+  }
+
+  @Suppress("DEPRECATION")
+  private fun streams(intent: Intent): List<Uri> {
+    val list = mutableListOf<Uri>()
+    if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+      val many: ArrayList<out Parcelable>? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+          intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        else intent.getParcelableArrayListExtra<Parcelable>(Intent.EXTRA_STREAM)
+      many?.forEach { (it as? Uri)?.let(list::add) }
+    } else {
+      val one: Uri? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+          intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        else intent.getParcelableExtra<Parcelable>(Intent.EXTRA_STREAM) as? Uri
+      one?.let(list::add)
+    }
+    // Only documents shared with us; never our own files.
+    return list.filter { it.scheme == "content" && it.authority != "$packageName.fileprovider" }
   }
 
   // Tern draws edge to edge. The WebView doesn't report the navigation bar or the
@@ -29,6 +96,7 @@ class MainActivity : TauriActivity() {
   // compact.svelte.ts) and is told when they change ("tern-insets" event).
   // Only numbers are exposed; mail is shown in script-less frames anyway.
   override fun onWebViewCreate(webView: WebView) {
+    web = webView
     webView.addJavascriptInterface(insets, "TernInsets")
     webView.addJavascriptInterface(Bridge(), "TernAndroid")
     ViewCompat.setOnApplyWindowInsetsListener(webView) { view, all ->
@@ -64,6 +132,14 @@ class MainActivity : TauriActivity() {
 
   /** What the UI may ask of Android (window.TernAndroid; android.svelte.ts). */
   inner class Bridge {
+    /** The share or mailto: link waiting, once (JSON or null). */
+    @JavascriptInterface
+    fun takeShare(): String? {
+      val share = pendingShare
+      pendingShare = null
+      return share
+    }
+
     /** "Stay connected" on or off (Settings › Notifications). */
     @JavascriptInterface
     fun setStayConnected(on: Boolean) {

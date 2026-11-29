@@ -75,7 +75,7 @@ pub use mail::{
     Address, Attachment, BodyPart, EmailSummary, EmailView, FullEmail, InlinePart, MailDate,
     Mailbox, MailboxRights, SignatureOffer, Thread, ThreadPage, check_mailbox_name,
 };
-pub use mailto::{MAX_MAILTO_LEN, Mailto, mailto_from_args, parse_mailto};
+pub use mailto::{MAX_MAILTO_LEN, Mailto, Shared, from_shared, mailto_from_args, parse_mailto};
 pub use merge::{MergePerson, fill_merge, first_name_for, has_merge_fields};
 pub use notes::{MAX_NOTE, NOTES_FILE, Note, NotesFile, NotesLocal};
 pub use ops::{EmailOp, MailboxTarget, QueuedOp};

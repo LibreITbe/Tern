@@ -889,7 +889,7 @@
                 <button class="danger" onclick={() => remove(a.key)}>{t("Remove")}</button>
                 <button class="secondary" onclick={() => (confirm = null)}>{t("Cancel")}</button>
               {:else}
-                {#if !a.sharedFrom}
+                {#if !a.sharedFrom && !isAndroid}
                   <button
                     class="secondary"
                     disabled={accounts.statuses[a.key]?.state !== "online"}

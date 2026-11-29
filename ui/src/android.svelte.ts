@@ -11,6 +11,7 @@ type Bridge = {
   openConnectionNotificationSettings(): void;
   batteryExempt(): boolean;
   askBatteryExemption(): void;
+  takeShare(): string | null;
 };
 
 const bridge: Bridge | null =
@@ -63,4 +64,17 @@ export function hideConnectionNotification() {
 
 export function askBatteryExemption() {
   bridge?.askBatteryExemption();
+}
+
+/** What another app shared with Tern, or a mail link it opened (once; parsed by
+ * Rust, `takeAndroidShare`). MainActivity fires `tern-share` when a new one comes
+ * in while Tern runs. */
+export function takeShare(): unknown | null {
+  const raw = bridge?.takeShare();
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
 }

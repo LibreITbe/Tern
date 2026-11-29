@@ -64,6 +64,8 @@ pub struct MailtoDraft {
     pub subject: String,
     /// The link's body as HTML paragraphs (escaped text), or "" for none.
     pub body_html: String,
+    /// Files shared along (Android), attached with `attach_shared`.
+    pub files: usize,
 }
 
 impl From<Mailto> for MailtoDraft {
@@ -74,6 +76,7 @@ impl From<Mailto> for MailtoDraft {
             cc: m.cc,
             bcc: m.bcc,
             subject: m.subject,
+            files: 0,
         }
     }
 }
@@ -115,6 +118,52 @@ fn escape(s: &str) -> String {
 #[tauri::command]
 pub fn take_mailto(pending: State<'_, PendingMailto>) -> Option<MailtoDraft> {
     pending.0.lock().ok()?.take().map(MailtoDraft::from)
+}
+
+/// Android: "Share" from another app, or a mail link (MainActivity.kt keeps it
+/// until the page asks: `TernAndroid.takeShare`).
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AndroidShare {
+    #[serde(flatten)]
+    shared: tern_core::Shared,
+    /// content:// URIs Android lets Tern read.
+    files: Vec<String>,
+}
+
+/// At most this many shared files are attached.
+const MAX_SHARED_FILES: usize = 20;
+
+/// The files of the last share, until the composer attaches them (only these can
+/// be attached: the page never names files itself).
+#[derive(Default)]
+pub struct SharedFiles(Mutex<Vec<String>>);
+
+impl SharedFiles {
+    pub fn take(&self) -> Vec<String> {
+        self.0
+            .lock()
+            .map(|mut f| std::mem::take(&mut *f))
+            .unwrap_or_default()
+    }
+}
+
+#[tauri::command]
+pub fn take_android_share(share: AndroidShare, files: State<'_, SharedFiles>) -> MailtoDraft {
+    let uris: Vec<String> = share
+        .files
+        .into_iter()
+        .filter(|u| u.starts_with("content://"))
+        .take(MAX_SHARED_FILES)
+        .collect();
+    let count = uris.len();
+    if let Ok(mut f) = files.0.lock() {
+        *f = uris;
+    }
+    MailtoDraft {
+        files: count,
+        ..tern_core::from_shared(&share.shared).into()
+    }
 }
 
 /// Is Tern the mail app, and can it become one from here?

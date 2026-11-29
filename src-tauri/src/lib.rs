@@ -39,6 +39,7 @@ mod notify;
 mod orders;
 mod pdf;
 mod pgp;
+mod picked;
 mod print;
 mod receipts;
 mod remote;
@@ -1639,6 +1640,18 @@ async fn edit_server_draft(
     compose::edit_server_draft(&svc, &account, &email_id, &thread_id).await
 }
 
+/// Files shared from another app (Android) go into the draft.
+#[tauri::command]
+async fn attach_shared(
+    svc: State<'_, AccountService>,
+    files: State<'_, mailto::SharedFiles>,
+    account: String,
+    draft_id: String,
+) -> CmdResult<Vec<tern_core::DraftAttachment>> {
+    let shared = files.take().into_iter().map(picked::Picked::Uri).collect();
+    compose::store_files(&svc, &account, &draft_id, shared).await
+}
+
 /// File dialog in Rust; the bytes are stored with the draft.
 #[tauri::command]
 async fn add_attachments(
@@ -1751,17 +1764,22 @@ async fn save_attachment(
     else {
         return Ok(None);
     };
-    let path = target
-        .into_path()
-        .map_err(|e| CommandError::new(ErrorKind::Storage, e.to_string()))?;
+    let path = crate::picked::Picked::from_dialog(target)
+        .ok_or_else(|| CommandError::new(ErrorKind::Storage, "can't write to that location"))?;
 
     let bytes = match (decrypted, engine) {
         (Some(bytes), _) => bytes,
-        (None, Some(engine)) => engine.server().download(&blob_id).await?,
+        (None, Some(engine)) => match engine.server().download(&blob_id).await {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                path.discard();
+                return Err(e.into());
+            }
+        },
         (None, None) => return Ok(None),
     };
     let written = path.clone();
-    tokio::task::spawn_blocking(move || std::fs::write(&written, bytes))
+    tokio::task::spawn_blocking(move || written.write(bytes))
         .await?
         .map_err(|e| {
             CommandError::new(
@@ -1817,6 +1835,7 @@ pub fn run() {
     let builder = builder.plugin(shortcut::plugin());
     builder
         .manage(mailto::PendingMailto::default())
+        .manage(mailto::SharedFiles::default())
         .manage(print::PrintDocs::default())
         .manage(pdf::PdfDocs::default())
         .manage(transfer::Transfers::default())
@@ -2121,6 +2140,8 @@ pub fn run() {
             health::server_health,
             health::check_server_dns,
             mailto::take_mailto,
+            mailto::take_android_share,
+            attach_shared,
             mailto::default_mail_app,
             mailto::make_default_mail_app,
             updates::update_status,

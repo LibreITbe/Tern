@@ -84,7 +84,7 @@
   import { t, tn, dateFormat } from "./i18n.svelte";
   import { focusMode, setFocusMode } from "./focus.svelte";
   import { backLayer, compact, isAndroid } from "./compact.svelte";
-  import type { MailtoDraft } from "./updates.svelte";
+  import { attachShared, type MailtoDraft } from "./updates.svelte";
   import type { ComponentProps } from "svelte";
 
   let {
@@ -776,6 +776,14 @@
       nd.draft.cc = m.cc;
       nd.draft.bcc = m.bcc;
       nd.draft.subject = m.subject;
+      // Files shared from another app (Android): read by Rust from the share.
+      if (m.files > 0) {
+        try {
+          nd.draft.attachments = [...nd.draft.attachments, ...(await attachShared(nd.account, nd.draft.id))];
+        } catch (e) {
+          showToast(toCommandError(e).message);
+        }
+      }
       if (!(await claimDraft(nd.draft.id).catch(() => true))) return;
       compose = { account: nd.account, draft: nd.draft, context: nd.context, kind: null, intro: m.bodyHtml };
     } catch (e) {

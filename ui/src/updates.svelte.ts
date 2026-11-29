@@ -48,10 +48,18 @@ export interface MailtoDraft {
   bcc: Address[];
   subject: string;
   bodyHtml: string;
+  /** Files shared along (Android): `attachShared` once the draft exists. */
+  files: number;
 }
 
 /** The link waiting to be opened (once). */
 export const takeMailto = (): Promise<MailtoDraft | null> => invoke<MailtoDraft | null>("take_mailto");
+
+/** Android: "Share" from another app or a mail link, as a new message. */
+export const takeAndroidShare = (share: unknown): Promise<MailtoDraft> =>
+  invoke<MailtoDraft>("take_android_share", { share });
+export const attachShared = (account: string, draftId: string) =>
+  invoke<import("./api").DraftAttachment[]>("attach_shared", { account, draftId });
 
 export interface DefaultAppStatus {
   platform: "linux" | "windows" | "other";
