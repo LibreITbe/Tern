@@ -36,7 +36,7 @@ use tern_core::{Account, AccountKey, Secret, ServerUrl};
 
 pub use app_passwords::{AppPassword, NewAppPassword};
 pub use attachments::{AttachmentPage, InvoiceMail, OrderMail};
-pub use autodiscover::{Discovered, Via, discover as discover_server, email_domain};
+pub use autodiscover::{Discovered, SignIn, Via, discover as discover_server, email_domain};
 pub use calendars::EventBatch;
 pub use cleanup::SenderStat;
 pub use compose::{Hold, OutgoingMessage, OutgoingPart, PartContent, Submitted};

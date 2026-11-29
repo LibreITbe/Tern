@@ -319,6 +319,8 @@ struct FoundServer {
     server: String,
     host: String,
     via: tern_jmap::Via,
+    /// Sign-in methods the domain announces (PACC), if it does.
+    sign_in: Option<tern_jmap::SignIn>,
 }
 
 /// Look up the mail server of an email address (autoconfig, autodiscover, the
@@ -328,9 +330,16 @@ struct FoundServer {
 async fn discover_server(email: String) -> Option<FoundServer> {
     let found = tern_jmap::discover_server(&email).await?;
     Some(FoundServer {
-        host: found.server.host().to_owned(),
+        // host[:port], as shown on the login screen.
+        host: found
+            .server
+            .as_str()
+            .split_once("://")
+            .map_or(found.server.host(), |(_, rest)| rest)
+            .to_owned(),
         server: found.server.to_string(),
         via: found.via,
+        sign_in: found.sign_in,
     })
 }
 

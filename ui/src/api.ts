@@ -208,7 +208,9 @@ export const loginBasic = (server: string, username: string, password: string): 
 export type FoundServer = {
   server: string;
   host: string;
-  via: "domain" | "autoconfig" | "autodiscover" | "guess";
+  via: "pacc" | "domain" | "autoconfig" | "autodiscover" | "guess";
+  /** Sign-in methods the domain announces (PACC), when it does. */
+  signIn: { password: boolean; oauth: boolean } | null;
 };
 export const discoverServer = (email: string): Promise<FoundServer | null> =>
   invoke<FoundServer | null>("discover_server", { email });

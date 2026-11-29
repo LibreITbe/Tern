@@ -118,6 +118,7 @@ export default {
   "Couldn't find the mail server for {domain}. Enter its address.":
     "Geen mailserver gevonden voor {domain}. Vul het adres in.",
   "Find it from my email address": "Zoeken aan de hand van mijn e-mailadres",
+  "This mail server signs you in through your browser.": "Deze mailserver laat je inloggen via je browser.",
   Password: "Wachtwoord",
   Browser: "Browser",
   Server: "Server",

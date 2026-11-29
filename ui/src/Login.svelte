@@ -84,6 +84,8 @@
   let notFound = $state(false);
   /** Found while pressing Sign in: confirm with a second press. */
   let foundOnSubmit = $state(false);
+  /** Switched to Browser because the server allows nothing else. */
+  let browserOnly = $state(false);
   let pending: Promise<FoundServer | null> | null = null;
   let serverInput = $state<HTMLInputElement | null>(null);
   let typing: ReturnType<typeof setTimeout> | undefined;
@@ -116,6 +118,12 @@
           notFound = !result;
           finding = false;
           pending = null;
+          // The server only signs in through the browser (it says so: PACC).
+          if (result?.signIn && !result.signIn.password && result.signIn.oauth && mode === "password") {
+            mode = "browser";
+            providerKind = "stalwart";
+            browserOnly = true;
+          }
         }
         return foundFor === d ? result : null;
       });
@@ -257,6 +265,9 @@
       <span>{t("Mail server: {host}", { host: foundNow.host })}</span>
       <button type="button" class="link" onclick={changeServer}>{t("Change")}</button>
     </p>
+    {#if browserOnly && mode === "browser"}
+      <p class="notice" role="status">{t("This mail server signs you in through your browser.")}</p>
+    {/if}
     {#if foundOnSubmit}
       <p class="notice" role="status">{t("Check the mail server, then continue.")}</p>
     {/if}

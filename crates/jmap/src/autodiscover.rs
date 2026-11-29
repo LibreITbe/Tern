@@ -9,7 +9,14 @@
 //! credentials with the capabilities: that is how a candidate is recognised, so
 //! nothing secret is sent while searching.
 //!
-//! Candidates, in order: the domain itself, the hosts named by autoconfig, then by
+//! It also serves PACC (draft-ietf-mailmaint-pacc,
+//! `https://ua-auto-config.<domain>/.well-known/user-agent-configuration.json`),
+//! the only format that names JMAP: `protocols.jmap.url` (the session URL, with
+//! its port) and `authentication` (`password`, `oauth-public`). Its SHA-256 digest
+//! in the `_ua-auto-config` TXT record isn't checked (no DNS lookups); the JMAP
+//! check below still applies.
+//!
+//! Candidates, in order: PACC's JMAP server, the domain itself, the hosts named by autoconfig, then by
 //! autodiscover, then `mail.<domain>` and `jmap.<domain>`. Only https, only the
 //! user's own domain and the hosts it names (no outside database, no public DNS
 //! service), no redirects to other hosts. The DNS SRV record `_jmap._tcp` is not
@@ -34,6 +41,7 @@ const MAX_HOSTS: usize = 4;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Via {
+    Pacc,
     Domain,
     Autoconfig,
     Autodiscover,
@@ -44,6 +52,50 @@ pub enum Via {
 pub struct Discovered {
     pub server: ServerUrl,
     pub via: Via,
+    /// What the domain's PACC document says about signing in (None: no document).
+    pub sign_in: Option<SignIn>,
+}
+
+/// Sign-in methods a PACC document offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SignIn {
+    pub password: bool,
+    pub oauth: bool,
+}
+
+/// The useful part of a PACC document (draft-ietf-mailmaint-pacc,
+/// `/.well-known/user-agent-configuration.json`): the JMAP session URL's
+/// host[:port] and the sign-in methods.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Pacc {
+    jmap: Option<String>,
+    sign_in: SignIn,
+}
+
+fn parse_pacc(doc: &str) -> Option<Pacc> {
+    let v: serde_json::Value = serde_json::from_str(doc).ok()?;
+    let jmap = v
+        .pointer("/protocols/jmap/url")
+        .and_then(|u| u.as_str())
+        .and_then(|u| Url::parse(u).ok())
+        .filter(|u| u.scheme() == "https" && u.username().is_empty() && u.password().is_none())
+        .and_then(|u| {
+            let host = public_host(u.host_str()?)?;
+            Some(match u.port() {
+                Some(port) => format!("{host}:{port}"),
+                None => host,
+            })
+        });
+    let auth = v.get("authentication")?;
+    let sign_in = SignIn {
+        password: auth
+            .get("password")
+            .and_then(|p| p.as_bool())
+            .unwrap_or(false),
+        oauth: auth.get("oauth-public").is_some_and(|o| o.is_object()),
+    };
+    Some(Pacc { jmap, sign_in })
 }
 
 /// The mail domain of an address ("Alice@Example.COM " → "example.com"), if it
@@ -96,7 +148,7 @@ impl<F: Fn(&str) -> String> Finder<F> {
     }
 
     async fn run(&self, email: &str, domain: &str) -> Option<Discovered> {
-        // Step 1: the domain itself, and the two configuration documents.
+        // Step 1: PACC, the domain itself, and the other configuration documents.
         let ac_query = format!("emailaddress={}", urlencoding(email));
         let autoconfig = format!(
             "{}/mail/config-v1.1.xml?{ac_query}",
@@ -106,14 +158,28 @@ impl<F: Fn(&str) -> String> Finder<F> {
             "{}/.well-known/autoconfig/mail/config-v1.1.xml?{ac_query}",
             (self.base)(domain)
         );
-        let (direct, ac1, ac2, ad) = futures_util::join!(
+        let pacc_url = format!(
+            "{}/.well-known/user-agent-configuration.json",
+            (self.base)(&format!("ua-auto-config.{domain}"))
+        );
+        let (pacc, direct, ac1, ac2, ad) = futures_util::join!(
+            self.get_text(&pacc_url),
             self.is_jmap(domain),
             self.get_text(&autoconfig),
             self.get_text(&well_known),
             self.autodiscover(domain, email),
         );
+        let pacc = pacc.as_deref().and_then(parse_pacc);
+        let sign_in = pacc.as_ref().map(|p| p.sign_in);
+        // PACC names the JMAP server itself (with its port); still checked, as the
+        // document's DNS digest can't be (no DNS lookups here).
+        if let Some(authority) = pacc.as_ref().and_then(|p| p.jmap.clone())
+            && self.is_jmap(&authority).await
+        {
+            return self.found(&authority, Via::Pacc, sign_in);
+        }
         if direct {
-            return self.found(domain, Via::Domain);
+            return self.found(domain, Via::Domain, sign_in);
         }
 
         // Step 2: every host they name, then the usual names, checked at once.
@@ -139,12 +205,16 @@ impl<F: Fn(&str) -> String> Finder<F> {
             .into_iter()
             .zip(answers)
             .find_map(|(candidate, ok)| ok.then_some(candidate))?;
-        self.found(&host, via)
+        self.found(&host, via, sign_in)
     }
 
-    fn found(&self, host: &str, via: Via) -> Option<Discovered> {
+    fn found(&self, host: &str, via: Via, sign_in: Option<SignIn>) -> Option<Discovered> {
         let server = ServerUrl::parse(&(self.base)(host)).ok()?;
-        Some(Discovered { server, via })
+        Some(Discovered {
+            server,
+            via,
+            sign_in,
+        })
     }
 
     /// `/.well-known/jmap` (at most two redirects on the same host) ends in a
@@ -427,6 +497,49 @@ mod tests {
     }
 
     #[test]
+    fn pacc_documents() {
+        // As Stalwart v1.2 serves it (mail.libreit.be, 2026-11-29).
+        let doc = r#"{"protocols":{"jmap":{"url":"https://mail.example.com/jmap/session"},
+            "imap":{"host":"mail.example.com"}},
+            "authentication":{"oauth-public":{"issuer":"https://mail.example.com"},"password":true},
+            "info":{"provider":{"name":"Stalwart"}}}"#;
+        assert_eq!(
+            parse_pacc(doc),
+            Some(Pacc {
+                jmap: Some("mail.example.com".into()),
+                sign_in: SignIn {
+                    password: true,
+                    oauth: true
+                }
+            })
+        );
+        let port = r#"{"protocols":{"jmap":{"url":"https://jmap.example.com:8443/jmap/session"}},
+            "authentication":{"oauth-public":{"issuer":"https://jmap.example.com:8443"}}}"#;
+        assert_eq!(
+            parse_pacc(port),
+            Some(Pacc {
+                jmap: Some("jmap.example.com:8443".into()),
+                sign_in: SignIn {
+                    password: false,
+                    oauth: true
+                }
+            })
+        );
+        // Plain http, an IP or a container's own name: no server, methods still read.
+        for url in [
+            "http://mail.example.com/jmap/session",
+            "https://10.0.0.1/jmap/session",
+            "https://324c8c23c4f1/jmap/session",
+        ] {
+            let doc = format!(
+                r#"{{"protocols":{{"jmap":{{"url":"{url}"}}}},"authentication":{{"password":true}}}}"#
+            );
+            assert_eq!(parse_pacc(&doc).unwrap().jmap, None, "{url}");
+        }
+        assert_eq!(parse_pacc("<html>"), None);
+    }
+
+    #[test]
     fn query_values_are_encoded() {
         assert_eq!(urlencoding("a+b@x.org"), "a%2Bb%40x.org");
     }
@@ -494,6 +607,41 @@ mod tests {
             .await
             .unwrap()[0];
         assert_eq!(asked.url.query(), Some("emailaddress=alice%40example.com"));
+    }
+
+    #[tokio::test]
+    async fn pacc_comes_first_and_keeps_the_port() {
+        let (servers, base) = hosts(&[
+            "ua-auto-config.example.com",
+            "jmap.example.com:8443",
+            "mail.example.com",
+        ])
+        .await;
+        Mock::given(method("GET"))
+            .and(path("/.well-known/user-agent-configuration.json"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(
+                r#"{"protocols":{"jmap":{"url":"https://jmap.example.com:8443/jmap/session"}},
+                   "authentication":{"oauth-public":{"issuer":"https://jmap.example.com:8443"}}}"#,
+            ))
+            .mount(&servers["ua-auto-config.example.com"])
+            .await;
+        stalwart_jmap(&servers["jmap.example.com:8443"]).await;
+        stalwart_jmap(&servers["mail.example.com"]).await;
+        let jmap = base("jmap.example.com:8443");
+        let found = Finder::new(base)
+            .unwrap()
+            .run("a@example.com", "example.com")
+            .await
+            .unwrap();
+        assert_eq!(found.via, Via::Pacc);
+        assert_eq!(found.server.as_str(), jmap);
+        assert_eq!(
+            found.sign_in,
+            Some(SignIn {
+                password: false,
+                oauth: true
+            })
+        );
     }
 
     #[tokio::test]
