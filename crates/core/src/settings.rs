@@ -159,6 +159,11 @@ pub struct Settings {
     pub app_lock: bool,
     /// 0 (at once), 60 or 300 seconds. Per device.
     pub lock_after: u32,
+    /// Mail of conversations active in the last this many days is fetched in full,
+    /// so it opens without a connection (0 = only what was opened). Per device.
+    pub offline_days: u32,
+    /// Phones: fetch offline copies only on Wi-Fi (an unmetered network). Per device.
+    pub offline_wifi_only: bool,
     /// This device keeps its own look (`settings_sync::LOOK`: style, theme,
     /// accent, density, text size) instead of sharing it through settings sync.
     /// Per device.
@@ -248,6 +253,8 @@ impl Default for Settings {
             stay_connected: true,
             app_lock: false,
             lock_after: 60,
+            offline_days: 30,
+            offline_wifi_only: true,
             own_look: false,
             own_notifications: false,
             title_bar: default_title_bar().into(),
@@ -269,6 +276,9 @@ impl Settings {
             self.title_bar = default_title_bar().into();
         }
         self.preview_lines = self.preview_lines.min(2);
+        if !matches!(self.offline_days, 0 | 7 | 30 | 90 | 365) {
+            self.offline_days = 30;
+        }
         if !matches!(self.lock_after, 0 | 60 | 300) {
             self.lock_after = 60;
         }

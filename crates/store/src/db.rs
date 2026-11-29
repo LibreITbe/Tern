@@ -1227,6 +1227,7 @@ mod files;
 mod followup;
 mod logo;
 mod mute;
+mod offline;
 mod pgp;
 mod screener;
 mod search;

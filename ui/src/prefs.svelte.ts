@@ -28,6 +28,8 @@ const defaults: Settings = {
   stayConnected: true,
   appLock: false,
   lockAfter: 60,
+  offlineDays: 30,
+  offlineWifiOnly: true,
   ownLook: false,
   ownNotifications: false,
   labels: [

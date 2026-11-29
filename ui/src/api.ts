@@ -906,6 +906,8 @@ export interface Settings {
   appLock: boolean;
   /** Seconds away before it locks again: 0, 60 or 300. */
   lockAfter: number;
+  offlineDays: number;
+  offlineWifiOnly: boolean;
   /** This device keeps its own look instead of sharing it (settings sync). */
   ownLook: boolean;
   /** This device keeps its own notification preferences (settings sync). */
@@ -964,6 +966,8 @@ export const ACCENTS = ["#4f46e5", "#2563eb", "#0d9488", "#16a34a", "#e11d48", "
 
 export const getSettings = (): Promise<Settings> => invoke<Settings>("get_settings");
 export const saveSettings = (settings: Settings): Promise<Settings> => invoke<Settings>("save_settings", { settings });
+/** Mail kept offline: [emails with contents, bytes stored]. */
+export const offlineStatus = (): Promise<[number, number]> => invoke("offline_status");
 export const setSignature = (account: string, identityId: string, html: string): Promise<void> =>
   invoke<void>("set_signature", { account, identityId, html });
 export const allowedSenders = (account: string): Promise<string[]> =>

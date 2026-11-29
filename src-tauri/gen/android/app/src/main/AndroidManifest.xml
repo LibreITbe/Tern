@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Offline copies of mail only on Wi-Fi: ask whether the network is metered. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- New-mail notifications (asked for at run time on Android 13+). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- "Stay connected": a foreground service keeps the server connection open

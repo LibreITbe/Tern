@@ -38,6 +38,7 @@ mod mailto;
 mod notes;
 mod notices;
 mod notify;
+mod offline;
 mod orders;
 mod pdf;
 mod pgp;
@@ -570,7 +571,19 @@ async fn save_settings(
         shortcut::apply(&app, &saved.compose_shortcut);
     }
     settings_sync::local_changed(&app, &before, &saved).await;
+    // More days (or Wi-Fi only switched off): fetch what is now wanted.
+    if saved.offline_days > before.offline_days
+        || (before.offline_wifi_only && !saved.offline_wifi_only)
+    {
+        offline::start_all(&app).await;
+    }
     Ok(saved)
+}
+
+/// Mail kept offline (Settings › Reading): emails with contents and bytes stored.
+#[tauri::command]
+async fn offline_status(svc: State<'_, AccountService>) -> CmdResult<(u64, u64)> {
+    Ok(offline::stats(&svc).await)
 }
 
 /// Aurora background picture: pick (file dialog in Rust), get, remove.
@@ -2003,6 +2016,10 @@ pub fn run() {
                         }
                     });
                 }
+                // New mail or back online: keep recent mail offline.
+                if let Some(account) = offline::wants(&event) {
+                    offline::start(&handle, &account);
+                }
                 // Preferences on the server may have changed (settings sync).
                 if let Some(account) = settings_sync::wants_check(&event) {
                     let app = handle.clone();
@@ -2017,10 +2034,12 @@ pub fn run() {
             app.manage(settings_sync::SettingsSync::default());
             app.manage(notes::NotesSync::default());
             app.manage(invoices::InvoiceRun::default());
+            app.manage(offline::OfflineRun::default());
             app.manage(AccountService::new(db, Arc::new(KeyringStore), events));
             run_reminders(app.handle().clone());
             briefing::run(app.handle().clone());
             run_feed_refresh(app.handle().clone());
+            offline::run(app.handle().clone());
             run_shared_discovery(app.handle().clone());
             notify::run(app.handle().clone(), woken);
 
@@ -2143,6 +2162,7 @@ pub fn run() {
             backdrop_image,
             remove_backdrop,
             save_settings,
+            offline_status,
             set_signature,
             allowed_senders,
             remove_allowed_sender,

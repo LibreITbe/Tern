@@ -15,9 +15,9 @@ use crate::accounts::AccountService;
 use crate::error::{CommandError, ErrorKind};
 
 /// Inline images bigger than this aren't embedded (they stay downloadable).
-const MAX_INLINE_IMAGE: u64 = 5 * 1024 * 1024;
+pub(crate) const MAX_INLINE_IMAGE: u64 = 5 * 1024 * 1024;
 /// Budget for all inline images of one email.
-const MAX_INLINE_TOTAL: u64 = 20 * 1024 * 1024;
+pub(crate) const MAX_INLINE_TOTAL: u64 = 20 * 1024 * 1024;
 
 /// One page of the mailbox list from the cache. Further pages ("load more")
 /// are fetched from the server first if they lie past what's cached and we're

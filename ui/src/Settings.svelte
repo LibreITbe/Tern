@@ -29,7 +29,7 @@
   import AccountSecurity from "./AccountSecurity.svelte";
   import AppPasswords from "./AppPasswords.svelte";
   import LabelSettings from "./LabelSettings.svelte";
-  import { micaStatus } from "./api";
+  import { micaStatus, offlineStatus } from "./api";
   import DeliverySettings from "./DeliverySettings.svelte";
   import DefaultMailApp from "./DefaultMailApp.svelte";
   import QuickCompose from "./QuickCompose.svelte";
@@ -40,7 +40,7 @@
   import IdentitySettings from "./IdentitySettings.svelte";
   import { prefs, resolvedAccent, updatePrefs } from "./prefs.svelte";
   import { refreshGravatars } from "./people.svelte";
-  import { t } from "./i18n.svelte";
+  import { t, tn } from "./i18n.svelte";
   import { FILES_CAPABILITY } from "./api";
   import { backdrop, chooseBackdropImage, loadBackdrop, removeBackdropImage } from "./backdrop.svelte";
   import { startTour } from "./tour.svelte";
@@ -277,6 +277,18 @@
       state,
     ];
   }
+
+  /** Mail kept offline (Reading tab): [emails with contents, bytes]; asked when
+   * the tab opens and again a while after the setting changes (it fills in the background). */
+  let offline = $state<[number, number] | null>(null);
+  $effect(() => {
+    if (tab !== "reading") return;
+    void p.offlineDays;
+    const ask = () => offlineStatus().then((r) => (offline = r)).catch(() => {});
+    ask();
+    const timer = setInterval(ask, 5000);
+    return () => clearInterval(timer);
+  });
 
   /** Nothing to choose: one account with a single sender address. */
   const onlyOne = $derived(!several && identities.length === 1);
@@ -593,6 +605,27 @@
           <p class="empty">{t('No senders allowed yet. Use "Always from …" on a message to add one.')}</p>
         {/if}
         <LabelSettings />
+        <h3>{t("Offline")}</h3>
+        <div class="row">
+          <label class="label" for="offline-days">{t("Keep mail offline")}</label>
+          <select id="offline-days" value={p.offlineDays} onchange={(e) => set({ offlineDays: Number(e.currentTarget.value) })}>
+            <option value={0}>{t("Only what I've opened")}</option>
+            <option value={7}>{t("The last week")}</option>
+            <option value={30}>{t("The last month")}</option>
+            <option value={90}>{t("The last 3 months")}</option>
+            <option value={365}>{t("The last year")}</option>
+          </select>
+        </div>
+        <p class="hint">{t("Recent conversations are downloaded in full in the background, so they open and can be searched without a connection. Images from the internet are never downloaded for this.")}</p>
+        {#if isAndroid && p.offlineDays > 0}
+          <label class="check">
+            <input type="checkbox" checked={p.offlineWifiOnly} onchange={(e) => set({ offlineWifiOnly: e.currentTarget.checked })} />
+            {t("Only on Wi-Fi")}
+          </label>
+        {/if}
+        {#if offline}
+          <p class="hint">{tn("{n} message available offline · {size} on this device", "{n} messages available offline · {size} on this device", offline[0], { n: offline[0].toLocaleString(), size: fileSize(offline[1]) })}</p>
+        {/if}
       {:else if tab === "writing"}
         <h3>{t("Writing")}</h3>
         <div class="row">

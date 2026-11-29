@@ -86,33 +86,9 @@ impl JmapClient {
         let email_ids_ref = get_thread.result_reference(thread::Property::EmailIds);
 
         let get = req.get_email();
-        get.account_id(account).ids_ref(email_ids_ref).properties([
-            email::Property::Id,
-            email::Property::ThreadId,
-            email::Property::Keywords,
-            email::Property::From,
-            email::Property::To,
-            email::Property::Cc,
-            email::Property::ReplyTo,
-            email::Property::Subject,
-            email::Property::Preview,
-            email::Property::ReceivedAt,
-            email::Property::SentAt,
-            email::Property::MessageId,
-            email::Property::Bcc,
-            email::Property::References,
-            email::Property::TextBody,
-            email::Property::HtmlBody,
-            email::Property::Attachments,
-            email::Property::BodyValues,
-            email::Property::Header(auth_results_header()),
-            email::Property::Header(spam_header("X-Spam-Status")),
-            email::Property::Header(spam_header("X-Spam-Score")),
-            email::Property::Header(spam_header("X-Spam-Result")),
-            email::Property::Header(receipt_to_header()),
-            email::Property::Header(autocrypt_header()),
-            email::Property::BlobId,
-        ]);
+        get.account_id(account)
+            .ids_ref(email_ids_ref)
+            .properties(full_properties());
         get.arguments()
             .fetch_html_body_values(true)
             .fetch_text_body_values(true)
@@ -140,6 +116,26 @@ impl JmapClient {
         Ok(list)
     }
 
+    /// Full emails by id (offline copies), in no particular order. Ids the server
+    /// doesn't know any more are left out.
+    pub async fn emails_full(&self, ids: &[String]) -> Result<Vec<FullEmail>, JmapError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut req = self.inner.build();
+        let get = req.get_email();
+        get.account_id(self.mail_account_id.as_str())
+            .ids(ids.iter().map(String::as_str))
+            .properties(full_properties());
+        get.arguments()
+            .fetch_html_body_values(true)
+            .fetch_text_body_values(true)
+            .max_body_value_bytes(MAX_BODY_VALUE_BYTES);
+        let _permit = self.permit().await;
+        let mut emails = req.send_get_email().await.map_err(JmapError::from_client)?;
+        Ok(emails.take_list().iter().map(convert_full).collect())
+    }
+
     /// Download a blob of the mail account (attachment or inline part).
     pub async fn download(&self, blob_id: &str) -> Result<Vec<u8>, JmapError> {
         let _permit = self.permit().await;
@@ -152,6 +148,37 @@ impl JmapClient {
                 other => other,
             })
     }
+}
+
+/// What a full email (reader, offline copy) is fetched with.
+fn full_properties() -> Vec<email::Property> {
+    vec![
+        email::Property::Id,
+        email::Property::ThreadId,
+        email::Property::Keywords,
+        email::Property::From,
+        email::Property::To,
+        email::Property::Cc,
+        email::Property::ReplyTo,
+        email::Property::Subject,
+        email::Property::Preview,
+        email::Property::ReceivedAt,
+        email::Property::SentAt,
+        email::Property::MessageId,
+        email::Property::Bcc,
+        email::Property::References,
+        email::Property::TextBody,
+        email::Property::HtmlBody,
+        email::Property::Attachments,
+        email::Property::BodyValues,
+        email::Property::Header(auth_results_header()),
+        email::Property::Header(spam_header("X-Spam-Status")),
+        email::Property::Header(spam_header("X-Spam-Score")),
+        email::Property::Header(spam_header("X-Spam-Result")),
+        email::Property::Header(receipt_to_header()),
+        email::Property::Header(autocrypt_header()),
+        email::Property::BlobId,
+    ]
 }
 
 pub(crate) fn convert_mailbox(m: &jmap_client::mailbox::Mailbox) -> Mailbox {

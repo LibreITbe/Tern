@@ -981,6 +981,11 @@ background picture, quick compose shortcut. You can switch sync off or pick the 
 
 - **Local cache** (SQLite) of folders, message lists, opened messages, contacts, calendars, the
   file tree, identities and templates. Everything you've seen opens instantly, also offline.
+- **Mail kept offline** (Settings › Reading, per device): conversations with mail from the last
+  week, month (default), 3 months or year are downloaded in full in the background, inline
+  images included, so they open and can be searched by their contents without a connection.
+  Images from the internet are never downloaded for this. Phones download only on Wi-Fi
+  (switchable). Settings shows how many messages are kept and how much space they take.
 - **Push updates:** changes from webmail, phones or other computers appear within seconds.
   There is also a periodic check every 5 minutes.
 - **Offline actions are queued:** read, flag, move, archive, delete, labels, snooze, mute,

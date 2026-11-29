@@ -1939,3 +1939,48 @@ fn mail_stats_reads_inbox_and_sent_from_the_cache() {
             .all(|t| t.email == t.email.to_lowercase())
     );
 }
+
+#[test]
+fn offline_candidates_cover_whole_recent_conversations() {
+    let mut s = store();
+    s.replace_mailboxes(
+        A,
+        &[
+            mailbox("inbox", "Inbox", Some("inbox")),
+            mailbox("trash", "Trash", Some("trash")),
+        ],
+        "m1",
+    )
+    .unwrap();
+    s.apply_email_changes(
+        A,
+        &[
+            // t1: recent, with an old first message and a deleted one.
+            email("old", "t1", 10, &["inbox"]),
+            email("new", "t1", 1000, &["inbox"]),
+            email("binned", "t1", 900, &["trash"]),
+            // t2: only old mail.
+            email("ancient", "t2", 5, &["inbox"]),
+            // t3: recent, but only in the Trash.
+            email("junk", "t3", 1000, &["trash"]),
+        ],
+        &[],
+        Some("e1"),
+    )
+    .unwrap();
+    assert_eq!(
+        s.offline_candidates(A, 500, 10).unwrap(),
+        ["new", "binned", "old"]
+    );
+    assert_eq!(s.offline_candidates(A, 500, 1).unwrap(), ["new"]);
+    assert!(s.offline_candidates(B, 0, 10).unwrap().is_empty());
+
+    // Fetched ones drop out; the stats count them.
+    let mut body = full("new");
+    body.thread_id = "t1".into();
+    s.put_body(A, &body).unwrap();
+    assert_eq!(s.offline_candidates(A, 500, 10).unwrap(), ["binned", "old"]);
+    let (count, bytes) = s.offline_stats().unwrap();
+    assert_eq!(count, 1);
+    assert!(bytes > 0);
+}
