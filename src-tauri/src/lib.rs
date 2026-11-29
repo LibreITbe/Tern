@@ -35,6 +35,7 @@ mod logo;
 mod mail;
 mod mailto;
 mod notes;
+mod notices;
 mod notify;
 mod orders;
 mod pdf;
@@ -960,14 +961,18 @@ fn run_shared_discovery(app: AppHandle) {
             }
         }
     });
-    // Sharing changes while connected: look again now and then.
+    // Sharing changes while connected: look again now and then. Share and
+    // calendar notifications are checked first, so a new share's account shows
+    // up right after its notification.
     tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(20)).await;
         loop {
-            tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+            notices::check(&again).await;
             let svc = again.state::<AccountService>();
             if let Err(e) = svc.rediscover_shared().await {
                 eprintln!("shared mail: {}", e.message);
             }
+            tokio::time::sleep(std::time::Duration::from_secs(120)).await;
         }
     });
 }

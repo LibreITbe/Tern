@@ -585,6 +585,11 @@ impl Store {
             "DELETE FROM setting WHERE key = ?1",
             [format!("notes:{key}")],
         )?;
+        // Which share / calendar notifications this device has seen.
+        tx.execute(
+            "DELETE FROM setting WHERE key = ?1",
+            [format!("notices_seen:{key}")],
+        )?;
         tx.execute("DELETE FROM account WHERE key = ?1", [key])?;
         tx.commit()?;
         Ok(())

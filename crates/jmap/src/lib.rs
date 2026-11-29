@@ -22,6 +22,7 @@ mod identities;
 mod later;
 mod mail;
 mod mdn;
+mod notices;
 mod pgp;
 mod raw;
 mod server;
@@ -46,6 +47,7 @@ pub use feeds::{MAX_FEED, fetch_feed};
 pub use filters::FilterState;
 pub use identities::IdentityEdit;
 pub use mdn::Receipt;
+pub use notices::{Actor, EventChange, EventNotice, ShareNotice};
 pub use pgp::{AtRest, set_send_headers};
 pub use raw::Quota;
 pub use server::{
