@@ -1,6 +1,6 @@
 # Tern — all features in detail
 
-Tern is a desktop mail client for **Linux and Windows**, built on **JMAP** for the
+Tern is a mail client for **Linux, Windows and Android**, built on **JMAP** for the
 **Stalwart** mail server. Mail, calendar, contacts, files and tasks are in one app. Everything Tern
 stores on the server uses standard JMAP and Sieve, so it works side by side with webmail and
 other Stalwart clients.
@@ -43,12 +43,22 @@ server sees).
 25. [Offline and sync behaviour](#25-offline-and-sync-behaviour)
 26. [Languages and accessibility](#26-languages-and-accessibility)
 27. [Install and updates](#27-install-and-updates)
+28. [Tern on Android](#28-tern-on-android)
 
 ---
 
 ## 1. Accounts and signing in
 
 ### Ways to sign in
+- **Just your email address:** Tern finds your mail server itself and shows it ("Mail server:
+  mail.example.com · Change") before your password goes anywhere. In this order:
+  - **PACC** (`ua-auto-config.<domain>`), which names the JMAP server and the sign-in methods
+    (a server that only allows browser sign-in switches the screen to Browser);
+  - the domain itself, **autoconfig** (Thunderbird) and **autodiscover** (Outlook);
+  - `mail.<domain>` and `jmap.<domain>`.
+
+  Only https, only your own domain and the hosts it names, and a server only counts when it
+  really answers as JMAP. Not found: the Server field appears, as it does on "Change".
 - **Address + password** (basic auth). Use an app password if your account has two-factor
   authentication: Stalwart refuses the main password with 2FA on, and Tern explains this.
 - **Sign in with the browser** using Stalwart's own OAuth server. This is the way to sign in
@@ -90,6 +100,16 @@ At the bottom of the sidebar:
 ### App passwords
 Settings › Accounts. List, create and delete your Stalwart **app passwords** (for phones and
 other mail apps). A new password is shown once with a copy button and never stored by Tern.
+
+### Sign-in and security
+Settings › Accounts › **Sign-in and security** (Stalwart accounts):
+- **Change your password** (current one + new one twice). When Tern signs in with that password,
+  it keeps the new one and stays connected.
+- **Two-step verification:** whether it's on, and a button to your server's own account page to
+  switch it (done there on purpose: a mistake there can't lock you out through Tern).
+- **Apps signed in through the browser:** name, when, last used, from which address, and whether
+  your administrator checked the app. **Sign out** any of them; Tern's own is marked.
+- **Passkeys:** see and delete them (new ones are added on your server's page).
 
 ---
 
@@ -332,7 +352,9 @@ See [Filters, rules and out of office](#9-filters-rules-and-out-of-office).
   - `label:` / `tag:`;
   - `before:YYYY-MM-DD`, `after:YYYY-MM-DD`.
   - Unknown operators are searched as plain text.
-- **Online**, the server searches everything. **Offline**, or when the server fails, Tern
+- **Online**, the server searches everything. Stalwart matches whole words; when all its results
+  fit on one page, Tern adds cached mail where your word is **part of a longer word**
+  ("contact" finds "Contactformulier"). **Offline**, or when the server fails, Tern
   searches its local full-text index:
   - subject, sender, recipients and preview of all cached mail;
   - plus the text of every message you've opened.
@@ -482,20 +504,31 @@ delete mail from this sender**, optionally applied to the mail already there.
 - Without filters it uses Stalwart's own vacation response (other clients see it). With
   filters it lives in Tern's script.
 
+### Blocked and trusted senders
+Settings › Filters › **Blocked and trusted senders**: your Stalwart server's own lists, so they
+apply everywhere (other apps and webmail see them too). Changes are saved at once.
+- **Blocked:** an address or a whole domain (`@example.org`, subdomains included). Their mail goes
+  to **Junk**, also when the Screener is on.
+- **Trusted:** never moved to Junk.
+- Senders blocked earlier through Tern's own filter script are moved to these lists
+  automatically.
+
 ### Screener
 Off by default. When on, mail from **first-time senders** waits in a **Screener** folder:
 - One row per sender, with **Let in** or **Block**.
 - Known people (contacts, people you wrote to) go straight to the inbox.
-- Blocked senders go to Trash marked read, with no out-of-office reply.
+- **Block** puts the sender on the server's block list and moves their waiting mail to Junk.
 - Spam still goes to Junk as before.
-- The allow and block lists can hold whole domains.
+- The allow list can hold whole domains.
 
 ### Masked addresses
-Settings › Filters › **Masked addresses**: give each website or newsletter its own
-`you+tag@yourdomain` address (Stalwart sub-addressing).
-- Add a note ("webshop X") and copy the address.
-- Mail to it shows "sent to your masked address for webshop X", so you see who passed it on.
-- **Switch one off** when it gets spam: a server rule then sends its mail to Trash.
+Settings › Filters › **Masked addresses**: give each website or newsletter its own address,
+**made by your Stalwart server** (e.g. `webshop.a5hh…@yourdomain`).
+- Say what it's for ("Webshop") and the address is copied for you.
+- Mail to it shows "sent to your masked address for Webshop", so you see who passed it on.
+- **Switch one off** when it gets spam: mail to it is then not delivered at all. Or delete it.
+- Older `you+tag@yourdomain` addresses made by earlier versions keep working (switched off,
+  their mail goes to Trash) and are listed below the new ones.
 
 ### Invoice collector
 Settings › Filters › **Invoice collector**. Incoming invoices are recognised by a PDF
@@ -543,15 +576,22 @@ in the subject or file name. Each one is:
 - Passwords, tokens and private keys stay in the system keyring. Message bodies and secrets are
   never logged.
 
+### Recover deleted items
+Stalwart Enterprise only. The **undo button in the Trash folder's header** lists what your server
+still keeps after you deleted it for good: mail, files, calendar events and contacts, with when it
+was deleted and until when it's kept. **Restore** puts it back (in its folder, or the Inbox).
+Your administrator sets how long under Data retention › "Archive deleted items for" (Stalwart
+needs a restart after changing it).
+
 ### Encryption at rest
-Settings › Encryption: switch on Stalwart's **encryption at rest** with your OpenPGP key. New
+Settings › Security: switch on Stalwart's **encryption at rest** with your OpenPGP key. New
 mail is stored encrypted on the server, and Tern shows "Encrypted on your server".
 
 ---
 
 ## 11. OpenPGP encryption
 
-Settings › Encryption.
+Settings › Security.
 
 ### Keys
 - Generate keys (Ed25519/Cv25519 or RSA 4096), or import existing ones.
@@ -601,6 +641,9 @@ Shown once per day, on one computer, and not if it's more than 3 hours late.
 
 ### Other notifications
 - **Calendar reminders** as desktop notifications (from the event or the calendar's defaults).
+- **Shared with you:** when someone shares a mail folder, calendar or address book with you (or
+  stops), and when someone adds, changes or removes an event in a calendar you share. Checked
+  every 2 minutes; the new shared folder appears right away.
 - **Invoices filed** (a toast in the app).
 
 ### Tray
@@ -893,9 +936,9 @@ Calendar: t, j/k, m/w/d/a, c. Newsletters: j/k/n/e. Lists move with ↑/↓/Home
 - **Out of office**
 - **Filters:** rules, screener, masked addresses, invoice collector.
 - **Sharing**
-- **Encryption**
+- **Security:** the phone lock (Android) and OpenPGP encryption.
 - **Server**
-- **Accounts:** accounts, app passwords, import, backup.
+- **Accounts:** accounts, sign-in and security, app passwords, import, backup.
 - **System:** mail links, quick compose, updates, AppImage menu entry, close to tray.
 - **Help**
 
@@ -909,6 +952,11 @@ so every computer gets the same:
 
 The newest change wins. Some things stay per computer: window layout, close to tray, title bar,
 background picture, quick compose shortcut. You can switch sync off or pick the account.
+- **Own look and layout on this device** (Settings › Appearance): look, theme, accent, density,
+  text size, "show mail as", preview lines, reading pane and side panel stay this device's own
+  (e.g. Aurora on the desktop, Business on the phone).
+- **Own notifications on this device** (Settings › Notifications) does the same for
+  notifications.
 
 ---
 
@@ -980,12 +1028,51 @@ background picture, quick compose shortcut. You can switch sync off or pick the 
 | Linux (Flatpak) | `.flatpak` |
 | Windows 10/11 | `_x64-setup.exe`: for the current user, no admin rights (signed) |
 | Windows (companies) | `.msi`: per machine, for Intune / Group Policy / silent installs (signed) |
+| Android 7+ (64-bit) | `_android-arm64.apk` |
 
 ### Updates
 - **Automatic updates** (signed, no downgrades): checked 30 s after start and every 6 hours.
 - Downloaded in the background; then **Restart to update**.
 - You can switch checking off, or "Check now", in Settings › System.
 - Flatpak is updated by Flatpak.
+- Android: install a new APK over the old one, or let **Obtainium** follow Tern's releases.
+
+---
+
+## 28. Tern on Android
+
+The same Tern on phones and tablets, with a layout made for touch.
+
+### Phone layout
+- A **bottom bar** with the modules, **drawers** for folders and lists, a round **New message**
+  button, full-screen Settings.
+- Works upright and **sideways**; Android's **back gesture** closes the newest drawer, message or
+  composer first. Closing a new message asks to keep or delete the draft.
+- Calendar: **tap** for a new event, **long press and drag** for a time range, **swipe** to the
+  next or previous day, week or month.
+
+### New mail in the background
+- **Stay connected** (Settings › Notifications, on by default): keeps the connection to your
+  server open while Tern isn't on screen, so new mail is announced at once. Android shows a small
+  "Tern is connected" notification for this, which you can hide.
+- Tern asks for permission to notify, and to keep running (battery) when needed.
+- A mail notification **disappears once the mail is read** (also when read on another device),
+  and the number on Tern's icon follows.
+- Coming back to Tern reconnects at once.
+
+### Files and sharing
+- **Attach** photos and files from the phone (the system picker), and **save** attachments to it.
+- **Share to Tern** from any app (photos, files, links, text): a new message opens with them.
+- **Mail links** (`mailto:`) open in Tern; Android offers Tern as a mail app.
+
+### Lock
+Settings › Security › **Lock**: ask for your **fingerprint, face or screen lock** when Tern opens,
+and again after leaving it (at once, after 1 minute or after 5 minutes). While it's on, Tern's
+content is hidden in recent apps and screenshots are blocked.
+
+### Left out on purpose
+Desktop-only things are hidden on the phone: print, pop-out windows, the title bar, the tray,
+quick compose, mbox import/export and the full backup.
 
 ---
 
