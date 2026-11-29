@@ -204,6 +204,15 @@ export const setAccountOrder = (accounts: string[]): Promise<void> => invoke<voi
 export const loginBasic = (server: string, username: string, password: string): Promise<Account> =>
   invoke<Account>("login_basic", { server, username, password });
 
+/** The JMAP server found for an email address; nothing secret is sent while looking. */
+export type FoundServer = {
+  server: string;
+  host: string;
+  via: "domain" | "autoconfig" | "autodiscover" | "guess";
+};
+export const discoverServer = (email: string): Promise<FoundServer | null> =>
+  invoke<FoundServer | null>("discover_server", { email });
+
 export type OAuthProvider = { type: "stalwart" } | { type: "oidc"; issuer: string; clientId: string };
 
 /** Sign in through the system browser; resolves when the user has finished there. */

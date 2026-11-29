@@ -2,11 +2,13 @@
   import TernMark from "./TernMark.svelte";
   import {
     cancelLogin,
+    discoverServer,
     loginBasic,
     loginOauth,
     toCommandError,
     type Account,
     type CommandError,
+    type FoundServer,
     type OAuthProvider,
   } from "./api";
   import { t } from "./i18n.svelte";
@@ -39,7 +41,7 @@
   let clientId = $state("");
   let waiting = $state(false);
 
-  async function signInWithBrowser() {
+  async function signInWithBrowser(server: string) {
     busy = true;
     waiting = true;
     error = null;
@@ -70,13 +72,107 @@
   let busy = $state(false);
   let error = $state<CommandError | null>(null);
 
+  // The server is found from the email address (autoconfig etc., in Rust) unless
+  // the user types it (or it was given: signing in again). The found server is
+  // always shown before the password is sent anywhere.
+  // svelte-ignore state_referenced_locally
+  let typeServer = $state(initialServer.trim() !== "");
+  let found = $state<FoundServer | null>(null);
+  /** The domain `found` / the running search belongs to. */
+  let foundFor = $state("");
+  let finding = $state(false);
+  let notFound = $state(false);
+  /** Found while pressing Sign in: confirm with a second press. */
+  let foundOnSubmit = $state(false);
+  let pending: Promise<FoundServer | null> | null = null;
+  let serverInput = $state<HTMLInputElement | null>(null);
+  let typing: ReturnType<typeof setTimeout> | undefined;
+
+  function domainOf(address: string): string {
+    const at = address.lastIndexOf("@");
+    if (at < 1) return "";
+    const domain = address.slice(at + 1).trim().toLowerCase();
+    return /^[^\s@/:]+\.[^\s@/:]+$/.test(domain) ? domain : "";
+  }
+
+  let domain = $derived(domainOf(username));
+  let showServer = $derived(typeServer || notFound);
+  /** The found server, when it belongs to the address typed now. */
+  let foundNow = $derived(!typeServer && found && foundFor === domain ? found : null);
+
+  function find(): Promise<FoundServer | null> {
+    const d = domain;
+    if (!d) return Promise.resolve(null);
+    if (d === foundFor && (pending || found || notFound)) return pending ?? Promise.resolve(found);
+    foundFor = d;
+    found = null;
+    notFound = false;
+    finding = true;
+    const search = discoverServer(username.trim())
+      .catch(() => null)
+      .then((result) => {
+        if (foundFor === d) {
+          found = result;
+          notFound = !result;
+          finding = false;
+          pending = null;
+        }
+        return foundFor === d ? result : null;
+      });
+    pending = search;
+    return search;
+  }
+
+  // Look as soon as the address looks complete (and again when it changes).
+  let lastDomain = "";
+  $effect(() => {
+    const d = domain;
+    if (d !== lastDomain) {
+      lastDomain = d;
+      foundOnSubmit = false;
+    }
+    clearTimeout(typing);
+    if (!d || typeServer || d === foundFor) return;
+    typing = setTimeout(() => void find(), 700);
+    return () => clearTimeout(typing);
+  });
+
+  function changeServer() {
+    typeServer = true;
+    if (found) server = found.host;
+    queueMicrotask(() => serverInput?.focus());
+  }
+
+  function findAgain() {
+    typeServer = false;
+    foundFor = "";
+    notFound = false;
+    void find();
+  }
+
+  /** The server to use now, or null after showing what was found (or not). */
+  async function resolveServer(): Promise<string | null> {
+    if (foundNow) return foundNow.server;
+    if (showServer && server.trim()) return server;
+    if (typeServer) return null; // the empty field is required
+    busy = true;
+    const result = await find();
+    busy = false;
+    if (result) foundOnSubmit = true;
+    else queueMicrotask(() => serverInput?.focus());
+    return null;
+  }
+
   async function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (mode === "browser") return signInWithBrowser();
-    busy = true;
     error = null;
+    const target = await resolveServer();
+    if (!target) return;
+    foundOnSubmit = false;
+    if (mode === "browser") return signInWithBrowser(target);
+    busy = true;
     try {
-      const account = await loginBasic(server, username, password);
+      const account = await loginBasic(target, username, password);
       password = "";
       onLogin(account);
     } catch (e) {
@@ -121,28 +217,52 @@
   </div>
 
   <label>
-    {t("Server")}
+    {t("Email address")}
     <input
-      bind:value={server}
-      placeholder="mail.example.com"
-      autocomplete="url"
+      bind:value={username}
+      onblur={() => {
+        if (!typeServer && domain && domain !== foundFor) void find();
+      }}
+      inputmode="email"
+      placeholder="you@example.com"
+      autocomplete="username"
       autocapitalize="off"
       spellcheck="false"
-      required
+      required={mode === "password" || !showServer}
     />
   </label>
-  {#if mode === "password"}
+
+  {#if showServer}
     <label>
-      {t("Username")}
+      {t("Server")}
       <input
-        bind:value={username}
-        placeholder="you@example.com"
-        autocomplete="username"
+        bind:this={serverInput}
+        bind:value={server}
+        placeholder="mail.example.com"
+        autocomplete="url"
         autocapitalize="off"
         spellcheck="false"
         required
       />
+      {#if notFound && !typeServer}
+        <small>{t("Couldn't find the mail server for {domain}. Enter its address.", { domain: foundFor })}</small>
+      {:else if domain}
+        <button type="button" class="link" onclick={findAgain}>{t("Find it from my email address")}</button>
+      {/if}
     </label>
+  {:else if finding}
+    <p class="server-line" role="status"><span class="spinner" aria-hidden="true"></span>{t("Looking for your mail server…")}</p>
+  {:else if foundNow}
+    <p class="server-line found" role="status">
+      <span>{t("Mail server: {host}", { host: foundNow.host })}</span>
+      <button type="button" class="link" onclick={changeServer}>{t("Change")}</button>
+    </p>
+    {#if foundOnSubmit}
+      <p class="notice" role="status">{t("Check the mail server, then continue.")}</p>
+    {/if}
+  {/if}
+
+  {#if mode === "password"}
     <label>
       {t("Password")}
       <input type="password" bind:value={password} autocomplete="current-password" required />
@@ -260,5 +380,50 @@
     align-items: center;
     gap: 0.5rem;
     font-weight: normal;
+  }
+  .server-line {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: -0.4rem 0 0;
+    font-size: 0.9em;
+    color: var(--muted);
+  }
+  .server-line.found span {
+    overflow-wrap: anywhere;
+  }
+  .link {
+    justify-self: start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.9em;
+    font-weight: normal;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .link:hover {
+    background: none;
+  }
+  .spinner {
+    width: 0.8rem;
+    height: 0.8rem;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .spinner {
+      animation: none;
+    }
   }
 </style>

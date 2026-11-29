@@ -111,6 +111,13 @@ export default {
   "Welcome to Tern": "Welkom bij Tern",
   "Sign in to your mail account.": "Log in bij je mailaccount.",
   "Sign-in method": "Inlogmethode",
+  "Looking for your mail server…": "Je mailserver zoeken…",
+  "Mail server: {host}": "Mailserver: {host}",
+  Change: "Wijzigen",
+  "Check the mail server, then continue.": "Controleer de mailserver en ga dan verder.",
+  "Couldn't find the mail server for {domain}. Enter its address.":
+    "Geen mailserver gevonden voor {domain}. Vul het adres in.",
+  "Find it from my email address": "Zoeken aan de hand van mijn e-mailadres",
   Password: "Wachtwoord",
   Browser: "Browser",
   Server: "Server",

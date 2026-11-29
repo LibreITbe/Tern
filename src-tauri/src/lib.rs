@@ -312,6 +312,28 @@ async fn login_basic(
         .await
 }
 
+/// The JMAP server found for an email address (login screen).
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FoundServer {
+    server: String,
+    host: String,
+    via: tern_jmap::Via,
+}
+
+/// Look up the mail server of an email address (autoconfig, autodiscover, the
+/// usual names; `tern_jmap::discover_server`). Nothing secret is sent; the UI
+/// shows the result before the password goes anywhere.
+#[tauri::command]
+async fn discover_server(email: String) -> Option<FoundServer> {
+    let found = tern_jmap::discover_server(&email).await?;
+    Some(FoundServer {
+        host: found.server.host().to_owned(),
+        server: found.server.to_string(),
+        via: found.via,
+    })
+}
+
 /// Sign in through the system browser (OAuth / OpenID Connect). Resolves once
 /// the user has finished in the browser (or after `cancel_login`).
 #[tauri::command]
@@ -1945,6 +1967,7 @@ pub fn run() {
             set_account_color,
             set_account_order,
             login_basic,
+            discover_server,
             login_oauth,
             cancel_login,
             start_accounts,
