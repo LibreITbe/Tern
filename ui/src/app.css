@@ -992,6 +992,15 @@ kbd {
   font-size: 1.35rem;
 }
 
+/* Phone layout: every module's pane is one card like Today's: the look's gap all
+   round and four rounded corners (on desktop these panes join a neighbour on one
+   side). Looks without a gap (Minimal) stay edge to edge, all of them alike. */
+:root[data-compact] .layout > :is(.main, .list-pane, .detail, .details) {
+  margin: var(--pane-gap);
+  border: 1px solid var(--pane-border);
+  border-radius: var(--radius);
+}
+
 /* Phone layout: no scrollbars (touch scrolling shows its own indicator). */
 :root[data-compact] ::-webkit-scrollbar {
   width: 0;

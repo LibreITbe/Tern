@@ -2565,15 +2565,15 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: "main";
     --sheet-cols: minmax(0, 1fr);
-    --pane-gap: 0px;
     height: 100%;
   }
   .layout.compact > .resize {
     display: none;
   }
+  /* One card like the other modules (the look's gap all round). */
   .layout.compact .list-pane,
   .layout.compact .reader-pane {
-    margin: 0;
+    margin: var(--pane-gap);
   }
   .layout.compact > :global(.sidebar) {
     position: fixed;
@@ -2601,8 +2601,8 @@
   }
   :global(:is([data-style="aurora"], [data-style="business"])) .layout.compact > .sheet {
     grid-column: 1 / -1;
-    margin: 0;
-    border-radius: 0;
+    margin: var(--pane-gap);
+    border-radius: var(--radius);
   }
   /* Phone layout, wide views: their bar above the view. */
   .layout.compact.wide {
