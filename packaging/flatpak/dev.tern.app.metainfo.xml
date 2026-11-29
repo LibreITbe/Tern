@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.5" date="2026-11-29">
+      <description>
+        <p>Signing in finds your mail server from your email address, notifications when something is shared with you, a sign-in and security page, Stalwart's block list and masked addresses, recovering deleted items (Stalwart Enterprise), and a fix for syncing after a long time away.</p>
+      </description>
+    </release>
     <release version="0.1.4" date="2026-11-28">
       <description>
         <p>The first Tern for Android, and a signed uninstaller on Windows.</p>
