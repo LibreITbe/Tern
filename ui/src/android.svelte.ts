@@ -12,6 +12,9 @@ type Bridge = {
   batteryExempt(): boolean;
   askBatteryExemption(): void;
   takeShare(): string | null;
+  canLock(): boolean;
+  unlock(title: string, subtitle: string): void;
+  setSecure(on: boolean): void;
 };
 
 const bridge: Bridge | null =
@@ -78,3 +81,22 @@ export function takeShare(): unknown | null {
     return null;
   }
 }
+
+/** The phone has a screen lock or biometrics the app lock can use. */
+export const canLock = (): boolean => !!bridge?.canLock();
+
+/** Android's unlock prompt; resolves with whether the user got through. */
+export function askUnlock(title: string, subtitle: string): Promise<boolean> {
+  if (!bridge) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const done = (e: Event) => {
+      window.removeEventListener("tern-unlock", done);
+      resolve((e as CustomEvent<boolean>).detail === true);
+    };
+    window.addEventListener("tern-unlock", done);
+    bridge.unlock(title, subtitle);
+  });
+}
+
+/** Keep Tern's content out of recent apps and screenshots. */
+export const setSecure = (on: boolean) => bridge?.setSecure(on);

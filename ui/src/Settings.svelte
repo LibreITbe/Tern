@@ -46,7 +46,7 @@
   import { startTour } from "./tour.svelte";
   import { backupAccount, openImport } from "./transfer.svelte";
   import { compact, isAndroid } from "./compact.svelte";
-  import { allowNotifications, androidState, askBatteryExemption, hideConnectionNotification } from "./android.svelte";
+  import { allowNotifications, androidState, askBatteryExemption, askUnlock, canLock, hideConnectionNotification } from "./android.svelte";
 
   type Tab =
     | "appearance"
@@ -164,6 +164,19 @@
   }
 
   onMount(loadAccountData);
+
+  // Android app lock: switching it on asks once, so it's known to work.
+  let lockError = $state<string | null>(null);
+  async function toggleLock(box: HTMLInputElement) {
+    lockError = null;
+    if (!box.checked) return set({ appLock: false });
+    box.checked = false;
+    if (!canLock()) {
+      lockError = t("Set up a screen lock or fingerprint on your phone first.");
+      return;
+    }
+    if (await askUnlock(t("Lock Tern"), t("Use your fingerprint, face or screen lock"))) set({ appLock: true });
+  }
 
   const set = (change: Parameters<typeof updatePrefs>[0]) =>
     updatePrefs(change).catch((e) => (error = toCommandError(e).message));
@@ -576,6 +589,25 @@
           {/each}
         {:else}
           <p class="empty">{t('No senders allowed yet. Use "Always from …" on a message to add one.')}</p>
+        {/if}
+        {#if isAndroid}
+          <h4>{t("Lock")}</h4>
+          <label class="check">
+            <input type="checkbox" checked={p.appLock} onchange={(e) => void toggleLock(e.currentTarget)} />
+            {t("Ask for your fingerprint, face or screen lock to open Tern")}
+          </label>
+          {#if p.appLock}
+            <label class="check">
+              {t("Lock again after leaving Tern")}
+              <select value={p.lockAfter} onchange={(e) => set({ lockAfter: Number(e.currentTarget.value) })}>
+                <option value={0}>{t("at once")}</option>
+                <option value={60}>{t("after 1 minute")}</option>
+                <option value={300}>{t("after 5 minutes")}</option>
+              </select>
+            </label>
+          {/if}
+          <p class="hint">{t("While it's on, Tern's content is also hidden in the recent-apps overview and screenshots are blocked. New-mail notifications still show the sender and subject.")}</p>
+          {#if lockError}<p class="error" role="alert">{lockError}</p>{/if}
         {/if}
         <LabelSettings />
       {:else if tab === "writing"}

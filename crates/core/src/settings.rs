@@ -154,6 +154,11 @@ pub struct Settings {
     /// foreground service with its required notification), so new mail is
     /// announced while Tern isn't on screen. Per device.
     pub stay_connected: bool,
+    /// Android: ask for the fingerprint / face / screen lock when Tern starts or
+    /// comes back after `lock_after` seconds away. Per device.
+    pub app_lock: bool,
+    /// 0 (at once), 60 or 300 seconds. Per device.
+    pub lock_after: u32,
     /// This device keeps its own look (`settings_sync::LOOK`: style, theme,
     /// accent, density, text size) instead of sharing it through settings sync.
     /// Per device.
@@ -241,6 +246,8 @@ impl Default for Settings {
             notify_new_mail: true,
             close_to_tray: false,
             stay_connected: true,
+            app_lock: false,
+            lock_after: 60,
             own_look: false,
             own_notifications: false,
             title_bar: default_title_bar().into(),
@@ -262,6 +269,9 @@ impl Settings {
             self.title_bar = default_title_bar().into();
         }
         self.preview_lines = self.preview_lines.min(2);
+        if !matches!(self.lock_after, 0 | 60 | 300) {
+            self.lock_after = 60;
+        }
         self.mark_read_delay = self.mark_read_delay.clamp(1, 30);
         self.undo_send_secs = self.undo_send_secs.min(30);
         self.text_scale = self.text_scale.clamp(80, 150);

@@ -26,6 +26,8 @@ const defaults: Settings = {
   notifyNewMail: true,
   closeToTray: false,
   stayConnected: true,
+  appLock: false,
+  lockAfter: 60,
   ownLook: false,
   ownNotifications: false,
   labels: [

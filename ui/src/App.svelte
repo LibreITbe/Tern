@@ -21,6 +21,7 @@
   import { t } from "./i18n.svelte";
   import AuroraBackdrop from "./AuroraBackdrop.svelte";
   import TitleBar from "./TitleBar.svelte";
+  import AppLock from "./AppLock.svelte";
   import StatsView from "./StatsView.svelte";
   import TodayView from "./TodayView.svelte";
   import TernMark from "./TernMark.svelte";
@@ -341,6 +342,9 @@
 {#if paletteOpen && view.name === "main" && !extra}
   <CommandPalette {mail} {calendar} files={filesView} {module} modules={paletteModules} onModule={(m) => (module = m)} onClose={() => (paletteOpen = false)} />
 {/if}
+
+<!-- Android: fingerprint / face lock over everything (Settings › Reading). -->
+{#if hasBridge}<AppLock />{/if}
 
 <style>
   main {

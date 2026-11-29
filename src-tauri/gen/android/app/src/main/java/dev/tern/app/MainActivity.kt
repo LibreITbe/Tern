@@ -9,10 +9,14 @@ import android.os.Bundle
 import android.os.Parcelable
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
@@ -130,8 +134,66 @@ class MainActivity : TauriActivity() {
     onBackPressedDispatcher.addCallback(this, back)
   }
 
+  /** Fingerprint, face or the phone's own screen lock (PIN, pattern, password). */
+  private fun lockAuthenticators(): Int =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+      BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+    else BiometricManager.Authenticators.BIOMETRIC_WEAK
+
+  private fun unlockResult(ok: Boolean) {
+    web?.evaluateJavascript(
+      "window.dispatchEvent(new CustomEvent('tern-unlock', { detail: $ok }))", null
+    )
+  }
+
   /** What the UI may ask of Android (window.TernAndroid; android.svelte.ts). */
   inner class Bridge {
+    /** The app lock can be used: the phone has a screen lock or biometrics set up. */
+    @JavascriptInterface
+    fun canLock(): Boolean =
+      BiometricManager.from(this@MainActivity).canAuthenticate(lockAuthenticators()) ==
+        BiometricManager.BIOMETRIC_SUCCESS ||
+        (Build.VERSION.SDK_INT < Build.VERSION_CODES.R &&
+          getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure)
+
+    /** Show Android's unlock prompt; the page hears `tern-unlock` (detail: ok). */
+    @JavascriptInterface
+    fun unlock(title: String, subtitle: String) {
+      runOnUiThread {
+        val prompt = BiometricPrompt(
+          this@MainActivity,
+          ContextCompat.getMainExecutor(this@MainActivity),
+          object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) =
+              unlockResult(true)
+            override fun onAuthenticationError(code: Int, message: CharSequence) =
+              unlockResult(false)
+          }
+        )
+        val info = BiometricPrompt.PromptInfo.Builder().setTitle(title).setSubtitle(subtitle)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+          info.setAllowedAuthenticators(lockAuthenticators())
+        } else {
+          @Suppress("DEPRECATION")
+          info.setDeviceCredentialAllowed(true)
+        }
+        try {
+          prompt.authenticate(info.build())
+        } catch (e: Exception) {
+          unlockResult(false)
+        }
+      }
+    }
+
+    /** Keep Tern's content out of the recent-apps overview and screenshots. */
+    @JavascriptInterface
+    fun setSecure(on: Boolean) {
+      runOnUiThread {
+        if (on) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+      }
+    }
+
     /** The share or mailto: link waiting, once (JSON or null). */
     @JavascriptInterface
     fun takeShare(): String? {

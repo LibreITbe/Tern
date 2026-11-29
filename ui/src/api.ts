@@ -886,6 +886,10 @@ export interface Settings {
   closeToTray: boolean;
   /** Android: keep the server connection open in the background (per device). */
   stayConnected: boolean;
+  /** Android: fingerprint / face / screen lock to open Tern (per device). */
+  appLock: boolean;
+  /** Seconds away before it locks again: 0, 60 or 300. */
+  lockAfter: number;
   /** This device keeps its own look instead of sharing it (settings sync). */
   ownLook: boolean;
   /** This device keeps its own notification preferences (settings sync). */

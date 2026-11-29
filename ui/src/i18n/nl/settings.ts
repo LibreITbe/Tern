@@ -254,6 +254,22 @@ export default {
   "Android doesn't let Tern show notifications yet.": "Android staat Tern nog geen meldingen toe.",
   "Allow notifications": "Meldingen toestaan",
   "Stay connected in the background": "Verbonden blijven op de achtergrond",
+  // App lock (Android)
+  "Lock": "Vergrendeling",
+  "Lock Tern": "Tern vergrendelen",
+  "Unlock Tern": "Tern ontgrendelen",
+  "Use your fingerprint, face or screen lock": "Gebruik je vingerafdruk, gezicht of schermvergrendeling",
+  "Tern is locked": "Tern is vergrendeld",
+  "Set up a screen lock or fingerprint on your phone first.":
+    "Stel eerst een schermvergrendeling of vingerafdruk in op je telefoon.",
+  "Ask for your fingerprint, face or screen lock to open Tern":
+    "Vraag je vingerafdruk, gezicht of schermvergrendeling om Tern te openen",
+  "Lock again after leaving Tern": "Opnieuw vergrendelen na het verlaten van Tern",
+  "at once": "meteen",
+  "after 1 minute": "na 1 minuut",
+  "after 5 minutes": "na 5 minuten",
+  "While it's on, Tern's content is also hidden in the recent-apps overview and screenshots are blocked. New-mail notifications still show the sender and subject.":
+    "Zolang dit aan staat, is de inhoud van Tern ook verborgen in het overzicht van recente apps en zijn schermafbeeldingen geblokkeerd. Meldingen van nieuwe mail tonen nog wel afzender en onderwerp.",
   "Keeps the connection to your server open while Tern isn't on screen, so new mail is announced at once. Android shows a small \"Tern is connected\" notification for this; you can hide it in Android's settings. Uses some battery.":
     "Houdt de verbinding met je server open terwijl Tern niet op het scherm staat, zodat nieuwe mail meteen gemeld wordt. Android toont daarvoor een kleine melding \"Tern is verbonden\"; die kun je in de instellingen van Android verbergen. Kost wat batterij.",
   "Android may still cut the connection while the phone sleeps.": "Android kan de verbinding nog verbreken terwijl de telefoon slaapt.",
