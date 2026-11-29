@@ -71,6 +71,7 @@
   import { displayName } from "./format";
   import Reader, { type ReaderAction } from "./Reader.svelte";
   import Settings from "./Settings.svelte";
+  import RecoverDialog from "./RecoverDialog.svelte";
   import Sidebar, { type LocalDraft, type Place } from "./Sidebar.svelte";
   import AttachmentsView from "./AttachmentsView.svelte";
   import CleanupView from "./CleanupView.svelte";
@@ -305,6 +306,14 @@
   const inboxHere = $derived(
     !search && ((place?.kind === "unified" && place.view === "inboxes") || (place?.kind === "mailbox" && currentMailbox?.role === "inbox")),
   );
+  /** An own Stalwart account's Trash (not searching): the header offers "Recover deleted items". */
+  const recoverHere = $derived.by(() => {
+    const p = place;
+    if (search || p?.kind !== "mailbox" || currentMailbox?.role !== "trash") return null;
+    const acc = accounts.list.find((a) => a.key === p.account);
+    return acc && !acc.sharedFrom && acc.capabilities.includes("urn:stalwart:jmap") ? acc.key : null;
+  });
+  let recoverFor = $state<string | null>(null);
   const splitHere = $derived(
     prefs.value.splitInbox &&
       !search &&
@@ -1598,6 +1607,11 @@
           <Icon name="calendar" size={17} />
         </button>
       {/if}
+      {#if recoverHere}
+        <button class="ghost" aria-label={t("Recover deleted items")} title={t("Recover deleted items")} onclick={() => (recoverFor = recoverHere)}>
+          <Icon name="undo" size={16} />
+        </button>
+      {/if}
       {#if inboxHere}
         <button class="ghost" aria-label={t("Clean up")} title={t("Clean up: who fills your inbox")} onclick={() => selectPlace({ kind: "cleanup" })}>
           <Icon name="broom" size={16} />
@@ -1854,6 +1868,10 @@
 
 {#if confirmFor}
   <FolderDialog {...confirmFor} danger onClose={() => (confirmFor = null)} />
+{/if}
+
+{#if recoverFor}
+  <RecoverDialog account={recoverFor} onClose={() => (recoverFor = null)} />
 {/if}
 
 {#if settingsOpen}

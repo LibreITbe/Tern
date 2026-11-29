@@ -118,6 +118,24 @@ export default {
   "Couldn't find the mail server for {domain}. Enter its address.":
     "Geen mailserver gevonden voor {domain}. Vul het adres in.",
   "Find it from my email address": "Zoeken aan de hand van mijn e-mailadres",
+  // Recover deleted items (Trash header; Stalwart Enterprise)
+  "Recover deleted items": "Verwijderde items terughalen",
+  "Your mail server doesn't keep deleted items for you to recover. Stalwart can, in its Enterprise edition, when the administrator turns it on.":
+    "Je mailserver bewaart geen verwijderde items om terug te halen. Stalwart kan dat in de Enterprise-editie, als de beheerder het aanzet.",
+  "Items deleted for good that your mail server still keeps for a while.":
+    "Definitief verwijderde items die je mailserver nog een tijd bewaart.",
+  "Search by subject, name or sender": "Zoeken op onderwerp, naam of afzender",
+  "deleted {date}": "verwijderd op {date}",
+  "kept until {date}": "bewaard tot {date}",
+  "Restoring…": "Wordt teruggezet…",
+  "Nothing matches.": "Niets gevonden.",
+  "Nothing to recover. If you expected something, ask your administrator whether deleted items are kept.":
+    "Niets om terug te halen. Verwachtte je iets, vraag dan je beheerder of verwijderde items bewaard worden.",
+  "Restored items come back where they were, or in the Inbox, within a minute.":
+    "Teruggezette items komen binnen een minuut terug waar ze stonden, of in de inbox.",
+  Contact: "Contact",
+  "Filter script": "Filterscript",
+  Item: "Item",
   "This mail server signs you in through your browser.": "Deze mailserver laat je inloggen via je browser.",
   Password: "Wachtwoord",
   Browser: "Browser",

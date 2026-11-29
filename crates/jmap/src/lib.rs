@@ -7,6 +7,7 @@
 
 mod account_security;
 mod app_passwords;
+mod archived;
 mod attachments;
 mod autodiscover;
 mod calendars;
@@ -40,6 +41,7 @@ use tern_core::{Account, AccountKey, Secret, ServerUrl};
 
 pub use account_security::{OAuthGrant, Passkey, SecurityOverview};
 pub use app_passwords::{AppPassword, NewAppPassword};
+pub use archived::{Archive, ArchivedItem};
 pub use attachments::{AttachmentPage, InvoiceMail, OrderMail};
 pub use autodiscover::{Discovered, SignIn, Via, discover as discover_server, email_domain};
 pub use calendars::EventBatch;

@@ -111,3 +111,24 @@ pub async fn delete_passkey(
     let (_, engine) = engine(svc, account).await?;
     Ok(engine.server().delete_passkey(id).await?)
 }
+
+/// Deleted items the server keeps (Stalwart Enterprise; `Unavailable` elsewhere).
+pub async fn archived(
+    svc: &AccountService,
+    account: &str,
+) -> Result<tern_jmap::Archive, CommandError> {
+    let (_, engine) = engine(svc, account).await?;
+    Ok(engine.server().archived_items().await?)
+}
+
+/// Ask the server to put an item back; the account syncs soon after.
+pub async fn restore_archived(
+    svc: &AccountService,
+    account: &str,
+    id: &str,
+) -> Result<(), CommandError> {
+    let (_, engine) = engine(svc, account).await?;
+    engine.server().restore_archived(id).await?;
+    svc.kick(account).await;
+    Ok(())
+}

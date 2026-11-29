@@ -135,6 +135,24 @@ async fn change_password(
     account_security::change_password(&svc, &account, Secret::new(current), Secret::new(new)).await
 }
 
+/// Deleted items the server keeps (Stalwart Enterprise).
+#[tauri::command]
+async fn archived_items(
+    svc: State<'_, AccountService>,
+    account: String,
+) -> CmdResult<tern_jmap::Archive> {
+    account_security::archived(&svc, &account).await
+}
+
+#[tauri::command]
+async fn restore_archived(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<()> {
+    account_security::restore_archived(&svc, &account, &id).await
+}
+
 #[tauri::command]
 async fn revoke_grant(
     svc: State<'_, AccountService>,
@@ -2081,6 +2099,8 @@ pub fn run() {
             security_overview,
             change_password,
             revoke_grant,
+            archived_items,
+            restore_archived,
             delete_passkey,
             list_app_passwords,
             create_app_password,

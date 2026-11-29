@@ -176,6 +176,22 @@ export interface Security {
   signsInWithPassword: boolean;
   manageUrl: string;
 }
+/** A deleted item the server still keeps (Stalwart Enterprise). */
+export interface ArchivedItem {
+  id: string;
+  kind: string;
+  title: string;
+  from: string | null;
+  date: string | null;
+  size: number | null;
+  archivedAt: string | null;
+  archivedUntil: string | null;
+  restoring: boolean;
+}
+export type Archive = "unavailable" | { items: ArchivedItem[] };
+export const archivedItems = (account: string): Promise<Archive> => invoke<Archive>("archived_items", { account });
+export const restoreArchived = (account: string, id: string): Promise<void> => invoke<void>("restore_archived", { account, id });
+
 export const securityOverview = (account: string): Promise<Security> => invoke<Security>("security_overview", { account });
 /** True when Tern's own stored password was updated too (it signs in with it). */
 export const changePassword = (account: string, current: string, next: string): Promise<boolean> =>
