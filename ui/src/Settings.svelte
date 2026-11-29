@@ -1460,8 +1460,12 @@
   :global(:root[data-compact]) .backdrop {
     padding: var(--safe-top, 0px) 0 var(--safe-bottom, 0px);
     backdrop-filter: none;
+    /* A page, not a dialog: solid at once (fading in showed the mail behind it). */
+    background: var(--surface);
+    animation: none;
   }
   :global(:root[data-compact]) .dialog {
+    animation: phone-page-in 0.18s var(--ease);
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto minmax(0, 1fr);
     width: 100%;
@@ -1518,5 +1522,14 @@
   :global(:root[data-compact]) .row :is(.segmented, .looks, .swatches) {
     flex-wrap: nowrap;
     justify-self: start;
+  }
+  /* Phone: Settings slides in like an Android page; never see-through. */
+  @keyframes phone-page-in {
+    from {
+      transform: translateX(28px);
+    }
+    to {
+      transform: none;
+    }
   }
 </style>
