@@ -103,7 +103,7 @@
           {/each}
         </ul>
       {:else}
-        <p class="hint">{items.length ? t("Nothing matches.") : t("Nothing to recover. If you expected something, ask your administrator whether deleted items are kept.")}</p>
+        <p class="hint">{items.length ? t("Nothing matches.") : t("Nothing to recover. If you expected something, ask your administrator whether deleted items are kept (Stalwart needs a restart after switching that on).")}</p>
       {/if}
       {#if restored.length}<p class="hint">{t("Restored items come back where they were, or in the Inbox, within a minute.")}</p>{/if}
     {/if}

@@ -129,8 +129,8 @@ export default {
   "kept until {date}": "bewaard tot {date}",
   "Restoring…": "Wordt teruggezet…",
   "Nothing matches.": "Niets gevonden.",
-  "Nothing to recover. If you expected something, ask your administrator whether deleted items are kept.":
-    "Niets om terug te halen. Verwachtte je iets, vraag dan je beheerder of verwijderde items bewaard worden.",
+  "Nothing to recover. If you expected something, ask your administrator whether deleted items are kept (Stalwart needs a restart after switching that on).":
+    "Niets om terug te halen. Verwachtte je iets, vraag dan je beheerder of verwijderde items bewaard worden (Stalwart moet daarna opnieuw gestart worden).",
   "Restored items come back where they were, or in the Inbox, within a minute.":
     "Teruggezette items komen binnen een minuut terug waar ze stonden, of in de inbox.",
   Contact: "Contact",

@@ -4,7 +4,9 @@
 //! Enterprise server** (the test server is Community, which answers `forbidden`
 //! "only available in the Enterprise edition"). Users have
 //! `sysArchivedItemGet/Query/Update/Destroy` on their own items. Items exist only
-//! when the admin sets Data retention › `archiveDeletedItemsFor`. An item has an
+//! when the admin sets Data retention › `archiveDeletedItemsFor` and restarts the
+//! server (seen on the user's Enterprise server: nothing was archived until then);
+//! `Email/set destroy` then archives at once. An item has an
 //! `@type` (Email, FileNode, CalendarEvent, ContactCard, SieveScript) and
 //! `archivedAt`, `archivedUntil`, `status` (`archived` | `requestRestore`); emails
 //! add subject/from/receivedAt/size, files name, events title/startTime.
