@@ -1,12 +1,23 @@
 <script lang="ts">
-  // Settings › Filters: masked addresses (you+tag@…) for websites and
-  // newsletters. Mail to them arrives as usual; a switched-off one goes to
-  // Trash (a server-side rule). Stored with the filters, so online only.
-  import { createMasked, toCommandError, translateMessage, updateMasked, type MaskedList } from "./api";
+  // Settings › Filters: masked addresses for websites and newsletters. On
+  // Stalwart the server makes them (x:MaskedEmail; switched off = not delivered);
+  // the older you+tag@… ones (a filter-script rule: switched off = Trash) are
+  // listed below while there are any. Online only.
+  import {
+    createMasked,
+    createServerMasked,
+    toCommandError,
+    translateMessage,
+    updateMasked,
+    updateServerMasked,
+    type MaskedEmail,
+    type MaskedList,
+  } from "./api";
+  import { accounts } from "./accounts.svelte";
   import { shortDate } from "./format";
   import { t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
-  import { refreshMasked, remember } from "./masked.svelte";
+  import { refreshMasked, refreshServerMasked, remember, rememberServer } from "./masked.svelte";
 
   let { account }: { account: string } = $props();
 
@@ -17,16 +28,57 @@
   let fresh = $state<string | null>(null);
   let copied = $state<string | null>(null);
 
+  const stalwart = $derived(!!accounts.list.find((x) => x.key === account)?.capabilities.includes("urn:stalwart:jmap"));
+  let serverList = $state<MaskedEmail[] | null>(null);
+  let confirmRemove = $state<string | null>(null);
+
   $effect(() => {
     const a = account;
     data = null;
+    serverList = null;
     error = null;
     fresh = null;
     if (!a) return;
     refreshMasked(a)
       .then((l) => a === account && (data = l))
       .catch((e) => a === account && (error = translateMessage(toCommandError(e).message)));
+    if (stalwart)
+      refreshServerMasked(a)
+        .then((l) => a === account && (serverList = l))
+        .catch((e) => a === account && (error = translateMessage(toCommandError(e).message)));
   });
+
+  async function runServer(job: () => Promise<MaskedEmail[]>) {
+    busy = true;
+    error = null;
+    try {
+      serverList = await job();
+      rememberServer(account, serverList);
+    } catch (e) {
+      error = translateMessage(toCommandError(e).message);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function createOnServer(e: SubmitEvent) {
+    e.preventDefault();
+    if (!note.trim()) return;
+    busy = true;
+    error = null;
+    try {
+      const made = await createServerMasked(account, note);
+      serverList = [made, ...(serverList ?? [])];
+      rememberServer(account, serverList);
+      fresh = made.id;
+      note = "";
+      void copy(made.email, made.id);
+    } catch (err) {
+      error = translateMessage(toCommandError(err).message);
+    } finally {
+      busy = false;
+    }
+  }
 
   async function run(job: () => Promise<MaskedList>) {
     busy = true;
@@ -63,6 +115,52 @@
 
 <section class="masked">
 <h4>{t("Masked addresses")}</h4>
+{#if stalwart}
+  <p class="hint">
+    {t("Give every website or newsletter its own address, made by your mail server. Mail to it arrives in your inbox as usual, and you see who passed it on. If one starts getting spam, switch it off: mail to it is then no longer delivered.")}
+  </p>
+  {#if error}<p class="error" role="alert">{error}</p>{/if}
+  {#if serverList}
+    <form class="new" onsubmit={createOnServer}>
+      <input bind:value={note} placeholder={t("What is it for? (e.g. Webshop)")} aria-label={t("What is it for?")} maxlength="80" />
+      <button type="submit" disabled={busy || !note.trim()}><Icon name="plus" size={15} />{t("Create")}</button>
+    </form>
+    {#if serverList.length}
+      <ul>
+        {#each serverList as m (m.id)}
+          <li class:off={!m.enabled} class:fresh={fresh === m.id}>
+            <div class="what">
+              <strong>{m.description || m.email}</strong>
+              <span class="addr">{m.email}</span>
+              <small>{m.enabled ? t("Made {date}", { date: m.createdAt ? shortDate(Math.floor(Date.parse(m.createdAt) / 1000)) : "" }) : t("Switched off: mail to it isn't delivered")}</small>
+            </div>
+            <button class="ghost small" onclick={() => copy(m.email, m.id)}>{copied === m.id ? t("Copied") : t("Copy")}</button>
+            <label class="switch" title={m.enabled ? t("Switch off") : t("Switch on")}>
+              <input type="checkbox" checked={m.enabled} disabled={busy} onchange={(e) => runServer(() => updateServerMasked(account, m.id, { enabled: e.currentTarget.checked }))} />
+              <span class="sr">{t("Receive mail")}</span>
+            </label>
+            {#if confirmRemove === m.id}
+              <button class="small danger" disabled={busy} onclick={() => ((confirmRemove = null), runServer(() => updateServerMasked(account, m.id, { remove: true })))}>{t("Delete")}</button>
+              <button class="small secondary" onclick={() => (confirmRemove = null)}>{t("Cancel")}</button>
+            {:else}
+              <button class="ghost tiny" aria-label={t("Remove {label}", { label: m.email })} title={t("Remove")} disabled={busy} onclick={() => (confirmRemove = m.id)}
+                ><Icon name="close" size={13} /></button
+              >
+            {/if}
+          </li>
+        {/each}
+      </ul>
+      {#if confirmRemove}<p class="hint">{t("Deleting an address also stops its mail, for good.")}</p>{/if}
+    {/if}
+  {:else if !error}
+    <p class="hint">{t("Loading…")}</p>
+  {/if}
+  {#if data?.list.length}
+    <h5>{t("Older addresses (+tag)")}</h5>
+    <p class="hint">{t("They keep working. Switched off, their mail goes to Trash.")}</p>
+    {@render older(data)}
+  {/if}
+{:else}
 <p class="hint">
   {t("Give every website or newsletter its own address. Mail to it arrives in your inbox as usual, and you see who passed it on. If one starts getting spam, switch it off: its mail then goes to Trash.")}
 </p>
@@ -77,6 +175,15 @@
   <p class="hint">{t("Addresses look like {example}.", { example: data.base.replace("@", "+webshop-k7x2m@") })}</p>
 
   {#if data.list.length}
+    {@render older(data)}
+  {/if}
+{:else if !error}
+  <p class="hint">{t("Loading…")}</p>
+{/if}
+{/if}
+</section>
+
+{#snippet older(data: MaskedList)}
     <ul>
       {#each data.list as m (m.tag)}
         <li class:off={m.blocked} class:fresh={fresh === m.tag}>
@@ -97,11 +204,7 @@
       {/each}
     </ul>
     <p class="hint">{t("Removing an address from this list doesn't stop its mail; switch it off for that.")}</p>
-  {/if}
-{:else if !error}
-  <p class="hint">{t("Loading…")}</p>
-{/if}
-</section>
+{/snippet}
 
 <style>
   /* After the filters editor, whose Save bar hangs 1.8rem below it. */
@@ -161,6 +264,10 @@
   }
   small {
     color: var(--muted);
+  }
+  h5 {
+    margin: 1.2rem 0 0.2rem;
+    font-size: 0.9em;
   }
   .sr {
     position: absolute;

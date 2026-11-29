@@ -2,7 +2,7 @@
 //! online only).
 
 use tern_core::{EmailOp, Filters, MailboxTarget, sender_entry};
-use tern_jmap::FilterState;
+use tern_jmap::{FilterState, ListedSender, SenderList};
 use tern_store::ScreenedSender;
 use tern_sync::with_db;
 
@@ -21,9 +21,114 @@ fn offline() -> CommandError {
 }
 
 pub async fn load(svc: &AccountService, account: &str) -> Result<FilterState, CommandError> {
+    let acc = svc.require(account).await?;
+    let engine = svc.engine(account).ok_or_else(offline)?;
+    let state = engine.server().load_filters().await?;
+    if state.filters.screener.blocked.is_empty() || !has_sender_lists(&acc) {
+        return Ok(state);
+    }
+    migrate_blocked(svc, account, state).await
+}
+
+fn has_sender_lists(account: &tern_core::Account) -> bool {
+    account.shared_from.is_none()
+        && account
+            .capabilities
+            .iter()
+            .any(|c| c == tern_jmap::health::CAP_STALWART)
+}
+
+/// Blocked senders used to live in Tern's filter script (Trash). They now go on
+/// Stalwart's own block list (Junk; beats the script, and other apps see it):
+/// moved over once, then the script is saved without them. Entries the server
+/// refuses stay in the script.
+async fn migrate_blocked(
+    svc: &AccountService,
+    account: &str,
+    state: FilterState,
+) -> Result<FilterState, CommandError> {
+    let engine = svc.engine(account).ok_or_else(offline)?;
+    let mut filters = state.filters.clone();
+    let refused = engine
+        .server()
+        .add_senders(SenderList::Blocked, &filters.screener.blocked)
+        .await?;
+    let kept: Vec<String> = filters
+        .screener
+        .blocked
+        .iter()
+        .filter(|e| refused.iter().any(|r| r.starts_with(&format!("{e}:"))))
+        .cloned()
+        .collect();
+    filters.screener.blocked = kept;
+    save(svc, account, filters).await
+}
+
+/// Stalwart's blocked (Junk) and trusted (never Junk) senders.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SenderLists {
+    pub blocked: Vec<ListedSender>,
+    pub safe: Vec<ListedSender>,
+}
+
+pub async fn sender_lists(
+    svc: &AccountService,
+    account: &str,
+) -> Result<SenderLists, CommandError> {
     svc.require(account).await?;
     let engine = svc.engine(account).ok_or_else(offline)?;
-    Ok(engine.server().load_filters().await?)
+    let (blocked, safe) = futures_util::join!(
+        engine.server().sender_list(SenderList::Blocked),
+        engine.server().sender_list(SenderList::Safe)
+    );
+    Ok(SenderLists {
+        blocked: blocked?,
+        safe: safe?,
+    })
+}
+
+/// Put an address or domain on a list (taking it off the other one).
+pub async fn add_sender(
+    svc: &AccountService,
+    account: &str,
+    list: SenderList,
+    entry: &str,
+) -> Result<SenderLists, CommandError> {
+    let Some(address) = tern_jmap::stalwart_address(entry) else {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            format!("not an address or domain: {}", entry.trim()),
+        ));
+    };
+    svc.require(account).await?;
+    let engine = svc.engine(account).ok_or_else(offline)?;
+    let other = match list {
+        SenderList::Blocked => SenderList::Safe,
+        SenderList::Safe => SenderList::Blocked,
+    };
+    for s in engine.server().sender_list(other).await? {
+        if s.address == address {
+            engine.server().remove_sender(other, &s.id).await?;
+        }
+    }
+    let refused = engine.server().add_senders(list, &[address]).await?;
+    if let Some(reason) = refused.first() {
+        return Err(CommandError::new(ErrorKind::InvalidInput, reason.clone()));
+    }
+    sender_lists(svc, account).await
+}
+
+pub async fn remove_sender(
+    svc: &AccountService,
+    account: &str,
+    list: SenderList,
+    id: &str,
+) -> Result<SenderLists, CommandError> {
+    svc.require(account).await?;
+    let engine = svc.engine(account).ok_or_else(offline)?;
+    engine.server().remove_sender(list, id).await?;
+    sender_lists(svc, account).await
 }
 
 pub async fn save(
@@ -78,8 +183,9 @@ pub async fn screened(
 }
 
 /// Let a sender in (allow-list; their waiting mail moves to the Inbox) or
-/// block them (block-list; their mail moves to Trash, marked read). Saves the
-/// filters first (online only), then moves the mail (queued).
+/// block them (Stalwart's block list where the server has one, else Tern's
+/// script; their mail moves to Junk / Trash, marked read). Changes the server
+/// first (online only), then moves the mail (queued).
 pub async fn screen_sender(
     svc: &AccountService,
     account: &str,
@@ -92,11 +198,30 @@ pub async fn screen_sender(
             format!("Screener: not an address or domain: {address}"),
         ));
     }
-    let key = svc.require(account).await?.key.as_str().to_owned();
-    let mut filters = load(svc, account).await?.filters;
+    let acc = svc.require(account).await?;
+    let key = acc.key.as_str().to_owned();
+    let state = load(svc, account).await?;
+    let mut filters = state.filters.clone();
     let mailbox = filters.screener.mailbox_id.clone();
-    filters.screener.decide(&address, allow);
-    let saved = save(svc, account, filters).await?;
+    let stalwart_block = !allow && has_sender_lists(&acc);
+    let saved = if stalwart_block {
+        add_sender(svc, account, SenderList::Blocked, &address).await?;
+        // Off the allow-list too (only then is the script saved again).
+        let before = filters.screener.allowed.len();
+        let norm = tern_jmap::stalwart_address(&address).unwrap_or_default();
+        filters
+            .screener
+            .allowed
+            .retain(|s| tern_jmap::stalwart_address(s).as_deref() != Some(norm.as_str()));
+        if filters.screener.allowed.len() != before {
+            save(svc, account, filters).await?
+        } else {
+            state
+        }
+    } else {
+        filters.screener.decide(&address, allow);
+        save(svc, account, filters).await?
+    };
     let address = address.trim().to_lowercase();
     let queued = with_db(svc.db(), move |s| {
         let ids: Vec<String> = s
@@ -120,6 +245,8 @@ pub async fn screen_sender(
         }
         let (role, name) = if allow {
             ("inbox", "Inbox")
+        } else if stalwart_block {
+            ("junk", "Junk")
         } else {
             ("trash", "Trash")
         };
@@ -410,4 +537,66 @@ pub async fn update_masked(
     }
     let saved = save(svc, account, filters).await?;
     Ok(rows(&base, &saved.filters))
+}
+
+// --- Stalwart's own masked addresses (x:MaskedEmail) ---------------------------
+// Real addresses made by the server; switched off, their mail isn't delivered.
+// The older `+tag` addresses above keep working through the filter script.
+
+fn stalwart_engine(
+    acc: &tern_core::Account,
+    svc: &AccountService,
+) -> Result<crate::accounts::Engine, CommandError> {
+    if !has_sender_lists(acc) {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            "this mail server doesn't make masked addresses",
+        ));
+    }
+    svc.engine(acc.key.as_str()).ok_or_else(offline)
+}
+
+pub async fn server_masked(
+    svc: &AccountService,
+    account: &str,
+) -> Result<Vec<tern_jmap::MaskedEmail>, CommandError> {
+    let acc = svc.require(account).await?;
+    Ok(stalwart_engine(&acc, svc)?.server().masked_emails().await?)
+}
+
+pub async fn create_server_masked(
+    svc: &AccountService,
+    account: &str,
+    description: &str,
+) -> Result<tern_jmap::MaskedEmail, CommandError> {
+    let description = description.trim();
+    if description.is_empty() || description.chars().count() > 80 {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            "say what the address is for (up to 80 characters)",
+        ));
+    }
+    let acc = svc.require(account).await?;
+    Ok(stalwart_engine(&acc, svc)?
+        .server()
+        .create_masked_email(description, None, None)
+        .await?)
+}
+
+/// Switch one on or off, or delete it; returns the new list.
+pub async fn update_server_masked(
+    svc: &AccountService,
+    account: &str,
+    id: &str,
+    enabled: Option<bool>,
+    remove: bool,
+) -> Result<Vec<tern_jmap::MaskedEmail>, CommandError> {
+    let acc = svc.require(account).await?;
+    let engine = stalwart_engine(&acc, svc)?;
+    if remove {
+        engine.server().delete_masked_email(id).await?;
+    } else if let Some(on) = enabled {
+        engine.server().set_masked_enabled(id, on).await?;
+    }
+    Ok(engine.server().masked_emails().await?)
 }

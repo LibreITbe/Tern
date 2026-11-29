@@ -1,8 +1,14 @@
 <script lang="ts">
   // Out-of-office reply and mail filters of one account (stored on the server).
   import {
+    addSender as addListedSender,
     getFilters,
+    removeSender,
     saveFilters,
+    senderLists,
+    translateMessage,
+    type SenderListKind,
+    type SenderLists,
     toCommandError,
     type FilterAction,
     type FilterRule,
@@ -35,13 +41,46 @@
   const folders = $derived(flattenMailboxes(accounts.mailboxes[account] ?? []));
   const dirty = $derived(!!stored && !!draft && JSON.stringify(stored.filters) !== JSON.stringify(draft));
 
+  // Stalwart's own block / trust lists (changed at once, not with Save).
+  const stalwartLists = $derived(
+    !!accounts.list.find((a) => a.key === account)?.capabilities.includes("urn:stalwart:jmap"),
+  );
+  let lists = $state<SenderLists | null>(null);
+  let listEntry = $state("");
+  let listBusy = $state(false);
+  let listError = $state<string | null>(null);
+
+  async function changeList(op: () => Promise<SenderLists>) {
+    listBusy = true;
+    listError = null;
+    try {
+      lists = await op();
+    } catch (e) {
+      listError = translateMessage(toCommandError(e).message);
+    } finally {
+      listBusy = false;
+    }
+  }
+
+  function addToList(list: SenderListKind) {
+    if (!validSender(listEntry)) return;
+    const entry = listEntry;
+    void changeList(() => addListedSender(account, list, entry)).then(() => {
+      if (!listError) listEntry = "";
+    });
+  }
+
   async function load() {
     if (!account) return;
     loading = true;
     error = null;
     saved = false;
+    lists = null;
+    listError = null;
     try {
+      // Loading may move old script blocks to Stalwart's list: lists after it.
       const got = await getFilters(account);
+      if (stalwartLists) lists = await senderLists(account).catch(() => null);
       stored = got;
       accounts.away[account] = isAway(got.filters.vacation);
       noteScreener(account, got.filters);
@@ -212,6 +251,48 @@
         })}
       </p>
     {/if}
+    {#if stalwartLists}
+      <section class="screener" aria-labelledby="senders-title">
+        <h3 id="senders-title">{t("Blocked and trusted senders")}</h3>
+        <p class="hint">
+          {t("Kept by your mail server, so they also apply in other apps. Changes are saved at once.")}
+        </p>
+        {#if listError}<p class="error" role="alert">{listError}</p>{/if}
+        <div class="senders">
+          <div>
+            <h4>{t("Blocked (mail goes to Junk)")}</h4>
+            {#each lists?.blocked ?? [] as s (s.id)}
+              <div class="sender">
+                <span>{s.address}</span>
+                <button class="ghost" disabled={listBusy} aria-label={t("Remove {sender}", { sender: s.address })} title={t("Remove")} onclick={() => void changeList(() => removeSender(account, "blocked", s.id))}><Icon name="close" size={14} /></button>
+              </div>
+            {:else}
+              <p class="empty">{lists ? t("Nobody yet.") : t("Loading…")}</p>
+            {/each}
+          </div>
+          <div>
+            <h4>{t("Trusted (never Junk)")}</h4>
+            {#each lists?.safe ?? [] as s (s.id)}
+              <div class="sender">
+                <span>{s.address}</span>
+                <button class="ghost" disabled={listBusy} aria-label={t("Remove {sender}", { sender: s.address })} title={t("Remove")} onclick={() => void changeList(() => removeSender(account, "safe", s.id))}><Icon name="close" size={14} /></button>
+              </div>
+            {:else}
+              <p class="empty">{lists ? t("Nobody yet.") : t("Loading…")}</p>
+            {/each}
+          </div>
+        </div>
+        <div class="add-sender">
+          <input
+            bind:value={listEntry}
+            placeholder={t("Address or domain, e.g. example.com")}
+            aria-label={t("Address or domain")}
+          />
+          <button class="secondary small" disabled={listBusy || !validSender(listEntry)} onclick={() => addToList("blocked")}>{t("Block")}</button>
+          <button class="secondary small" disabled={listBusy || !validSender(listEntry)} onclick={() => addToList("safe")}>{t("Trust")}</button>
+        </div>
+      </section>
+    {/if}
     <section class="screener" aria-labelledby="screener-title">
       <h3 id="screener-title">{t("Screener")}</h3>
       <label class="switch">
@@ -233,6 +314,7 @@
             <p class="empty">{t("Nobody yet.")}</p>
           {/each}
         </div>
+        {#if !stalwartLists || draft.screener.blocked.length}
         <div>
           <h4>{t("Blocked (mail goes to Trash)")}</h4>
           {#each draft.screener.blocked as a, i (a)}
@@ -244,6 +326,7 @@
             <p class="empty">{t("Nobody yet.")}</p>
           {/each}
         </div>
+        {/if}
       </div>
       <div class="add-sender">
         <input
@@ -253,7 +336,9 @@
           onkeydown={(e) => e.key === "Enter" && addSender(true)}
         />
         <button class="secondary small" disabled={!validSender(newSender)} onclick={() => addSender(true)}>{t("Let in")}</button>
-        <button class="secondary small" disabled={!validSender(newSender)} onclick={() => addSender(false)}>{t("Block")}</button>
+        {#if !stalwartLists}
+          <button class="secondary small" disabled={!validSender(newSender)} onclick={() => addSender(false)}>{t("Block")}</button>
+        {/if}
       </div>
     </section>
     <h3>{t("Rules")}</h3>

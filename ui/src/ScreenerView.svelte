@@ -1,7 +1,7 @@
 <script lang="ts">
   // The Screener: first-time senders, one row per sender (newest first), each
   // with "Let in" (allow-list, mail to the Inbox) and "Block" (block-list,
-  // mail to Trash). Decisions are saved in the server's filters (online only).
+  // mail to Junk on Stalwart, its own block list; else Trash). Decisions are saved on the server (online only).
   import { onAppEvent, screenedSenders, screenSender, toCommandError, type Row, type ScreenedSender } from "./api";
   import { accounts, noteScreener } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";

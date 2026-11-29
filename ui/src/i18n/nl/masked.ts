@@ -2,6 +2,15 @@
 export default {
   "New masked address…": "Nieuw gemaskeerd adres…",
   "Masked addresses": "Gemaskeerde adressen",
+  "Give every website or newsletter its own address, made by your mail server. Mail to it arrives in your inbox as usual, and you see who passed it on. If one starts getting spam, switch it off: mail to it is then no longer delivered.":
+    "Geef elke website of nieuwsbrief een eigen adres, gemaakt door je mailserver. Mail daarnaartoe komt gewoon in je inbox, en je ziet wie het heeft doorgegeven. Krijgt er een spam, zet het dan uit: mail naar dat adres wordt dan niet meer bezorgd.",
+  "Switched off: mail to it isn't delivered": "Uitgezet: mail ernaartoe wordt niet bezorgd",
+  "Deleting an address also stops its mail, for good.": "Een adres verwijderen stopt ook de mail ernaartoe, voorgoed.",
+  "Older addresses (+tag)": "Oudere adressen (+tag)",
+  "They keep working. Switched off, their mail goes to Trash.":
+    "Ze blijven werken. Uitgezet gaat hun mail naar de prullenbak.",
+  "this mail server doesn't make masked addresses": "deze mailserver maakt geen gemaskeerde adressen",
+  "say what the address is for (up to 80 characters)": "zeg waarvoor het adres dient (tot 80 tekens)",
   "Give every website or newsletter its own address. Mail to it arrives in your inbox as usual, and you see who passed it on. If one starts getting spam, switch it off: its mail then goes to Trash.":
     "Geef elke website of nieuwsbrief een eigen adres. Mail daarnaar komt gewoon in je inbox, en je ziet wie het heeft doorgegeven. Krijgt er een spam, zet het dan uit: de mail ervan gaat dan naar de prullenbak.",
   "What is it for? (e.g. Webshop)": "Waarvoor is het? (bv. Webshop)",
@@ -14,6 +23,7 @@ export default {
   "Removing an address from this list doesn't stop its mail; switch it off for that.":
     "Een adres uit deze lijst verwijderen houdt de mail niet tegen; zet het daarvoor uit.",
   "Sent to your masked address for {what}": "Verstuurd naar je gemaskeerde adres voor {what}",
+  "Sent to your masked address {address}": "Gestuurd naar je gemaskeerde adres {address}",
   "Sent to your masked address +{tag}": "Verstuurd naar je gemaskeerde adres +{tag}",
   "switched off": "uitgezet",
   "Switch it off": "Uitzetten",

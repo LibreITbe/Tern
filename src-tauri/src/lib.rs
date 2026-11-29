@@ -650,6 +650,35 @@ async fn screened_senders(
     filters::screened(&svc, &account, mailbox_id).await
 }
 
+/// Stalwart's blocked (Junk) and trusted (never Junk) senders.
+#[tauri::command]
+async fn sender_lists(
+    svc: State<'_, AccountService>,
+    account: String,
+) -> CmdResult<filters::SenderLists> {
+    filters::sender_lists(&svc, &account).await
+}
+
+#[tauri::command]
+async fn add_sender(
+    svc: State<'_, AccountService>,
+    account: String,
+    list: tern_jmap::SenderList,
+    entry: String,
+) -> CmdResult<filters::SenderLists> {
+    filters::add_sender(&svc, &account, list, &entry).await
+}
+
+#[tauri::command]
+async fn remove_sender(
+    svc: State<'_, AccountService>,
+    account: String,
+    list: tern_jmap::SenderList,
+    id: String,
+) -> CmdResult<filters::SenderLists> {
+    filters::remove_sender(&svc, &account, list, &id).await
+}
+
 /// Let a screened sender in (`allow`) or block them; moves their waiting mail.
 #[tauri::command]
 async fn screen_sender(
@@ -774,6 +803,35 @@ async fn masked_addresses(
     account: String,
 ) -> CmdResult<filters::MaskedList> {
     filters::masked(&svc, &account).await
+}
+
+/// Stalwart's own masked addresses (made by the server).
+#[tauri::command]
+async fn server_masked(
+    svc: State<'_, AccountService>,
+    account: String,
+) -> CmdResult<Vec<tern_jmap::MaskedEmail>> {
+    filters::server_masked(&svc, &account).await
+}
+
+#[tauri::command]
+async fn create_server_masked(
+    svc: State<'_, AccountService>,
+    account: String,
+    description: String,
+) -> CmdResult<tern_jmap::MaskedEmail> {
+    filters::create_server_masked(&svc, &account, &description).await
+}
+
+#[tauri::command]
+async fn update_server_masked(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+    enabled: Option<bool>,
+    remove: bool,
+) -> CmdResult<Vec<tern_jmap::MaskedEmail>> {
+    filters::update_server_masked(&svc, &account, &id, enabled, remove).await
 }
 
 /// A new masked address for `note` (what it's for).
@@ -2110,6 +2168,9 @@ pub fn run() {
             save_filters,
             screened_senders,
             screen_sender,
+            sender_lists,
+            add_sender,
+            remove_sender,
             masked_addresses,
             propose_times,
             list_notes,
@@ -2123,6 +2184,9 @@ pub fn run() {
             undo_merge,
             save_note,
             create_masked,
+            server_masked,
+            create_server_masked,
+            update_server_masked,
             update_masked,
             rule_from_sender,
             list_address_books,

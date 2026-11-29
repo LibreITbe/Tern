@@ -1196,6 +1196,39 @@ export interface FilterState {
 }
 
 export const getFilters = (account: string): Promise<FilterState> => invoke<FilterState>("get_filters", { account });
+
+/** Stalwart's own sender lists: blocked (Junk) and trusted (never Junk). */
+export type SenderListKind = "blocked" | "safe";
+export interface ListedSender {
+  id: string;
+  /** "ann@example.org" or "@example.org". */
+  address: string;
+}
+export interface SenderLists {
+  blocked: ListedSender[];
+  safe: ListedSender[];
+}
+/** A masked address made by Stalwart (x:MaskedEmail). */
+export interface MaskedEmail {
+  id: string;
+  email: string;
+  description: string;
+  forDomain: string | null;
+  enabled: boolean;
+  createdAt: string | null;
+  expiresAt: string | null;
+}
+export const serverMasked = (account: string): Promise<MaskedEmail[]> => invoke<MaskedEmail[]>("server_masked", { account });
+export const createServerMasked = (account: string, description: string): Promise<MaskedEmail> =>
+  invoke<MaskedEmail>("create_server_masked", { account, description });
+export const updateServerMasked = (account: string, id: string, change: { enabled?: boolean; remove?: boolean }): Promise<MaskedEmail[]> =>
+  invoke<MaskedEmail[]>("update_server_masked", { account, id, enabled: change.enabled ?? null, remove: !!change.remove });
+
+export const senderLists = (account: string): Promise<SenderLists> => invoke<SenderLists>("sender_lists", { account });
+export const addSender = (account: string, list: SenderListKind, entry: string): Promise<SenderLists> =>
+  invoke<SenderLists>("add_sender", { account, list, entry });
+export const removeSender = (account: string, list: SenderListKind, id: string): Promise<SenderLists> =>
+  invoke<SenderLists>("remove_sender", { account, list, id });
 export const saveFilters = (account: string, filters: Filters): Promise<FilterState> =>
   invoke<FilterState>("save_filters", { account, filters });
 

@@ -44,6 +44,7 @@
     toCommandError,
     translateMessage,
     updateMasked,
+    updateServerMasked,
     type Attachment,
     type EmailView,
     type MailDate,
@@ -58,7 +59,7 @@
   import { prefs, theme } from "./prefs.svelte";
   import JoinButton from "./JoinButton.svelte";
   import NoteBox from "./NoteBox.svelte";
-  import { maskedEntry, remember } from "./masked.svelte";
+  import { maskedEntry, remember, rememberServer, serverMaskedFor } from "./masked.svelte";
   import Icon from "./Icon.svelte";
   import SmartCards from "./SmartCards.svelte";
   import SourceDialog from "./SourceDialog.svelte";
@@ -131,6 +132,22 @@
   // Masked addresses: switch one off from a message sent to it.
   let maskBusy = $state(false);
   let maskError = $state<string | null>(null);
+  /** The Stalwart masked address a message was sent to, if any. */
+  const serverMaskedOf = (m: { to: { email: string }[]; cc: { email: string }[] }) =>
+    shared ? undefined : serverMaskedFor(account, [...m.to, ...m.cc].map((a) => a.email));
+
+  async function switchOffServerMasked(id: string) {
+    maskBusy = true;
+    maskError = null;
+    try {
+      rememberServer(account, await updateServerMasked(account, id, { enabled: false }));
+    } catch (e) {
+      maskError = translateMessage(toCommandError(e).message);
+    } finally {
+      maskBusy = false;
+    }
+  }
+
   async function switchOffMasked(tag: string) {
     maskBusy = true;
     maskError = null;
@@ -1224,6 +1241,19 @@
             </span>
             {#if !m?.blocked && !shared}
               <button class="ghost small" disabled={maskBusy} onclick={() => void switchOffMasked(tag)}>{t("Switch it off")}</button>
+            {/if}
+            {#if maskError}<span class="error">{maskError}</span>{/if}
+          </div>
+        {:else if serverMaskedOf(open)}
+          {@const m = serverMaskedOf(open)!}
+          <div class="quiet-line" role="status">
+            <Icon name="shield" size={15} />
+            <span>
+              {m.description ? t("Sent to your masked address for {what}", { what: m.description }) : t("Sent to your masked address {address}", { address: m.email })}
+              {#if !m.enabled}· {t("switched off")}{/if}
+            </span>
+            {#if m.enabled}
+              <button class="ghost small" disabled={maskBusy} onclick={() => void switchOffServerMasked(m.id)}>{t("Switch it off")}</button>
             {/if}
             {#if maskError}<span class="error">{maskError}</span>{/if}
           </div>

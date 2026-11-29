@@ -7,6 +7,12 @@ export default {
   "Let in": "Toelaten",
   Block: "Blokkeren",
   "Blocked (mail goes to Trash)": "Geblokkeerd (mail gaat naar de prullenbak)",
+  "Blocked and trusted senders": "Geblokkeerde en vertrouwde afzenders",
+  "Kept by your mail server, so they also apply in other apps. Changes are saved at once.":
+    "Je mailserver bewaart ze, dus ze gelden ook in andere apps. Wijzigingen worden meteen bewaard.",
+  "Blocked (mail goes to Junk)": "Geblokkeerd (mail gaat naar Ongewenst)",
+  "Trusted (never Junk)": "Vertrouwd (nooit Ongewenst)",
+  Trust: "Vertrouwen",
   "Remove {sender}": "{sender} verwijderen",
   Remove: "Verwijderen",
   "Address or domain, e.g. example.com": "Adres of domein, bijv. voorbeeld.nl",

@@ -22,10 +22,12 @@ pub mod health;
 mod identities;
 mod later;
 mod mail;
+mod masked_email;
 mod mdn;
 mod notices;
 mod pgp;
 mod raw;
+mod sender_lists;
 mod server;
 mod sharing;
 mod templates;
@@ -48,10 +50,12 @@ pub use error::JmapError;
 pub use feeds::{MAX_FEED, fetch_feed};
 pub use filters::FilterState;
 pub use identities::IdentityEdit;
+pub use masked_email::{MaskedEmail, masked_prefix};
 pub use mdn::Receipt;
 pub use notices::{Actor, EventChange, EventNotice, ShareNotice};
 pub use pgp::{AtRest, set_send_headers};
 pub use raw::Quota;
+pub use sender_lists::{ListedSender, SenderList, stalwart_address};
 pub use server::{
     Changes, MailServer, OpOutcome, PageStart, QueryPage, Snapshot, StateChange, search_filter,
 };
