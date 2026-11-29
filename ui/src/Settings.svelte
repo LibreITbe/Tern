@@ -26,6 +26,7 @@
   import ServerHealth from "./ServerHealth.svelte";
   import UpdatePanel from "./UpdatePanel.svelte";
   import DesktopIntegration from "./DesktopIntegration.svelte";
+  import AccountSecurity from "./AccountSecurity.svelte";
   import AppPasswords from "./AppPasswords.svelte";
   import LabelSettings from "./LabelSettings.svelte";
   import { micaStatus } from "./api";
@@ -922,6 +923,7 @@
               {/if}
             </div>
             {#if !a.sharedFrom && a.capabilities.includes("urn:stalwart:jmap")}
+              <AccountSecurity account={a.key} />
               <AppPasswords account={a.key} />
             {/if}
           </div>

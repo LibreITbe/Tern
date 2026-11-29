@@ -41,6 +41,49 @@ export default {
   "No reply yet": "Nog geen antwoord",
   // Settings › Accounts › App passwords
   "App passwords": "App-wachtwoorden",
+  // Settings › Accounts › Sign-in and security
+  "Sign-in and security": "Inloggen en beveiliging",
+  "Current password": "Huidig wachtwoord",
+  "New password": "Nieuw wachtwoord",
+  "At least 8 characters.": "Minstens 8 tekens.",
+  "New password again": "Nieuw wachtwoord nog eens",
+  "The two new passwords differ.": "De twee nieuwe wachtwoorden verschillen.",
+  "Changing…": "Wijzigen…",
+  "Change password": "Wachtwoord wijzigen",
+  "Change password…": "Wachtwoord wijzigen…",
+  "Password changed. Tern signs in with the new one from now on.":
+    "Wachtwoord gewijzigd. Tern logt voortaan in met het nieuwe.",
+  "Password changed. Other apps that use it need the new one.":
+    "Wachtwoord gewijzigd. Andere apps die het gebruiken hebben het nieuwe nodig.",
+  "Two-step verification": "Tweestapsverificatie",
+  "On: signing in asks for a code from your authenticator app.":
+    "Aan: bij het inloggen wordt een code uit je authenticator-app gevraagd.",
+  "Off. Turn it on to ask for a code from your phone when signing in.":
+    "Uit. Zet het aan om bij het inloggen een code van je telefoon te vragen.",
+  "Tern signs in to this account with a password: after turning it on, sign in again with “Browser” or use an app password.":
+    "Tern logt bij dit account in met een wachtwoord: log na het aanzetten opnieuw in met “Browser” of gebruik een app-wachtwoord.",
+  "Manage on your server": "Beheren op je server",
+  "Apps signed in through the browser": "Apps die via de browser zijn ingelogd",
+  "Your server's web interface": "De webinterface van je server",
+  "(unnamed app)": "(app zonder naam)",
+  Tern: "Tern",
+  "Signed in {date}": "Ingelogd op {date}",
+  "last used {date}": "laatst gebruikt op {date}",
+  "not verified by your administrator": "niet gecontroleerd door je beheerder",
+  "Sign out…": "Uitloggen…",
+  "Signing out the one marked Tern signs out every Tern that shares it; you'll be asked to sign in again.":
+    "Wie de app met het label Tern uitlogt, logt elke Tern uit die ze deelt; je wordt dan gevraagd opnieuw in te loggen.",
+  "None.": "Geen.",
+  Passkeys: "Passkeys",
+  "(unnamed passkey)": "(passkey zonder naam)",
+  "None. Passkeys are added on your server's account page.":
+    "Geen. Passkeys voeg je toe op de accountpagina van je server.",
+  // Messages from Rust (translateMessage)
+  "enter your current password": "vul je huidige wachtwoord in",
+  "the new password needs at least 8 characters": "het nieuwe wachtwoord moet minstens 8 tekens hebben",
+  "the current password is wrong": "het huidige wachtwoord klopt niet",
+  "sign-in settings are managed on your mail server: connect first":
+    "inloginstellingen worden op je mailserver beheerd: maak eerst verbinding",
   "For your phone or other mail apps. With two-factor sign-in they can't use your normal password.":
     "Voor je telefoon of andere mail-apps. Met aanmelden in twee stappen kunnen die je gewone wachtwoord niet gebruiken.",
   "App password for “{name}”": "App-wachtwoord voor “{name}”",

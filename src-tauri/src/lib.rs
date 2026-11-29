@@ -1,6 +1,7 @@
 //! Tauri shell for Tern: bridges the Rust core and the Svelte UI through
 //! commands and events. The UI never talks to the mail server directly.
 
+mod account_security;
 mod accounts;
 #[cfg(target_os = "android")]
 mod android;
@@ -112,6 +113,44 @@ async fn unsubscribe_sender(
     address: String,
 ) -> CmdResult<unsubscribe::Outcome> {
     cleanup::unsubscribe_sender(&svc, &account, &address).await
+}
+
+/// Settings › Accounts › Sign-in and security (Stalwart; the user's own).
+#[tauri::command]
+async fn security_overview(
+    svc: State<'_, AccountService>,
+    account: String,
+) -> CmdResult<account_security::Security> {
+    account_security::overview(&svc, &account).await
+}
+
+/// Returns whether Tern's own stored password was updated (and reconnected).
+#[tauri::command]
+async fn change_password(
+    svc: State<'_, AccountService>,
+    account: String,
+    current: String,
+    new: String,
+) -> CmdResult<bool> {
+    account_security::change_password(&svc, &account, Secret::new(current), Secret::new(new)).await
+}
+
+#[tauri::command]
+async fn revoke_grant(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<()> {
+    account_security::revoke_grant(&svc, &account, &id).await
+}
+
+#[tauri::command]
+async fn delete_passkey(
+    svc: State<'_, AccountService>,
+    account: String,
+    id: String,
+) -> CmdResult<()> {
+    account_security::delete_passkey(&svc, &account, &id).await
 }
 
 /// Settings › Accounts › App passwords (Stalwart; the user's own).
@@ -1981,6 +2020,10 @@ pub fn run() {
             their_morning,
             parse_quick_event,
             system_accent,
+            security_overview,
+            change_password,
+            revoke_grant,
+            delete_passkey,
             list_app_passwords,
             create_app_password,
             delete_app_password,

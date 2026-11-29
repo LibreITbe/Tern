@@ -649,6 +649,43 @@ impl AccountService {
         Ok(infos)
     }
 
+    /// The user changed the account's password on the server. When Tern signs in
+    /// with that very password (not an app password or OAuth), keep the new one
+    /// and reconnect, shared accounts included; otherwise nothing changes here.
+    /// Returns whether Tern's own sign-in was updated.
+    pub async fn password_changed(
+        &self,
+        key: &str,
+        old: &Secret,
+        new: &Secret,
+    ) -> Result<bool, CommandError> {
+        let account = self.require(key).await?;
+        if !matches!(account.auth, AuthMethod::Basic) {
+            return Ok(false);
+        }
+        let (secrets, k) = (self.secrets.clone(), account.key.clone());
+        let stored = tokio::task::spawn_blocking(move || secrets.get(&k)).await??;
+        if stored.is_none_or(|s| s.expose() != old.expose()) {
+            return Ok(false);
+        }
+        let (secrets, k, pw) = (self.secrets.clone(), account.key.clone(), new.clone());
+        tokio::task::spawn_blocking(move || secrets.set(&k, &pw)).await??;
+        let all = with_db(&self.db, |s| s.accounts()).await?;
+        let shared: Vec<Account> = all
+            .into_iter()
+            .filter(|a| a.shared_from.as_ref().is_some_and(|p| p.as_str() == key))
+            .collect();
+        for a in &shared {
+            self.stop_session(a.key.as_str()).await;
+        }
+        self.stop_session(key).await;
+        self.start(&account).await?;
+        for a in &shared {
+            let _ = self.start(a).await;
+        }
+        Ok(true)
+    }
+
     /// Start (or keep) the session of one account.
     pub async fn start(&self, account: &Account) -> Result<(), CommandError> {
         let account = account.clone();

@@ -5,6 +5,7 @@
 //! Handles session discovery (`/.well-known/jmap`); method batching and push
 //! come with later milestones.
 
+mod account_security;
 mod app_passwords;
 mod attachments;
 mod autodiscover;
@@ -35,6 +36,7 @@ use std::time::Duration;
 use jmap_client::client::Client;
 use tern_core::{Account, AccountKey, Secret, ServerUrl};
 
+pub use account_security::{OAuthGrant, Passkey, SecurityOverview};
 pub use app_passwords::{AppPassword, NewAppPassword};
 pub use attachments::{AttachmentPage, InvoiceMail, OrderMail};
 pub use autodiscover::{Discovered, SignIn, Via, discover as discover_server, email_domain};

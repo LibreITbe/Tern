@@ -153,6 +153,36 @@ export interface AppPassword {
   createdAt: string | null;
   expiresAt: string | null;
 }
+/** Settings › Accounts › Sign-in and security (Stalwart, the user's own). */
+export interface OAuthGrant {
+  id: string;
+  clientName: string;
+  clientId: string;
+  clientKind: string;
+  createdAt: string | null;
+  lastUsedAt: string | null;
+  remoteIp: string | null;
+}
+export interface Passkey {
+  id: string;
+  description: string;
+  createdAt: string | null;
+}
+export interface Security {
+  twoFactor: boolean | null;
+  grants: OAuthGrant[];
+  passkeys: Passkey[];
+  ownClientId: string | null;
+  signsInWithPassword: boolean;
+  manageUrl: string;
+}
+export const securityOverview = (account: string): Promise<Security> => invoke<Security>("security_overview", { account });
+/** True when Tern's own stored password was updated too (it signs in with it). */
+export const changePassword = (account: string, current: string, next: string): Promise<boolean> =>
+  invoke<boolean>("change_password", { account, current, new: next });
+export const revokeGrant = (account: string, id: string): Promise<void> => invoke<void>("revoke_grant", { account, id });
+export const deletePasskey = (account: string, id: string): Promise<void> => invoke<void>("delete_passkey", { account, id });
+
 export const listAppPasswords = (account: string): Promise<AppPassword[]> => invoke<AppPassword[]>("list_app_passwords", { account });
 /** The secret is returned once, to show the user. */
 export const createAppPassword = (account: string, description: string): Promise<{ id: string; secret: string }> =>
