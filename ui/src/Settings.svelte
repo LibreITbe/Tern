@@ -278,6 +278,8 @@
     ];
   }
 
+  /** Nothing to choose: one account with a single sender address. */
+  const onlyOne = $derived(!several && identities.length === 1);
   /** The default "Send from" value, accepting the old format (identity id only). */
   const defaultFrom = $derived.by(() => {
     const v = p.defaultIdentity ?? "";
@@ -595,9 +597,10 @@
         <h3>{t("Writing")}</h3>
         <div class="row">
           <label class="label" for="from">{t("Send from")}</label>
-          <select id="from" value={defaultFrom} onchange={(e) => set({ defaultIdentity: e.currentTarget.value || null })}>
+          <select id="from" value={onlyOne ? "" : defaultFrom} onchange={(e) => set({ defaultIdentity: e.currentTarget.value || null })}>
             <option value="">{several ? t("The account I'm looking at") : identities[0] ? label(identities[0].identity) : t("Default")}</option>
-            {#each identities as i (i.value)}
+            <!-- One account with one address: the first option already is it (no duplicate). -->
+            {#each onlyOne ? [] : identities as i (i.value)}
               <option value={i.value}>{label(i.identity)}{several ? ` (${accountLabel(accountOf(i.account))})` : ""}</option>
             {/each}
           </select>
