@@ -290,7 +290,7 @@ function features(c) {
 <div class="wrap tour">
   <nav class="toc" aria-label="${esc(f.toc)}">
     <p class="toc-title">${esc(f.toc)}</p>
-    ${f.groups.map((g) => `<a href="#${g.id}">${esc(g.title)}</a>`).join("\n    ")}
+    ${[...f.groups, f.compare, f.everything].map((g) => `<a href="#${g.id}">${esc(g.title)}</a>`).join("\n    ")}
   </nav>
   <div class="tour-body">
 ${f.groups
@@ -305,9 +305,51 @@ ${f.groups
   </section>`,
   )
   .join("\n")}
+${compareTable(f.compare)}
+${everyFeature(f.everything)}
     <p class="muted center more-docs">${esc(f.more)} <a href="${REPO}/blob/main/docs/FEATURES.md">${esc(f.moreLink)}</a>.</p>
   </div>
 </div>`;
+}
+
+/** "How Tern compares": rows of [feature, Tern, typical IMAP app, webmail];
+ * "yes" / "no" cells become a mark (with a text for screen readers). */
+function compareTable(t) {
+  const cell = (v, first) => {
+    const body =
+      v === "yes"
+        ? `<span class="mark yes" aria-label="${esc(t.yes)}">✓</span>`
+        : v === "no"
+          ? `<span class="mark no" aria-label="${esc(t.no)}">–</span>`
+          : v.startsWith("no: ")
+            ? `<span class="mark no" aria-hidden="true">–</span> ${esc(v.slice(4))}`
+            : esc(v);
+    return `<td${first ? ' class="tern"' : ""}>${body}</td>`;
+  };
+  return `  <section class="group" id="${t.id}">
+    <h2>${esc(t.title)}</h2>
+    <p class="lead">${esc(t.intro)}</p>
+    <div class="compare-wrap">
+      <table class="compare">
+        <thead><tr><th scope="col"></th>${t.cols.map((c, i) => `<th scope="col"${i === 0 ? ' class="tern"' : ""}>${esc(c)}</th>`).join("")}</tr></thead>
+        <tbody>
+          ${t.rows.map(([label, ...cells]) => `<tr><th scope="row">${esc(label)}</th>${cells.map((v, i) => cell(v, i === 0)).join("")}</tr>`).join("\n          ")}
+        </tbody>
+      </table>
+    </div>
+    <p class="muted small">${esc(t.note)}</p>
+  </section>`;
+}
+
+/** "Every feature": the complete list by theme, linking to docs/FEATURES.md. */
+function everyFeature(e) {
+  return `  <section class="group" id="${e.id}">
+    <h2>${esc(e.title)}</h2>
+    <p class="lead">${esc(e.intro)} <a href="${REPO}/blob/main/docs/FEATURES.md">${esc(e.linkText)}</a>.</p>
+    <div class="every">
+      ${e.groups.map((g) => `<div class="every-group"><h3>${esc(g.title)}</h3><ul>${g.items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>`).join("\n      ")}
+    </div>
+  </section>`;
 }
 
 function download(c) {
