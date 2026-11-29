@@ -1,15 +1,20 @@
-/* Tern website. Dark, like the app's Business look; no external fonts. */
+/* Tern website: the pages other than the home page (home.css). Same colours; the menu
+   bar and footer are in chrome.css. No external fonts. */
+/* The menu bar floats above the page. */
+main { padding-top: 76px; }
 :root {
-  --bg: #08091a;
+  --bg: #06070d;
   --bg-2: #0f1124;
   --card: rgba(255, 255, 255, 0.035);
   --card-solid: #13152b;
   --line: rgba(255, 255, 255, 0.08);
   --line-2: rgba(255, 255, 255, 0.14);
   --text: #eef0fb;
-  --muted: #a3a8c3;
-  --accent: #6d5efc;
-  --accent-2: #9488ff;
+  --muted: #9ba1bf;
+  --faint: #6b7192;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --accent: #8b7bff;
+  --accent-2: #a99dff;
   --cyan: #38bdf8;
   --pink: #e879f9;
   --glow: rgba(109, 94, 252, 0.35);
@@ -61,22 +66,6 @@ p { margin: 0 0 1em; }
     radial-gradient(30% 35% at 80% 25%, rgba(232, 121, 249, 0.14), transparent 70%);
   filter: blur(10px);
 }
-
-/* Header */
-.top { position: sticky; top: 0; z-index: 20; backdrop-filter: saturate(1.4) blur(16px); background: rgba(8, 9, 26, 0.7); border-bottom: 1px solid var(--line); }
-.bar { display: flex; align-items: center; gap: 24px; height: 66px; }
-.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); text-decoration: none; font-weight: 800; font-size: 1.2rem; letter-spacing: -0.02em; }
-.brand:hover { color: var(--text); }
-.brand img { border-radius: 9px; }
-.top nav { display: flex; align-items: center; gap: 4px; margin-left: auto; }
-.top nav a { color: var(--muted); text-decoration: none; font-weight: 560; font-size: 0.95rem; padding: 7px 12px; border-radius: 999px; }
-.top nav a:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
-.top nav a[aria-current="page"] { color: var(--text); background: rgba(255, 255, 255, 0.07); }
-.top nav a.button { color: #fff; margin-left: 8px; }
-.top nav .lang { border: 1px solid var(--line); font-size: 0.85rem; }
-.top nav .gh { display: inline-grid; place-items: center; width: 38px; height: 38px; padding: 0; }
-.top nav .gh span { display: none; }
-.menu-toggle, .menu-button { display: none; }
 
 /* Buttons */
 .button {
@@ -267,14 +256,6 @@ p { margin: 0 0 1em; }
 .lb-next { right: 18px; top: 50%; transform: translateY(-50%); }
 .lightbox.single .lb-prev, .lightbox.single .lb-next { display: none; }
 
-/* Footer */
-.bottom { border-top: 1px solid var(--line); padding: 44px 0 60px; }
-.foot { display: flex; justify-content: space-between; gap: 32px; flex-wrap: wrap; }
-.foot p { color: var(--muted); margin: 10px 0 0; font-size: 0.95rem; max-width: 36rem; }
-.foot ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
-.foot ul a { color: var(--muted); text-decoration: none; }
-.foot ul a:hover { color: var(--text); }
-
 /* Narrow screens */
 @media (max-width: 1000px) {
   .grid4, .stats-row { grid-template-columns: 1fr 1fr; }
@@ -286,19 +267,6 @@ p { margin: 0 0 1em; }
   .toc { position: static; display: flex; flex-wrap: wrap; gap: 6px; }
   .toc-title { width: 100%; margin-left: 0; }
   .toc a { border: 1px solid var(--line); border-radius: 999px; }
-  .menu-button { display: block; margin-left: auto; width: 40px; height: 40px; cursor: pointer; position: relative; }
-  .menu-button span, .menu-button span::before, .menu-button span::after { position: absolute; left: 10px; width: 20px; height: 2px; background: var(--text); content: ""; }
-  .menu-button span { top: 19px; }
-  .menu-button span::before { top: -6px; left: 0; }
-  .menu-button span::after { top: 6px; left: 0; }
-  .menu-toggle { display: block; position: absolute; opacity: 0; width: 40px; height: 40px; right: 24px; margin: 0; cursor: pointer; z-index: 2; }
-  .top nav { display: none; position: absolute; top: 66px; left: 0; right: 0; flex-direction: column; align-items: stretch; gap: 0; background: var(--bg-2); border-bottom: 1px solid var(--line); padding: 8px 24px 16px; }
-  .top nav a { padding: 12px 6px; border-radius: 0; border-bottom: 1px solid var(--line); }
-  .top nav a.button, .top nav .lang { border-radius: 10px; text-align: center; justify-content: center; margin: 10px 0 0; }
-  .top nav .gh { display: flex; width: auto; height: auto; padding: 12px 6px; gap: 10px; justify-content: flex-start; }
-  .top nav .gh span { display: inline; }
-  .menu-toggle:checked ~ nav { display: flex; }
-  .menu-toggle:focus-visible + .menu-button { outline: 2px solid var(--accent-2); border-radius: 8px; }
   .lightbox figure { padding: 60px 12px 30px; }
   .lb-prev, .lb-next { top: auto; bottom: 16px; transform: none; }
 }

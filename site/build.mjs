@@ -11,7 +11,7 @@ import nl from "./content/nl.mjs";
 const ROOT = dirname(fileURLToPath(import.meta.url));
 // Version stamp per asset, so browsers fetch a changed stylesheet or script at once.
 const stamp = (f) => createHash("sha256").update(readFileSync(join(ROOT, "assets", f))).digest("hex").slice(0, 10);
-const V = { css: stamp("style.css"), js: stamp("site.js") };
+const V = { css: stamp("style.css"), js: stamp("site.js"), chrome: stamp("chrome.css"), homeCss: stamp("home.css"), homeJs: stamp("home.js") };
 const OUT = join(ROOT, "dist");
 const SITE = "https://tern.libreit.be";
 const REPO = "https://github.com/LibreITbe/Tern";
@@ -75,19 +75,55 @@ function figure(c, name, caption, { eager = false, cls = "", group = "", alt = "
 </figure>`;
 }
 
-function layout(c, page, title, body) {
+const GITHUB_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>`;
+// The tern mark as a symbol (the home template has its own, with the icons).
+const TERN_SYMBOL = `<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="tern" viewBox="0 0 24 24"><path fill="currentColor" d="M12 4 C12.28 4.7 12.5 5.35 12.63 6.05 C12.73 6.6 12.78 7.15 12.8 7.7 C14.2 6.5 16 5.95 17.9 6.15 C19.9 6.4 21.6 7.6 23.2 9.9 C21.3 8.95 19.3 8.75 17.4 9.05 C15.7 9.35 14.2 10.05 13.35 11.2 L13.3 12.9 L15.35 19.6 L14.55 19.75 L12 15.4 L9.45 19.75 L8.65 19.6 L10.7 12.9 L10.65 11.2 C9.8 10.05 8.3 9.35 6.6 9.05 C4.7 8.75 2.7 8.95 0.8 9.9 C2.4 7.6 4.1 6.4 6.1 6.15 C8 5.95 9.8 6.5 11.2 7.7 C11.22 7.15 11.27 6.6 11.37 6.05 C11.5 5.35 11.72 4.7 12 4 Z"/></symbol></svg>`;
+const MARK = `<span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#tern"/></svg></span>`;
+const NAV_PAGES = ["features", "stalwart", "privacy", "faq", "about"];
+
+/** The menu bar of every page (links fold into a menu on phones). */
+function menuBar(c, page) {
   const other = LANGS.find((l) => l !== c);
-  const nav = [
-    ["features", c.nav.features],
-    ["stalwart", c.nav.stalwart],
-    ["privacy", c.nav.privacy],
-    ["faq", c.nav.faq],
-    ["about", c.nav.about],
+  const home = page === "index";
+  return `<header class="nav">
+  <div class="nav-pill">
+    <a class="brand" href="${home ? "#top" : pageHref("index")}" aria-label="Tern">${MARK}<span>Tern</span></a>
+    <input type="checkbox" id="menu" class="menu-toggle" aria-label="${esc(c.nav.menu)}">
+    <label for="menu" class="menu-button" aria-hidden="true"><span></span></label>
+    <nav aria-label="${esc(c.nav.menu)}">
+      ${NAV_PAGES.map((p) => `<a href="${pageHref(p)}"${p === page ? ' aria-current="page"' : ""}>${esc(c.nav[p])}</a>`).join("\n      ")}
+    </nav>
+    <a class="lang" href="${up(c)}${other.dir}${home || page === "404" ? "" : pageFile(page)}" hreflang="${other.lang}" lang="${other.lang}">${esc(c.nav.language)}</a>
+    <a class="gh" href="${REPO}" aria-label="${esc(c.nav.github)}" title="${esc(c.nav.github)}">${GITHUB_ICON}</a>
+    <a class="btn btn-sm" href="${home ? "#download" : pageHref("download")}"${page === "download" ? ' aria-current="page"' : ""}>${esc(c.nav.download)}</a>
+  </div>
+</header>`;
+}
+
+/** The footer of every page. */
+function footer(c, page) {
+  const other = LANGS.find((l) => l !== c);
+  const links = [
+    ...["features", "download", "stalwart", "privacy", "faq", "about"].map((p) => [pageHref(p), c.nav[p]]),
+    [REPO, c.footer.source],
+    [`${REPO}/releases`, c.footer.releases],
+    [`${REPO}/issues`, c.footer.issues],
   ];
+  return `<footer class="foot">
+  <div class="foot-inner">
+    <a class="brand" href="${page === "index" ? "#top" : pageHref("index")}">${MARK}<span>Tern</span></a>
+    <ul class="foot-links">
+      ${links.map(([href, label]) => `<li><a href="${href}">${esc(label)}</a></li>`).join("\n      ")}
+      <li><a href="${up(c)}${other.dir}${page === "index" || page === "404" ? "" : pageFile(page)}" hreflang="${other.lang}" lang="${other.lang}">${esc(c.nav.language)}</a></li>
+    </ul>
+    <p class="foot-note">${esc(c.footer.tagline)} ${esc(c.footer.made)} ${esc(c.footer.shots)}</p>
+  </div>
+</footer>`;
+}
+
+function head(c, page, title, extra) {
   const alt = LANGS.map((l) => `<link rel="alternate" hreflang="${l.lang}" href="${SITE}/${l.dir}${page === "index" ? "" : pageFile(page)}">`).join("\n  ");
-  return `<!doctype html>
-<html lang="${c.lang}">
-<head>
+  return `<head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${esc(title)}</title>
@@ -95,7 +131,7 @@ function layout(c, page, title, body) {
   <meta name="author" content="LibreIT">
   <meta property="article:author" content="LibreIT">
   <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#0f1020">
+  <meta name="theme-color" content="#06070d">
   <meta property="og:title" content="${esc(title)}">
   <meta property="og:description" content="${esc(c.meta.description)}">
   <meta property="og:type" content="website">
@@ -112,24 +148,21 @@ function layout(c, page, title, body) {
   <link rel="canonical" href="${SITE}/${c.dir}${page === "index" ? "" : pageFile(page)}">
   ${alt}
   <link rel="icon" href="${up(c)}img/tern.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="${up(c)}assets/style.css?v=${V.css}">
-  <script src="${up(c)}assets/site.js?v=${V.js}" defer></script>
-</head>
+  ${extra}
+</head>`;
+}
+
+/** Every page but the home page: the old page bodies in the shared chrome. */
+function layout(c, page, title, body) {
+  return `<!doctype html>
+<html lang="${c.lang}">
+${head(c, page, title, `<link rel="stylesheet" href="${up(c)}assets/style.css?v=${V.css}">
+  <link rel="stylesheet" href="${up(c)}assets/chrome.css?v=${V.chrome}">
+  <script src="${up(c)}assets/site.js?v=${V.js}" defer></script>`)}
 <body class="page-${page}">
+${TERN_SYMBOL}
 <a class="skip" href="#main">${esc(c.nav.skip)}</a>
-<header class="top">
-  <div class="wrap bar">
-    <a class="brand" href="${pageHref("index")}"><img src="${up(c)}img/tern.svg" alt="" width="32" height="32"><span>Tern</span></a>
-    <input type="checkbox" id="menu" class="menu-toggle" aria-label="${esc(c.nav.menu)}">
-    <label for="menu" class="menu-button" aria-hidden="true"><span></span></label>
-    <nav aria-label="${esc(c.nav.menu)}">
-      ${nav.map(([p, label]) => `<a href="${pageHref(p)}"${p === page ? ' aria-current="page"' : ""}>${esc(label)}</a>`).join("\n      ")}
-      <a class="gh" href="${REPO}" aria-label="${esc(c.nav.github)}" title="${esc(c.nav.github)}"><svg viewBox="0 0 16 16" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
-      <a class="lang" href="${up(c)}${other.dir}${page === "index" ? "" : pageFile(page)}" hreflang="${other.lang}" lang="${other.lang}">${esc(c.nav.language)}</a>
-      <a class="button small" href="${pageHref("download")}"${page === "download" ? ' aria-current="page"' : ""}>${esc(c.nav.download)}</a>
-    </nav>
-  </div>
-</header>
+${menuBar(c, page)}
 <main id="main">
 ${body}
 </main>
@@ -139,145 +172,41 @@ ${body}
   <button class="lb-prev" aria-label="${esc(c.nav.prev)}">‹</button>
   <button class="lb-next" aria-label="${esc(c.nav.next)}">›</button>
 </dialog>
-<footer class="bottom">
-  <div class="wrap foot">
-    <div>
-      <a class="brand" href="${pageHref("index")}"><img src="${up(c)}img/tern.svg" alt="" width="28" height="28"><span>Tern</span></a>
-      <p>${esc(c.footer.tagline)}</p>
-      <p class="muted">${esc(c.footer.made)} ${esc(c.footer.shots)}</p>
-    </div>
-    <ul>
-      <li><a href="${REPO}">${esc(c.footer.source)}</a></li>
-      <li><a href="${REPO}/releases">${esc(c.footer.releases)}</a></li>
-      <li><a href="${REPO}/issues">${esc(c.footer.issues)}</a></li>
-      <li><a href="${up(c)}${other.dir}${page === "index" ? "" : pageFile(page)}" hreflang="${other.lang}" lang="${other.lang}">${esc(c.nav.language)}</a></li>
-    </ul>
-  </div>
-</footer>
+${footer(c, page)}
 </body>
 </html>
 `;
 }
 
-const ICONS = {
-  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/>',
-  shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z"/><path d="m9 12 2 2 4-4"/>',
-  grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
-  key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3M16 7l3 3M14 9l2 2"/>',
-  eyeoff: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6 0 9.5 7 9.5 7a17 17 0 0 1-2.6 3.4M6.6 6.6C4 8.4 2.5 12 2.5 12S6 19 12 19c1.8 0 3.4-.5 4.7-1.3"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
-  server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
-};
-const LOOKS = ["Business", "Aurora", "Glass", "Classic", "Minimal"];
-const icon = (n) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
-
-function home(c) {
-  const h = c.home;
-  return `<section class="hero">
-  <div class="glow" aria-hidden="true"></div>
-  <div class="wrap">
-    <p class="eyebrow"><span class="dot"></span>${esc(h.eyebrow)}</p>
-    <h1>${esc(h.heading)}<br><span class="grad">${esc(h.headingAccent)}</span></h1>
-    <p class="lead">${esc(h.lead)}</p>
-    <p class="actions"><a class="button" href="download.html">${esc(h.ctaDownload)}</a> <a class="button ghost" href="features.html">${esc(h.ctaFeatures)} →</a></p>
-    <p class="muted small">${VERSION ? `v${esc(VERSION)} · ` : ""}${esc(h.version)}</p>
-    <div class="stage">
-      <div class="switcher" hidden data-base="${up(c)}img/${c.lang}/" data-light="${esc(h.switcher.light)}" data-dark="${esc(h.switcher.dark)}">
-        <span class="switcher-label">${esc(h.switcher.label)}</span>
-        <div class="seg" role="group" aria-label="${esc(h.switcher.label)}">
-          ${LOOKS.map((l, i) => `<button type="button" data-look="${l.toLowerCase()}" aria-pressed="${i === 0}">${l}</button>`).join("")}
-        </div>
-        <button type="button" class="mode" data-mode="dark" aria-label="${esc(h.switcher.light)}"><svg class="sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg></button>
-      </div>
-      <div class="window">
-        <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i></div>
-        ${figure(c, "hero", "", { eager: true, cls: "hero-shot", group: "home", alt: h.heroAlt })}
-      </div>
-      ${h.floats.map((f, i) => `<div class="float f${i + 1}" aria-hidden="true"><span class="ic">${icon(f.icon)}</span><span><strong>${esc(f.title)}</strong><small>${esc(f.text)}</small></span></div>`).join("\n      ")}
-    </div>
-  </div>
-</section>
-<section class="stats">
-  <div class="wrap stats-row">
-    ${h.stats.map(([n, t]) => `<div><strong>${esc(n)}</strong><span>${esc(t)}</span></div>`).join("\n    ")}
-  </div>
-</section>
-<section class="pillars">
-  <div class="wrap grid4">
-    ${h.pillars.map((p) => `<div class="pillar"><span class="ic">${icon(p.icon)}</span><h3>${esc(p.title)}</h3><p>${esc(p.text)}</p></div>`).join("\n    ")}
-  </div>
-</section>
-<section class="bento-section">
-  <div class="wrap">
-    <h2 class="center">${esc(h.bento.title)}</h2>
-    <p class="lead center">${esc(h.bento.lead)}</p>
-    <div class="bento">
-      ${h.bento.items
-        .map(
-          (b) => `<article class="tile ${b.size ?? ""}">
-        <div class="tile-copy"><p class="kicker">${esc(b.kicker)}</p><h3>${esc(b.title)}</h3><p>${esc(b.text)}</p></div>
-        ${figure(c, b.img, "", { group: "home", alt: `${b.kicker}: ${b.title}`, crop: true })}
-      </article>`,
-        )
-        .join("\n      ")}
-    </div>
-    <p class="center"><a class="button ghost" href="features.html">${esc(h.ctaFeatures)} →</a></p>
-  </div>
-</section>
-<section class="looks">
-  <div class="wrap">
-    <h2 class="center">${esc(h.looks.title)}</h2>
-    <p class="lead center">${esc(h.looks.text)}</p>
-    <div class="looks-strip">
-      ${h.looks.items.map(([img, name]) => figure(c, img, name, { group: "looks" })).join("\n      ")}
-    </div>
-  </div>
-</section>
-<section class="phone">
-  <div class="wrap split">
-    <div class="copy">
-      <p class="kicker">Android</p>
-      <h2>${esc(h.android.title)}</h2>
-      <p>${esc(h.android.text)}</p>
-      <p><a class="more" href="download.html#android">${esc(h.android.link)} →</a></p>
-    </div>
-    <div class="phones">
-      ${h.android.shots
-        .map(
-          ([img, alt]) =>
-            `<a class="phone-shot" href="${up(c)}img/${c.lang}/${img}.webp" data-lightbox data-group="android" data-caption="${esc(alt)}"><img src="${up(c)}img/${c.lang}/${img}.webp" alt="${esc(alt)}" width="720" height="1600" loading="lazy" decoding="async"></a>`,
-        )
-        .join("\n      ")}
-    </div>
-  </div>
-</section>
-<section class="feature">
-  <div class="wrap split">
-    <div class="copy">
-      <p class="kicker">${esc(c.nav.privacy)}</p>
-      <h2>${esc(h.privacy.title)}</h2>
-      <p>${esc(h.privacy.text)}</p>
-      <p><a class="more" href="privacy.html">${esc(h.privacy.link)} →</a></p>
-    </div>
-    ${figure(c, h.privacy.img, "", { group: "home", alt: h.privacy.title })}
-  </div>
-</section>
-<section class="band">
-  <div class="wrap narrow center">
-    <h2>${esc(h.stalwart.title)}</h2>
-    <p>${esc(h.stalwart.text)}</p>
-    <p><a class="more" href="stalwart.html">${esc(h.stalwart.link)} →</a></p>
-  </div>
-</section>
-<section class="final">
-  <div class="glow" aria-hidden="true"></div>
-  <div class="wrap center">
-    <img src="${up(c)}img/tern.svg" alt="" width="72" height="72" class="final-mark">
-    <h2>${esc(h.final.title)}</h2>
-    <p class="lead">${esc(h.final.text)}</p>
-    <p class="actions"><a class="button" href="download.html">${esc(h.ctaDownload)}</a></p>
-  </div>
-</section>`;
+/** The home page: site/home/<lang>.html, with the release files and the tour inlined. */
+function homePage(c) {
+  const tpl = readFileSync(join(ROOT, "home", `${c.lang}.html`), "utf8").replace(/^<!--[\s\S]*?-->\n/, "");
+  const groups = c.features.groups.map((g) => ({ id: g.id, title: g.title, intro: g.intro, shots: g.shots.filter(([n]) => shotPath(c, n)) }));
+  const shots = groups.reduce((n, g) => n + g.shots.length, 0);
+  const data = { version: VERSION, assets: RELEASE?.assets ?? [] };
+  const json = (v) => JSON.stringify(v).replace(/</g, "\\u003c");
+  const body = tpl
+    .replace("{{nav}}", menuBar(c, "index"))
+    .replace("{{footer}}", footer(c, "index"))
+    .replaceAll("{{img}}", `${up(c)}img/${c.lang}/`)
+    .replaceAll("{{version}}", esc(VERSION))
+    .replaceAll("{{shots}}", String(shots));
+  const left = body.match(/\{\{\w+\}\}/);
+  if (left) throw new Error(`home/${c.lang}.html: ${left[0]} not filled`);
+  return `<!doctype html>
+<html lang="${c.lang}" data-img="${up(c)}img/${c.lang}/">
+${head(c, "index", c.home.title, `<link rel="stylesheet" href="${up(c)}assets/home.css?v=${V.homeCss}">
+  <link rel="stylesheet" href="${up(c)}assets/chrome.css?v=${V.chrome}">
+  <script>document.documentElement.classList.add("js");window.TERN_RELEASE=${json(data)};window.TERN_GALLERY=${json(groups)};</script>
+  <script src="${up(c)}assets/home.js?v=${V.homeJs}" defer></script>`)}
+<body class="page-index">
+<a class="skip" href="#top">${esc(c.nav.skip)}</a>
+${body}
+</body>
+</html>
+`;
 }
+
 
 function features(c) {
   const f = c.features;
@@ -462,17 +391,18 @@ function about(c) {
 </section>`;
 }
 
-const RENDER = { index: home, features, download, stalwart, privacy, faq, about };
+const RENDER = { features, download, stalwart, privacy, faq, about };
 const TITLE = (c, p) => (p === "index" ? c.home.title : c[p].title);
 
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 for (const c of LANGS) {
   mkdirSync(join(OUT, c.dir), { recursive: true });
-  for (const p of PAGES) writeFileSync(join(OUT, c.dir, pageFile(p)), layout(c, p, TITLE(c, p), RENDER[p](c)));
+  for (const p of PAGES) writeFileSync(join(OUT, c.dir, pageFile(p)), p === "index" ? homePage(c) : layout(c, p, TITLE(c, p), RENDER[p](c)));
 }
 cpSync(join(ROOT, "img"), join(OUT, "img"), { recursive: true });
 cpSync(join(ROOT, "assets"), join(OUT, "assets"), { recursive: true });
+// The home page's close-ups and the like are in img/<lang>/; site/home/ holds templates only.
 writeFileSync(join(OUT, "CNAME"), "tern.libreit.be\n");
 writeFileSync(join(OUT, ".nojekyll"), "");
 writeFileSync(

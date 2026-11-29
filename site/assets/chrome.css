@@ -1,0 +1,63 @@
+/* Tern website: the parts every page shares (menu bar, buttons, footer).
+   Loaded after home.css on the home page and after style.css on the other pages. */
+/* ---------------------------------------------------------------- nav */
+.nav { position: fixed; top: 14px; left: 0; right: 0; z-index: 50; display: flex; justify-content: center; padding: 0 16px; }
+.nav-pill { display: flex; align-items: center; gap: 22px; width: min(var(--wrap), 100%); padding: 8px 8px 8px 16px; border-radius: 16px; border: 1px solid transparent; transition: background 0.4s, border-color 0.4s, backdrop-filter 0.4s; }
+.nav.scrolled .nav-pill { background: rgba(10, 11, 22, 0.66); border-color: var(--line); backdrop-filter: blur(20px) saturate(1.5); -webkit-backdrop-filter: blur(20px) saturate(1.5); }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; font-size: 1.1rem; letter-spacing: -0.02em; }
+.logo { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: linear-gradient(140deg, #3fa7e8, #4f46e5 50%, #a44ad8); box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--accent) 90%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.3); }
+.logo svg { width: 20px; height: 20px; color: #fff; transform: rotate(-8deg); }
+.nav nav { display: flex; gap: 2px; margin-left: auto; }
+.nav nav a { padding: 7px 13px; border-radius: 10px; color: var(--muted); font-size: 0.92rem; transition: color 0.2s, background 0.2s; }
+.nav nav a:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+.gh { display: grid; place-items: center; width: 36px; height: 36px; margin-right: -12px; border-radius: 10px; color: var(--muted); transition: color 0.2s, background 0.2s; }
+.gh:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+.gh svg { width: 20px; height: 20px; }
+
+/* ---------------------------------------------------------------- buttons */
+.btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 9px; height: 42px; padding: 0 18px; border-radius: 12px; font-weight: 600; font-size: 0.95rem; color: #fff; cursor: pointer; border: 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 85%, white), color-mix(in srgb, var(--accent) 88%, black)); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12) inset, 0 1px 0 rgba(255, 255, 255, 0.35) inset, 0 10px 30px -10px color-mix(in srgb, var(--accent) 90%, transparent);
+  transition: transform 0.25s var(--ease), box-shadow 0.25s, filter 0.25s; }
+.btn:hover { transform: translateY(-1px); filter: brightness(1.08); color: #fff; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18) inset, 0 1px 0 rgba(255, 255, 255, 0.4) inset, 0 16px 40px -12px color-mix(in srgb, var(--accent) 100%, transparent); }
+.btn-ghost { background: rgba(255, 255, 255, 0.05); box-shadow: 0 0 0 1px var(--line-2) inset; color: var(--text); }
+.btn-ghost:hover { background: rgba(255, 255, 255, 0.09); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22) inset; }
+.btn-sm { height: 36px; padding: 0 14px; font-size: 0.88rem; border-radius: 10px; }
+.btn-lg { height: 52px; padding: 0 24px; font-size: 1.02rem; border-radius: 14px; }
+
+.foot { margin-top: 100px; border-top: 1px solid var(--line); }
+.foot-inner { max-width: var(--wrap); margin: 0 auto; padding: 32px 24px 48px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; font-size: 0.88rem; color: var(--faint); }
+
+
+.nav .lang { padding: 7px 10px; border-radius: 10px; color: var(--muted); font-size: 0.88rem; }
+.nav .lang:hover { color: var(--text); background: rgba(255, 255, 255, 0.06); }
+.nav nav a[aria-current="page"] { color: var(--text); background: rgba(255, 255, 255, 0.07); }
+.nav-pill .brand { margin-right: auto; }
+.nav nav { margin-left: 0; }
+.foot-inner .brand { font-size: 1rem; }
+.foot-links { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; }
+.foot-links a { color: var(--muted); }
+.foot-links a:hover { color: var(--text); }
+.foot-note { flex-basis: 100%; margin: 0; }
+.menu-toggle, .menu-button { display: none; }
+.skip { position: absolute; left: -999px; top: 8px; z-index: 60; padding: 8px 14px; border-radius: 8px; background: var(--accent); color: #fff; }
+.skip:focus { left: 8px; }
+/* Phones: the links fold into a menu under the bar (a checkbox, so it needs no script). */
+@media (max-width: 920px) {
+  .nav-pill { gap: 10px; flex-wrap: wrap; position: relative; }
+  .nav nav { display: none; order: 9; flex-basis: 100%; flex-direction: column; gap: 0; padding: 6px 0 4px; }
+  .nav nav a { padding: 12px 10px; border-radius: 10px; font-size: 1rem; }
+  .menu-toggle:checked ~ nav { display: flex; }
+  .nav:has(.menu-toggle:checked) .nav-pill { background: rgba(10, 11, 22, 0.98); border-color: var(--line); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); }
+  .menu-button { display: grid; place-items: center; width: 38px; height: 36px; border-radius: 10px; cursor: pointer; color: var(--text); }
+  .menu-button span, .menu-button span::before, .menu-button span::after { display: block; width: 18px; height: 2px; border-radius: 2px; background: currentColor; content: ""; position: relative; }
+  .menu-button span::before { position: absolute; top: -6px; }
+  .menu-button span::after { position: absolute; top: 6px; }
+  .menu-toggle { display: block; position: absolute; width: 38px; height: 36px; margin: 0; opacity: 0; cursor: pointer; z-index: 2; }
+  .menu-toggle:focus-visible + .menu-button { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .gh { margin-right: 0; }
+  .nav .lang { display: none; }
+}
+@media (max-width: 420px) {
+  .nav-pill .btn-sm { padding: 0 11px; }
+}
+.nav a, .foot a { text-decoration: none; }

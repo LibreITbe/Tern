@@ -13,10 +13,17 @@ without dependencies. English is at the root, Dutch under `/nl/`.
   in a lightbox (arrows browse the section, Esc closes; without JavaScript it's a plain link).
   Home page tiles use close-up crops from `img/<lang>/c/` (cut from the full image with
   ImageMagick `-crop`, ≤ 960 px wide); the lightbox still opens the whole screenshot.
-- Home hero: a look switcher (Business = `hero`, others `look-<look>-<light|dark>`; all ten
-  must exist in both languages), the window tilts back and straightens on scroll, and floating
-  cards (`home.floats`). Sections fade in below the fold. All motion is skipped with
-  `prefers-reduced-motion`; without JavaScript the switcher stays hidden.
+- Home page: `home/en.html` and `home/nl.html` are the body of the page (keep them in step);
+  `build.mjs` adds the head, the menu bar and footer every page shares, the latest release's
+  files (`window.TERN_RELEASE`, direct download links) and the tour (`window.TERN_GALLERY`, from
+  `content/<lang>-tour.mjs`). Styles `assets/home.css`, script `assets/home.js` (texts in both
+  languages via `T(en, nl)`; screenshots from `data-img` on `<html>`). Close-ups are cut from the
+  full screenshots into `img/<lang>/close/` (same crop per language; see the git log for the
+  geometry). The "New in" badge names its release by hand. Birds, take-off and every other
+  motion stop with `prefers-reduced-motion`; without JavaScript all content is still there.
+  A local build accepts `?to=<section id>` to start there (for screenshots).
+- Menu bar, buttons and footer: `assets/chrome.css` (all pages); the other pages keep
+  `assets/style.css` and `assets/site.js` (lightbox, "on this page").
 - Share card for LinkedIn, Mastodon, Slack… (`og:image`, also the GitHub social preview):
   `img/share-<lang>.png`, 1280×640, rendered from `share/card.html` (see the comment there).
   Re-render it when the hero screenshot changes. `share/` is not published.

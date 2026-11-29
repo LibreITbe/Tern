@@ -1,0 +1,489 @@
+<!-- The home page body (Dutch). build.mjs adds <head>, the menu bar ({{nav}}), the footer
+     ({{footer}}), and fills {{img}} {{version}} {{shots}}. Keep en.html in step. -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+<symbol id="tern" viewBox="0 0 24 24"><path fill="currentColor" d="M12 4 C12.28 4.7 12.5 5.35 12.63 6.05 C12.73 6.6 12.78 7.15 12.8 7.7 C14.2 6.5 16 5.95 17.9 6.15 C19.9 6.4 21.6 7.6 23.2 9.9 C21.3 8.95 19.3 8.75 17.4 9.05 C15.7 9.35 14.2 10.05 13.35 11.2 L13.3 12.9 L15.35 19.6 L14.55 19.75 L12 15.4 L9.45 19.75 L8.65 19.6 L10.7 12.9 L10.65 11.2 C9.8 10.05 8.3 9.35 6.6 9.05 C4.7 8.75 2.7 8.95 0.8 9.9 C2.4 7.6 4.1 6.4 6.1 6.15 C8 5.95 9.8 6.5 11.2 7.7 C11.22 7.15 11.27 6.6 11.37 6.05 C11.5 5.35 11.72 4.7 12 4 Z"/></symbol>
+<symbol id="i-archive" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/></symbol>
+<symbol id="i-calendar" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 10h16M8 3v4M16 3v4"/></symbol>
+<symbol id="i-chart" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12l5 5 9-10"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="i-cloud" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M7 18a4 4 0 0 1-.6-8 6 6 0 0 1 11.5 1.5A3.5 3.5 0 0 1 17.5 18z"/></symbol>
+<symbol id="i-compose" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+<symbol id="i-contacts" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M16 19v-1a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v1M9.5 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM21 19v-1a4 4 0 0 0-3-3.9M16 3.1a3.5 3.5 0 0 1 0 6.8"/></symbol>
+<symbol id="i-copy" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9 9h11v11H9zM5 15H4V4h11v1"/></symbol>
+<symbol id="i-download" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 4v12M7 11l5 5 5-5M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></symbol>
+<symbol id="i-filter" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3.5 5h17l-6.5 7.5V19l-4 2v-8.5z"/></symbol>
+<symbol id="i-folder" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 13h5l2 3h4l2-3h5M5 5h14l2 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-6z"/></symbol>
+<symbol id="i-junk" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3 2 20h20zM12 10v4M12 17v.5"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M8 10a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM11 14h10M18 14v3M21 14v2"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3M12 15v2"/></symbol>
+<symbol id="i-mail" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 5h18v14H3zM3 6l9 7 9-7"/></symbol>
+<symbol id="i-move" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM10 13h6M13 10l3 3-3 3"/></symbol>
+<symbol id="i-note" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM15 20v-4a1 1 0 0 1 1-1h4M8 9h8M8 13h5"/></symbol>
+<symbol id="i-palette" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-.5-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16a5 5 0 0 0 5-5c0-4-4-7.6-9-7.6zM7.5 12.5h.01M9.5 8h.01M14.5 8h.01M17 11.5h.01"/></symbol>
+<symbol id="i-paperclip" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M21 11.5 12.5 20a5 5 0 0 1-7-7L14 4.5a3.3 3.3 0 0 1 4.7 4.7L10.2 17.7a1.7 1.7 0 0 1-2.4-2.4L15.5 7.6"/></symbol>
+<symbol id="i-pin" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11zM12 7.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-refresh" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></symbol>
+<symbol id="i-reply" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 6 6v5"/></symbol>
+<symbol id="i-right" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M13 6l6 6-6 6"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5"/></symbol>
+<symbol id="i-sent" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M21 3 10 14M21 3l-7 18-4-7-7-4z"/></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/></symbol>
+<symbol id="i-shieldAlert" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM12 8v5M12 16v.5"/></symbol>
+<symbol id="i-shieldCheck" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"/></symbol>
+<symbol id="i-snooze" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM5 3 2 6M19 3l3 3M10 10h4l-4 5h4"/></symbol>
+<symbol id="i-sparkle" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></symbol>
+<symbol id="i-tag" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 12.2V4.5A1.5 1.5 0 0 1 4.5 3h7.7a1.5 1.5 0 0 1 1.06.44l7.3 7.3a1.5 1.5 0 0 1 0 2.12l-7.7 7.7a1.5 1.5 0 0 1-2.12 0l-7.3-7.3A1.5 1.5 0 0 1 3 12.2zM8 8h.01"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+<symbol id="i-undo" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M9 14 4 9l5-5M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+<symbol id="i-video" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 7a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM16 10l5-3v10l-5-3z"/></symbol>
+</svg>
+<div class="bg" aria-hidden="true">
+  <div class="glow g1"></div><div class="glow g2"></div><div class="glow g3"></div>
+  <div class="gridlines"></div>
+</div>
+
+{{nav}}
+
+<main id="top">
+
+<!-- ================================================================ HERO -->
+<section class="hero" data-flight="M-40 470 C 220 380, 330 120, 600 150 S 980 360, 1260 90" data-flight-h="600" data-flight-top="60" data-flight-hero>
+  <svg class="flight" viewBox="0 0 1200 600" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M-40 470 C 220 380, 330 120, 600 150 S 980 360, 1260 90"/>
+  </svg>
+  <span class="bird" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#tern"/></svg></span>
+
+  <div class="hero-copy">
+    <a class="announce rise" href="#day"><span class="tag">Nieuw in 0.1.5</span> Aanmelden met alleen je e-mailadres <svg class="i"><use href="#i-right"/></svg></a>
+    <h1 class="rise">Mail die <span class="grad">vliegt.</span></h1>
+    <p class="lead rise">Mail, agenda, contacten en bestanden voor <b>Stalwart</b>. Meteen bij, klaar voor offline, en standaard privé.</p>
+    <div class="cta rise">
+      <a class="btn btn-lg" href="#download" data-os-cta><svg class="i"><use href="#i-download"/></svg><span>Tern downloaden</span></a>
+      <a class="btn btn-lg btn-ghost" href="#try">Probeer het in je browser</a>
+    </div>
+    <p class="meta rise">Gratis en open source · Linux, Windows, Android · Geen account bij ons</p>
+  </div>
+
+  <div class="showcase rise" data-tilt>
+    <div class="frame">
+      <div class="frame-inner">
+        <div class="titlebar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="screens">
+          <img class="screen on" data-look="business" src="{{img}}hero.webp" alt="De inbox van Tern met een geopend bericht en het zijpaneel met wat eraan komt" width="1720" height="1060" fetchpriority="high">
+          <img class="screen" data-look="aurora" src="{{img}}look-aurora-dark.webp" alt="" width="1720" height="1060" loading="lazy">
+          <img class="screen" data-look="glass" src="{{img}}look-glass-dark.webp" alt="" width="1720" height="1060" loading="lazy">
+          <img class="screen" data-look="light" src="{{img}}look-glass-light.webp" alt="" width="1720" height="1060" loading="lazy">
+        </div>
+      </div>
+    </div>
+
+    <div class="note n1" aria-hidden="true">
+      <span class="note-app"><svg viewBox="0 0 24 24"><use href="#tern"/></svg></span>
+      <div><p class="note-top"><b>Carol de Boer</b><time>nu</time></p><p>Kun je mijn PR voor 15:00 nakijken?</p></div>
+    </div>
+    <div class="note n2" aria-hidden="true">
+      <span class="note-icon green"><svg class="i"><use href="#i-key"/></svg></span>
+      <div><p class="note-top"><b>Code 482913</b><time>gekopieerd</time></p><p>Bericht verwijderen?</p></div>
+    </div>
+    <div class="note n3" aria-hidden="true">
+      <span class="note-icon pink"><svg class="i"><use href="#i-shieldCheck"/></svg></span>
+      <div><p class="note-top"><b>3 trackers geblokkeerd</b></p><p>De afzender ziet niet dat je het opende.</p></div>
+    </div>
+
+    <div class="looks" role="group" aria-label="Uiterlijk">
+      <button class="on" data-look="business">Business</button>
+      <button data-look="aurora">Aurora</button>
+      <button data-look="glass">Glass</button>
+      <button data-look="light">Licht</button>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ STANDARDS -->
+<section class="standards reveal" aria-label="Open standaarden">
+  <p>Spreekt de taal van je server</p>
+  <ul><li>JMAP</li><li>Sieve</li><li>JSCalendar</li><li>JSContact</li><li>OAuth 2.0</li><li>OpenPGP</li><li>PACC</li><li>Autocrypt</li></ul>
+</section>
+
+<!-- ================================================================ A DAY WITH TERN -->
+<section id="day" class="day">
+  <div class="section-head reveal">
+    <p class="eyebrow">Een dag met Tern</p>
+    <h2>Gemaakt voor de hele dag,<br>niet alleen voor je inbox.</h2>
+  </div>
+  <div class="day-grid">
+    <ol class="steps">
+      <li class="step on" data-shot="today">
+        <span class="time">08:00</span>
+        <h3>Je dag op één pagina.</h3>
+        <p>Afspraken met een knop Deelnemen, taken die moeten gebeuren, ongelezen mail van echte mensen en wie je nog een antwoord schuldig is. Nog voor je één map opent.</p>
+      </li>
+      <li class="step" data-shot="inbox">
+        <span class="time">09:15</span>
+        <h3>Een inbox die zichzelf sorteert.</h3>
+        <p>Personen, Nieuwsbrieven en Meldingen elk in een eigen tabblad. Nieuwe mail is er zodra je server hem heeft, in elke map, op elk toestel.</p>
+      </li>
+      <li class="step" data-shot="compose">
+        <span class="time">11:30</span>
+        <h3>Nu schrijven, versturen wanneer het hen past.</h3>
+        <p>Later versturen, verzenden ongedaan maken, een herinnering als niemand antwoordt en een controle op de vergeten bijlage. Het wacht op je server, dus het vertrekt ook met je laptop dicht.</p>
+      </li>
+      <li class="step" data-shot="week">
+        <span class="time">14:00</span>
+        <h3>Je agenda, vlak naast je mail.</h3>
+        <p>Uitnodigingen met Accepteren en Weigeren, de beschikbaarheid van collega's, videogesprekken met één klik, en “lunch met Carol vrijdag 12:30” werkt gewoon.</p>
+      </li>
+      <li class="step" data-shot="phishing">
+        <span class="time">16:45</span>
+        <h3>En het let op je.</h3>
+        <p>Een link die je bank noemt maar ergens anders heen gaat? Een afzender die zakt voor DMARC? Tern zegt het, luid en duidelijk, voor je klikt.</p>
+      </li>
+    </ol>
+    <div class="day-screen">
+      <div class="frame">
+        <div class="frame-inner">
+          <div class="titlebar"><i></i><i></i><i></i></div>
+          <div class="screens">
+            <img class="dshot on" data-shot="today" src="{{img}}today.webp" alt="" width="1720" height="1060" style="--z:1.5;--o:0% 0%">
+            <img class="dshot" data-shot="inbox" src="{{img}}allinboxes.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.35;--o:22% 8%">
+            <img class="dshot" data-shot="compose" src="{{img}}compose-later.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.7;--o:44% 42%">
+            <img class="dshot" data-shot="week" src="{{img}}week.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:55% 35%">
+            <img class="dshot" data-shot="phishing" src="{{img}}phishing.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.75;--o:62% 22%">
+          </div>
+        </div>
+      </div>
+      <div class="day-foot"><div class="progress"><i class="on"></i><i></i><i></i><i></i><i></i></div><button class="zoom-hint" data-day-zoom><svg class="i"><use href="#i-search"/></svg>Bekijk het hele scherm</button></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ TRY IT -->
+<section id="try" class="block" data-flight="M-40 120 C 300 40, 500 260, 760 160 S 1100 20, 1260 140" data-flight-h="520" data-flight-dur="18s" data-flight-delay="-3s" data-flight-size="26">
+  <div class="section-head reveal">
+    <p class="eyebrow">Probeer het</p>
+    <h2>Toe maar, ruim deze inbox op.</h2>
+    <p class="sub">Een werkend stukje Tern. Ga met je muis over een bericht, of klik in de lijst en gebruik de toetsen van de app.</p>
+  </div>
+
+  <div class="try-grid">
+    <div class="app-card inbox reveal" data-inbox aria-label="Demo-inbox">
+      <div class="app-bar">
+        <div class="app-title"><svg class="i"><use href="#i-inbox"/></svg> Inbox <span class="count" data-unread>0</span></div>
+        <div class="tabs" aria-hidden="true"><span class="on">Personen</span><span>Nieuwsbrieven</span><span>Meldingen</span></div>
+      </div>
+      <ul class="list" data-rows tabindex="0" aria-label="Berichten: E archiveert, B stelt uit, U wisselt gelezen en ongelezen, Z maakt ongedaan"></ul>
+      <div class="empty" data-done hidden>
+        <span class="empty-mark"><svg class="i"><use href="#i-check"/></svg></span>
+        <p><b>Inbox leeg.</b> Dat ging snel.</p>
+        <button class="btn btn-sm btn-ghost" data-refill>Breng de mail terug</button>
+      </div>
+      <div class="keys" aria-hidden="true"><span><kbd>E</kbd> archiveren</span><span><kbd>B</kbd> uitstellen</span><span><kbd>U</kbd> ongelezen</span><span><kbd>↑</kbd><kbd>↓</kbd> kiezen</span><span><kbd>Z</kbd> ongedaan</span></div>
+      <div class="snack" data-undo hidden><span data-undo-text></span><button data-undo-btn>Ongedaan maken</button></div>
+    </div>
+
+    <div class="app-card screener reveal" aria-label="Demo van de Screener">
+      <div class="app-bar">
+        <div class="app-title"><svg class="i"><use href="#i-filter"/></svg> Screener</div>
+        <span class="faint">Nieuwe afzenders wachten hier</span>
+      </div>
+      <ul class="senders" data-senders></ul>
+      <div class="tally">
+        <div data-bucket="in"><span class="tally-ic green"><svg class="i"><use href="#i-inbox"/></svg></span><b>0</b><span>toegelaten</span></div>
+        <div data-bucket="out"><span class="tally-ic red"><svg class="i"><use href="#i-junk"/></svg></span><b>0</b><span>naar Ongewenst</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ UP CLOSE -->
+<section id="details" class="block" data-flight="M1240 80 C 940 200, 760 20, 520 110 S 140 260, -40 120" data-flight-h="480" data-flight-dur="20s" data-flight-delay="-9s" data-flight-size="22">
+  <div class="section-head reveal">
+    <p class="eyebrow">Van dichtbij</p>
+    <h2>Het zit in de details.</h2>
+    <p class="sub">Kleine dingen die je elke dag tijd besparen. Elk rechtstreeks uit de app geknipt; klik voor het hele scherm.</p>
+  </div>
+  <div class="closeups">
+    <figure class="closeup c-wide reveal"><button data-zoom="invite" data-caption="Een uitnodiging, beantwoord vanuit het bericht"><img src="{{img}}close/invite.webp" alt="Een uitnodigingsbalk met Ja, Misschien en Nee en een knop om deel te nemen" width="820" height="226" loading="lazy"></button><figcaption><h3>Uitnodigingen</h3><p>Ja, Misschien of Nee vanuit het bericht. Het videogesprek krijgt een knop Deelnemen.</p></figcaption></figure>
+    <figure class="closeup reveal"><button data-zoom="snooze" data-caption="Uitstellen: het komt ongelezen terug wanneer jij wil"><img src="{{img}}close/snooze.webp" alt="Het menu Uitstellen" width="360" height="320" loading="lazy"></button><figcaption><h3>Uitstellen</h3><p>Weg tot morgenochtend, dan weer bovenaan, ongelezen.</p></figcaption></figure>
+    <figure class="closeup reveal"><button data-zoom="code" data-caption="Een eenmalige code, klaar om te kopiëren"><img src="{{img}}close/code.webp" alt="Een inlogcode met een knop om de code te kopiëren" width="600" height="196" loading="lazy"></button><figcaption><h3>Codes</h3><p>Inlogcodes worden gevonden en met één klik gekopieerd.</p></figcaption></figure>
+    <figure class="closeup c-wide reveal"><button data-zoom="flight" data-caption="Een vluchtboeking als kaart"><img src="{{img}}close/flight.webp" alt="Een vluchtkaart met Aan agenda toevoegen" width="820" height="190" loading="lazy"></button><figcaption><h3>Slimme kaarten</h3><p>Vluchten, treinen, hotels en pakketten worden kaarten, met Aan agenda toevoegen.</p></figcaption></figure>
+    <figure class="closeup c-wide reveal"><button data-zoom="phishing" data-caption="Een link die ergens anders heen gaat, gemarkeerd"><img src="{{img}}close/phishing.webp" alt="Een waarschuwing voor een link die zich voordoet als je bank" width="820" height="270" loading="lazy"></button><figcaption><h3>Phishingwaarschuwingen</h3><p>Een link die je bank noemt maar elders heen gaat, krijgt erbij waar hij echt naartoe leidt.</p></figcaption></figure>
+    <figure class="closeup reveal"><button data-zoom="event-details" data-caption="Een afspraak met zijn videogesprek"><img src="{{img}}close/event-details.webp" alt="Een afspraak met een knop om deel te nemen" width="440" height="240" loading="lazy"></button><figcaption><h3>Agenda</h3><p>Elke afspraak op één klik van het gesprek.</p></figcaption></figure>
+    <figure class="closeup reveal"><button data-zoom="scheduled" data-caption="Ingepland op je server"><img src="{{img}}close/scheduled.webp" alt="Een bericht dat zaterdag verstuurd wordt" width="820" height="300" loading="lazy"></button><figcaption><h3>Later versturen</h3><p>Wacht op je server; annuleer het vanaf elk toestel.</p></figcaption></figure>
+    <figure class="closeup c-wide reveal"><button data-zoom="followup" data-caption="Niemand antwoordde: het komt terug"><img src="{{img}}close/followup.webp" alt="Een teamnotitie en een melding dat er nog geen antwoord is" width="820" height="226" loading="lazy"></button><figcaption><h3>Opvolgen en notities</h3><p>“Nog geen antwoord” brengt het terug; notities bewaren de context.</p></figcaption></figure>
+    <figure class="closeup reveal"><button data-zoom="masked" data-caption="Mail naar een gemaskeerd adres"><img src="{{img}}close/masked.webp" alt="Verstuurd naar je gemaskeerde adres, met een knop om het uit te zetten" width="820" height="178" loading="lazy"></button><figcaption><h3>Gemaskeerde adressen</h3><p>Zie wie je adres doorgaf. Zet het uit met één klik.</p></figcaption></figure>
+    <figure class="closeup reveal"><button data-zoom="parcel" data-caption="Een pakket onderweg"><img src="{{img}}close/parcel.webp" alt="Een pakketkaart met Pakket volgen" width="820" height="172" loading="lazy"></button><figcaption><h3>Pakketten</h3><p>De status en een knop om te volgen, gewoon in het bericht.</p></figcaption></figure>
+  </div>
+</section>
+
+<!-- ================================================================ TOUR -->
+<section id="tour" class="block tour">
+  <div class="section-head reveal">
+    <p class="eyebrow">De volledige rondleiding</p>
+    <h2>{{shots}} schermen. Allemaal echt.</h2>
+    <p class="sub">Elke schermafbeelding is de echte app met voorbeeldgegevens op een testserver. Kies een thema, gebruik de pijltjestoetsen, klik voor het volle formaat.</p>
+  </div>
+  <div class="tour-tabs reveal" role="tablist" aria-label="Thema's" data-tour-tabs></div>
+  <div class="tour-stage reveal" data-tour>
+    <div class="tour-intro"><h3 data-tour-title></h3><p data-tour-intro></p></div>
+    <div class="frame">
+      <div class="frame-inner">
+        <div class="titlebar" aria-hidden="true"><i></i><i></i><i></i><span class="tb-caption" data-tour-caption></span></div>
+        <button class="tour-shot" data-tour-open aria-label="Op volle grootte openen"><img data-tour-img alt="" width="1720" height="1060"></button>
+        <button class="tour-nav prev" data-tour-prev aria-label="Vorige schermafbeelding"><svg class="i"><use href="#i-right"/></svg></button>
+        <button class="tour-nav next" data-tour-next aria-label="Volgende schermafbeelding"><svg class="i"><use href="#i-right"/></svg></button>
+      </div>
+    </div>
+    <div class="thumbs" data-tour-thumbs></div>
+  </div>
+</section>
+
+<!-- ================================================================ PALETTE -->
+<section class="block two">
+  <div class="copy reveal">
+    <p class="eyebrow">Ctrl&nbsp;K</p>
+    <h2>Alles op twee toetsen afstand.</h2>
+    <p class="sub">Mappen, mensen, afspraken, bestanden, notities, instellingen, acties. Typ een paar letters en ga, over al je accounts heen.</p>
+    <ul class="checks">
+      <li><svg class="i"><use href="#i-check"/></svg><span>Sneltoetsen voor alles, en een focusmodus</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>Zoeken met <code>from:</code> <code>has:attachment</code> <code>before:</code>, ook offline</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>Vindt ook delen van woorden</span></li>
+    </ul>
+  </div>
+  <div class="palette reveal" aria-label="Demo van het opdrachtenpalet">
+    <div class="palette-field"><svg class="i"><use href="#i-search"/></svg><span data-typed></span><span class="caret"></span><kbd>Esc</kbd></div>
+    <ul class="palette-list" data-results></ul>
+  </div>
+</section>
+
+<!-- ================================================================ PLAYGROUND -->
+<section id="play" class="block">
+  <div class="section-head reveal">
+    <p class="eyebrow">Speeltuin</p>
+    <h2>Probeer maar.</h2>
+    <p class="sub">Vier echte functies van Tern, die hier gewoon werken. Niets verlaat deze pagina.</p>
+  </div>
+  <div class="play">
+    <div class="pcard reveal" data-quickadd>
+      <div class="pcard-head"><span class="tile-ic"><svg class="i"><use href="#i-calendar"/></svg></span><div><h3>Snel toevoegen</h3><p>Typ een afspraak zoals je ze zou zeggen.</p></div></div>
+      <label class="field"><svg class="i"><use href="#i-plus"/></svg><input data-qa-input value="lunch met Carol vrijdag 12:30 in De Kas" aria-label="Beschrijf een afspraak" spellcheck="false" autocomplete="off"></label>
+      <div class="suggest" data-qa-suggest><button>tandarts morgen 9:00</button><button>bellen met Tom volgende maandag om 15:00</button><button>teamretro donderdag 16:00 in zaal Reiger</button></div>
+      <div class="event" data-qa-event>
+        <span class="event-bar"></span>
+        <div class="event-body">
+          <b data-qa-title></b>
+          <span class="event-line"><svg class="i"><use href="#i-clock"/></svg><span data-qa-when></span></span>
+          <span class="event-line" data-qa-whereline><svg class="i"><use href="#i-pin"/></svg><span data-qa-where></span></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="pcard reveal" data-undosend>
+      <div class="pcard-head"><span class="tile-ic"><svg class="i"><use href="#i-sent"/></svg></span><div><h3>Verzenden ongedaan maken</h3><p>Tien seconden om je te bedenken.</p></div></div>
+      <div class="mini-compose">
+        <p><span class="faint">Aan</span> Carol de Boer</p>
+        <p><span class="faint">Onderwerp</span> Lanceringschecklist: alles klaar</p>
+        <p class="body">Hoi Carol, alles is afgevinkt. Tot maandag!</p>
+      </div>
+      <div class="send-row">
+        <button class="btn" data-send><svg class="i"><use href="#i-sent"/></svg><span>Versturen</span></button>
+        <div class="ring" data-ring hidden><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15.5"/><circle class="arc" cx="18" cy="18" r="15.5"/></svg><b data-ring-n>10</b></div>
+        <button class="btn btn-ghost" data-unsend hidden>Ongedaan maken</button>
+        <span class="status" data-send-status aria-live="polite"></span>
+      </div>
+    </div>
+
+    <div class="pcard reveal" data-maskgen>
+      <div class="pcard-head"><span class="tile-ic"><svg class="i"><use href="#i-shield"/></svg></span><div><h3>Gemaskeerd adres</h3><p>Een nieuw adres voor elke website.</p></div></div>
+      <label class="field"><span class="faint">Voor</span><input data-mask-input value="webshop" aria-label="Waarvoor is het adres?" spellcheck="false" autocomplete="off" maxlength="24"></label>
+      <div class="masked-out">
+        <code data-mask-out></code>
+        <button class="btn btn-sm btn-ghost" data-mask-copy><svg class="i"><use href="#i-copy"/></svg><span>Kopiëren</span></button>
+      </div>
+      <p class="faint" data-mask-note>Mail ernaar komt in je inbox. Krijgt het spam, zet het dan uit.</p>
+      <button class="btn btn-sm btn-ghost" data-mask-new><svg class="i"><use href="#i-refresh"/></svg>Nog een</button>
+    </div>
+
+    <div class="pcard reveal">
+      <div class="pcard-head"><span class="tile-ic"><svg class="i"><use href="#i-palette"/></svg></span><div><h3>Jouw kleur</h3><p>Tern neemt elke accentkleur aan. Deze pagina ook.</p></div></div>
+      <div class="swatches" role="radiogroup" aria-label="Accentkleur" data-swatches>
+        <button role="radio" aria-checked="true" style="--c:#8b7bff" aria-label="Violet"></button>
+        <button role="radio" aria-checked="false" style="--c:#3b82f6" aria-label="Blauw"></button>
+        <button role="radio" aria-checked="false" style="--c:#14b8a6" aria-label="Blauwgroen"></button>
+        <button role="radio" aria-checked="false" style="--c:#22c55e" aria-label="Groen"></button>
+        <button role="radio" aria-checked="false" style="--c:#f59e0b" aria-label="Amber"></button>
+        <button role="radio" aria-checked="false" style="--c:#f43f5e" aria-label="Rood"></button>
+        <button role="radio" aria-checked="false" style="--c:#ec4899" aria-label="Roze"></button>
+        <button role="radio" aria-checked="false" style="--c:#64748b" aria-label="Leisteen"></button>
+      </div>
+      <p class="faint">Plus vijf uiterlijken, licht en donker, drie dichtheden en tekst van 80 tot 150 %.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ PRIVACY -->
+<section id="privacy" class="block two flip" data-flight="M-40 380 C 260 420, 420 160, 640 220 S 1020 60, 1260 200" data-flight-h="520" data-flight-dur="17s" data-flight-delay="-5s" data-flight-size="30">
+  <div class="copy reveal">
+    <p class="eyebrow">Standaard privé</p>
+    <h2>Jij leest je mail.<br>Niet andersom.</h2>
+    <p class="sub">Nieuwsbrieven verstoppen pixels die melden wanneer, waar en hoe vaak je leest. Links dragen volgcodes. Tern haalt ze weg voor er iets laadt, en belt zelf nooit naar huis.</p>
+    <p><a class="more" href="privacy.html">Hoe Tern met je gegevens omgaat <svg class="i"><use href="#i-right"/></svg></a></p>
+    <div class="stats">
+      <div><b data-count="2">0</b><span>volgpixels geblokkeerd</span></div>
+      <div><b data-count="2">0</b><span>volgcodes verwijderd</span></div>
+      <div><b data-count="1">0</b><span>valse link ontmaskerd</span></div>
+    </div>
+  </div>
+  <div class="reader reveal" data-scan aria-label="Een nieuwsbrief wordt gecontroleerd">
+    <div class="beam" aria-hidden="true"></div>
+    <div class="reader-head">
+      <span class="av">TB</span>
+      <div><b>The Weekly Byte</b><span>news@weeklybyte.example</span></div>
+      <span class="verified"><svg class="i"><use href="#i-shieldCheck"/></svg> Geverifieerd</span>
+    </div>
+    <h3>Nummer 200: de hoogtepunten van deze week</h3>
+    <p>Met de hand gekozen verhalen voor jou, elke vrijdag.</p>
+    <code class="px" data-hit>&lt;img src=&quot;track.mailer.example/open?u=8f3a&quot;&gt;</code>
+    <p>Lees het verhaal op <span class="lnk">byte.example/story<span class="utm" data-hit data-cut>?utm_source=nl&amp;utm_campaign=200</span></span></p>
+    <code class="px" data-hit>&lt;img src=&quot;pixel.example/o.gif&quot;&gt;</code>
+    <p>Log in bij <span class="lnk" data-hit data-warn>mybank.nl<em> → mybank-login.example</em></span></p>
+    <div class="reader-foot" data-hit><svg class="i"><use href="#i-shieldAlert"/></svg><span>2 trackers geblokkeerd · de afzender ziet niet dat je dit opende</span></div>
+  </div>
+</section>
+
+<!-- ================================================================ BENTO -->
+<section id="features" class="block" data-flight="M1240 300 C 980 120, 700 340, 460 180 S 120 40, -40 160" data-flight-h="520" data-flight-dur="21s" data-flight-delay="-12s" data-flight-size="24">
+  <div class="section-head reveal">
+    <p class="eyebrow">Eén app, alles erin</p>
+    <h2>Mail is maar het begin.</h2>
+  </div>
+  <div class="bento">
+    <article class="tile reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-sparkle"/></svg></span><h3>Vandaag</h3><p>Afspraken, taken, ongelezen mail van mensen en wie je nog een antwoord schuldig is, op één rustige pagina.</p></div>
+      <button class="tile-img" data-zoom="today" aria-label="Vandaag, volle grootte"><img src="{{img}}c/today.webp" alt="De pagina Vandaag" loading="lazy"></button>
+    </article>
+    <article class="tile reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-calendar"/></svg></span><h3>Agenda</h3><p>Week, maand, dag en lijst. Slepen om te verplaatsen, snel toevoegen in gewone woorden, knoppen Deelnemen voor videogesprekken.</p></div>
+      <button class="tile-img" data-zoom="week" aria-label="Agenda, volle grootte"><img src="{{img}}c/week.webp" alt="De weekweergave" loading="lazy"></button>
+    </article>
+    <article class="tile reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-mail"/></svg></span><h3>Bestellingen &amp; reizen</h3><p>Vluchten, hotels en pakketten uit je mail gehaald, met Aan agenda toevoegen en Pakket volgen.</p></div>
+      <button class="tile-img" data-zoom="orders" aria-label="Bestellingen en reizen, volle grootte"><img src="{{img}}c/orders.webp" alt="Bestellingen en reizen" loading="lazy"></button>
+    </article>
+    <article class="tile reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-key"/></svg></span><h3>Eenmalige codes</h3><p>Inlogcodes worden in nieuwe mail opgemerkt en met één tik gekopieerd; daarna verwijder je het bericht.</p></div>
+      <button class="tile-img" data-zoom="code" aria-label="Eenmalige code, volle grootte"><img src="{{img}}c/code.webp" alt="Een eenmalige code" loading="lazy"></button>
+    </article>
+    <article class="tile reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-contacts"/></svg></span><h3>Teaminbox</h3><p>Deel info@ met je team. Wijs gesprekken toe en laat notities achter die de klant nooit ziet.</p></div>
+      <button class="tile-img" data-zoom="team" aria-label="Teaminbox, volle grootte"><img src="{{img}}c/team.webp" alt="Een gedeelde teaminbox" loading="lazy"></button>
+    </article>
+    <article class="tile reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-chart"/></svg></span><h3>Statistieken</h3><p>Je drukste uren, wie het meest schrijft, je mediane antwoordtijd. Berekend op je toestel, nergens heen gestuurd.</p></div>
+      <button class="tile-img" data-zoom="stats" aria-label="Statistieken, volle grootte"><img src="{{img}}c/stats.webp" alt="Mailstatistieken" loading="lazy"></button>
+    </article>
+    <article class="tile span2 reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-star"/></svg></span><h3>En al de rest</h3></div>
+      <ul class="chips">
+        <li>Uitstellen</li><li>Screener</li><li>Gemaskeerde adressen</li><li>Verzenden ongedaan maken</li><li>Later versturen</li><li>Sjablonen</li><li>Afzonderlijk versturen</li><li>OpenPGP</li><li>Labels</li><li>Bewaarde zoekopdrachten</li><li>Contacten</li><li>Bestanden</li><li>Gedeelde agenda's</li><li>Afwezigheid</li><li>Filters</li><li>Vijf uiterlijken</li><li>Verwijderde items terughalen</li><li>Focusmodus</li><li>Opdrachtenpalet</li><li>Leesbevestigingen</li>
+      </ul>
+      <a class="more" href="features.html#everything">Alle functies <svg class="i"><use href="#i-right"/></svg></a>
+    </article>
+  </div>
+</section>
+
+<!-- ================================================================ ANDROID -->
+<section id="android" class="block two" data-flight="M-40 60 C 240 160, 460 30, 700 90 S 1060 260, 1260 60" data-flight-h="420" data-flight-dur="19s" data-flight-delay="-2s" data-flight-size="22">
+  <div class="copy reveal">
+    <p class="eyebrow">Nieuw · Android</p>
+    <h2>Nu past het in je broekzak.</h2>
+    <p class="sub">Dezelfde Tern op je telefoon. Deel er foto's en bestanden mee, open er maillinks mee, vergrendel hem met je vingerafdruk. Nieuwe mail wordt gemeld zodra hij binnen is.</p>
+    <ul class="checks">
+      <li><svg class="i"><use href="#i-check"/></svg><span>Rechtop en liggend, met het terug-gebaar</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>Bijlagen van en naar je telefoon</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>Vingerafdruk, gezicht of schermvergrendeling</span></li>
+    </ul>
+  </div>
+  <div class="phones" data-fan aria-label="Tern op Android">
+    <figure class="phone p1"><img src="{{img}}android-today.webp" alt="Vandaag op een telefoon" width="720" height="1600" loading="lazy"></figure>
+    <figure class="phone p3"><img src="{{img}}android-message.webp" alt="Een bericht op een telefoon" width="720" height="1600" loading="lazy"></figure>
+    <figure class="phone p2"><img src="{{img}}android-mail.webp" alt="De inbox op een telefoon" width="720" height="1600" loading="lazy"></figure>
+  </div>
+</section>
+
+<!-- ================================================================ COMPARE -->
+<section id="compare" class="block" data-flight="M1240 140 C 1000 60, 820 240, 560 160 S 200 40, -40 220" data-flight-h="480" data-flight-dur="18s" data-flight-delay="-7s" data-flight-size="26">
+  <div class="section-head reveal">
+    <p class="eyebrow">Eerlijke vergelijking</p>
+    <h2>Waarom niet gewoon een mailapp?</h2>
+    <p class="sub">Tern spreekt één taal vloeiend: de JMAP van Stalwart. Daardoor gaat het zo ver, en daar houdt het ook op.</p>
+  </div>
+  <div class="compare reveal" role="table" aria-label="Tern vergeleken">
+    <div class="crow chead" role="row"><span role="columnheader"></span><span role="columnheader" class="t">Tern</span><span role="columnheader">Gewone IMAP-app</span><span role="columnheader">Webmail</span></div>
+    <div class="crow" role="row"><span role="rowheader">Meteen bij in elke map</span><span class="t yes" role="cell">Ja</span><span role="cell">Alleen de inbox</span><span role="cell">Zolang open</span></div>
+    <div class="crow" role="row"><span role="rowheader">Werkt offline</span><span class="t yes" role="cell">Ja</span><span class="yes" role="cell">Ja</span><span class="no" role="cell">Nee</span></div>
+    <div class="crow" role="row"><span role="rowheader">Mail, agenda, contacten, bestanden, taken</span><span class="t yes" role="cell">Eén app</span><span role="cell">Deels</span><span role="cell">Verschilt</span></div>
+    <div class="crow" role="row"><span role="rowheader">Serverfilters, afwezigheid, delen</span><span class="t yes" role="cell">Ingebouwd</span><span role="cell">Uitbreidingen</span><span role="cell">Vaak</span></div>
+    <div class="crow" role="row"><span role="rowheader">Stalwarts eigen functies</span><span class="t yes" role="cell">Allemaal</span><span class="no" role="cell">Nee</span><span role="cell">Verschilt</span></div>
+    <div class="crow" role="row"><span role="rowheader">Trackers en phishing betrapt</span><span class="t yes" role="cell">Ja</span><span role="cell">Deels</span><span role="cell">Verschilt</span></div>
+    <div class="crow" role="row"><span role="rowheader">Gmail, Outlook.com, IMAP-servers</span><span class="t no" role="cell">Nee</span><span class="yes" role="cell">Ja</span><span role="cell">De eigen</span></div>
+    <div class="crow" role="row"><span role="rowheader">macOS en iOS</span><span class="t" role="cell">Nog niet</span><span role="cell">Vaak</span><span role="cell">Browser</span></div>
+  </div>
+</section>
+
+<!-- ================================================================ STALWART -->
+<section class="block">
+  <div class="stalwart reveal">
+    <div>
+      <p class="eyebrow">Gemaakt voor Stalwart</p>
+      <h2>Je server, ten volle benut.</h2>
+      <p class="sub">Draai je Stalwart? Tern meldt zich aan met alleen je e-mailadres en gebruikt dan alles wat je server kan.</p>
+      <p><a class="more" href="stalwart.html">Hoe Tern Stalwart gebruikt <svg class="i"><use href="#i-right"/></svg></a></p>
+    </div>
+    <ul class="st-list">
+      <li><svg class="i"><use href="#i-filter"/></svg>Sieve-filters en afwezigheid</li>
+      <li><svg class="i"><use href="#i-mail"/></svg>Gemaskeerde adressen en blokkeerlijsten</li>
+      <li><svg class="i"><use href="#i-key"/></svg>App-wachtwoorden en aanmeldbeveiliging</li>
+      <li><svg class="i"><use href="#i-contacts"/></svg>Delen en een teaminbox</li>
+      <li><svg class="i"><use href="#i-lock"/></svg>Versleuteling op de server</li>
+      <li><svg class="i"><use href="#i-undo"/></svg>Verwijderde items terughalen</li>
+      <li><svg class="i"><use href="#i-shieldCheck"/></svg>Een gezondheidspagina voor je server</li>
+      <li><svg class="i"><use href="#i-cloud"/></svg>Bestanden, agenda's en contacten</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================================================================ DOWNLOAD -->
+<section id="download" class="final">
+  <div class="final-inner reveal">
+    <span class="final-logo" data-takeoff><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#tern"/></svg></span>
+    <h2>Klaar voor vertrek?</h2>
+    <p class="sub">Gratis en open source. Geen account bij ons, geen tracking, geen addertje onder het gras.</p>
+    <div class="dl" data-downloads>
+      <div class="dl-card" data-os="linux"><h3>Linux</h3><ul data-files="linux"></ul></div>
+      <div class="dl-card" data-os="windows"><h3>Windows</h3><ul data-files="windows"></ul></div>
+      <div class="dl-card" data-os="android"><h3>Android</h3><ul data-files="android"></ul></div>
+    </div>
+    <p class="faint dl-more"><span data-version></span> <a href="download.html">Wat je nodig hebt en hoe updates werken</a> · <a href="https://github.com/LibreITbe/Tern/releases/latest">Alle bestanden en versienotities op GitHub</a></p>
+  </div>
+</section>
+
+</main>
+
+<dialog class="lightbox" data-lightbox aria-label="Schermafbeelding">
+  <figure>
+    <img data-lb-img alt="">
+    <figcaption data-lb-caption></figcaption>
+  </figure>
+  <button class="lb-btn lb-close" data-lb-close aria-label="Sluiten"><svg class="i"><use href="#i-close"/></svg></button>
+  <button class="lb-btn lb-prev" data-lb-prev aria-label="Vorige"><svg class="i"><use href="#i-right"/></svg></button>
+  <button class="lb-btn lb-next" data-lb-next aria-label="Volgende"><svg class="i"><use href="#i-right"/></svg></button>
+</dialog>
+
+{{footer}}
