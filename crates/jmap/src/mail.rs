@@ -143,10 +143,14 @@ impl JmapClient {
     /// Download a blob of the mail account (attachment or inline part).
     pub async fn download(&self, blob_id: &str) -> Result<Vec<u8>, JmapError> {
         let _permit = self.permit().await;
+        // A 404 here is the blob, not the server: it isn't "not a JMAP server".
         self.inner
             .download(blob_id)
             .await
-            .map_err(JmapError::from_client)
+            .map_err(|e| match JmapError::from_client(e) {
+                JmapError::NotJmap(_) => JmapError::BlobNotFound,
+                other => other,
+            })
     }
 }
 

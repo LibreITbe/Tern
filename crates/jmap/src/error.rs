@@ -24,6 +24,9 @@ pub enum JmapError {
     /// The email a page was anchored on is gone; page by position instead.
     #[error("the list position was lost")]
     AnchorNotFound,
+    /// A download's blob isn't on the server (any more): 404 on the download URL.
+    #[error("this file is no longer on the server")]
+    BlobNotFound,
     /// `Foo/changes` can't go back that far: resync that type from scratch.
     #[error("the server can no longer calculate changes since the stored state")]
     CannotCalculateChanges,

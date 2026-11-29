@@ -69,6 +69,7 @@ impl From<JmapError> for CommandError {
             JmapError::NotJmap(_) => ErrorKind::NotJmap,
             JmapError::NoMailAccount => ErrorKind::NoMailAccount,
             JmapError::Server(_)
+            | JmapError::BlobNotFound
             | JmapError::CannotCalculateChanges
             | JmapError::AnchorNotFound => ErrorKind::Server,
             JmapError::Rejected(_) => ErrorKind::Rejected,

@@ -366,21 +366,14 @@ impl MailServer for JmapClient {
 
         let _permit = self.permit().await;
         let mut r = expect_responses(send(req).await?, 3)?;
-        let mut upd = r
-            .pop()
-            .unwrap()
-            .unwrap_get_mailbox()
-            .map_err(JmapError::from_client)?;
-        let mut cre = r
-            .pop()
-            .unwrap()
-            .unwrap_get_mailbox()
-            .map_err(JmapError::from_client)?;
-        let mut changes = r
-            .pop()
-            .unwrap()
+        let (upd, cre, changes) = (r.pop().unwrap(), r.pop().unwrap(), r.pop().unwrap());
+        // `cannotCalculateChanges` first (the gets built on it only say
+        // `invalidResultReference`): the engine resyncs on that one.
+        let mut changes = changes
             .unwrap_changes_mailbox()
             .map_err(JmapError::from_client)?;
+        let mut cre = cre.unwrap_get_mailbox().map_err(JmapError::from_client)?;
+        let mut upd = upd.unwrap_get_mailbox().map_err(JmapError::from_client)?;
         let mut changed: Vec<Mailbox> = cre.take_list().iter().map(convert_mailbox).collect();
         changed.extend(upd.take_list().iter().map(convert_mailbox));
         Ok(Changes {
@@ -412,21 +405,14 @@ impl MailServer for JmapClient {
 
         let _permit = self.permit().await;
         let mut r = expect_responses(send(req).await?, 3)?;
-        let mut upd = r
-            .pop()
-            .unwrap()
-            .unwrap_get_email()
-            .map_err(JmapError::from_client)?;
-        let mut cre = r
-            .pop()
-            .unwrap()
-            .unwrap_get_email()
-            .map_err(JmapError::from_client)?;
-        let mut changes = r
-            .pop()
-            .unwrap()
+        let (upd, cre, changes) = (r.pop().unwrap(), r.pop().unwrap(), r.pop().unwrap());
+        // `cannotCalculateChanges` first (the gets built on it only say
+        // `invalidResultReference`): the engine resyncs on that one.
+        let mut changes = changes
             .unwrap_changes_email()
             .map_err(JmapError::from_client)?;
+        let mut cre = cre.unwrap_get_email().map_err(JmapError::from_client)?;
+        let mut upd = upd.unwrap_get_email().map_err(JmapError::from_client)?;
         let mut changed: Vec<EmailSummary> = cre
             .take_list()
             .iter()
@@ -452,21 +438,14 @@ impl MailServer for JmapClient {
 
         let _permit = self.permit().await;
         let mut r = expect_responses(send(req).await?, 3)?;
-        let mut upd = r
-            .pop()
-            .unwrap()
-            .unwrap_get_thread()
-            .map_err(JmapError::from_client)?;
-        let mut cre = r
-            .pop()
-            .unwrap()
-            .unwrap_get_thread()
-            .map_err(JmapError::from_client)?;
-        let mut changes = r
-            .pop()
-            .unwrap()
+        let (upd, cre, changes) = (r.pop().unwrap(), r.pop().unwrap(), r.pop().unwrap());
+        // `cannotCalculateChanges` first (the gets built on it only say
+        // `invalidResultReference`): the engine resyncs on that one.
+        let mut changes = changes
             .unwrap_changes_thread()
             .map_err(JmapError::from_client)?;
+        let mut cre = cre.unwrap_get_thread().map_err(JmapError::from_client)?;
+        let mut upd = upd.unwrap_get_thread().map_err(JmapError::from_client)?;
         let mut changed: Vec<Thread> = cre.take_list().iter().map(convert_thread).collect();
         changed.extend(upd.take_list().iter().map(convert_thread));
         Ok(Changes {
@@ -809,26 +788,21 @@ impl JmapClient {
 
         let _permit = self.permit().await;
         let mut r = expect_responses(send(req).await?, 4)?;
-        let mut members = r
-            .pop()
-            .unwrap()
-            .unwrap_get_email()
-            .map_err(JmapError::from_client)?;
-        let mut threads = r
-            .pop()
-            .unwrap()
+        let (members, threads, emails, query) = (
+            r.pop().unwrap(),
+            r.pop().unwrap(),
+            r.pop().unwrap(),
+            r.pop().unwrap(),
+        );
+        // The query's own error first: when it fails (e.g. `anchorNotFound`, the
+        // page cursor's email is gone) the calls built on it only say
+        // `invalidResultReference`, and the caller's fallback must see the cause.
+        let mut query = query.unwrap_query_email().map_err(JmapError::from_client)?;
+        let mut emails = emails.unwrap_get_email().map_err(JmapError::from_client)?;
+        let mut threads = threads
             .unwrap_get_thread()
             .map_err(JmapError::from_client)?;
-        let mut emails = r
-            .pop()
-            .unwrap()
-            .unwrap_get_email()
-            .map_err(JmapError::from_client)?;
-        let mut query = r
-            .pop()
-            .unwrap()
-            .unwrap_query_email()
-            .map_err(JmapError::from_client)?;
+        let mut members = members.unwrap_get_email().map_err(JmapError::from_client)?;
 
         let thread_state = threads.take_state();
         let threads: Vec<Thread> = threads.take_list().iter().map(convert_thread).collect();

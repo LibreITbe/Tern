@@ -217,3 +217,79 @@ fn credentials_debug_is_redacted() {
     let dbg = format!("{:?}", basic("alice", "s3cret"));
     assert!(!dbg.contains("s3cret"));
 }
+
+/// Stalwart (v1.2, seen on a phone whose cache was older than the server's data):
+/// a page query anchored on an email that no longer exists fails with
+/// `anchorNotFound`, and the three calls built on it with `invalidResultReference`.
+/// The sync engine falls back to a position on `AnchorNotFound`, so that must be
+/// the error reported (it was the last call's, and the sync stopped for 5 min).
+#[tokio::test]
+async fn a_missing_page_anchor_is_reported_as_such() {
+    let (mock, url) = server().await;
+    Mock::given(method("GET"))
+        .and(path("/.well-known/jmap"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(session_json(&mock.uri(), true)))
+        .mount(&mock)
+        .await;
+    let invalid = json!({"type": "invalidResultReference"});
+    Mock::given(method("POST"))
+        .and(path("/jmap/"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "methodResponses": [
+                ["error", {"type": "anchorNotFound"}, "s0"],
+                ["error", invalid, "s1"],
+                ["error", invalid, "s2"],
+                ["error", invalid, "s3"]
+            ],
+            "sessionState": "s1"
+        })))
+        .mount(&mock)
+        .await;
+    let client = JmapClient::connect(&url, &basic("alice", "pw"))
+        .await
+        .unwrap();
+    let page = client
+        .query_mailbox("inbox", &PageStart::After("gone".into()), 50)
+        .await;
+    assert!(matches!(page, Err(JmapError::AnchorNotFound)), "{page:?}");
+}
+
+/// Stalwart answers `Foo/changes` from a state it no longer knows (a device that
+/// was away too long, or a server whose data was recreated) with
+/// `cannotCalculateChanges`; the gets built on it then fail with
+/// `invalidResultReference`. The engine resyncs on the first one only.
+#[tokio::test]
+async fn lost_change_state_is_reported_as_such() {
+    let (mock, url) = server().await;
+    Mock::given(method("GET"))
+        .and(path("/.well-known/jmap"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(session_json(&mock.uri(), true)))
+        .mount(&mock)
+        .await;
+    let invalid = json!({"type": "invalidResultReference"});
+    Mock::given(method("POST"))
+        .and(path("/jmap/"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "methodResponses": [
+                ["error", {"type": "cannotCalculateChanges"}, "s0"],
+                ["error", invalid, "s1"],
+                ["error", invalid, "s2"]
+            ],
+            "sessionState": "s1"
+        })))
+        .mount(&mock)
+        .await;
+    let client = JmapClient::connect(&url, &basic("alice", "pw"))
+        .await
+        .unwrap();
+    for result in [
+        client.mailbox_changes("old").await.map(|_| ()),
+        client.email_changes("old", 100).await.map(|_| ()),
+        client.thread_changes("old", 100).await.map(|_| ()),
+    ] {
+        assert!(
+            matches!(result, Err(JmapError::CannotCalculateChanges)),
+            "{result:?}"
+        );
+    }
+}
