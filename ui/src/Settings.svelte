@@ -111,7 +111,7 @@
     ["vacation", "Out of office", "clock"],
     ["rules", "Filters", "filter"],
     ["sharing", "Sharing", "contacts"],
-    ["encryption", "Encryption", "lock"],
+    ["encryption", "Security", "lock"],
     ["server", "Server", "shieldCheck"],
     ["accounts", accounts.list.length > 1 ? "Accounts" : "Account", "user"],
     // Mail links, quick compose, updates, menu entry, tray: desktop only.
@@ -590,25 +590,6 @@
         {:else}
           <p class="empty">{t('No senders allowed yet. Use "Always from …" on a message to add one.')}</p>
         {/if}
-        {#if isAndroid}
-          <h4>{t("Lock")}</h4>
-          <label class="check">
-            <input type="checkbox" checked={p.appLock} onchange={(e) => void toggleLock(e.currentTarget)} />
-            {t("Ask for your fingerprint, face or screen lock to open Tern")}
-          </label>
-          {#if p.appLock}
-            <label class="check">
-              {t("Lock again after leaving Tern")}
-              <select value={p.lockAfter} onchange={(e) => set({ lockAfter: Number(e.currentTarget.value) })}>
-                <option value={0}>{t("at once")}</option>
-                <option value={60}>{t("after 1 minute")}</option>
-                <option value={300}>{t("after 5 minutes")}</option>
-              </select>
-            </label>
-          {/if}
-          <p class="hint">{t("While it's on, Tern's content is also hidden in the recent-apps overview and screenshots are blocked. New-mail notifications still show the sender and subject.")}</p>
-          {#if lockError}<p class="error" role="alert">{lockError}</p>{/if}
-        {/if}
         <LabelSettings />
       {:else if tab === "writing"}
         <h3>{t("Writing")}</h3>
@@ -815,7 +796,26 @@
         <h3>{t("Sharing")}</h3>
         <SharingPane />
       {:else if tab === "encryption"}
-        <h3>{t("Encryption")}</h3>
+        <h3>{t("Security")}</h3>
+        {#if isAndroid}
+          <h4>{t("Lock")}</h4>
+          <label class="check">
+            <input type="checkbox" checked={p.appLock} onchange={(e) => void toggleLock(e.currentTarget)} />
+            {t("Ask for your fingerprint, face or screen lock to open Tern")}
+          </label>
+          {#if p.appLock}
+            <label class="check">
+              {t("Lock again after leaving Tern")}
+              <select value={p.lockAfter} onchange={(e) => set({ lockAfter: Number(e.currentTarget.value) })}>
+                <option value={0}>{t("at once")}</option>
+                <option value={60}>{t("after 1 minute")}</option>
+                <option value={300}>{t("after 5 minutes")}</option>
+              </select>
+            </label>
+          {/if}
+          <p class="hint">{t("While it's on, Tern's content is also hidden in the recent-apps overview and screenshots are blocked. New-mail notifications still show the sender and subject.")}</p>
+          {#if lockError}<p class="error" role="alert">{lockError}</p>{/if}
+        {/if}
         <EncryptionPane />
       {:else if tab === "server"}
         <h3>{t("My server")}</h3>

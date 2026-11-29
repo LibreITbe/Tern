@@ -182,6 +182,7 @@
         ["vacation", t("Settings: Out of office")],
         ["rules", t("Settings: Filters")],
         ["sharing", t("Settings: Sharing")],
+        ["encryption", t("Settings: Security")],
         ["accounts", t("Settings: Accounts")],
         ["system", t("Settings: System")],
       ];

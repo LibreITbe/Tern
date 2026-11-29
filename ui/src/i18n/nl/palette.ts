@@ -34,6 +34,7 @@ export default {
   "Settings: Out of office": "Instellingen: Afwezigheid",
   "Settings: Filters": "Instellingen: Filters",
   "Settings: Sharing": "Instellingen: Delen",
+  "Settings: Security": "Instellingen: Beveiliging",
   "Settings: Accounts": "Instellingen: Accounts",
   "Sync now": "Nu synchroniseren",
 } satisfies Record<string, string>;

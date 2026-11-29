@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Settings › Encryption: your OpenPGP keys per account (private halves only
+  // Settings › Security › Encryption: your OpenPGP keys per account (private halves only
   // in the system keyring), other people's keys (verified by comparing
   // fingerprints), Autocrypt, and Stalwart's encryption at rest.
   import { listIdentities, toCommandError, type Identity } from "./api";

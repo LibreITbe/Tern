@@ -3,6 +3,7 @@
 // and messages from Rust (src-tauri/src/pgp.rs, tern-pgp).
 export default {
   Encryption: "Versleuteling",
+  Security: "Beveiliging",
   // EncryptionPane
   "The passphrases don't match.": "De wachtzinnen komen niet overeen.",
   "Your key was created. Back up the private key somewhere safe: without it, encrypted mail can't be read.":
