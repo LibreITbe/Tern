@@ -1045,7 +1045,9 @@ background picture, quick compose shortcut. You can switch sync off or pick the 
 - Downloaded in the background; then **Restart to update**.
 - You can switch checking off, or "Check now", in Settings › System.
 - Flatpak is updated by Flatpak.
-- Android: install a new APK over the old one, or let **Obtainium** follow Tern's releases.
+- Android: Tern announces a new version ("Version … is available"); **Download the update**
+  opens the new APK in the browser and Android installs it over the old one. Or let
+  **Obtainium** follow Tern's releases.
 
 ---
 

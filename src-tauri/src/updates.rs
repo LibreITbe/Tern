@@ -13,6 +13,12 @@
 //! Where Tern can't replace itself the update is only announced: Flatpak
 //! (Flatpak updates it, so nothing is checked at all) and builds that weren't
 //! bundled (development).
+//!
+//! Android (installed from the APK, no store yet): the updater plugin has no
+//! Android entry in `latest.json`, so `check_apk` reads the manifest itself and
+//! announces a newer version; "Download" opens that release's APK
+//! (`Tern_<version>_android-arm64.apk`) in the browser, and Android offers to
+//! install it over Tern (same signing key).
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -26,6 +32,8 @@ use crate::error::{CommandError, ErrorKind};
 
 /// Where people can read about and download a release by hand.
 pub const RELEASES_PAGE: &str = "https://github.com/LibreITbe/Tern/releases/latest";
+/// The newest release's manifest (as in tauri.conf.json's updater endpoint).
+const MANIFEST: &str = "https://github.com/LibreITbe/Tern/releases/latest/download/latest.json";
 const FIRST_CHECK: Duration = Duration::from_secs(30);
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const TICK: Duration = Duration::from_secs(10 * 60);
@@ -40,6 +48,8 @@ pub enum Mode {
     Announce,
     /// Updated by Flatpak; Tern doesn't check.
     Flatpak,
+    /// Android from the APK: announced, "Download" opens the new APK.
+    Apk,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -126,10 +136,9 @@ impl Updates {
 }
 
 fn mode() -> Mode {
-    // Android: the app store (or a new APK) updates Tern, like Flatpak does;
-    // nothing is checked (Settings › System isn't shown there).
+    // Android: installed from the APK (no store yet); a newer one is announced.
     if cfg!(mobile) {
-        return Mode::Flatpak;
+        return Mode::Apk;
     }
     #[cfg(target_os = "linux")]
     if std::path::Path::new("/.flatpak-info").exists() {
@@ -168,6 +177,9 @@ async fn check(app: &AppHandle) -> Result<(), CommandError> {
         i.status.error = None;
         i.last_check = Some(Instant::now());
     });
+    if before.mode == Mode::Apk {
+        return check_apk(app, &before.current).await;
+    }
     let found = async {
         app.updater_builder()
             .timeout(Duration::from_secs(30))
@@ -221,6 +233,66 @@ async fn check(app: &AppHandle) -> Result<(), CommandError> {
     if install {
         download(app, update).await?;
     }
+    Ok(())
+}
+
+/// `a` is a newer version than `b` ("0.1.10" > "0.1.9"; anything after "-" ignored).
+fn newer(a: &str, b: &str) -> bool {
+    let parts = |v: &str| -> Vec<u64> {
+        v.trim_start_matches('v')
+            .split('-')
+            .next()
+            .unwrap_or("")
+            .split('.')
+            .map(|p| p.parse().unwrap_or(0))
+            .collect()
+    };
+    parts(a) > parts(b)
+}
+
+/// Android: read the manifest and announce a newer version.
+async fn check_apk(app: &AppHandle, current: &str) -> Result<(), CommandError> {
+    let updates = app.state::<Updates>();
+    let fetched = async {
+        let client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .user_agent("Tern")
+            .build()?;
+        let r = client.get(MANIFEST).send().await?.error_for_status()?;
+        r.json::<serde_json::Value>().await
+    }
+    .await;
+    let manifest = match fetched {
+        Ok(m) => m,
+        Err(e) => {
+            let message = format!("could not check for updates: {e}");
+            updates.change(app, |i| {
+                i.status.phase = Phase::Failed;
+                i.status.error = Some(message.clone());
+                i.status.checked_at = Some(now_ms());
+            });
+            return Err(CommandError::new(ErrorKind::Network, message));
+        }
+    };
+    let text = |k: &str| {
+        manifest[k]
+            .as_str()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(str::to_owned)
+    };
+    let available = text("version")
+        .filter(|v| newer(v, current))
+        .map(|version| Available {
+            version,
+            notes: text("notes"),
+            date: text("pub_date"),
+        });
+    updates.change(app, |i| {
+        i.status.phase = Phase::Idle;
+        i.status.available = available;
+        i.status.checked_at = Some(now_ms());
+    });
     Ok(())
 }
 
@@ -338,10 +410,44 @@ pub async fn restart_to_update(app: AppHandle) -> Result<(), CommandError> {
     app.restart();
 }
 
-/// The release page in the browser (updates Tern can't install itself).
+/// The release page in the browser (updates Tern can't install itself); on
+/// Android the new APK itself (the browser downloads it, Android installs it).
 #[tauri::command]
-pub fn open_releases_page() -> Result<(), CommandError> {
-    tauri_plugin_opener::open_url(RELEASES_PAGE, None::<&str>).map_err(|e| {
+pub fn open_releases_page(updates: State<'_, Updates>) -> Result<(), CommandError> {
+    let url = match updates.snapshot() {
+        Some(UpdateStatus {
+            mode: Mode::Apk,
+            available: Some(a),
+            ..
+        }) => apk_url(&a.version),
+        _ => RELEASES_PAGE.to_owned(),
+    };
+    crate::browser::open(&url).map_err(|e| {
         CommandError::new(ErrorKind::Internal, format!("could not open the page: {e}"))
     })
+}
+
+/// The APK of a release (the name the release workflow gives it).
+fn apk_url(version: &str) -> String {
+    format!(
+        "https://github.com/LibreITbe/Tern/releases/download/v{version}/Tern_{version}_android-arm64.apk"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_compare_by_number() {
+        assert!(newer("0.1.10", "0.1.9"));
+        assert!(newer("0.2.0", "0.1.6"));
+        assert!(!newer("0.1.6", "0.1.6"));
+        assert!(!newer("0.1.5", "0.1.6"));
+        assert!(newer("v1.0.0", "0.9.9-dev"));
+        assert_eq!(
+            apk_url("0.1.7"),
+            "https://github.com/LibreITbe/Tern/releases/download/v0.1.7/Tern_0.1.7_android-arm64.apk"
+        );
+    }
 }

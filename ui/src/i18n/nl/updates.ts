@@ -10,6 +10,7 @@ export default {
   "Check for updates automatically": "Automatisch op updates controleren",
   "Restart to update": "Herstarten om bij te werken",
   "Download from the website": "Downloaden van de website",
+  "Download the update": "Update downloaden",
   "Checking…": "Bezig met controleren…",
   "Check now": "Nu controleren",
   "What's new": "Wat is er nieuw",

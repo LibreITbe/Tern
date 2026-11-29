@@ -19,6 +19,7 @@ mod actions;
 mod attachments;
 mod backdrop;
 mod briefing;
+mod browser;
 mod calendar;
 mod calendar_io;
 mod compose;
@@ -411,10 +412,7 @@ async fn login_oauth(
     server: String,
     provider: accounts::OAuthProvider,
 ) -> CmdResult<Account> {
-    svc.login_oauth(&server, provider, |url| {
-        tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
-    })
-    .await
+    svc.login_oauth(&server, provider, browser::open).await
 }
 
 #[tauri::command]
@@ -1936,7 +1934,7 @@ fn is_app_url(url: &Url) -> bool {
 /// browser or mail client; nothing ever opens inside the app.
 fn open_external(url: &Url) {
     if matches!(url.scheme(), "http" | "https" | "mailto") {
-        let _ = tauri_plugin_opener::open_url(url.as_str(), None::<&str>);
+        let _ = browser::open(url.as_str());
     }
 }
 
@@ -2034,6 +2032,7 @@ pub fn run() {
             app.manage(notes::NotesSync::default());
             app.manage(invoices::InvoiceRun::default());
             app.manage(offline::OfflineRun::default());
+            browser::init(app.handle());
             app.manage(AccountService::new(db, Arc::new(KeyringStore), events));
             run_reminders(app.handle().clone());
             briefing::run(app.handle().clone());

@@ -94,8 +94,7 @@ pub async fn unsubscribe(
             Ok(Outcome::Unsubscribed)
         }
         UnsubscribeMethod::OpenPage { url } => {
-            tauri_plugin_opener::open_url(url, None::<&str>)
-                .map_err(|e| CommandError::new(ErrorKind::Internal, e.to_string()))?;
+            crate::browser::open(&url).map_err(|e| CommandError::new(ErrorKind::Internal, e))?;
             Ok(Outcome::PageOpened)
         }
         UnsubscribeMethod::Mailto { to, subject, body } => {

@@ -18,7 +18,7 @@
     !!s &&
       !!version &&
       updates.dismissed !== version &&
-      (s.phase === "downloading" || s.phase === "ready" || s.phase === "installing" || (s.mode === "announce" && s.phase !== "checking")),
+      (s.phase === "downloading" || s.phase === "ready" || s.phase === "installing" || ((s.mode === "announce" || s.mode === "apk") && s.phase !== "checking")),
   );
   const percent = $derived(s?.total ? Math.min(100, Math.round((s.downloaded / s.total) * 100)) : null);
 
@@ -53,7 +53,8 @@
       {:else if s.phase === "downloading"}
         <span class="muted">{percent !== null ? t("Downloading… {percent}%", { percent }) : t("Downloading…")}</span>
       {:else}
-        <button onclick={() => act(openReleasesPage)}>{t("Download from the website")}</button>
+        <!-- Android: the browser downloads the new APK, Android offers to install it. -->
+        <button onclick={() => act(openReleasesPage)}>{s.mode === "apk" ? t("Download the update") : t("Download from the website")}</button>
       {/if}
     </div>
     {#if showNotes && s.available?.notes}
@@ -97,6 +98,12 @@
     align-items: center;
     justify-content: flex-end;
     gap: 0.5rem;
+  }
+  /* Phones: above the bottom bar. */
+  :global(:root[data-compact]) .banner {
+    bottom: calc(var(--safe-bottom, 0px) + 3.7rem + 0.75rem); /* the bottom bar (App .shell.compact) */
+    left: 0.75rem;
+    width: calc(100vw - 1.5rem);
   }
   .tiny {
     padding: 0.15rem 0.45rem;

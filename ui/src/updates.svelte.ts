@@ -7,7 +7,7 @@ import type { Address } from "./api";
 export interface UpdateStatus {
   current: string;
   /** install: Tern installs it; announce: the user downloads it; flatpak: Flatpak updates Tern. */
-  mode: "install" | "announce" | "flatpak";
+  mode: "install" | "announce" | "flatpak" | "apk";
   phase: "idle" | "checking" | "downloading" | "ready" | "installing" | "failed";
   available: { version: string; notes: string | null; date: string | null } | null;
   downloaded: number;
