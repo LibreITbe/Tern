@@ -61,7 +61,7 @@
   <span class="bird" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#tern"/></svg></span>
 
   <div class="hero-copy">
-    <a class="announce rise" href="features.html#flock"><span class="tag">New in 0.1.10</span> Flock and the meeting companion <svg class="i"><use href="#i-right"/></svg></a>
+    <a class="announce rise" href="features.html#welcome"><span class="tag">New in 0.1.11</span> Welcome back, and promises kept <svg class="i"><use href="#i-right"/></svg></a>
     <h1 class="rise">Mail that <span class="grad">flies.</span></h1>
     <p class="lead rise">Mail, calendar, contacts and files for <b>Stalwart</b>. Instant, ready for offline, and private by default.</p>
     <div class="cta rise">
@@ -125,6 +125,11 @@
         <h3>Your day on one page.</h3>
         <p>Meetings with a Join button, tasks that are due, unread mail from real people, and who's waiting for your answer. Before you open a single folder.</p>
       </li>
+      <li class="step" data-shot="welcome">
+        <span class="time">08:30</span>
+        <h3>Back from a week off. Sorted in a minute.</h3>
+        <p>Tern has already worked out what needs you, what got solved without you and what was only for your information. One click archives the rest; Today keeps the promises you made, and theirs.</p>
+      </li>
       <li class="step" data-shot="inbox">
         <span class="time">09:15</span>
         <h3>An inbox that sorts itself.</h3>
@@ -167,6 +172,7 @@
           <div class="titlebar"><i></i><i></i><i></i></div>
           <div class="screens">
             <img class="dshot on" data-shot="today" src="{{img}}today.webp" alt="" width="1720" height="1060" style="--z:1.5;--o:0% 0%">
+            <img class="dshot" data-shot="welcome" src="{{img}}welcome.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:10% 6%">
             <img class="dshot" data-shot="inbox" src="{{img}}allinboxes.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.35;--o:22% 8%">
             <img class="dshot" data-shot="triage" src="{{img}}triage.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:45% 30%">
             <img class="dshot" data-shot="spaces" src="{{img}}spaces.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:40% 8%">
@@ -177,7 +183,7 @@
           </div>
         </div>
       </div>
-      <div class="day-foot"><div class="progress"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><button class="zoom-hint" data-day-zoom><svg class="i"><use href="#i-search"/></svg>See the whole screen</button></div>
+      <div class="day-foot"><div class="progress"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><button class="zoom-hint" data-day-zoom><svg class="i"><use href="#i-search"/></svg>See the whole screen</button></div>
     </div>
   </div>
 </section>
@@ -384,6 +390,10 @@
   </div>
   <div class="bento">
     <article class="tile wide reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-inbox"/></svg></span><h3>Welcome back</h3><p>Back from a holiday? Tern sorts what came in: questions nobody answered, threads that got solved without you, and mail that was only for your information. Archive the noise in one click.</p></div>
+      <button class="tile-img" data-zoom="welcome" aria-label="Welcome back, full size"><img src="{{img}}c/welcome.webp" alt="Welcome back: 18 of 31 conversations need you" loading="lazy"></button>
+    </article>
+    <article class="tile wide reveal" data-glow>
       <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-sparkle"/></svg></span><h3>Flock</h3><p>Everyone you mail with, as a sky. The closer, the more you talk; your clients are constellations, and a halo shows who's waiting for you. Slide back a year and watch your circle change.</p></div>
       <button class="tile-img" data-zoom="flock" aria-label="Flock, full size"><img src="{{img}}c/flock.webp" alt="Flock: people around you, with clients as coloured constellations" loading="lazy"></button>
     </article>
@@ -418,7 +428,7 @@
     <article class="tile span2 reveal" data-glow>
       <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-star"/></svg></span><h3>And everything else</h3></div>
       <ul class="chips">
-        <li>Meeting companion</li><li>Triage</li><li>Search in plain words</li><li>Snooze</li><li>Screener</li><li>Masked addresses</li><li>Undo send</li><li>Send later</li><li>Templates</li><li>Mail merge</li><li>OpenPGP</li><li>S/MIME</li><li>Labels</li><li>Saved searches</li><li>Contacts</li><li>Files</li><li>Shared calendars</li><li>Out of office</li><li>Filters</li><li>Five looks</li><li>Recover deleted</li><li>Focus mode</li><li>Command palette</li><li>Read receipts</li>
+        <li>Promise keeper</li><li>Keep in touch</li><li>Where it stands</li><li>Week in review</li><li>Meeting companion</li><li>Triage</li><li>Search in plain words</li><li>Snooze</li><li>Screener</li><li>Masked addresses</li><li>Undo send</li><li>Send later</li><li>Templates</li><li>Mail merge</li><li>OpenPGP</li><li>S/MIME</li><li>Labels</li><li>Saved searches</li><li>Contacts</li><li>Files</li><li>Shared calendars</li><li>Out of office</li><li>Filters</li><li>Five looks</li><li>Recover deleted</li><li>Focus mode</li><li>Command palette</li><li>Read receipts</li>
       </ul>
       <a class="more" href="features.html#everything">Every feature <svg class="i"><use href="#i-right"/></svg></a>
     </article>
