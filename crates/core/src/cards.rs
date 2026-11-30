@@ -19,6 +19,8 @@ pub enum CardKind {
     Event,
     RentalCar,
     Parcel,
+    /// A shop order (`shop.rs`: shops without schema.org data).
+    Order,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +46,9 @@ pub struct SmartCard {
     pub tracking_url: Option<String>,
     /// "InTransit", "Delivered", "Confirmed", "Cancelled", … (schema.org names, last part).
     pub status: Option<String>,
+    /// Orders: how many more items than `title`.
+    #[serde(default)]
+    pub more_items: u32,
 }
 
 const MAX_CARDS: usize = 6;

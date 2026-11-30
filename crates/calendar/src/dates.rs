@@ -169,6 +169,11 @@ fn time_at(words: &[String], i: usize) -> Option<(NaiveTime, Option<NaiveTime>, 
     }
 }
 
+/// The local calendar day of unix time `t` ("2026-12-04").
+pub fn local_date(t: i64) -> Option<String> {
+    DateTime::from_timestamp(t, 0).map(|d| d.with_timezone(&Local).format("%Y-%m-%d").to_string())
+}
+
 /// Up to `max` dates mentioned in `text`, read relative to `sent` (unix
 /// seconds) and left out when before `now`'s day.
 pub fn find_dates(text: &str, sent: i64, now: i64, max: usize) -> Vec<DateMention> {

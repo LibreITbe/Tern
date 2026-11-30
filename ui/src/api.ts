@@ -463,7 +463,7 @@ export interface EventHint {
   location?: string;
 }
 
-export type CardKind = "flight" | "train" | "bus" | "hotel" | "restaurant" | "event" | "rentalCar" | "parcel";
+export type CardKind = "flight" | "train" | "bus" | "hotel" | "restaurant" | "event" | "rentalCar" | "parcel" | "order";
 
 /** schema.org data in a mail (reservations, parcels, events), read locally. */
 export interface SmartCard {
@@ -482,6 +482,8 @@ export interface SmartCard {
   /** https only. */
   trackingUrl: string | null;
   status: string | null;
+  /** Orders: how many more items than `title`. */
+  moreItems?: number;
 }
 
 export interface EmailView {

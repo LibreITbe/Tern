@@ -28,7 +28,7 @@ pub use batch::{
     is_quiet, last_slot, local_hm_date, parse_slot, their_morning, utc_offset_minutes, week_starts,
 };
 pub use birthdays::{BirthdayDay, birthday_days, birthday_days_in};
-pub use dates::{DateMention, find_dates};
+pub use dates::{DateMention, find_dates, local_date};
 pub use duration::{format_duration, parse_duration};
 pub use expand::{Occurrence, occurrences, utc_of};
 pub use freebusy::{

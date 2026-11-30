@@ -28,6 +28,7 @@ mod sender_check;
 mod server_url;
 mod settings;
 mod settings_sync;
+mod shop;
 mod signature;
 mod spam;
 mod vcard;
@@ -93,6 +94,7 @@ pub use settings_sync::{
     LOOK, NOTIFY, SETTINGS_FILE, SETTINGS_FOLDER, SYNCED, SettingsFile, SyncMeta, SyncStep,
     look_part, sync_step,
 };
+pub use shop::{ShopOrder, shop_orders};
 pub use signature::{SignatureDetails, signature_details};
 pub use spam::{SpamInfo, spam_info};
 pub use vcard::{cards_to_vcard, escape_text, fold_line};

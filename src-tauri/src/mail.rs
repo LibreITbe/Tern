@@ -355,7 +355,7 @@ pub async fn render_email(
     } else {
         Vec::new()
     };
-    let cards: Vec<tern_core::SmartCard> = email
+    let mut cards: Vec<tern_core::SmartCard> = email
         .body
         .iter()
         .flat_map(|part| match part {
@@ -364,6 +364,31 @@ pub async fn render_email(
         })
         .take(6)
         .collect();
+    // Shops without schema.org data (Amazon), not when the sender check failed.
+    let failed = email
+        .sender_check
+        .as_ref()
+        .is_some_and(|c| c.verdict == tern_core::SenderVerdict::Failed);
+    if cards.is_empty()
+        && !failed
+        && let Some(sender) = email.from.first()
+    {
+        let html = email
+            .body
+            .iter()
+            .filter_map(|part| match part {
+                BodyPart::Html(h) => Some(h.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        cards = crate::orders::shop_cards(
+            &sender.email,
+            &email.subject,
+            &html,
+            email.sent_at.unwrap_or(email.received_at),
+        );
+    }
     let attachments: Vec<Attachment> = email
         .attachments
         .into_iter()

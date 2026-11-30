@@ -28,6 +28,7 @@
     event: "calendar",
     rentalCar: "right",
     parcel: "archive",
+    order: "tag",
   } as Record<CardKind, IconName>;
 
   function kindLabel(k: CardKind | null): string {
@@ -46,12 +47,15 @@
         return t("Rental car");
       case "parcel":
         return t("Parcel");
+      case "order":
+        return t("Order");
       default:
         return t("Event");
     }
   }
 
   function statusLabel(s: string | null): string | null {
+    if (s === "Ordered") return t("Ordered");
     switch (s?.replace(/^(Reservation|Order)/, "")) {
       case "Confirmed":
         return t("Confirmed");
@@ -62,6 +66,8 @@
         return t("Not confirmed yet");
       case "InTransit":
         return t("On its way");
+      case "OutForDelivery":
+        return t("Arrives today");
       case "Delivered":
         return t("Delivered");
       case "PickupAvailable":
@@ -97,6 +103,11 @@
       if (!b && !a) return null;
       return t("Expected {when}", { when: day.format((b ?? a)!.at) });
     }
+    if (c.kind === "order") {
+      if (!a) return null;
+      const short = dateFormat({ weekday: "short", day: "numeric", month: "short" });
+      return t("Expected {when}", { when: b ? `${short.format(a.at)} – ${short.format(b.at)}` : short.format(a.at) });
+    }
     if (a && b) {
       const sameDay = a.at.toDateString() === b.at.toDateString();
       return sameDay && !a.day ? `${full.format(a.at)} – ${time.format(b.at)}` : `${fmt(a)} – ${fmt(b)}`;
@@ -105,7 +116,15 @@
   }
 
   function heading(c: SmartCard): string {
-    return c.title ? `${kindLabel(c.kind)} · ${c.title}` : kindLabel(c.kind);
+    if (!c.title) return kindLabel(c.kind);
+    const more = c.moreItems ? ` ${t("+{n} more", { n: c.moreItems })}` : "";
+    return `${kindLabel(c.kind)} · ${c.title}${more}`;
+  }
+
+  /** Orders: the shop's link is the order page, or tracking once it's on its way. */
+  function linkLabel(c: SmartCard): string {
+    if (c.kind !== "order" || /InTransit|OutForDelivery/.test(c.status ?? "")) return t("Track parcel");
+    return t("View order");
   }
 
   function addToCalendar(c: SmartCard) {
@@ -138,17 +157,17 @@
         {#if time}<span>{time}</span>{/if}
         {#if c.location}<span class="muted">{c.location}</span>{/if}
         <span class="muted small">
-          {[c.provider, c.reference ? t("Booking {ref}", { ref: c.reference }) : null, c.partySize ? t("{n} people", { n: c.partySize }) : null, c.trackingNumber ? t("Tracking number {number}", { number: c.trackingNumber }) : null].filter(Boolean).join(" · ")}
+          {[c.provider, c.reference ? (c.kind === "order" ? t("Order {ref}", { ref: c.reference }) : t("Booking {ref}", { ref: c.reference })) : null, c.partySize ? t("{n} people", { n: c.partySize }) : null, c.trackingNumber ? t("Tracking number {number}", { number: c.trackingNumber }) : null].filter(Boolean).join(" · ")}
         </span>
       </div>
       <div class="actions">
         {#if status}<span class="status">{status}</span>{/if}
-        {#if c.kind !== "parcel" && c.start && onEvent && !c.status?.endsWith("Cancelled")}
+        {#if c.kind !== "parcel" && c.kind !== "order" && c.start && onEvent && !c.status?.endsWith("Cancelled")}
           <button class="small secondary" onclick={() => addToCalendar(c)}><Icon name="calendar" size={14} />{t("Add to calendar")}</button>
         {/if}
         {#if c.trackingUrl}
           <!-- A new window is refused and the link handed to the system browser (windows.rs). -->
-          <button class="small secondary" title={c.trackingUrl} onclick={() => window.open(c.trackingUrl!, "_blank", "noopener,noreferrer")}>{t("Track parcel")}</button>
+          <button class="small secondary" title={c.trackingUrl} onclick={() => window.open(c.trackingUrl!, "_blank", "noopener,noreferrer")}>{linkLabel(c)}</button>
         {/if}
       </div>
     </div>

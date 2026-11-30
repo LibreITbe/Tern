@@ -18,6 +18,25 @@ const FIRST_SCAN: i64 = 183 * 86_400;
 const KEEP: i64 = 400 * 86_400;
 const BATCH: u32 = 40;
 
+/// Cards of shops that send no schema.org data (`tern_core::shop_orders`, Amazon),
+/// with the delivery dates read by the calendar's date finder relative to `sent`.
+pub(crate) fn shop_cards(from: &str, subject: &str, html: &str, sent: i64) -> Vec<SmartCard> {
+    let text = tern_render::html_to_text(html);
+    let day = tern_calendar::local_date;
+    tern_core::shop_orders(from, subject, &text, html)
+        .into_iter()
+        .map(|o| {
+            let mut card = o.card;
+            if let Some(line) = o.delivery {
+                let dates = tern_calendar::find_dates(&line, sent, sent, 2);
+                card.start = dates.first().and_then(|d| day(d.start_utc));
+                card.end = dates.get(1).and_then(|d| day(d.start_utc));
+            }
+            card
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct OrderEntry {
@@ -135,7 +154,12 @@ async fn refresh(app: &AppHandle, key: &str) -> Result<bool, CommandError> {
         let full = mails.len() as u32 == BATCH;
         for m in mails {
             cache.scanned_until = cache.scanned_until.max(m.received_at);
-            let cards = tern_core::smart_cards(&m.html);
+            let mut cards = tern_core::smart_cards(&m.html);
+            if cards.is_empty()
+                && let Some(from) = &m.from
+            {
+                cards = shop_cards(&from.email, &m.subject, &m.html, m.received_at);
+            }
             if cards.is_empty() || cache.entries.iter().any(|e| e.email_id == m.id) {
                 continue;
             }
@@ -166,4 +190,47 @@ async fn refresh(app: &AppHandle, key: &str) -> Result<bool, CommandError> {
     );
     with_db(svc.db(), move |s| s.put_raw_setting(&key_of(&k), &json)).await?;
     Ok(added)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn amazon_delivery_window_becomes_dates() {
+        // Amazon.com.be's layout (2026-11-29), as HTML.
+        let html = r#"<table><tr><td><h2>Bedankt voor je bestelling.</h2></td></tr>
+<tr><td><p>Besteld</p></td><td><p>Verzonden</p></td><td><p>Onderweg voor bezorging</p></td><td><p>Bezorgd</p></td></tr>
+<tr><td><h3>Wordt bezorgd tussen 17 december en 22 december</h3><p><b>Matija - Kruibeke, OV</b></p>
+<p>Bestelnummer<br>403-0049404-9427520</p>
+<a href="https://www.amazon.com.be/your-orders/order-details?orderID=403-0049404-9427520&amp;ref_=p_btn_fed_veo">Bestelling bekijken of bewerken</a></td></tr>
+<tr><td><a href="https://www.amazon.com.be/dp/X">Kpop Illit Fotokaarten, 55 stuks</a><p>Aantal: 1</p><p>13.99 EUR</p></td></tr>
+<tr><td><h3>Wordt bezorgd op vrijdag</h3><p>Bestelnummer<br>403-3194124-2511548</p></td></tr>
+<tr><td><a href="https://www.amazon.com.be/dp/Y">SGILE Ordner</a><p>Aantal: 1</p></td></tr>
+<tr><td><a href="https://www.amazon.com.be/dp/Z">Jesebang Oordopjes</a><p>Aantal: 1</p></td></tr></table>"#;
+        // Sunday 29 November 2026, 20:12 in Belgium.
+        let sent = 1_795_979_544;
+        let cards = super::shop_cards(
+            "auto-confirm@amazon.com.be",
+            "Besteld: ‘Jesebang Draadloze...‘ en 2 meer items",
+            html,
+            sent,
+        );
+        assert_eq!(cards.len(), 2, "{cards:?}");
+        assert_eq!(cards[0].start.as_deref(), Some("2026-12-17"));
+        assert_eq!(cards[0].end.as_deref(), Some("2026-12-22"));
+        assert_eq!(
+            cards[0].title.as_deref(),
+            Some("Kpop Illit Fotokaarten, 55 stuks")
+        );
+        assert!(
+            cards[0]
+                .tracking_url
+                .as_deref()
+                .unwrap()
+                .contains("orderID=403-0049404-9427520")
+        );
+        assert_eq!(cards[1].start.as_deref(), Some("2026-12-04"));
+        assert_eq!(cards[1].end, None);
+        assert_eq!(cards[1].title.as_deref(), Some("SGILE Ordner"));
+        assert_eq!(cards[1].more_items, 1);
+    }
 }

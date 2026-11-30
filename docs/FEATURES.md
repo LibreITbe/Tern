@@ -377,6 +377,11 @@ Mail that describes a reservation in machine-readable form (JSON-LD) gets a card
 Cards show times, places, confirmation numbers and tracking. Buttons: **Add to calendar**
 (prefilled event), **Track parcel** (opens the carrier's https link in your browser).
 
+Amazon sends no such data, so its order mail is read from the text instead (Amazon's own domains
+only): one **Order** card per order with the first item, the order number, the expected delivery
+(day or window) and the status (ordered, shipped, delivered). **View order** / **Track parcel**
+opens the order on Amazon's own site. Orders & trips lists them too.
+
 ### Dates in mail
 "Thursday at 3 pm", "8 December from 10:00 to 11:30", "morgen om 10u" appear as **date chips**
 above the message. One click opens a new event at that time. English and Dutch.
