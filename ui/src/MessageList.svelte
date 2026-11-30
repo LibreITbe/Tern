@@ -55,7 +55,7 @@
     onLoadMore: () => void;
     /** Buttons shown over a row on hover (archive, delete, read, flag…). */
     quickActions?: (e: Row) => QuickAction[];
-    /** Two-finger horizontal swipe on a row (touchpad): left or right. */
+    /** Horizontal swipe on a row (two fingers on a touchpad, or a finger): left or right. */
     onSwipe?: (e: Row, direction: "left" | "right") => void;
     /** The list is an Inbox (or all inboxes): an empty one celebrates. */
     emptyInbox?: boolean;
@@ -85,6 +85,10 @@
   };
 
   function rowClick(ev: MouseEvent, e: Row) {
+    if (swallowClick) {
+      swallowClick = false;
+      return;
+    }
     if (onCheck && (ev.ctrlKey || ev.metaKey)) {
       const base = checked.length ? checked : [openKey()].filter((k): k is string => !!k);
       const k = key(e);
@@ -128,6 +132,47 @@
     swipeTimer = setTimeout(() => ((swipeDone = false), (swipe = null)), 220);
   }
   const swipeX = (e: Row) => (swipe && swipe.key === key(e) ? swipe.x : 0);
+
+  // --- Swipe (finger, phones and touch screens): the row follows the finger once the
+  // move is clearly sideways (`touch-action: pan-y` leaves vertical scrolling to the
+  // browser); letting go past SWIPE_AT acts, else the row slides back. ---
+  let touch: { id: number; key: string; x0: number; y0: number; on: boolean } | null = null;
+  /** The click that ends a finger swipe isn't a tap on the row. */
+  let swallowClick = false;
+
+  function touchDown(ev: PointerEvent, e: Row) {
+    if (ev.pointerType !== "touch" || !onSwipe || !prefs.value.swipeActions) return;
+    touch = { id: ev.pointerId, key: key(e), x0: ev.clientX, y0: ev.clientY, on: false };
+  }
+
+  function touchMove(ev: PointerEvent) {
+    if (!touch || ev.pointerId !== touch.id) return;
+    const dx = ev.clientX - touch.x0;
+    const dy = ev.clientY - touch.y0;
+    if (!touch.on) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
+        touch = null; // scrolling the list
+        return;
+      }
+      if (Math.abs(dx) < 14 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      touch.on = true;
+      (ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
+    }
+    ev.preventDefault();
+    swipe = { key: touch.key, x: Math.max(-SWIPE_AT * 1.6, Math.min(SWIPE_AT * 1.6, dx)) };
+  }
+
+  function touchEnd(ev: PointerEvent, e: Row) {
+    if (!touch || ev.pointerId !== touch.id) return;
+    const was = touch;
+    touch = null;
+    if (!was.on) return;
+    swallowClick = true;
+    setTimeout(() => (swallowClick = false), 350);
+    const x = swipe?.key === was.key ? swipe.x : 0;
+    swipe = null;
+    if (ev.type === "pointerup" && Math.abs(x) >= SWIPE_AT) onSwipe?.(e, x < 0 ? "left" : "right");
+  }
 
   /** Drag a message onto the side panel to make a task or an event of it. */
   function dragRow(ev: PointerEvent, e: Row) {
@@ -255,6 +300,8 @@
 
   function rowMenu(ev: MouseEvent, e: Row) {
     if (!onMenu) return;
+    // A long press that turned into a swipe isn't a menu.
+    if (touch?.on || swallowClick) return ev.preventDefault();
     ev.preventDefault();
     if (ev.clientX === 0 && ev.clientY === 0) {
       const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
@@ -314,7 +361,10 @@
         class:menu-for={isMenuFor(e)}
         aria-current={isSelected(e) ? "true" : undefined}
         onclick={(ev) => rowClick(ev, e)}
-        onpointerdown={(ev) => dragRow(ev, e)}
+        onpointerdown={(ev) => (touchDown(ev, e), dragRow(ev, e))}
+        onpointermove={touchMove}
+        onpointerup={(ev) => touchEnd(ev, e)}
+        onpointercancel={(ev) => touchEnd(ev, e)}
         oncontextmenu={(ev) => rowMenu(ev, e)}
         onkeydown={(ev) => rowKey(ev, e)}
       >
@@ -491,6 +541,10 @@
     color: color-mix(in srgb, var(--lc) 75%, var(--fg));
   }
   /* Swipe: the row follows the fingers; the action shows underneath. */
+  /* Vertical finger moves scroll the list; sideways ones are the row's (swipe). */
+  .row {
+    touch-action: pan-y;
+  }
   li.swiping > .row {
     transition: none;
     background: var(--surface);

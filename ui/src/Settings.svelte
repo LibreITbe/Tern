@@ -564,13 +564,11 @@
           {t("Sort the inbox into People, Newsletters and Notifications")}
         </label>
         <p class="hint">{t("Tabs above the inbox list. Mail from your contacts and people you've written to always counts as People.")}</p>
-        {#if !isAndroid}
-          <label class="check">
-            <input type="checkbox" checked={p.swipeActions} onchange={(e) => set({ swipeActions: e.currentTarget.checked })} />
-            {t("Swipe with two fingers on the touchpad")}
-          </label>
-          <p class="hint">{t("Over a message: swipe left to archive, right to snooze.")}</p>
-        {/if}
+        <label class="check">
+          <input type="checkbox" checked={p.swipeActions} onchange={(e) => set({ swipeActions: e.currentTarget.checked })} />
+          {isAndroid ? t("Swipe messages with your finger") : t("Swipe with two fingers on the touchpad")}
+        </label>
+        <p class="hint">{isAndroid ? t("Swipe a message left to archive it, right to snooze it.") : t("Over a message: swipe left to archive, right to snooze.")}</p>
         <h4>{t("Profile pictures")}</h4>
         <label class="check">
           <input

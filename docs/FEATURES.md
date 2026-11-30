@@ -1065,6 +1065,8 @@ The same Tern on phones and tablets, with a layout made for touch.
   button, full-screen Settings.
 - Works upright and **sideways**; Android's **back gesture** closes the newest drawer, message or
   composer first. Closing a new message asks to keep or delete the draft.
+- **Swipe a message** with your finger: left archives it, right snoozes it (a short swipe slides
+  back and does nothing). Settings › Reading can switch it off.
 - Calendar: **tap** for a new event, **long press and drag** for a time range, **swipe** to the
   next or previous day, week or month.
 

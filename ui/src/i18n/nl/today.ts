@@ -106,6 +106,8 @@ export default {
   "With the integrated title bar, in Glass and Aurora. Takes effect for new windows: restart Tern after turning it on.":
     "Met de geïntegreerde titelbalk, in Glas en Aurora. Geldt voor nieuwe vensters: start Tern opnieuw nadat je het aanzet.",
   "Swipe with two fingers on the touchpad": "Met twee vingers vegen op het touchpad",
+  "Swipe messages with your finger": "Berichten met je vinger vegen",
+  "Swipe a message left to archive it, right to snooze it.": "Veeg een bericht naar links om het te archiveren, naar rechts om het uit te stellen.",
   "Over a message: swipe left to archive, right to snooze.": "Over een bericht: naar links vegen archiveert, naar rechts stelt uit.",
   "Play a sound with it": "Met een geluid",
   // Inbox zero (InboxZero.svelte)
