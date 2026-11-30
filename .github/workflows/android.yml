@@ -71,10 +71,20 @@ jobs:
       # tauri.conf.json has no version (desktop takes it from Cargo.toml), but the
       # Android build needs one: versionName and versionCode (major·1000000 +
       # minor·1000 + patch, so every release counts as newer) come from it.
+      # Gradle fetches its plugins from Maven Central, which sometimes refuses
+      # (HTTP 429) or answers half: try again after a pause instead of failing the
+      # release (the Rust part is cached after the first attempt).
       - name: Build the APK
         run: |
           version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
-          cargo tauri android build --apk --target aarch64 --config "{\"version\":\"$version\"}"
+          for attempt in 1 2 3; do
+            if cargo tauri android build --apk --target aarch64 --config "{\"version\":\"$version\"}"; then
+              exit 0
+            fi
+            echo "::warning::APK build attempt $attempt failed; retrying in 60 s"
+            sleep 60
+          done
+          exit 1
 
       # Signed with the release key (secrets ANDROID_KEYSTORE, base64 of the .jks,
       # and ANDROID_KEYSTORE_PASSWORD). Every update must carry the same key.

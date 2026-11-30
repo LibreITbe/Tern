@@ -24,6 +24,7 @@ static LANGUAGES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new
 /// suggestion twice): the computer's locale, Tern's language and English (people
 /// write in more than one). Enchant falls back from "nl_BE" to "nl" when needed;
 /// WebKitGTK skips languages without a dictionary.
+#[cfg(target_os = "linux")]
 pub fn spelling_languages(language: &str, locale: Option<&str>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut add = |l: &str| {
@@ -204,7 +205,7 @@ fn install(webview: tauri::webview::PlatformWebview) {
 #[cfg(not(any(target_os = "linux", windows)))]
 fn install(_webview: tauri::webview::PlatformWebview) {}
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod spelling_tests {
     use super::spelling_languages;
 
