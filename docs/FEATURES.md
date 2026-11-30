@@ -19,6 +19,7 @@ server sees).
 1. [Accounts and signing in](#1-accounts-and-signing-in)
 2. [The app at a glance](#2-the-app-at-a-glance)
 3. [Today](#3-today)
+   - [Spaces](#3b-spaces)
 4. [Reading mail](#4-reading-mail)
 5. [Organising mail](#5-organising-mail)
 6. [Search](#6-search)
@@ -115,8 +116,8 @@ Settings › Accounts › **Sign-in and security** (Stalwart accounts):
 
 ## 2. The app at a glance
 
-- **Rail** on the far left: Today · Mail · Calendar · Contacts · Files · Statistics
-  (Ctrl+1 … Ctrl+6).
+- **Rail** on the far left: Today · Mail · Spaces · Calendar · Contacts · Files · Statistics
+  (Ctrl+1 … Ctrl+6 in that order without Spaces; Spaces is Ctrl+7).
   - Modules without a server capability are hidden.
   - The Tern mark at the top shows the overall connection state.
 - **Mail:** sidebar (accounts, folders, views, labels, saved searches) · message list · reader ·
@@ -645,7 +646,9 @@ mail is stored encrypted on the server, and Tern shows "Encrypted on your server
 
 ## 11. OpenPGP and S/MIME encryption
 
-Settings › Security.
+Settings › Security explains both standards (they don't work together: use the one the people
+you write to use) and switches between an **OpenPGP** and an **S/MIME** panel; each shows whether
+it's set up. "Sign new messages by default" sits above both and applies to either.
 
 ### Keys
 - Generate keys (Ed25519/Cv25519 or RSA 4096), or import existing ones.
@@ -673,7 +676,7 @@ them).
 
 ### S/MIME
 The same with a certificate from a certificate provider, as many companies and governments use
-(Settings › Security, below OpenPGP).
+(Settings › Security, the S/MIME panel).
 - **Import** your certificate from the .p12 / .pfx file your provider gave you. Its private key
   goes **only to the system keyring**.
 - **Reading:** signed and encrypted S/MIME mail (also from Outlook) is checked and decrypted;
@@ -988,6 +991,7 @@ Recently used actions come first.
 | Ctrl+Shift+P | Print conversation |
 | Esc | Close / clear search |
 | Ctrl+1 … 6 | Today / Mail / Calendar / Contacts / Files / Statistics |
+| Ctrl+7 | Spaces |
 | Ctrl + / − / 0 | Text size |
 | , | Settings |
 | z | Focus mode |
@@ -1009,7 +1013,9 @@ Calendar: t, j/k, m/w/d/a, c. Newsletters: j/k/n/e. Lists move with ↑/↓/Home
 - **Out of office**
 - **Filters:** rules, screener, masked addresses, invoice collector.
 - **Sharing**
-- **Security:** the phone lock (Android), OpenPGP and S/MIME encryption.
+- **Security:** the phone lock (Android); signing and encrypting with a switch between OpenPGP
+  and S/MIME; a pointer to the Accounts page for password, two-step verification and app
+  passwords.
 - **Server**
 - **Accounts:** accounts, sign-in and security, app passwords, import, backup.
 - **System:** mail links, quick compose, updates, AppImage menu entry, close to tray.
@@ -1019,7 +1025,7 @@ Calendar: t, j/k, m/w/d/a, c. Newsletters: j/k/n/e. Lists move with ↑/↓/Home
 Your preferences are stored as a file in **your own Files on the server** (`.tern/settings.json`),
 so every computer gets the same:
 - look and accent;
-- labels and saved searches;
+- labels, saved searches and spaces;
 - VIPs, quiet hours and delivery times;
 - the video server, invoice collector and morning briefing.
 
