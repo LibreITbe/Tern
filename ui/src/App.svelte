@@ -372,6 +372,7 @@
           onOpenFile={(account, parentId, id, isFolder) => ((module = "files"), void filesView?.reveal(account, parentId, id, isFolder))}
           onWrite={write}
           onPlanMeeting={(title, description) => ((module = "calendar"), void calendar?.startEventFrom(title, description))}
+          onSearch={(q, title) => ((module = "mail"), mail?.searchFor(q, title))}
         />
       </div>
       {#if module === "meeting" && meetingRow}

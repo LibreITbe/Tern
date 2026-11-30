@@ -173,6 +173,24 @@ Spaces are a synced setting, so all your devices have the same ones. Works offli
 
 ---
 
+### Flock
+The first entry in Spaces (Dutch "Zwerm"): everyone you mail with, as a sky.
+- **You in the middle**; the more (and more recently) you mail with someone, the closer they
+  are. Bigger stars = more conversations.
+- **Constellations:** each space gets a sector with a coloured arc; its people in its colour.
+  Everyone else is a calm colour. Click a constellation's name to open the space.
+- **Lines** join people who are in the same conversations (small ones, ≤ 8 people).
+- A **halo** marks who's waiting for your answer, a gold **ring** a VIP.
+- **Time slider:** three months at a time, back up to a year; the stars glide to their new
+  places (not with reduced motion).
+- **Drifting away:** people you mailed a lot in the three months before, but not in this
+  period; they sit at the edge.
+- Click a person: conversations in this period (and before, in amber when it went down), who
+  wrote how much, last contact, their space, what's waiting, **Write** and **Their mail**.
+  Hover or focus highlights their connections. Esc or a click on the sky lets go.
+- Only people mail counts (no newsletters, notifications or no-reply senders), from your own
+  accounts, from the mail on this device.
+
 ## 3c. Meeting companion
 
 A page per meeting with other people (Dutch "Afspraakpagina"). Open it from the meeting's title

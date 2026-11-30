@@ -249,6 +249,27 @@ export interface SpaceSuggestion {
 export const spaceOverview = (space: Space): Promise<SpaceOverview> => invoke<SpaceOverview>("space_overview", { space });
 export const spaceSuggestions = (existing: Space[]): Promise<SpaceSuggestion[]> => invoke<SpaceSuggestion[]>("space_suggestions", { existing });
 
+/** Flock (`tern_store::Flock`): everyone you mail with in a period. */
+export interface FlockPerson {
+  email: string;
+  name: string | null;
+  conversations: number;
+  previous: number;
+  received: number;
+  sent: number;
+  last: number;
+}
+export interface FlockLink {
+  a: string;
+  b: string;
+  weight: number;
+}
+export interface Flock {
+  people: FlockPerson[];
+  links: FlockLink[];
+}
+export const flock = (from: number, until: number): Promise<Flock> => invoke<Flock>("flock", { from, until });
+
 /** The meeting companion (`src-tauri/src/meetings.rs`): the people in a meeting. */
 export interface MeetingAttendee {
   name: string;

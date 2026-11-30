@@ -319,6 +319,25 @@ async fn nudges(svc: State<'_, AccountService>) -> CmdResult<tern_store::Nudges>
     .await?)
 }
 
+/// Flock: everyone you mail with from `from` to `until` (unix seconds), own accounts, cache only.
+#[tauri::command]
+async fn flock(
+    svc: State<'_, AccountService>,
+    from: i64,
+    until: i64,
+) -> CmdResult<tern_store::Flock> {
+    Ok(with_db(svc.db(), move |s| {
+        let accounts: Vec<String> = s
+            .accounts()?
+            .into_iter()
+            .filter(|a| a.shared_from.is_none())
+            .map(|a| a.key.as_str().to_owned())
+            .collect();
+        s.flock(&accounts, from, until, 80)
+    })
+    .await?)
+}
+
 /// The meeting companion: the people in a meeting and your mail with them (cache only).
 #[tauri::command]
 async fn meeting_context(
@@ -2184,6 +2203,7 @@ pub fn run() {
             nudges,
             space_overview,
             meeting_context,
+            flock,
             space_suggestions,
             system_accent,
             security_overview,

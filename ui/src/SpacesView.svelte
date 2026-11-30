@@ -35,6 +35,7 @@
   import { notes, startNotes } from "./notes.svelte";
   import { prefs, updatePrefs } from "./prefs.svelte";
   import SpaceEditor from "./SpaceEditor.svelte";
+  import FlockView from "./FlockView.svelte";
 
   let {
     active,
@@ -45,6 +46,7 @@
     onOpenFile,
     onWrite,
     onPlanMeeting,
+    onSearch,
   }: {
     active: boolean;
     onOpen: (row: Row) => void;
@@ -55,6 +57,8 @@
     onOpenFile: (account: string, parentId: string | null, id: string, isFolder: boolean) => void;
     onWrite: (account: string, to: Address) => void;
     onPlanMeeting: (title: string, description: string) => void;
+    /** Flock's "Their mail": a search in Mail. */
+    onSearch: (query: string, title: string) => void;
   } = $props();
   startNotes();
 
@@ -264,12 +268,19 @@
   </button>
 {/snippet}
 
-<section class="wide-view spaces" class:picked={!!selected} aria-label={t("Spaces")}>
+<section class="wide-view spaces" class:picked={!!selected || selectedId === "flock"} aria-label={t("Spaces")}>
   <aside class="list">
     <header class="list-head">
       <h1>{t("Spaces")}</h1>
       <button class="ghost" aria-label={t("New space")} title={t("New space")} onclick={() => (editing = newSpace())}><Icon name="plus" size={18} /></button>
     </header>
+    <button class="space flock-entry" class:selected={!selected} onclick={() => (selectedId = "flock")}>
+      <span class="flock-ic"><Icon name="sparkle" size={15} /></span>
+      <span class="space-text"><strong>{t("Flock")}</strong><span class="muted">{t("Everyone you mail with")}</span></span>
+    </button>
+    {#if !spaces.length}
+      <p class="list-hint">{t("A space gathers everything about the people of one client or project: conversations, meetings, notes, tasks, attachments and their folder in Files, on one timeline. You only tell Tern who belongs to it (their email domain, or single addresses).")}</p>
+    {/if}
     <ul aria-label={t("Spaces")}>
       {#each spaces as s (s.id)}
         <li>
@@ -299,16 +310,12 @@
     {/if}
   </aside>
 
-  <div class="page">
+  <div class="page" class:sky-page={!selected}>
     {#if !selected}
-      <div class="intro">
-        <Icon name="compass" size={52} />
-        <h2>{t("A page per client or project")}</h2>
-        <p>
-          {t("A space gathers everything about the people of one client or project: conversations, meetings, notes, tasks, attachments and their folder in Files, on one timeline. You only tell Tern who belongs to it (their email domain, or single addresses).")}
-        </p>
-        <button onclick={() => (editing = newSpace())}><Icon name="plus" size={16} />{t("New space")}</button>
-      </div>
+      {#if compact.on}
+        <button class="ghost back-flock" aria-label={t("All spaces")} onclick={() => (selectedId = null)}><Icon name="left" size={18} /></button>
+      {/if}
+      <FlockView {onWrite} {onSearch} {onOpen} onOpenSpace={(id) => (selectedId = id)} />
     {:else}
       {@const s = selected}
       <header class="page-head" style:--sc={s.color || "var(--accent)"}>
@@ -584,21 +591,34 @@
     overflow-y: auto;
     padding: 1.3rem 1.6rem 2rem;
   }
-  .intro {
+  /* Flock fills the page (it scrolls its own side panel). */
+  .page.sky-page {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+  }
+  .flock-entry {
+    margin-bottom: 0.6rem;
+  }
+  .flock-ic {
     display: grid;
-    justify-items: center;
-    gap: 0.7rem;
-    max-width: 34rem;
-    margin: 4rem auto;
+    place-items: center;
+    flex: none;
+    width: 1.6rem;
+    height: 1.6rem;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    color: var(--accent);
+  }
+  .list-hint {
+    margin: 0 0.6rem 0.6rem;
     color: var(--muted);
-    text-align: center;
+    font-size: 0.82em;
   }
-  .intro h2 {
-    margin: 0;
-    color: var(--fg);
-  }
-  .intro p {
-    margin: 0;
+  .back-flock {
+    align-self: flex-start;
+    margin: 0.4rem;
   }
   .page-head {
     display: flex;
