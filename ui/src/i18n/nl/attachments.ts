@@ -1,6 +1,17 @@
 // Dutch for the attachments view (AttachmentsView, its Sidebar entry).
 export default {
   "Mail views": "Mailweergaven",
+  // Sidebar tiles
+  More: "Meer",
+  "More views": "Meer weergaven",
+  "More views…": "Meer weergaven…",
+  "Remove {view} from the tiles": "{view} weghalen uit de tegels",
+  "Add {view} to the tiles": "{view} als tegel tonen",
+  "Shown as a tile: click to remove": "Staat als tegel: klik om weg te halen",
+  "Show as a tile": "Als tegel tonen",
+  "Pin the views you use most; right-click a tile to remove it.":
+    "Zet de weergaven die je het meest gebruikt vast; klik met rechts op een tegel om hem weg te halen.",
+  "Remove from the tiles": "Weghalen uit de tegels",
   Images: "Afbeeldingen",
   PDFs: "PDF's",
   Documents: "Documenten",

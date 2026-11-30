@@ -27,7 +27,7 @@
 <script lang="ts">
   import { accountLabel, accounts, inboxOf, statusTitle } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
-  import Icon from "./Icon.svelte";
+  import Icon, { type IconName } from "./Icon.svelte";
   import { notes, startNotes } from "./notes.svelte";
   import MailboxList from "./MailboxList.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
@@ -187,6 +187,83 @@
     ["unread", "Unread", "mail"],
     ["flagged", "Flagged", "star"],
   ];
+
+  // --- Views (tiles at the top) ----------------------------------------------
+  // Every view the sidebar offers; the user pins some as tiles (remembered on this
+  // device), the rest are under "More". Labels are translated where rendered.
+
+  type View = { id: string; label: string; icon: IconName; count: number; active: boolean; pinned: boolean; open: () => void };
+  const DEFAULT_PINNED = ["inboxes", "unread", "flagged", "replyLater", "orders"];
+  let pinned = $state<string[]>(JSON.parse(localStorage.getItem("tern.pinnedViews") ?? "null") ?? DEFAULT_PINNED);
+  function togglePin(id: string) {
+    pinned = pinned.includes(id) ? pinned.filter((x) => x !== id) : [...pinned, id];
+    localStorage.setItem("tern.pinnedViews", JSON.stringify(pinned));
+  }
+  let moreOpen = $state(false);
+
+  const views = $derived.by((): View[] => {
+    const out: Omit<View, "pinned">[] = [];
+    const placeIs = (kind: string) => place?.kind === kind;
+    const search = (id: string, label: string, icon: IconName, query: string) =>
+      onSearch && out.push({ id, label, icon, count: 0, active: searchTitle === t(label), open: () => onSearch(query, t(label)) });
+    const go = (id: string, label: string, icon: IconName, to: Place, count = 0) =>
+      out.push({ id, label, icon, count, active: placeIs(to.kind), open: () => onPlace(to) });
+    if (showUnified) {
+      for (const [view, label, icon] of UNIFIED) {
+        out.push({
+          id: view,
+          label,
+          icon: icon as IconName,
+          count: view === "inboxes" ? unreadInboxes : 0,
+          active: place?.kind === "unified" && place.view === view,
+          open: () => onPlace({ kind: "unified", view }),
+        });
+      }
+    }
+    if (prefs.value.vips.length) search("vip", "VIP", "star", "is:vip");
+    search("replyLater", "Reply later", "clock", "label:$replylater");
+    if (accounts.list.some((a) => a.sharedFrom)) {
+      const me = accounts.list.find((a) => !a.sharedFrom)?.username ?? "";
+      search("assigned", "Assigned to me", "user", `label:$assigned:${me.toLowerCase()}`);
+    }
+    if (notes.rows.length) go("notes", "Notes", "note", { kind: "notes" }, notes.rows.length);
+    go("orders", "Orders & trips", "archive", { kind: "orders" });
+    go("attachments", "Attachments", "paperclip", { kind: "attachments" });
+    go("newsletters", "Newsletters", "book", { kind: "newsletters" });
+    go("cleanup", "Clean up", "broom", { kind: "cleanup" });
+    return out.map((v) => ({ ...v, pinned: pinned.includes(v.id) }));
+  });
+  /** Pinned tiles in the order they were pinned. */
+  const pinnedViews = $derived(pinned.flatMap((id) => views.filter((v) => v.id === id)));
+  const activeView = $derived(views.find((v) => v.active));
+  /** The view shown now is one without a tile: "More" carries it. */
+  const moreActive = $derived(!!activeView && !activeView.pinned);
+
+  function openViewMenu(v: View, x: number, y: number) {
+    menu = {
+      x,
+      y,
+      label: t(v.label),
+      items: [
+        { label: t("Open"), icon: v.icon, onSelect: v.open },
+        { label: t("Remove from the tiles"), icon: "close", onSelect: () => togglePin(v.id) },
+        { label: t("More views…"), icon: "more", onSelect: () => (moreOpen = true) },
+      ],
+    };
+  }
+  function viewMenu(e: MouseEvent, v: View) {
+    e.preventDefault();
+    if (e.clientX === 0 && e.clientY === 0) {
+      const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+      openViewMenu(v, r.left + 12, r.bottom);
+    } else openViewMenu(v, e.clientX, e.clientY);
+  }
+  function viewMenuKey(e: KeyboardEvent, v: View) {
+    if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
+    e.preventDefault();
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    openViewMenu(v, r.left + 12, r.bottom);
+  }
 
   // --- Folder management (context menu on folders and account headers) -------
 
@@ -379,66 +456,64 @@
   <button class="new" onclick={onCompose} title={t("New message") + " (c)"}><Icon name="compose" size={17} />{t("New message")}</button>
 
   <div class="folders">
-    {#if showUnified}
-      <ul class="unified" aria-label={t("All accounts")}>
-        {#each UNIFIED as [view, label, icon] (view)}
-          {@const active = place?.kind === "unified" && place.view === view}
-          <li>
-            <button class:selected={active} aria-current={active ? "true" : undefined} onclick={() => onPlace({ kind: "unified", view })}>
-              <Icon name={icon} size={17} filled={view === "flagged" && active} />
-              <span class="name">{t(label)}</span>
-              {#if view === "inboxes" && unreadInboxes > 0}<span class="count">{unreadInboxes}</span>{/if}
-            </button>
-          </li>
-        {/each}
-      </ul>
-    {/if}
-    <ul class="unified" aria-label={t("Mail views")}>
-      {#if onSearch && prefs.value.vips.length}
+    <!-- Views as tiles: the pinned ones, then "More" with every view (also the
+         unpinned ones, kept in the DOM while hidden: the command palette reads places
+         from here). -->
+    <ul class="tiles" aria-label={t("Mail views")}>
+      {#each pinnedViews as v (v.id)}
         <li>
-          <button class:selected={searchTitle === t("VIP")} onclick={() => onSearch("is:vip", t("VIP"))}>
-            <Icon name="star" size={17} />
-            <span class="name">{t("VIP")}</span>
+          <button
+            class="tile"
+            class:selected={v.active}
+            aria-current={v.active ? "true" : undefined}
+            title={t(v.label)}
+            onclick={v.open}
+            oncontextmenu={(e) => viewMenu(e, v)}
+            onkeydown={(e) => viewMenuKey(e, v)}
+          >
+            <span class="tile-top">
+              <Icon name={v.icon} size={17} filled={v.id === "flagged" && v.active} />
+              {#if v.count}<span class="count">{v.count}</span>{/if}
+            </span>
+            <span class="name">{t(v.label)}</span>
           </button>
         </li>
-      {/if}
-      {#if onSearch}
-        <li>
-          <button class:selected={searchTitle === t("Reply later")} onclick={() => onSearch("label:$replylater", t("Reply later"))}>
-            <Icon name="clock" size={17} />
-            <span class="name">{t("Reply later")}</span>
-          </button>
-        </li>
-      {/if}
-      {#if notes.rows.length}
-        <li>
-          <button class:selected={place?.kind === "notes"} aria-current={place?.kind === "notes" ? "true" : undefined} onclick={() => onPlace({ kind: "notes" })}>
-            <Icon name="note" size={17} />
-            <span class="name">{t("Notes")}</span>
-          </button>
-        </li>
-      {/if}
-      {#if onSearch && accounts.list.some((a) => a.sharedFrom)}
-        {@const me = accounts.list.find((a) => !a.sharedFrom)?.username ?? ""}
-        <li>
-          <button class:selected={searchTitle === t("Assigned to me")} onclick={() => onSearch(`label:$assigned:${me.toLowerCase()}`, t("Assigned to me"))}>
-            <Icon name="user" size={17} />
-            <span class="name">{t("Assigned to me")}</span>
-          </button>
-        </li>
-      {/if}
+      {/each}
       <li>
-        <button class:selected={place?.kind === "orders"} aria-current={place?.kind === "orders" ? "true" : undefined} onclick={() => onPlace({ kind: "orders" })}>
-          <Icon name="archive" size={17} />
-          <span class="name">{t("Orders & trips")}</span>
+        <button
+          class="tile more-tile"
+          class:selected={moreActive}
+          aria-expanded={moreOpen}
+          aria-controls="more-views"
+          title={t("More views")}
+          onclick={() => (moreOpen = !moreOpen)}
+        >
+          <span class="tile-top"><Icon name={moreActive && !moreOpen ? activeView!.icon : "more"} size={17} /></span>
+          <span class="name">{moreActive && !moreOpen ? t(activeView!.label) : t("More")}</span>
         </button>
       </li>
-      <li>
-        <button class:selected={place?.kind === "attachments"} aria-current={place?.kind === "attachments" ? "true" : undefined} onclick={() => onPlace({ kind: "attachments" })}>
-          <Icon name="paperclip" size={17} />
-          <span class="name">{t("Attachments")}</span>
-        </button>
-      </li>
+    </ul>
+    <ul id="more-views" class="unified more-views" aria-label={t("More views")} hidden={!moreOpen}>
+      {#each views as v (v.id)}
+        <li class="more-row">
+          <button class:selected={v.active} aria-current={v.active ? "true" : undefined} onclick={() => ((moreOpen = false), v.open())}>
+            <Icon name={v.icon} size={17} filled={v.id === "flagged" && v.active} />
+            <span class="name">{t(v.label)}</span>
+            {#if v.count}<span class="count">{v.count}</span>{/if}
+          </button>
+          <button
+            class="pin"
+            class:pinned={v.pinned}
+            aria-pressed={v.pinned}
+            aria-label={v.pinned ? t("Remove {view} from the tiles", { view: t(v.label) }) : t("Add {view} to the tiles", { view: t(v.label) })}
+            title={v.pinned ? t("Shown as a tile: click to remove") : t("Show as a tile")}
+            onclick={() => togglePin(v.id)}
+          >
+            <Icon name="pin" size={14} />
+          </button>
+        </li>
+      {/each}
+      <li class="more-hint">{t("Pin the views you use most; right-click a tile to remove it.")}</li>
     </ul>
 
     {#if onSearch && prefs.value.labels.length}
@@ -718,12 +793,110 @@
     overflow-y: auto;
     padding-bottom: 0.5rem;
   }
-  /* Consecutive view lists share one divider. */
-  .unified:has(+ .unified) {
+  /* Views as tiles: icon and count on top, the name below; as many per row as
+     the sidebar's width allows (three at the default width). */
+  .tiles {
+    list-style: none;
+    margin: 0 0 0.4rem;
+    padding: 0.2rem 0.6rem 0.6rem;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(4.4rem, 1fr));
+    gap: 0.3rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .tiles:has(+ .more-views:not([hidden])) {
     margin-bottom: 0;
-    padding-bottom: 0;
+    padding-bottom: 0.3rem;
     border-bottom: 0;
   }
+  .tile {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    align-content: start;
+    gap: 0.3rem;
+    justify-items: start;
+    width: 100%;
+    min-width: 0;
+    padding: 0.45rem 0.55rem 0.4rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .tile:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .tile.selected {
+    background: var(--nav-selected-bg);
+    color: var(--nav-selected-fg);
+    box-shadow: var(--nav-selected-shadow);
+    font-weight: 600;
+  }
+  .tile-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 1.3rem;
+  }
+  /* Two lines at most ("Later beantwoorden" in a narrow sidebar). */
+  .tile .name {
+    display: -webkit-box;
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--fg);
+    font-size: 0.78em;
+    line-height: 1.2;
+    text-align: start;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    align-self: end;
+  }
+  .tile.selected .name {
+    color: inherit;
+  }
+  .more-views[hidden] {
+    display: none;
+  }
+  .more-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.15rem;
+  }
+  .more-row .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* Tiles in one row are equally tall. */
+  .tiles li {
+    display: grid;
+  }
+  .unified .pin {
+    flex: none;
+    width: auto;
+    padding: 0.35rem;
+    color: var(--muted);
+    opacity: 0.45;
+  }
+  .unified .pin:hover,
+  .unified .pin:focus-visible,
+  .more-row:hover .pin {
+    opacity: 1;
+  }
+  .unified .pin.pinned {
+    color: var(--accent);
+    opacity: 1;
+  }
+  .more-hint {
+    padding: 0.35rem 0.7rem 0.1rem;
+    color: var(--muted);
+    font-size: 0.75em;
+  }
+
   .unified {
     list-style: none;
     margin: 0 0 0.4rem;
@@ -766,6 +939,7 @@
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
+    text-align: start;
     justify-content: flex-start;
   }
   .smart-head:hover {

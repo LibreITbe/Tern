@@ -121,6 +121,9 @@ Settings › Accounts › **Sign-in and security** (Stalwart accounts):
   - The Tern mark at the top shows the overall connection state.
 - **Mail:** sidebar (accounts, folders, views, labels, saved searches) · message list · reader ·
   optional side panel (agenda and tasks).
+  - The views (All inboxes, Unread, Flagged, VIP, Reply later, Notes, Orders & trips,
+    Attachments, Newsletters, Clean up, …) are compact tiles at the top. Pin the ones you use;
+    the rest are under **More**. Right-click a tile to remove it.
 - Every module stays loaded in the background, so switching keeps your place.
 - **Windows:** messages and drafts can open in their own window (Shift+Enter or "Open in new
   window"). One draft is never open in two windows at once.
