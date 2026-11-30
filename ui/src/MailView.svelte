@@ -651,7 +651,13 @@
   type BulkAction = Extract<ReaderAction, { kind: "archive" | "delete" | "read" | "unread" | "flag" | "move" | "label" | "spam" }>;
 
   /** Run an action on every selected conversation (per account and folder), with one Undo. */
-  async function bulk(a: BulkAction, rows: Row[] = checkedRows, confirmed = false) {
+  /** Archive these conversations without a toast (Welcome back shows its own);
+   * returns the undo, or null when nothing could be undone. */
+  export async function archiveRows(rows: Row[]): Promise<(() => Promise<void>) | null> {
+    return (await bulk({ kind: "archive" }, rows, true, true)) ?? null;
+  }
+
+  async function bulk(a: BulkAction, rows: Row[] = checkedRows, confirmed = false, quiet = false): Promise<(() => Promise<void>) | undefined> {
     const groups = new Map<string, { account: string; box: Mailbox; rows: Row[] }>();
     for (const r of rows) {
       const box = actionMailbox(r);
@@ -671,7 +677,7 @@
         title: t("Delete forever?"),
         message: tn("{n} conversation will be deleted for good. This can't be undone.", "{n} conversations will be deleted for good. This can't be undone.", rows.length),
         action: t("Delete forever"),
-        onSubmit: () => bulk(a, rows, true),
+        onSubmit: async () => void (await bulk(a, rows, true)),
       };
       return;
     }
@@ -719,7 +725,7 @@
                 : tn("{n} conversation moved to the Inbox.", "{n} conversations moved to the Inbox.", n)
               : null;
     if (!message) return;
-    if (!tokens.length) return showToast(message, false);
+    if (!tokens.length) return void (quiet || showToast(message, false));
     const undo = async () => {
       pendingUndo = null;
       toast = null;
@@ -732,8 +738,10 @@
         showToast(toCommandError(e).message);
       }
     };
+    if (quiet) return undo;
     showToast(message, false, { label: t("Undo"), run: () => void undo() }, 6000);
     pendingUndo = () => void undo();
+    return undo;
   }
 
   // Dropping dragged mail on a folder (maildrag.svelte.ts) moves it there.

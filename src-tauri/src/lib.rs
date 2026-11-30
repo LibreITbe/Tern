@@ -408,6 +408,12 @@ async fn week_review(
     spaces::week_review(&svc, weeks_back).await
 }
 
+/// Welcome back: the inboxes since `since`, sorted into needs you / solved / FYI.
+#[tauri::command]
+async fn catch_up(svc: State<'_, AccountService>, since: i64) -> CmdResult<spaces::CatchUp> {
+    spaces::catch_up(&svc, since).await
+}
+
 /// A space's handover pack in a folder the user picks (summary, contacts,
 /// conversations, documents).
 #[tauri::command]
@@ -2275,6 +2281,7 @@ pub fn run() {
             keep_in_touch,
             thread_digest,
             week_review,
+            catch_up,
             space_handover,
             space_suggestions,
             system_accent,

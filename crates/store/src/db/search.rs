@@ -312,3 +312,41 @@ impl Store {
         Ok(out)
     }
 }
+
+impl Store {
+    /// Inbox conversations of `accounts` with mail since `since` (Welcome back):
+    /// (account, thread, the newest Inbox email, its category), newest first, ≤ `limit`.
+    pub fn inbox_threads_since(
+        &self,
+        accounts: &[String],
+        since: i64,
+        limit: usize,
+    ) -> Result<Vec<(String, String, EmailSummary)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT e.account, e.thread_id, e.id, MAX(e.received_at) AS at
+             FROM email e
+             JOIN email_mailbox m ON m.account = e.account AND m.email_id = e.id
+             JOIN mailbox b ON b.account = m.account AND b.id = m.mailbox_id AND b.role = 'inbox'
+             WHERE e.received_at >= ?1
+             GROUP BY e.account, e.thread_id
+             ORDER BY at DESC
+             LIMIT ?2",
+        )?;
+        let rows: Vec<(String, String, String)> = stmt
+            .query_map(params![since, limit as i64], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect::<std::result::Result<_, _>>()?;
+        let mut out = Vec::new();
+        for (account, thread, id) in rows {
+            if !accounts.contains(&account) {
+                continue;
+            }
+            if let Some(mut email) = super::queue::load_emails(&self.conn, &account, &[id])?.pop() {
+                super::split::fill_split(&self.conn, &account, std::slice::from_mut(&mut email))?;
+                out.push((account, thread, email));
+            }
+        }
+        Ok(out)
+    }
+}

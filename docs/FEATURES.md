@@ -22,6 +22,7 @@ server sees).
    - [Spaces](#3b-spaces)
    - [Meeting companion](#3c-meeting-companion)
    - [Week in review](#3d-week-in-review)
+   - [Welcome back](#3e-welcome-back)
 4. [Reading mail](#4-reading-mail)
 5. [Organising mail](#5-organising-mail)
 6. [Search](#6-search)
@@ -284,6 +285,28 @@ A look back at one week (from Today's link or banner, or the command palette), c
   meeting page, to send a summary).
 - **‹ ›** go back up to a year; **Mail it to me** puts the summary in a new message to
   yourself.
+
+---
+
+## 3e. Welcome back
+
+Catching up after a holiday or a few days off, without reading 300 mails.
+- **When:** Today shows "Welcome back!" when Tern wasn't open on this device for three days or
+  more, or when an out-of-office on the server ended in the last two weeks (its dates, checked
+  once a day). Also any time from the command palette ("Catch up"), and the start date can be
+  changed on the page.
+- **Sorted** (every Inbox conversation with mail since then, from the mail on this device):
+  - **Needs you:** a question to you that nobody answered (shown with the question), or mail
+    to you alone. Questions first.
+  - **Solved without you:** someone else answered the question ("Bob answered"), the one who
+    asked says it's sorted ("never mind", "found it", "laat maar", "al opgelost"…), or you
+    already replied from another device.
+  - **For your information:** newsletters, notifications, mail where you were in Cc (not in
+    To), and group mail without a question; grouped, folded.
+- **One click:** "Archive the solved and FYI ones" (with Undo; **Keep** leaves a conversation
+  in the Inbox), then "Go through them one by one" opens Triage on what's left.
+- **What changed:** promises made to you while you were away, meetings you're invited to that
+  were planned or moved (still ahead), and new documents.
 
 ---
 

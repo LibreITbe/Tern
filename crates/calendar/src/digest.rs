@@ -74,7 +74,7 @@ fn who(m: &DigestMessage) -> String {
 }
 
 /// Questions in `text`: sentences of the writer's own text that end in "?".
-fn questions(text: &str) -> Vec<String> {
+pub(crate) fn questions(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for p in own_text(text) {
         for s in sentences(&p) {

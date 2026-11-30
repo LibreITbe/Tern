@@ -352,6 +352,22 @@ export interface WeekReview {
   meetings: number;
   waiting: Row[];
 }
+/** Welcome back (`spaces::catch_up`): one conversation and why it's in its group. */
+export interface CatchItem {
+  row: Row;
+  bucket: "needs" | "solved" | "fyi";
+  reason: "question" | "onlyYou" | "youReplied" | "sorted" | "answeredBy" | "notYou" | "group" | "newsletters" | "notifications";
+  detail: string | null;
+  newMessages: number;
+}
+export interface CatchUp {
+  since: number;
+  needs: CatchItem[];
+  solved: CatchItem[];
+  fyi: CatchItem[];
+  meetings: OccurrenceRow[];
+}
+export const catchUp = (since: number): Promise<CatchUp> => invoke<CatchUp>("catch_up", { since });
 export const weekReview = (weeksBack: number): Promise<WeekReview> => invoke<WeekReview>("week_review", { weeksBack });
 export const spacePromises = (space: Space): Promise<SpacePromise[]> => invoke<SpacePromise[]>("space_promises", { space });
 

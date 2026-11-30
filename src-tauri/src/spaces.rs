@@ -360,34 +360,7 @@ pub async fn thread_digest(
     let texts = with_db(svc.db(), move |s| s.thread_texts(&k, &t)).await?;
     let now = now();
     Ok(tokio::task::spawn_blocking(move || {
-        let messages: Vec<tern_calendar::DigestMessage> = texts
-            .into_iter()
-            .map(|m| {
-                let from = m.from.first().cloned();
-                let from_email = from
-                    .as_ref()
-                    .map(|a| a.email.to_lowercase())
-                    .unwrap_or_default();
-                tern_calendar::DigestMessage {
-                    mine: m.sent || own.contains(&from_email),
-                    id: m.id,
-                    at: m.at,
-                    from_name: from.and_then(|a| a.name).filter(|n| !n.trim().is_empty()),
-                    from_email,
-                    people: m
-                        .recipients
-                        .into_iter()
-                        .map(|a| {
-                            (
-                                a.name.filter(|n| !n.trim().is_empty()),
-                                a.email.to_lowercase(),
-                            )
-                        })
-                        .collect(),
-                    text: m.text,
-                }
-            })
-            .collect();
+        let messages = digest_messages(texts, &own);
         tern_calendar::digest(&messages, &own, now)
     })
     .await?)
@@ -537,5 +510,164 @@ pub async fn week_review(
         meetings_without_follow_up: without,
         meetings,
         waiting,
+    })
+}
+
+/// A conversation's cached messages as the digest's input.
+fn digest_messages(
+    texts: Vec<tern_store::ThreadText>,
+    own: &std::collections::HashSet<String>,
+) -> Vec<tern_calendar::DigestMessage> {
+    texts
+        .into_iter()
+        .map(|m| {
+            let from = m.from.first().cloned();
+            let from_email = from
+                .as_ref()
+                .map(|a| a.email.to_lowercase())
+                .unwrap_or_default();
+            tern_calendar::DigestMessage {
+                mine: m.sent || own.contains(&from_email),
+                id: m.id,
+                at: m.at,
+                from_name: from.and_then(|a| a.name).filter(|n| !n.trim().is_empty()),
+                from_email,
+                people: m
+                    .recipients
+                    .into_iter()
+                    .map(|a| {
+                        (
+                            a.name.filter(|n| !n.trim().is_empty()),
+                            a.email.to_lowercase(),
+                        )
+                    })
+                    .collect(),
+                text: m.text,
+            }
+        })
+        .collect()
+}
+
+/// One conversation in Welcome back.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatchItem {
+    pub row: UnifiedRow,
+    #[serde(flatten)]
+    pub verdict: tern_calendar::Verdict,
+}
+
+/// Welcome back: everything that came into the inboxes since `since`, sorted into
+/// needs you / solved without you / for your information, plus meetings that
+/// were planned or moved meanwhile (still ahead). Cache only, own accounts.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatchUp {
+    pub since: i64,
+    pub needs: Vec<CatchItem>,
+    pub solved: Vec<CatchItem>,
+    pub fyi: Vec<CatchItem>,
+    pub meetings: Vec<OccurrenceRow>,
+}
+
+pub async fn catch_up(svc: &AccountService, since: i64) -> Result<CatchUp, CommandError> {
+    let accounts = own_accounts(svc).await?;
+    let own = own_set(svc, &accounts).await?;
+    let acc = accounts.clone();
+    let items = with_db(svc.db(), move |s| {
+        let mut out = Vec::new();
+        for (account, thread, email) in s.inbox_threads_since(&acc, since, 600)? {
+            let texts = s.thread_texts(&account, &thread)?;
+            out.push((account, email, texts));
+        }
+        Ok(out)
+    })
+    .await?;
+    let (mut needs, mut solved, mut fyi) = (Vec::new(), Vec::new(), Vec::new());
+    let own2 = own;
+    let classified = tokio::task::spawn_blocking(move || {
+        let mut out = Vec::new();
+        for (account, email, texts) in items {
+            let category = email.category;
+            let messages = digest_messages(texts, &own2);
+            let category = match category {
+                tern_core::MailCategory::People => "people",
+                tern_core::MailCategory::Newsletters => "newsletters",
+                tern_core::MailCategory::Notifications => "notifications",
+            };
+            if let Some(v) = tern_calendar::classify(&messages, &own2, since, category) {
+                out.push(CatchItem {
+                    row: UnifiedRow { account, email },
+                    verdict: v,
+                });
+            }
+        }
+        out
+    })
+    .await?;
+    for item in classified {
+        match item.verdict.bucket {
+            tern_calendar::Bucket::Needs => needs.push(item),
+            tern_calendar::Bucket::Solved => solved.push(item),
+            tern_calendar::Bucket::Fyi => fyi.push(item),
+        }
+    }
+    // Questions first, then mail to you alone; newest first within each.
+    needs.sort_by_key(|i| {
+        (
+            i.verdict.reason != "question",
+            std::cmp::Reverse(i.row.email.received_at),
+        )
+    });
+
+    // Meetings changed meanwhile and still ahead.
+    let now = now();
+    let mut meetings = Vec::new();
+    for k in &accounts {
+        let own_k = own_addresses(svc, k).await?;
+        let k2 = k.clone();
+        let events = with_db(svc.db(), move |s| s.events(&k2)).await?;
+        let rows = tokio::task::spawn_blocking(move || {
+            let mut rows = Vec::new();
+            for e in &events {
+                let updated = e["updated"].as_str().map(tern_core::parse_utc).unwrap_or(0);
+                if updated < since {
+                    continue;
+                }
+                let view = event_from_json(e);
+                let status = my_status(&view, &own_k);
+                // Only invitations (someone else planned or moved it), not your own events.
+                if status.is_none() {
+                    continue;
+                }
+                let calendar_id = view.calendar_ids.first().cloned().unwrap_or_default();
+                if let Some(occurrence) = tern_calendar::occurrences(e, now, now + 60 * DAY)
+                    .into_iter()
+                    .find(|o| o.status != "cancelled")
+                {
+                    rows.push(OccurrenceRow {
+                        account: String::new(),
+                        calendar_id,
+                        occurrence,
+                        my_status: status,
+                    });
+                }
+            }
+            rows
+        })
+        .await?;
+        meetings.extend(rows.into_iter().map(|mut r| {
+            r.account = k.clone();
+            r
+        }));
+    }
+    meetings.sort_by_key(|r| r.occurrence.start_utc);
+    meetings.truncate(12);
+    Ok(CatchUp {
+        since,
+        needs,
+        solved,
+        fyi,
+        meetings,
     })
 }

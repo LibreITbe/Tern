@@ -26,6 +26,8 @@
   import SpacesView from "./SpacesView.svelte";
   import MeetingView from "./MeetingView.svelte";
   import WeekReview from "./WeekReview.svelte";
+  import WelcomeBack from "./WelcomeBack.svelte";
+  import { away, startPresence, welcomeDone } from "./away.svelte";
   import MeetingSoon from "./MeetingSoon.svelte";
   import type { OccurrenceRow } from "./api";
   import TodayView from "./TodayView.svelte";
@@ -37,7 +39,7 @@
   import { takeNotificationTap, takeShare } from "./android.svelte";
 
   type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
-  type Module = "today" | "mail" | "spaces" | "calendar" | "contacts" | "files" | "stats" | "meeting" | "review";
+  type Module = "today" | "mail" | "spaces" | "calendar" | "contacts" | "files" | "stats" | "meeting" | "review" | "welcome";
 
   /** A message or draft window (`#window=…`), or null in the main window. */
   const extra = windowParams();
@@ -162,6 +164,19 @@
   $effect(() => {
     if (view.name === "main" && mail && accounts.list.length) openTappedNotification();
   });
+  // Welcome back: when you've been away (away.svelte.ts).
+  $effect(() => {
+    if (view.name === "main" && !extra && accounts.list.length) startPresence();
+  });
+  let welcomeSince = $state(Math.floor(Date.now() / 1000) - 7 * 86_400);
+  let welcomeBack: Module = "today";
+  function openWelcome(since?: number) {
+    welcomeSince = since ?? away.since ?? Math.floor(Date.now() / 1000) - 7 * 86_400;
+    welcomeDone();
+    if (module !== "welcome") welcomeBack = module;
+    module = "welcome";
+  }
+
   // Android: shared while Tern was already open (MainActivity.onNewIntent).
   const onShare = () => void openMailtoLink();
   if (!extra) window.addEventListener("tern-share", onShare);
@@ -378,6 +393,9 @@
             onWrite={(to, account, html) => writeWith([to], account, "", html)}
             onOpenSpace={(id) => ((module = "spaces"), spacesView?.openSpace(id))}
             onReview={openReview}
+            awaySince={away.since}
+            onWelcome={() => openWelcome()}
+            onWelcomeDismiss={welcomeDone}
           />
         </div>
       {/if}
@@ -407,6 +425,22 @@
               onOpenSpace={(id) => ((module = "spaces"), spacesView?.openSpace(id))}
               onSummary={(draft, account) => ((module = "mail"), void mail?.composeMailto(draft, account))}
               onPlanNext={(title, description, participants) => ((module = "calendar"), void calendar?.startEventFrom(title, description, { participants }))}
+            />
+          </div>
+        {/key}
+      {/if}
+      {#if module === "welcome"}
+        {#key welcomeSince}
+          <div class="module">
+            <WelcomeBack
+              since={welcomeSince}
+              onBack={() => (module = welcomeBack)}
+              onOpen={(row) => ((module = "mail"), void mail?.openMessage(row))}
+              onOpenMail={openMail}
+              onArchive={async (rows) => (await mail?.archiveRows(rows)) ?? null}
+              onTriage={() => ((module = "mail"), mail?.goTo({ kind: "triage" }))}
+              onMeeting={openMeeting}
+              onOpenAttachment={(row) => ((module = "mail"), mail?.openAttachment(row))}
             />
           </div>
         {/key}

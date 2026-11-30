@@ -12,6 +12,7 @@
 mod alerts;
 mod batch;
 mod birthdays;
+mod catchup;
 mod dates;
 mod digest;
 mod duration;
@@ -32,6 +33,7 @@ pub use batch::{
     year_start_local,
 };
 pub use birthdays::{BirthdayDay, birthday_days, birthday_days_in};
+pub use catchup::{Bucket, Verdict, classify};
 pub use dates::{DateMention, find_dates, local_date};
 pub use digest::{Digest, DigestLine, DigestMessage, DigestPerson, digest};
 pub use duration::{format_duration, parse_duration};

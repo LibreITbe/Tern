@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export type Module = "today" | "mail" | "spaces" | "calendar" | "contacts" | "files" | "stats" | "meeting" | "review";
+  export type Module = "today" | "mail" | "spaces" | "calendar" | "contacts" | "files" | "stats" | "meeting" | "review" | "welcome";
 
   /** Subsequence match of `q` in `text` (both lower case, no accents); null = no match. Higher is better. */
   export function fuzzyScore(q: string, text: string): number | null {
@@ -223,6 +223,7 @@
   const places = $derived.by((): Item[] => {
     const out: Item[] = modules.map((m) => item("goto", `module-${m.id}`, m.label, m.icon, () => onModule(m.id), m.hint));
     out.push(item("goto", "module-review", t("Week in review"), "chart", () => onModule("review")));
+    out.push(item("goto", "module-welcome", t("Catch up (welcome back)"), "sparkle", () => onModule("welcome")));
     if (!mail) return out;
     out.push(...sidebarPlaces());
     // Mail pages reached from the Inbox (not in the sidebar).

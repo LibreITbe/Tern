@@ -25,6 +25,9 @@
     onWrite,
     onOpenSpace,
     onReview,
+    awaySince = null,
+    onWelcome,
+    onWelcomeDismiss,
   }: {
     onOpen: (row: Row) => void;
     onPlace: (view: "unread" | "flagged") => void;
@@ -38,6 +41,10 @@
     onOpenSpace?: (id: string) => void;
     /** Week in review. */
     onReview: () => void;
+    /** Back from being away since then (unix seconds): offer Welcome back. */
+    awaySince?: number | null;
+    onWelcome: () => void;
+    onWelcomeDismiss: () => void;
   } = $props();
   let promiseCount = $state(0);
   let touchCount = $state(0);
@@ -156,6 +163,18 @@
       <div class="calm">
         <Icon name="sparkle" size={44} />
         <p>{t("Nothing needs you right now. Enjoy the quiet.")}</p>
+      </div>
+    {/if}
+
+    {#if awaySince}
+      <div class="welcome-banner">
+        <Icon name="sparkle" size={20} />
+        <span>
+          <strong>{t("Welcome back!")}</strong>
+          <span class="muted">{t("Tern sorted what came in since {day}: what needs you, and what got solved without you.", { day: dateFormat({ weekday: "long", day: "numeric", month: "long" }).format(new Date(awaySince * 1000)) })}</span>
+        </span>
+        <button onclick={onWelcome}>{t("Catch up")}</button>
+        <button class="ghost" aria-label={t("Not now")} title={t("Not now")} onclick={onWelcomeDismiss}><Icon name="close" size={15} /></button>
       </div>
     {/if}
 
@@ -342,6 +361,24 @@
     font-weight: 400;
     text-align: start;
     justify-content: flex-start;
+  }
+  .welcome-banner {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    margin-bottom: 1rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--border));
+    border-radius: var(--radius);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 18%, var(--surface)), color-mix(in srgb, var(--surface) 85%, transparent));
+  }
+  .welcome-banner > span {
+    display: grid;
+    flex: 1;
+  }
+  .welcome-banner .muted {
+    color: var(--muted);
+    font-size: 0.9em;
   }
   .review > span {
     display: grid;
