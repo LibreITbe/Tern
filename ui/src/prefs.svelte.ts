@@ -42,6 +42,7 @@ const defaults: Settings = {
   ],
   savedSearches: [],
   spaces: [],
+  keepInTouch: [],
   newMailSound: false,
   swipeActions: true,
   vips: [],

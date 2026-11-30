@@ -370,33 +370,36 @@ pub struct SpaceText {
     pub mine: bool,
     pub from: Vec<Address>,
     pub text: String,
+    /// The next message in the conversation from the same side (unix seconds).
+    pub followed: Option<i64>,
 }
 
 impl Store {
-    /// Messages with a space's people since `since` whose body text is cached,
-    /// newest first (at most 400): mine to them and theirs.
-    pub fn space_texts(
+    /// Messages since `since` whose body text is cached, newest first (at most 400):
+    /// with a space, mine to its people and theirs; without, mine and People mail
+    /// from others (not from `own` addresses). `followed` is filled in: the next
+    /// message in the conversation from the same side (I wrote again / they did).
+    pub fn promise_texts(
         &self,
         accounts: &[String],
-        space: &Space,
+        space: Option<&Space>,
+        own: &HashSet<String>,
         since: i64,
     ) -> Result<Vec<SpaceText>> {
         let patterns: Vec<String> = space
-            .domains
-            .iter()
-            .chain(&space.addresses)
-            .cloned()
-            .collect();
+            .map(|s| s.domains.iter().chain(&s.addresses).cloned().collect())
+            .unwrap_or_default();
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT e.account, e.id, e.thread_id, e.subject, e.received_at, e.sender, e.recipients, f.body,
                     EXISTS (SELECT 1 FROM email_mailbox s JOIN mailbox sb ON sb.account = s.account AND sb.id = s.mailbox_id
-                            WHERE s.account = e.account AND s.email_id = e.id AND sb.role = 'sent')
+                            WHERE s.account = e.account AND s.email_id = e.id AND sb.role = 'sent'),
+                    e.category
              FROM email e JOIN email_fts f ON f.rowid = e.rowid
              WHERE e.received_at >= ?2 AND f.body IS NOT NULL AND f.body != ''
-               AND EXISTS (SELECT 1 FROM json_each(?1) p WHERE instr(lower(e.sender || e.recipients), p.value) > 0)
+               AND (?1 = '[]' OR EXISTS (SELECT 1 FROM json_each(?1) p WHERE instr(lower(e.sender || e.recipients), p.value) > 0))
                AND {KEPT}
              ORDER BY e.received_at DESC
-             LIMIT 2000"
+             LIMIT 3000"
         ))?;
         let patterns = serde_json::to_string(&patterns).unwrap_or_default();
         let rows = stmt.query_map(params![patterns, since], |r| {
@@ -410,21 +413,34 @@ impl Store {
                 r.get::<_, String>(6)?,
                 r.get::<_, String>(7)?,
                 r.get::<_, bool>(8)?,
+                r.get::<_, String>(9)?,
             ))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (account, email_id, thread_id, subject, at, sender, recipients, text, mine) = row?;
+            let (
+                account,
+                email_id,
+                thread_id,
+                subject,
+                at,
+                sender,
+                recipients,
+                text,
+                mine,
+                category,
+            ) = row?;
             if !accounts.contains(&account) {
                 continue;
             }
             let from = addresses(&sender);
-            let involved = if mine {
-                addresses(&recipients)
+            let from_own = from.iter().any(|a| own.contains(&a.email.to_lowercase()));
+            let involved = match space {
+                Some(space) if mine => addresses(&recipients)
                     .iter()
-                    .any(|a| space.matches(&a.email))
-            } else {
-                from.iter().any(|a| space.matches(&a.email))
+                    .any(|a| space.matches(&a.email)),
+                Some(space) => from.iter().any(|a| space.matches(&a.email)),
+                None => mine || (category == "people" && !from_own && !from.is_empty()),
             };
             if involved {
                 out.push(SpaceText {
@@ -436,8 +452,43 @@ impl Store {
                     mine,
                     from,
                     text,
+                    followed: None,
                 });
                 if out.len() >= 400 {
+                    break;
+                }
+            }
+        }
+        // The next message from the same side in each conversation.
+        let mut later = self.conn.prepare_cached(&format!(
+            "SELECT e.received_at, e.sender,
+                    EXISTS (SELECT 1 FROM email_mailbox s JOIN mailbox sb ON sb.account = s.account AND sb.id = s.mailbox_id
+                            WHERE s.account = e.account AND s.email_id = e.id AND sb.role = 'sent')
+             FROM email e
+             WHERE e.account = ?1 AND e.thread_id = ?2 AND e.received_at > ?3 AND {KEPT}
+             ORDER BY e.received_at"
+        ))?;
+        for t in &mut out {
+            let who = t.from.first().map(|a| a.email.to_lowercase());
+            let rows = later.query_map(params![t.account, t.thread_id, t.at], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, bool>(2)?,
+                ))
+            })?;
+            for row in rows {
+                let (at, sender, mine) = row?;
+                let same = if t.mine {
+                    mine
+                } else {
+                    !mine
+                        && addresses(&sender)
+                            .iter()
+                            .any(|a| Some(a.email.to_lowercase()) == who)
+                };
+                if same {
+                    t.followed = Some(at);
                     break;
                 }
             }

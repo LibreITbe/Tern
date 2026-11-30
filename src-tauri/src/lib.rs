@@ -377,6 +377,37 @@ async fn space_promises(
     spaces::promises(&svc, space).await
 }
 
+/// Promises in all own mail (Today's promise keeper), cache only.
+#[tauri::command]
+async fn promises(svc: State<'_, AccountService>) -> CmdResult<Vec<spaces::SpacePromise>> {
+    spaces::all_promises(&svc).await
+}
+
+/// Spaces and people you wanted to keep in touch with, now due (Today).
+#[tauri::command]
+async fn keep_in_touch(svc: State<'_, AccountService>) -> CmdResult<Vec<spaces::TouchDue>> {
+    spaces::keep_in_touch(&svc).await
+}
+
+/// The digest of a long conversation: open questions, promises, dates, newcomers.
+#[tauri::command]
+async fn thread_digest(
+    svc: State<'_, AccountService>,
+    account: String,
+    thread_id: String,
+) -> CmdResult<tern_calendar::Digest> {
+    spaces::thread_digest(&svc, &account, &thread_id).await
+}
+
+/// Week in review (0 = this week so far, 1 = last week, …), cache only.
+#[tauri::command]
+async fn week_review(
+    svc: State<'_, AccountService>,
+    weeks_back: u32,
+) -> CmdResult<spaces::WeekReview> {
+    spaces::week_review(&svc, weeks_back).await
+}
+
 /// A space's handover pack in a folder the user picks (summary, contacts,
 /// conversations, documents).
 #[tauri::command]
@@ -2240,6 +2271,10 @@ pub fn run() {
             flock,
             space_pulse,
             space_promises,
+            promises,
+            keep_in_touch,
+            thread_digest,
+            week_review,
             space_handover,
             space_suggestions,
             system_accent,

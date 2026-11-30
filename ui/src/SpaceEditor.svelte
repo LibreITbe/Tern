@@ -6,6 +6,7 @@
   import { accountLabel, accounts } from "./accounts.svelte";
   import { modal } from "./dialog";
   import { t } from "./i18n.svelte";
+  import { CADENCES, cadenceLabel } from "./cadence";
 
   let {
     space,
@@ -33,6 +34,8 @@
   let addresses = $state(space.addresses.join("\n"));
   // svelte-ignore state_referenced_locally
   let folder = $state(space.folder);
+  // svelte-ignore state_referenced_locally
+  let cadence = $state(space.cadenceDays ?? 0);
   let confirmDelete = $state(false);
   let error = $state<string | null>(null);
 
@@ -70,6 +73,7 @@
       // Shared mail domains (gmail.com …) are left out: they'd pull in strangers.
       addresses: lines(addresses).map((a) => a.toLowerCase()),
       folder,
+      cadenceDays: cadence,
       created: space.created || Math.floor(Date.now() / 1000),
     });
   }
@@ -129,6 +133,13 @@
         <small>{t("Its files show on the space's page.")}</small>
       </div>
     {/if}
+    <label>
+      <span>{t("Keep in touch")}</span>
+      <select bind:value={cadence}>
+        {#each CADENCES as d (d)}<option value={d}>{cadenceLabel(d)}</option>{/each}
+      </select>
+      <small>{t("Today reminds you when there's been no mail with them for that long.")}</small>
+    </label>
     {#if error}<p class="error" role="alert">{error}</p>{/if}
     <div class="actions">
       {#if onDelete}

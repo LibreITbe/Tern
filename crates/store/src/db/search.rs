@@ -257,3 +257,58 @@ impl Store {
         Ok((out, total))
     }
 }
+
+/// One message of a conversation with its cached plain text (the digest).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThreadText {
+    pub id: String,
+    pub at: i64,
+    pub from: Vec<tern_core::Address>,
+    pub recipients: Vec<tern_core::Address>,
+    /// In a Sent-role folder.
+    pub sent: bool,
+    pub text: Option<String>,
+}
+
+impl Store {
+    /// The cached messages of a conversation, oldest first (Drafts, Trash and Junk
+    /// left out), with their body text when it's cached.
+    pub fn thread_texts(&self, account: &str, thread_id: &str) -> Result<Vec<ThreadText>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT e.id, e.received_at, e.sender, e.recipients, f.body,
+                    EXISTS (SELECT 1 FROM email_mailbox s JOIN mailbox sb ON sb.account = s.account AND sb.id = s.mailbox_id
+                            WHERE s.account = e.account AND s.email_id = e.id AND sb.role = 'sent')
+             FROM email e LEFT JOIN email_fts f ON f.rowid = e.rowid
+             WHERE e.account = ?1 AND e.thread_id = ?2
+               AND EXISTS (SELECT 1 FROM email_mailbox m JOIN mailbox b ON b.account = m.account AND b.id = m.mailbox_id
+                           WHERE m.account = e.account AND m.email_id = e.id
+                             AND (b.role IS NULL OR b.role NOT IN ('drafts', 'trash', 'junk')))
+             ORDER BY e.received_at",
+        )?;
+        let addresses =
+            |s: String| -> Vec<tern_core::Address> { serde_json::from_str(&s).unwrap_or_default() };
+        let rows = stmt.query_map(params![account, thread_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, bool>(5)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, at, sender, recipients, text, sent) = row?;
+            out.push(ThreadText {
+                id,
+                at,
+                from: addresses(sender),
+                recipients: addresses(recipients),
+                sent,
+                text: text.filter(|t| !t.trim().is_empty()),
+            });
+        }
+        Ok(out)
+    }
+}

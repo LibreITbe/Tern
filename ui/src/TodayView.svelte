@@ -3,7 +3,9 @@
   // unread mail from people, sent mail nobody answered, and flagged mail.
   // Everything comes from the cache, so it opens at once and works offline.
   import { onDestroy } from "svelte";
-  import { listOccurrences, listTasks, listUnified, nudges, onAppEvent, saveTask, type FrequentSender, type OccurrenceRow, type Row, type TaskRow } from "./api";
+  import { listOccurrences, listTasks, listUnified, nudges, onAppEvent, saveTask, type Address, type FrequentSender, type OccurrenceRow, type Row, type TaskRow } from "./api";
+  import KeepInTouch from "./KeepInTouch.svelte";
+  import PromiseKeeper from "./PromiseKeeper.svelte";
   import { accountOf } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
   import { addDays, fromUnix, startOfDay, timeLabel, unix, ymd } from "./caltime";
@@ -18,9 +20,32 @@
     onOpen,
     onPlace,
     onMeeting,
-  }: { onOpen: (row: Row) => void; onPlace: (view: "unread" | "flagged") => void; onMeeting?: (row: OccurrenceRow) => void } = $props();
+    onOpenMail,
+    onNudge,
+    onWrite,
+    onOpenSpace,
+    onReview,
+  }: {
+    onOpen: (row: Row) => void;
+    onPlace: (view: "unread" | "flagged") => void;
+    onMeeting?: (row: OccurrenceRow) => void;
+    /** Open a message by id (a promise's mail). */
+    onOpenMail: (to: { account: string; emailId: string; threadId: string }) => void;
+    /** Reply to a message starting with a reminder. */
+    onNudge: (to: { account: string; emailId: string; threadId: string }, introHtml: string) => void;
+    /** A new message starting with an opener (keep in touch). */
+    onWrite: (to: Address, account: string | null, introHtml: string) => void;
+    onOpenSpace?: (id: string) => void;
+    /** Week in review. */
+    onReview: () => void;
+  } = $props();
+  let promiseCount = $state(0);
+  let touchCount = $state(0);
+
 
   let now = $state(new Date());
+  /** Friday afternoon and the weekend: the week is worth looking back on. */
+  const reviewTime = $derived(now.getDay() === 6 || now.getDay() === 0 || (now.getDay() === 5 && now.getHours() >= 14));
   let meetings = $state<OccurrenceRow[]>([]);
   let tasks = $state<TaskRow[]>([]);
   let people = $state<Row[]>([]);
@@ -82,7 +107,7 @@
   const hour = $derived(now.getHours());
   const greeting = $derived(hour < 12 ? t("Good morning") : hour < 18 ? t("Good afternoon") : t("Good evening"));
   const upcoming = $derived(meetings.filter((m) => m.allDay || m.endUtc * 1000 > now.getTime()));
-  const nothing = $derived(loaded && !upcoming.length && !tasks.length && !people.length && !followUps.length && !flagged.length && !shownWaiting.length && !shownFrequent.length);
+  const nothing = $derived(loaded && !promiseCount && !touchCount && !upcoming.length && !tasks.length && !people.length && !followUps.length && !flagged.length && !shownWaiting.length && !shownFrequent.length);
 
   async function complete(task: TaskRow) {
     tasks = tasks.filter((x) => x !== task);
@@ -116,6 +141,7 @@
 <section class="wide-view today" aria-label={t("Today")}>
   <div class="scroll">
     <header>
+      <button class="ghost review-link" onclick={onReview}><Icon name="chart" size={15} />{t("Week in review")}</button>
       <p class="date">{dateFormat({ weekday: "long", day: "numeric", month: "long" }).format(now)}</p>
       <h1>{greeting}</h1>
       {#if loaded}
@@ -133,7 +159,17 @@
       </div>
     {/if}
 
+    {#if reviewTime}
+      <button class="review" onclick={onReview}>
+        <Icon name="chart" size={18} />
+        <span><strong>{t("Your week in review is ready")}</strong><span class="muted">{t("What happened, what's still open, and how you did compared to usual.")}</span></span>
+        <Icon name="right" size={16} />
+      </button>
+    {/if}
+
     <div class="grid">
+      <PromiseKeeper bind:count={promiseCount} onOpen={onOpenMail} {onNudge} />
+      <KeepInTouch bind:count={touchCount} {onWrite} {onOpenSpace} />
       {#if upcoming.length}
         <article class="card">
           <h2><Icon name="calendar" size={16} />{t("Meetings")}</h2>
@@ -280,6 +316,40 @@
   .summary {
     margin: 0;
     color: var(--muted);
+  }
+  header {
+    position: relative;
+  }
+  .review-link {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .review {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    width: 100%;
+    margin-bottom: 1rem;
+    padding: 0.8rem 1rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+    color: var(--fg);
+    font-weight: 400;
+    text-align: start;
+    justify-content: flex-start;
+  }
+  .review > span {
+    display: grid;
+    flex: 1;
+  }
+  .review .muted {
+    color: var(--muted);
+    font-size: 0.88em;
   }
   .grid {
     display: grid;

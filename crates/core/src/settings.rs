@@ -116,6 +116,8 @@ pub struct Settings {
     pub saved_searches: Vec<SavedSearch>,
     /// Spaces: a page per client or project (`crate::spaces`).
     pub spaces: Vec<crate::Space>,
+    /// People to keep in touch with (Today reminds after so many days without mail).
+    pub keep_in_touch: Vec<crate::KeepInTouch>,
     /// A sound with new-mail notifications.
     pub new_mail_sound: bool,
     /// Two-finger horizontal swipe on a message row archives (left) or snoozes (right).
@@ -238,6 +240,7 @@ impl Default for Settings {
             labels: crate::default_labels(),
             saved_searches: Vec::new(),
             spaces: Vec::new(),
+            keep_in_touch: Vec::new(),
             new_mail_sound: false,
             swipe_actions: true,
             vips: Vec::new(),
@@ -324,6 +327,8 @@ impl Settings {
         }
         self.saved_searches.truncate(30);
         self.spaces = crate::spaces::normalize_spaces(std::mem::take(&mut self.spaces));
+        self.keep_in_touch =
+            crate::spaces::normalize_keep_in_touch(std::mem::take(&mut self.keep_in_touch));
         let mut vips: Vec<String> = self
             .vips
             .iter()

@@ -19,6 +19,7 @@
 <script lang="ts">
   import { REPLY_LATER, assigneeOf, isMuted, isReplyLater, labelDef, labelName, shownLabels } from "./labels.svelte";
   import { spaceFor } from "./spacematch";
+  import ThreadDigest from "./ThreadDigest.svelte";
   import TeamBar from "./TeamBar.svelte";
   import ImageGallery from "./ImageGallery.svelte";
   import {
@@ -931,6 +932,10 @@
           <span class="label-chip" style:--lc={d.color}>{labelName(d)}</span>
         {/each}
       </div>
+    {/if}
+
+    {#if shown.length >= 6 && emails[0]}
+      <ThreadDigest {account} threadId={emails[0].threadId} emails={shown} onJump={(id) => (openId = id)} {onEventFrom} />
     {/if}
 
     {#each drafts as d (d.id)}

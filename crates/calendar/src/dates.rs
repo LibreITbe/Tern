@@ -177,6 +177,18 @@ pub fn local_date(t: i64) -> Option<String> {
 /// Up to `max` dates mentioned in `text`, read relative to `sent` (unix
 /// seconds) and left out when before `now`'s day.
 pub fn find_dates(text: &str, sent: i64, now: i64, max: usize) -> Vec<DateMention> {
+    find_dates_with(text, sent, now, max, false)
+}
+
+/// `find_dates`; `keep_sent_day`: also the day the mail was sent without a time
+/// ("I'll send it today" is a promise's due date, not a newsletter's own date).
+pub(crate) fn find_dates_with(
+    text: &str,
+    sent: i64,
+    now: i64,
+    max: usize,
+    keep_sent_day: bool,
+) -> Vec<DateMention> {
     let local = |t: i64| -> Option<NaiveDateTime> {
         DateTime::from_timestamp(t, 0).map(|d| d.with_timezone(&Local).naive_local())
     };
@@ -278,7 +290,7 @@ pub fn find_dates(text: &str, sent: i64, now: i64, max: usize) -> Vec<DateMentio
             }
             // The day the mail was sent, without a time ("today", a
             // newsletter's own date): nothing to plan.
-            if when.is_none() && day == base {
+            if when.is_none() && day == base && !keep_sent_day {
                 continue;
             }
             let (start, end, all_day) = match when {

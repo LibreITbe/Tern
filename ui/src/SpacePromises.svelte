@@ -7,6 +7,7 @@
   import { displayName, shortDate } from "./format";
   import { dateFormat, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
+  import { dueOf, isKept, markKept, promiseKey } from "./promisekeep.svelte";
 
   let {
     space,
@@ -25,9 +26,7 @@
     onTaskAdded: () => void;
   } = $props();
 
-  const STORE = "tern.promisesDone";
   let promises = $state<SpacePromise[] | null>(null);
-  let done = $state<Record<string, number>>(JSON.parse(localStorage.getItem(STORE) ?? "{}"));
   let showDone = $state(false);
   let error = $state<string | null>(null);
 
@@ -39,22 +38,13 @@
       .catch(() => (promises = []));
   });
 
-  const keyOf = (p: SpacePromise) => `${p.account}|${p.emailId}|${p.text.slice(0, 60)}`;
-  function mark(p: SpacePromise, value: boolean) {
-    const next = { ...done };
-    if (value) next[keyOf(p)] = Math.floor(Date.now() / 1000);
-    else delete next[keyOf(p)];
-    // Forget ticks older than a year.
-    const old = Date.now() / 1000 - 365 * 86_400;
-    for (const [k, at] of Object.entries(next)) if (at < old) delete next[k];
-    done = next;
-    localStorage.setItem(STORE, JSON.stringify(next));
-  }
+  const keyOf = promiseKey;
+  const mark = markKept;
 
   const now = Date.now() / 1000;
-  const open = $derived((promises ?? []).filter((p) => !done[keyOf(p)]));
-  const closed = $derived((promises ?? []).filter((p) => done[keyOf(p)]));
-  const overdue = (p: SpacePromise) => p.due !== null && p.due < now - 86_400;
+  const open = $derived((promises ?? []).filter((p) => !isKept(p)));
+  const closed = $derived((promises ?? []).filter((p) => isKept(p)));
+  const overdue = (p: SpacePromise) => p.due !== null && p.due < now - 86_400 && !p.followed;
   const dueLabel = (d: number) => dateFormat({ weekday: "short", day: "numeric", month: "short" }).format(new Date(d * 1000));
 
   function openMail(p: SpacePromise) {
@@ -67,11 +57,7 @@
   async function toTask(p: SpacePromise) {
     if (!ownAccount) return;
     error = null;
-    const due = p.due === null ? null : (() => {
-      const d = new Date(p.due * 1000);
-      const pad = (n: number) => String(n).padStart(2, "0");
-      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T09:00:00`;
-    })();
+    const due = p.due === null ? null : dueOf(p.due);
     const who = p.mine ? t("You promised") : t("{name} promised", { name: p.from ? displayName(p.from) : t("They") });
     try {
       await saveTask(ownAccount, {
@@ -103,6 +89,9 @@
         {/if}
       </p>
       <button class="text" onclick={() => openMail(p)} title={p.subject}>“{p.text}”</button>
+      {#if p.followed && !isDone}
+        <span class="followed">{p.mine ? t("You wrote again {date}", { date: shortDate(p.followed) }) : t("They wrote again {date}", { date: shortDate(p.followed) })}</span>
+      {/if}
     </div>
     {#if !isDone && p.mine && ownAccount}
       <button class="ghost" aria-label={t("Make it a task")} title={t("Make it a task")} onclick={() => void toTask(p)}><Icon name="check" size={15} /></button>
@@ -225,6 +214,10 @@
     font-style: italic;
     text-align: start;
     justify-content: flex-start;
+  }
+  .followed {
+    color: var(--muted);
+    font-size: 0.8em;
   }
   .done .text {
     text-decoration: line-through;

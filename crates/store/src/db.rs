@@ -1268,11 +1268,11 @@ pub use logo::CachedLogo;
 pub use nudges::{FrequentSender, NudgeRow, Nudges};
 pub use pgp::{KeyOffer, PgpKeyRow, PgpOwnKey, PgpPrefs};
 pub use screener::ScreenedSender;
-pub use search::fts_match;
+pub use search::{ThreadText, fts_match};
 pub use smime::{CertOffer, SmimeCertRow, SmimeOwnRow};
 pub use spaces::{SpaceMail, SpacePulse, SpaceSuggestion, SpaceText};
 pub use split::{CategoryCounts, TabCount};
-pub use stats::{MailStats, SenderCount, WeekStat};
+pub use stats::{MailStats, SenderCount, WeekMail, WeekStat};
 pub use unified::UnifiedView;
 mod queue;
 

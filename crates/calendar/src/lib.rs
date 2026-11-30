@@ -13,6 +13,7 @@ mod alerts;
 mod batch;
 mod birthdays;
 mod dates;
+mod digest;
 mod duration;
 mod expand;
 mod freebusy;
@@ -32,6 +33,7 @@ pub use batch::{
 };
 pub use birthdays::{BirthdayDay, birthday_days, birthday_days_in};
 pub use dates::{DateMention, find_dates, local_date};
+pub use digest::{Digest, DigestLine, DigestMessage, DigestPerson, digest};
 pub use duration::{format_duration, parse_duration};
 pub use expand::{Occurrence, occurrences, utc_of};
 pub use freebusy::{

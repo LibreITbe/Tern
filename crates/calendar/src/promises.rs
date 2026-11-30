@@ -6,7 +6,7 @@
 
 use serde::Serialize;
 
-use crate::dates::{find_dates, older_starts};
+use crate::dates::{find_dates_with, older_starts};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -210,7 +210,7 @@ const NL_VERBS: &[&str] = &[
 
 /// The writer's own text: up to an older message, without quoted lines;
 /// paragraphs split on empty lines, wrapped lines joined.
-fn own_text(text: &str) -> Vec<String> {
+pub(crate) fn own_text(text: &str) -> Vec<String> {
     let mut paragraphs = Vec::new();
     let mut cur = String::new();
     for line in text.lines() {
@@ -241,7 +241,7 @@ fn own_text(text: &str) -> Vec<String> {
     paragraphs
 }
 
-fn sentences(paragraph: &str) -> Vec<String> {
+pub(crate) fn sentences(paragraph: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let chars: Vec<char> = paragraph.chars().collect();
@@ -266,7 +266,7 @@ fn sentences(paragraph: &str) -> Vec<String> {
 }
 
 /// Without a leading greeting ("Hi Frank, we will …" → "we will …").
-fn without_greeting(sentence: &str) -> &str {
+pub(crate) fn without_greeting(sentence: &str) -> &str {
     const GREETINGS: &[&str] = &[
         "hi",
         "hello",
@@ -380,7 +380,9 @@ pub fn find_promises(text: &str, sent: i64, max: usize) -> Vec<Promise> {
             if !is_promise(s) {
                 continue;
             }
-            let due = find_dates(s, sent, sent, 1).first().map(|d| d.start_utc);
+            let due = find_dates_with(s, sent, sent, 1, true)
+                .first()
+                .map(|d| d.start_utc);
             // Capitalised again when a greeting was cut off.
             let mut chars = s.chars();
             let text: String = chars
@@ -436,6 +438,12 @@ mod tests {
             texts("Thanks!\n\nOn Monday, Eva wrote:\n> I'll send the quote by Friday.").is_empty()
         );
         assert!(texts("> I will send it tomorrow.").is_empty());
+    }
+
+    #[test]
+    fn today_is_a_due_date() {
+        let p = find_promises("I will send the slides today.", SENT, 1);
+        assert!(p[0].due.is_some());
     }
 
     #[test]

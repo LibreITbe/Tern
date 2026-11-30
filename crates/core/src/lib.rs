@@ -97,7 +97,10 @@ pub use settings_sync::{
 };
 pub use shop::{ShopOrder, shop_orders};
 pub use signature::{SignatureDetails, signature_details};
-pub use spaces::{SHARED_MAIL_DOMAINS, Space, SpaceFolder, clean_domain, normalize_spaces};
+pub use spaces::{
+    KeepInTouch, SHARED_MAIL_DOMAINS, Space, SpaceFolder, clean_domain, normalize_keep_in_touch,
+    normalize_spaces,
+};
 pub use spam::{SpamInfo, spam_info};
 pub use vcard::{cards_to_vcard, escape_text, fold_line};
 

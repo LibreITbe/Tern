@@ -203,9 +203,11 @@
     const blank = "<p><br></p>";
     if (!context) return (intro ? intro + blank : blank) + sig;
     if (kind === "forward") return `${blank}${sig}${blank}${forwardHeader(context)}${context.quotedHtml}`;
-    if (!prefs.value.includeQuote) return blank + sig;
+    // A reply can start with text too (e.g. a promise keeper's reminder).
+    const lead = intro ? intro + blank : blank;
+    if (!prefs.value.includeQuote) return lead + sig;
     const quote = `<p>${attribution(context)}</p><blockquote>${context.quotedHtml}</blockquote>`;
-    return replyBelow ? `${quote}${blank}${sig}` : `${blank}${sig}${quote}`;
+    return replyBelow ? `${quote}${lead}${sig}` : `${lead}${sig}${quote}`;
   }
 
   onMount(async () => {

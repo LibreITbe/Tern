@@ -25,6 +25,7 @@
   import StatsView from "./StatsView.svelte";
   import SpacesView from "./SpacesView.svelte";
   import MeetingView from "./MeetingView.svelte";
+  import WeekReview from "./WeekReview.svelte";
   import MeetingSoon from "./MeetingSoon.svelte";
   import type { OccurrenceRow } from "./api";
   import TodayView from "./TodayView.svelte";
@@ -36,7 +37,7 @@
   import { takeNotificationTap, takeShare } from "./android.svelte";
 
   type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
-  type Module = "today" | "mail" | "spaces" | "calendar" | "contacts" | "files" | "stats" | "meeting";
+  type Module = "today" | "mail" | "spaces" | "calendar" | "contacts" | "files" | "stats" | "meeting" | "review";
 
   /** A message or draft window (`#window=…`), or null in the main window. */
   const extra = windowParams();
@@ -95,6 +96,20 @@
     meetingRow = row;
     module = "meeting";
   }
+
+  // Week in review: a page of its own, like the meeting companion.
+  let reviewBack: Module = "today";
+  function openReview() {
+    if (module !== "review") reviewBack = module;
+    module = "review";
+  }
+  /** A new message starting with some text (keep in touch, week in review). */
+  function writeWith(to: Address[], account: string | null, subject: string, html: string) {
+    module = "mail";
+    void mail?.composeMailto({ to, cc: [], bcc: [], subject, bodyHtml: html, files: 0 }, account ?? undefined);
+  }
+  type MailTarget = { account: string; emailId: string; threadId: string };
+  const openMail = (to: MailTarget) => ((module = "mail"), void mail?.openNotified(to));
 
   function write(account: string, to: Address) {
     module = "mail";
@@ -358,6 +373,11 @@
             onMeeting={openMeeting}
             onOpen={(row) => ((module = "mail"), void mail?.openMessage(row))}
             onPlace={(view) => ((module = "mail"), mail?.goTo({ kind: "unified", view }))}
+            onOpenMail={openMail}
+            onNudge={(to, html) => ((module = "mail"), void mail?.replyWith(to, html))}
+            onWrite={(to, account, html) => writeWith([to], account, "", html)}
+            onOpenSpace={(id) => ((module = "spaces"), spacesView?.openSpace(id))}
+            onReview={openReview}
           />
         </div>
       {/if}
@@ -390,6 +410,18 @@
             />
           </div>
         {/key}
+      {/if}
+      {#if module === "review"}
+        <div class="module">
+          <WeekReview
+            onBack={() => (module = reviewBack)}
+            onOpen={(row) => ((module = "mail"), void mail?.openMessage(row))}
+            onOpenMail={openMail}
+            onMeeting={openMeeting}
+            onOpenSpace={(id) => ((module = "spaces"), spacesView?.openSpace(id))}
+            onMailMe={(to, subject, html) => writeWith([{ name: null, email: to }], null, subject, html)}
+          />
+        </div>
       {/if}
       {#if module === "stats"}
         <div class="module">

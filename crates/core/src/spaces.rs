@@ -30,6 +30,9 @@ pub struct Space {
     pub folder: Option<SpaceFolder>,
     /// Unix seconds.
     pub created: i64,
+    /// Keep in touch: Today says so when there's been no mail with them for this
+    /// many days (0 = off).
+    pub cadence_days: u32,
 }
 
 /// Domains that are never a client's own (many unrelated people use them):
@@ -125,6 +128,7 @@ impl Space {
     pub fn normalized(mut self) -> Option<Space> {
         self.id = self.id.trim().chars().take(64).collect();
         self.name = self.name.trim().chars().take(80).collect();
+        self.cadence_days = self.cadence_days.min(365);
         if !is_hex_colour(&self.color) {
             self.color = String::new();
         }
@@ -166,6 +170,36 @@ impl Space {
 
 fn is_hex_colour(c: &str) -> bool {
     c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|x| x.is_ascii_hexdigit())
+}
+
+/// Keep in touch with one person: Today says so after `days` without mail.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct KeepInTouch {
+    /// Lower case.
+    pub email: String,
+    pub name: Option<String>,
+    pub days: u32,
+}
+
+/// Valid entries (an address, 1–365 days), one per address, at most 100.
+pub fn normalize_keep_in_touch(list: Vec<KeepInTouch>) -> Vec<KeepInTouch> {
+    let mut out: Vec<KeepInTouch> = Vec::new();
+    for mut k in list {
+        k.email = k.email.trim().to_lowercase();
+        k.name = k
+            .name
+            .map(|n| n.trim().chars().take(80).collect::<String>())
+            .filter(|n| !n.is_empty());
+        if !k.email.contains('@') || k.email.len() > 254 || k.days == 0 || k.days > 365 {
+            continue;
+        }
+        if !out.iter().any(|x| x.email == k.email) {
+            out.push(k);
+        }
+    }
+    out.truncate(100);
+    out
 }
 
 /// Every space normalized (invalid ones dropped, ids unique), at most 60.

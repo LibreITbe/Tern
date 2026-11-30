@@ -796,6 +796,19 @@
     }
   }
 
+  /** A reply to one message that starts with `introHtml` (escaped HTML), e.g. a
+   * friendly reminder from the promise keeper. Opens the conversation first. */
+  export async function replyWith(to: { account: string; emailId: string; threadId: string }, introHtml: string) {
+    await openNotified({ account: to.account, emailId: to.emailId, threadId: to.threadId });
+    try {
+      const nd = await newDraft(to.account, "reply", to.emailId, to.threadId);
+      if (!(await claimDraft(nd.draft.id).catch(() => true))) return;
+      compose = { account: nd.account, draft: nd.draft, context: nd.context, kind: "reply", intro: introHtml };
+    } catch (e) {
+      showToast(toCommandError(e).message);
+    }
+  }
+
   /** A blank new message (e.g. "New message" in the tray menu). */
   export const newMessage = () => startCompose(null);
 

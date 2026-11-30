@@ -10,7 +10,7 @@ pub use db::{
     FrequentSender, GRAVATAR_MAX_AGE_SECS, KeyOffer, MailStats, NudgeRow, Nudges, PendingContact,
     PgpKeyRow, PgpOwnKey, PgpPrefs, RemoteAllow, ScreenedSender, SenderCount, SmimeCertRow,
     SmimeOwnRow, SpaceMail, SpacePulse, SpaceSuggestion, SpaceText, StateKind, Store, Suggestion,
-    TabCount, UnifiedView, WeekStat, fts_match,
+    TabCount, ThreadText, UnifiedView, WeekMail, WeekStat, fts_match,
 };
 
 #[derive(Debug, thiserror::Error)]

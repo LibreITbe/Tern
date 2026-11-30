@@ -230,6 +230,14 @@ export interface Space {
   folder: SpaceFolder | null;
   /** Unix seconds. */
   created: number;
+  /** Keep in touch: Today reminds after this many days without mail (0 = off). */
+  cadenceDays?: number;
+}
+/** Keep in touch with one person (`Settings::keep_in_touch`). */
+export interface KeepInTouch {
+  email: string;
+  name: string | null;
+  days: number;
 }
 export interface SpaceOverview {
   threads: Row[];
@@ -295,7 +303,56 @@ export interface SpacePromise {
   from: Address | null;
   text: string;
   due: number | null;
+  /** The promiser wrote again in the conversation afterwards (unix seconds). */
+  followed: number | null;
 }
+/** Promises in all your mail (last 60 days), Today's promise keeper. */
+export const allPromises = (): Promise<SpacePromise[]> => invoke<SpacePromise[]>("promises");
+
+/** A space or person you wanted to keep in touch with, now due. */
+export interface TouchDue {
+  id: string;
+  isSpace: boolean;
+  name: string;
+  email: string | null;
+  days: number;
+  /** Days since the last mail (null: none on this device). */
+  sinceDays: number | null;
+  last: Row | null;
+}
+export const keepInTouchDue = (): Promise<TouchDue[]> => invoke<TouchDue[]>("keep_in_touch");
+
+/** The digest of a long conversation (`tern_calendar::Digest`). */
+export interface DigestLine {
+  emailId: string;
+  at: number;
+  /** "" = you. */
+  who: string;
+  mine: boolean;
+  text: string;
+  due: number | null;
+  followed: number | null;
+}
+export interface Digest {
+  questions: DigestLine[];
+  promises: DigestLine[];
+  dates: DigestLine[];
+  joined: { name: string | null; email: string; at: number }[];
+  unreadTexts: number;
+}
+export const threadDigest = (account: string, threadId: string): Promise<Digest> => invoke<Digest>("thread_digest", { account, threadId });
+
+/** Week in review (`src-tauri/src/spaces.rs`). */
+export interface WeekReview {
+  from: number;
+  until: number;
+  mail: { received: number; receivedPeople: number; sent: number; replyMinutes: number | null; usualReplyMinutes: number | null; usualSent: number };
+  spaces: { id: string; received: number; sent: number }[];
+  meetingsWithoutFollowUp: OccurrenceRow[];
+  meetings: number;
+  waiting: Row[];
+}
+export const weekReview = (weeksBack: number): Promise<WeekReview> => invoke<WeekReview>("week_review", { weeksBack });
 export const spacePromises = (space: Space): Promise<SpacePromise[]> => invoke<SpacePromise[]>("space_promises", { space });
 
 export interface HandoverDocument {
@@ -1060,6 +1117,7 @@ export interface Settings {
   savedSearches: SavedSearch[];
   /** Spaces: a page per client or project (synced). */
   spaces: Space[];
+  keepInTouch: KeepInTouch[];
   /** A sound with new-mail notifications. */
   newMailSound: boolean;
   /** Two-finger swipe on a row: left archives, right snoozes. */

@@ -195,18 +195,39 @@ pub struct SpacePromise {
     pub from: Option<tern_core::Address>,
     pub text: String,
     pub due: Option<i64>,
+    /// The promiser wrote again in the conversation after it (unix seconds):
+    /// probably kept, or at least answered.
+    pub followed: Option<i64>,
 }
 
-/// Promises in the last 120 days of mail with a space whose text is cached
-/// (opened, or kept offline), newest first, at most 40.
-pub async fn promises(
+/// Every own address (identities and logins of the own accounts), lower case.
+async fn own_set(
     svc: &AccountService,
-    space: Space,
+    accounts: &[String],
+) -> Result<std::collections::HashSet<String>, CommandError> {
+    let mut own = std::collections::HashSet::new();
+    for k in accounts {
+        for a in own_addresses(svc, k).await? {
+            own.insert(a.to_lowercase());
+        }
+    }
+    Ok(own)
+}
+
+/// Promises in mail since `since` whose text is cached (opened, or kept offline),
+/// newest first, at most `max`: with a space only mail with its people.
+async fn find(
+    svc: &AccountService,
+    space: Option<Space>,
+    since: i64,
+    max: usize,
 ) -> Result<Vec<SpacePromise>, CommandError> {
-    let space = normalized(space)?;
     let accounts = own_accounts(svc).await?;
-    let since = now() - 120 * DAY;
-    let texts = with_db(svc.db(), move |s| s.space_texts(&accounts, &space, since)).await?;
+    let own = own_set(svc, &accounts).await?;
+    let texts = with_db(svc.db(), move |s| {
+        s.promise_texts(&accounts, space.as_ref(), &own, since)
+    })
+    .await?;
     Ok(tokio::task::spawn_blocking(move || {
         let mut out = Vec::new();
         for t in texts {
@@ -221,14 +242,300 @@ pub async fn promises(
                     from: t.from.first().cloned(),
                     text: p.text,
                     due: p.due,
+                    followed: t.followed,
                 });
             }
-            if out.len() >= 40 {
+            if out.len() >= max {
                 break;
             }
         }
-        out.truncate(40);
+        out.truncate(max);
         out
     })
     .await?)
+}
+
+/// Promises in the last 120 days of mail with a space, at most 40.
+pub async fn promises(
+    svc: &AccountService,
+    space: Space,
+) -> Result<Vec<SpacePromise>, CommandError> {
+    let space = normalized(space)?;
+    find(svc, Some(space), now() - 120 * DAY, 40).await
+}
+
+/// Promises in all own mail of the last 60 days (Today's promise keeper), at most 80.
+pub async fn all_promises(svc: &AccountService) -> Result<Vec<SpacePromise>, CommandError> {
+    find(svc, None, now() - 60 * DAY, 80).await
+}
+
+/// Someone (a space, or one person) you wanted to keep in touch with, now due.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TouchDue {
+    /// A space id, or (for a person) their address.
+    pub id: String,
+    pub is_space: bool,
+    pub name: String,
+    pub email: Option<String>,
+    /// The rhythm asked for, and days since the last mail (None: none in the cache).
+    pub days: u32,
+    pub since_days: Option<u32>,
+    /// The newest conversation with them (its subject is a natural opener).
+    pub last: Option<UnifiedRow>,
+}
+
+/// Spaces and people with a keep-in-touch rhythm whose last mail is older than
+/// it, most overdue first. Cache only, own accounts.
+pub async fn keep_in_touch(svc: &AccountService) -> Result<Vec<TouchDue>, CommandError> {
+    let prefs = crate::settings::get(svc).await.unwrap_or_default();
+    let accounts = own_accounts(svc).await?;
+    let now = now();
+    let mut wanted: Vec<(Space, bool, Option<String>, u32)> = Vec::new();
+    for s in prefs.spaces.iter().filter(|s| s.cadence_days > 0) {
+        wanted.push((s.clone(), true, None, s.cadence_days));
+    }
+    for k in &prefs.keep_in_touch {
+        let person = Space {
+            id: k.email.clone(),
+            name: k.name.clone().unwrap_or_else(|| k.email.clone()),
+            addresses: vec![k.email.clone()],
+            ..Default::default()
+        };
+        wanted.push((person, false, Some(k.email.clone()), k.days));
+    }
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut out = with_db(svc.db(), move |s| {
+        let mut out = Vec::new();
+        for (space, is_space, email, days) in wanted {
+            let mail = s.space_mail(&accounts, &space, 1, 0)?;
+            let since_days = mail.last.map(|l| ((now - l).max(0) / DAY) as u32);
+            if since_days.is_some_and(|d| d < days) {
+                continue;
+            }
+            out.push(TouchDue {
+                id: space.id.clone(),
+                is_space,
+                name: space.name.clone(),
+                email,
+                days,
+                since_days,
+                last: mail
+                    .threads
+                    .into_iter()
+                    .next()
+                    .map(|(account, email)| UnifiedRow { account, email }),
+            });
+        }
+        Ok(out)
+    })
+    .await?;
+    // Most overdue (relative to the rhythm) first; never-mailed last.
+    out.sort_by(|a, b| {
+        let over = |t: &TouchDue| {
+            t.since_days
+                .map_or(-1.0, |d| d as f64 / t.days.max(1) as f64)
+        };
+        over(b).total_cmp(&over(a))
+    });
+    Ok(out)
+}
+
+/// The digest of a conversation (cache only): open questions, promises, dates,
+/// who joined. Reader shows it on long conversations.
+pub async fn thread_digest(
+    svc: &AccountService,
+    account: &str,
+    thread_id: &str,
+) -> Result<tern_calendar::Digest, CommandError> {
+    let key = svc.require(account).await?.key.as_str().to_owned();
+    let own: std::collections::HashSet<String> = own_addresses(svc, &key)
+        .await?
+        .into_iter()
+        .map(|a| a.to_lowercase())
+        .collect();
+    let (k, t) = (key.clone(), thread_id.to_owned());
+    let texts = with_db(svc.db(), move |s| s.thread_texts(&k, &t)).await?;
+    let now = now();
+    Ok(tokio::task::spawn_blocking(move || {
+        let messages: Vec<tern_calendar::DigestMessage> = texts
+            .into_iter()
+            .map(|m| {
+                let from = m.from.first().cloned();
+                let from_email = from
+                    .as_ref()
+                    .map(|a| a.email.to_lowercase())
+                    .unwrap_or_default();
+                tern_calendar::DigestMessage {
+                    mine: m.sent || own.contains(&from_email),
+                    id: m.id,
+                    at: m.at,
+                    from_name: from.and_then(|a| a.name).filter(|n| !n.trim().is_empty()),
+                    from_email,
+                    people: m
+                        .recipients
+                        .into_iter()
+                        .map(|a| {
+                            (
+                                a.name.filter(|n| !n.trim().is_empty()),
+                                a.email.to_lowercase(),
+                            )
+                        })
+                        .collect(),
+                    text: m.text,
+                }
+            })
+            .collect();
+        tern_calendar::digest(&messages, &own, now)
+    })
+    .await?)
+}
+
+/// One space's week (Week in review).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpaceWeek {
+    pub id: String,
+    pub received: u32,
+    pub sent: u32,
+}
+
+/// Week in review: mail against your usual, each space's week, meetings that
+/// got no mail afterwards, and who's been waiting since the week began.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeekReview {
+    /// Monday 00:00 (local) and the end of the period (unix seconds).
+    pub from: i64,
+    pub until: i64,
+    pub mail: tern_store::WeekMail,
+    pub spaces: Vec<SpaceWeek>,
+    pub meetings_without_follow_up: Vec<OccurrenceRow>,
+    pub meetings: u32,
+    pub waiting: Vec<NudgeRow>,
+}
+
+/// The review of the week `weeks_back` weeks ago (0 = this week, up to now).
+pub async fn week_review(
+    svc: &AccountService,
+    weeks_back: u32,
+) -> Result<WeekReview, CommandError> {
+    let prefs = crate::settings::get(svc).await.unwrap_or_default();
+    let accounts = own_accounts(svc).await?;
+    let now = now();
+    let monday = tern_calendar::week_starts(now, 1)
+        .first()
+        .copied()
+        .unwrap_or(now);
+    let from = monday - weeks_back.min(52) as i64 * 7 * DAY;
+    let until = (from + 7 * DAY).min(now);
+    let spaces = prefs.spaces.clone();
+    let (acc, sp) = (accounts.clone(), spaces.clone());
+    let (mail, space_weeks, nudges) = with_db(svc.db(), move |s| {
+        let mail = s.week_mail(&acc, from, until)?;
+        let mut weeks = Vec::new();
+        for space in &sp {
+            let p = s.space_pulse(&acc, space, &[from], now)?;
+            if let Some(w) = p.weeks.first()
+                && w.received + w.sent > 0
+            {
+                weeks.push(SpaceWeek {
+                    id: space.id.clone(),
+                    received: w.received,
+                    sent: w.sent,
+                });
+            }
+        }
+        weeks.sort_by_key(|a| std::cmp::Reverse(a.received + a.sent));
+        let nudges = s.nudges(&acc, now, 1)?;
+        Ok((mail, weeks, nudges))
+    })
+    .await?;
+    let waiting = nudges
+        .waiting
+        .into_iter()
+        .filter(|r| r.email.received_at >= from && r.email.received_at < until)
+        .take(8)
+        .collect();
+
+    // Meetings with others in the period (ended), and whether any mail with
+    // them came after.
+    let mut ended: Vec<(OccurrenceRow, Vec<String>)> = Vec::new();
+    for k in &accounts {
+        let own = own_addresses(svc, k).await?;
+        let k2 = k.clone();
+        let events = with_db(svc.db(), move |s| s.events(&k2)).await?;
+        let rows = tokio::task::spawn_blocking(move || {
+            let mut rows = Vec::new();
+            for e in &events {
+                let view = event_from_json(e);
+                let others: Vec<String> = view
+                    .participants
+                    .iter()
+                    .map(|p| p.email.to_lowercase())
+                    .filter(|e| e.contains('@') && !own.contains(e))
+                    .collect();
+                let status = my_status(&view, &own);
+                if others.is_empty() || status == Some(tern_calendar::ParticipationStatus::Declined)
+                {
+                    continue;
+                }
+                let calendar_id = view.calendar_ids.first().cloned().unwrap_or_default();
+                for occurrence in tern_calendar::occurrences(e, from, until) {
+                    if occurrence.all_day
+                        || occurrence.status == "cancelled"
+                        || occurrence.end_utc > now
+                    {
+                        continue;
+                    }
+                    rows.push((
+                        OccurrenceRow {
+                            account: String::new(),
+                            calendar_id: calendar_id.clone(),
+                            occurrence,
+                            my_status: status,
+                        },
+                        others.clone(),
+                    ));
+                }
+            }
+            rows
+        })
+        .await?;
+        ended.extend(rows.into_iter().map(|(mut r, o)| {
+            r.account = k.clone();
+            (r, o)
+        }));
+    }
+    let meetings = ended.len() as u32;
+    let acc = accounts.clone();
+    let mut without = with_db(svc.db(), move |s| {
+        let mut out = Vec::new();
+        for (row, others) in ended {
+            let people = Space {
+                id: "meeting".into(),
+                name: "meeting".into(),
+                addresses: others,
+                ..Default::default()
+            };
+            let last = s.space_mail(&acc, &people, 1, 0)?.last;
+            if last.is_none_or(|l| l < row.occurrence.end_utc) {
+                out.push(row);
+            }
+        }
+        Ok(out)
+    })
+    .await?;
+    without.sort_by_key(|r| r.occurrence.start_utc);
+    Ok(WeekReview {
+        from,
+        until,
+        mail,
+        spaces: space_weeks,
+        meetings_without_follow_up: without,
+        meetings,
+        waiting,
+    })
 }

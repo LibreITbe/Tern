@@ -236,3 +236,130 @@ mod tests {
         assert_eq!(s.since, Some(now - 40 * day));
     }
 }
+
+/// One week's mail for Week in review (`Store::week_mail`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeekMail {
+    pub received: u32,
+    /// Received in the People tab (not newsletters or notifications).
+    pub received_people: u32,
+    pub sent: u32,
+    /// Median minutes to your reply this week, and over the twelve weeks before.
+    pub reply_minutes: Option<u32>,
+    pub usual_reply_minutes: Option<u32>,
+    /// Your usual week: messages sent per week over the twelve weeks before.
+    pub usual_sent: u32,
+}
+
+/// Pure part of `week_mail`: items are (thread, time, sent by me, category).
+pub fn week_summary(items: &[(String, i64, bool, String)], from: i64, until: i64) -> WeekMail {
+    let base_from = from - 84 * 86_400;
+    let mut w = WeekMail::default();
+    let mut base_sent = 0u32;
+    let mut by_thread: HashMap<&str, Vec<(i64, bool)>> = HashMap::new();
+    for (thread, at, sent, category) in items {
+        if *at >= from && *at < until {
+            if *sent {
+                w.sent += 1;
+            } else {
+                w.received += 1;
+                if category == "people" {
+                    w.received_people += 1;
+                }
+            }
+        } else if *at >= base_from && *at < from && *sent {
+            base_sent += 1;
+        }
+        if *at >= base_from && *at < until {
+            by_thread.entry(thread).or_default().push((*at, *sent));
+        }
+    }
+    w.usual_sent = base_sent / 12;
+    let (mut now, mut before) = (Vec::new(), Vec::new());
+    for list in by_thread.values_mut() {
+        list.sort_unstable();
+        let mut last_received: Option<i64> = None;
+        for &(at, sent) in list.iter() {
+            if sent {
+                if let Some(r) = last_received.take()
+                    && at - r <= 14 * 86_400
+                {
+                    if at >= from {
+                        now.push(at - r)
+                    } else {
+                        before.push(at - r)
+                    }
+                }
+            } else {
+                last_received = Some(at);
+            }
+        }
+    }
+    let median = |mut v: Vec<i64>| {
+        v.sort_unstable();
+        (!v.is_empty()).then(|| (v[v.len() / 2] / 60) as u32)
+    };
+    w.reply_minutes = median(now);
+    w.usual_reply_minutes = median(before);
+    w
+}
+
+impl Store {
+    /// Inbox and Sent of `accounts` from `from` to `until`, compared with the twelve
+    /// weeks before (cache only).
+    pub fn week_mail(&self, accounts: &[String], from: i64, until: i64) -> Result<WeekMail> {
+        let mut items = Vec::new();
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT e.thread_id, e.received_at, MAX(b.role = 'sent'), e.category
+             FROM email_mailbox m
+             JOIN mailbox b ON b.account = m.account AND b.id = m.mailbox_id
+             JOIN email e ON e.account = m.account AND e.id = m.email_id
+             WHERE m.account = ?1 AND b.role IN ('inbox', 'sent') AND e.received_at >= ?2 AND e.received_at < ?3
+             GROUP BY e.id",
+        )?;
+        for account in accounts {
+            let rows = stmt.query_map(params![account, from - 84 * 86_400, until], |r| {
+                Ok((
+                    format!("{account}/{}", r.get::<_, String>(0)?),
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, bool>(2)?,
+                    r.get::<_, String>(3)?,
+                ))
+            })?;
+            for row in rows {
+                items.push(row?);
+            }
+        }
+        Ok(week_summary(&items, from, until))
+    }
+}
+
+#[cfg(test)]
+mod week_tests {
+    use super::*;
+
+    #[test]
+    fn a_week_against_the_usual() {
+        let day = 86_400;
+        let from = 1000 * day;
+        let until = from + 7 * day;
+        let it = |t: &str, at: i64, sent: bool, c: &str| (t.to_owned(), at, sent, c.to_owned());
+        let items = vec![
+            // This week: two received (one newsletter), a reply after 1 h.
+            it("a", from + day, false, "people"),
+            it("a", from + day + 3600, true, "people"),
+            it("n", from + 2 * day, false, "newsletters"),
+            // Before: a reply after 4 h.
+            it("b", from - 10 * day, false, "people"),
+            it("b", from - 10 * day + 4 * 3600, true, "people"),
+        ];
+        let w = week_summary(&items, from, until);
+        assert_eq!((w.received, w.received_people, w.sent), (2, 1, 1));
+        assert_eq!(
+            (w.reply_minutes, w.usual_reply_minutes),
+            (Some(60), Some(240))
+        );
+        assert_eq!(w.usual_sent, 0);
+    }
+}

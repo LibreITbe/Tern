@@ -21,6 +21,7 @@ server sees).
 3. [Today](#3-today)
    - [Spaces](#3b-spaces)
    - [Meeting companion](#3c-meeting-companion)
+   - [Week in review](#3d-week-in-review)
 4. [Reading mail](#4-reading-mail)
 5. [Organising mail](#5-organising-mail)
 6. [Search](#6-search)
@@ -145,6 +146,22 @@ The first module in the rail: your day on one page, read from the local cache (w
   out; × hides a nudge until they write again.
 - **Waiting for a reply:** sent mail with a follow-up reminder that nobody answered.
 - **Flagged** mail.
+- **Promises** (the promise keeper): promises in your mail of the last 60 days (English and
+  Dutch, see Spaces › Promises) that are slipping:
+  - **yours** due today, tomorrow or overdue ("You promised · 2 days late"), with "Make it a
+    task";
+  - **theirs** that are overdue with nothing from them since ("Eva promised · by Thursday ·
+    nothing since"), with **Nudge**: a reply that opens with a friendly reminder quoting their
+    own sentence.
+  A promise counts as kept when the one who made it wrote again in that conversation, or when
+  you tick it (remembered on this device, shared with the spaces' Promises).
+- **Keep in touch:** spaces and people you want to hear from every so often (a rhythm from
+  every week to every six months: in the space's editor, or on a person in Flock), when the
+  last mail is older than that: "No mail for 24 days (you wanted every 3 weeks)". **Write**
+  starts a new message with an opener about the last topic; **Later** hides it for a week.
+  The rhythms are synced settings.
+- **Week in review:** a link at the top, and on Friday afternoon and the weekend a banner
+  "Your week in review is ready".
 
 Opening something switches to the module where it lives.
 
@@ -255,6 +272,21 @@ dismissible).
 
 ---
 
+## 3d. Week in review
+
+A look back at one week (from Today's link or banner, or the command palette), cache only:
+- **Tiles:** mail from people (and in all), what you sent against your usual week, your
+  median reply time against the twelve weeks before ("faster than usual (16 hours)"), and
+  promises due that week that were kept.
+- **Your spaces this week:** a bar per space with mail in and out (click: the space).
+- **Promises not kept yet**, **Still waiting for your answer** (since the week began, at least
+  a day), and **Meetings** with others that got no mail with them afterwards (click: the
+  meeting page, to send a summary).
+- **‹ ›** go back up to a year; **Mail it to me** puts the summary in a new message to
+  yourself.
+
+---
+
 ## 4. Reading mail
 
 ### Message list
@@ -279,6 +311,12 @@ dismissible).
 - The open message fills the visible height. Older messages are collapsed.
 - **Drafts** in a conversation are offered as "Continue writing" instead of being shown as
   messages.
+- **Where it stands** (conversations of 6 or more messages): a folded line on top ("2 open
+  questions · 1 open promise · 1 date · 3 documents"); opened, it lists questions they asked
+  after your last message, promises on both sides (with "wrote again" when the promiser did),
+  dates still ahead (one click: a new event), who joined along the way, and the newest version
+  of each attachment (save it, or jump to its message). Read from the text on this device;
+  messages that aren't there yet are counted. Open or closed is remembered on this device.
 
 ### Message rendering
 - Every message is **sanitized in Rust** (ammonia) and shown in a **sandboxed frame** where no

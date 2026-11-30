@@ -12,7 +12,8 @@
   import { reducedMotion } from "./focus.svelte";
   import { dateFormat, t, tn } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
-  import { prefs } from "./prefs.svelte";
+  import { prefs, updatePrefs } from "./prefs.svelte";
+  import { CADENCES, cadenceLabel } from "./cadence";
 
   let {
     onWrite,
@@ -219,6 +220,13 @@
   };
   const moving = $derived(!reducedMotion());
 
+  /** A person's keep-in-touch rhythm (synced setting `keepInTouch`). */
+  const touchDays = (email: string) => (prefs.value.keepInTouch ?? []).find((k) => k.email === email)?.days ?? 0;
+  function setTouch(p: FlockPerson, days: number) {
+    const rest = (prefs.value.keepInTouch ?? []).filter((k) => k.email !== p.email);
+    void updatePrefs({ keepInTouch: days ? [...rest, { email: p.email, name: p.name, days }] : rest });
+  }
+
   function key(e: KeyboardEvent, email: string) {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
@@ -379,6 +387,12 @@
         {#each waitingBy.get(p.email) ?? [] as r (r.account + r.id)}
           <button class="waiting" onclick={() => onOpen(r)}><Icon name="reply" size={13} />{t("Waiting for your answer")}: {r.subject || t("(no subject)")}</button>
         {/each}
+        <label class="touch">
+          <span>{t("Keep in touch")}</span>
+          <select value={touchDays(p.email)} onchange={(e) => setTouch(p, Number(e.currentTarget.value))}>
+            {#each CADENCES as d (d)}<option value={d}>{cadenceLabel(d)}</option>{/each}
+          </select>
+        </label>
         <div class="buttons">
           <button disabled={!ownAccount} onclick={() => onWrite(ownAccount, { name: p.name, email: p.email })}><Icon name="compose" size={15} />{t("Write")}</button>
           <button class="secondary" onclick={() => onSearch(`from:${p.email}`, p.name ?? p.email)}><Icon name="mail" size={15} />{t("Their mail")}</button>
@@ -707,6 +721,19 @@
     font-weight: 500;
     text-align: start;
     justify-content: flex-start;
+  }
+  .touch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.88em;
+  }
+  .touch span {
+    white-space: nowrap;
+  }
+  .touch select {
+    max-width: 10rem;
   }
   .buttons {
     display: flex;
