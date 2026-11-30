@@ -36,6 +36,7 @@
 <symbol id="i-shieldAlert" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM12 8v5M12 16v.5"/></symbol>
 <symbol id="i-shieldCheck" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5"/></symbol>
 <symbol id="i-snooze" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM5 3 2 6M19 3l3 3M10 10h4l-4 5h4"/></symbol>
+<symbol id="i-compass" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM15.5 8.5l-2 5-5 2 2-5 5-2z"/></symbol>
 <symbol id="i-sparkle" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15z"/></symbol>
 <symbol id="i-star" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></symbol>
 <symbol id="i-tag" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M3 12.2V4.5A1.5 1.5 0 0 1 4.5 3h7.7a1.5 1.5 0 0 1 1.06.44l7.3 7.3a1.5 1.5 0 0 1 0 2.12l-7.7 7.7a1.5 1.5 0 0 1-2.12 0l-7.3-7.3A1.5 1.5 0 0 1 3 12.2zM8 8h.01"/></symbol>
@@ -60,7 +61,7 @@
   <span class="bird" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#tern"/></svg></span>
 
   <div class="hero-copy">
-    <a class="announce rise" href="features.html#everything"><span class="tag">New in 0.1.8</span> Sign and encrypt with S/MIME <svg class="i"><use href="#i-right"/></svg></a>
+    <a class="announce rise" href="features.html#spaces"><span class="tag">New in 0.1.9</span> Spaces: a page per client or project <svg class="i"><use href="#i-right"/></svg></a>
     <h1 class="rise">Mail that <span class="grad">flies.</span></h1>
     <p class="lead rise">Mail, calendar, contacts and files for <b>Stalwart</b>. Instant, ready for offline, and private by default.</p>
     <div class="cta rise">
@@ -122,17 +123,27 @@
       <li class="step on" data-shot="today">
         <span class="time">08:00</span>
         <h3>Your day on one page.</h3>
-        <p>Meetings with a Join button, tasks that are due, unread mail from real people and who still owes you a reply. Before you open a single folder.</p>
+        <p>Meetings with a Join button, tasks that are due, unread mail from real people, and who's waiting for your answer. Before you open a single folder.</p>
       </li>
       <li class="step" data-shot="inbox">
         <span class="time">09:15</span>
         <h3>An inbox that sorts itself.</h3>
         <p>People, Newsletters and Notifications in their own tabs. New mail arrives the moment your server has it, in every folder, on every device.</p>
       </li>
+      <li class="step" data-shot="triage">
+        <span class="time">10:00</span>
+        <h3>Twenty minutes, inbox done.</h3>
+        <p>Triage puts one conversation in front of you at a time: archive, reply later, snooze or reply, one key each. The counter goes down; the coffee is still warm.</p>
+      </li>
       <li class="step" data-shot="compose">
         <span class="time">11:30</span>
         <h3>Write now, send when it suits them.</h3>
         <p>Send later, undo send, follow-up reminders and a check for the attachment you forgot. Held on your server, so it goes out even with your laptop closed.</p>
+      </li>
+      <li class="step" data-shot="spaces">
+        <span class="time">13:00</span>
+        <h3>A client calls. You're ready.</h3>
+        <p>Their space shows every conversation with them, your notes, the next meeting, their files and what's still waiting for your answer. Tell Tern their domain once; it finds the rest.</p>
       </li>
       <li class="step" data-shot="week">
         <span class="time">14:00</span>
@@ -152,13 +163,15 @@
           <div class="screens">
             <img class="dshot on" data-shot="today" src="{{img}}today.webp" alt="" width="1720" height="1060" style="--z:1.5;--o:0% 0%">
             <img class="dshot" data-shot="inbox" src="{{img}}allinboxes.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.35;--o:22% 8%">
+            <img class="dshot" data-shot="triage" src="{{img}}triage.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:45% 30%">
+            <img class="dshot" data-shot="spaces" src="{{img}}spaces.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:40% 8%">
             <img class="dshot" data-shot="compose" src="{{img}}compose-later.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.7;--o:44% 42%">
             <img class="dshot" data-shot="week" src="{{img}}week.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:55% 35%">
             <img class="dshot" data-shot="phishing" src="{{img}}phishing.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.75;--o:62% 22%">
           </div>
         </div>
       </div>
-      <div class="day-foot"><div class="progress"><i class="on"></i><i></i><i></i><i></i><i></i></div><button class="zoom-hint" data-day-zoom><svg class="i"><use href="#i-search"/></svg>See the whole screen</button></div>
+      <div class="day-foot"><div class="progress"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i></div><button class="zoom-hint" data-day-zoom><svg class="i"><use href="#i-search"/></svg>See the whole screen</button></div>
     </div>
   </div>
 </section>
@@ -364,8 +377,12 @@
     <h2>Mail is only the start.</h2>
   </div>
   <div class="bento">
+    <article class="tile wide reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-compass"/></svg></span><h3>Spaces</h3><p>A page per client or project: their mail, meetings, people, tasks, notes and files on one timeline.</p></div>
+      <button class="tile-img" data-zoom="spaces" aria-label="Spaces, full size"><img src="{{img}}c/spaces.webp" alt="The page of a client" loading="lazy"></button>
+    </article>
     <article class="tile reveal" data-glow>
-      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-sparkle"/></svg></span><h3>Today</h3><p>Meetings, tasks due, unread mail from people and who still owes you a reply, on one calm page.</p></div>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-sparkle"/></svg></span><h3>Today</h3><p>Meetings, tasks due, unread mail from people and who's waiting for your answer, on one calm page.</p></div>
       <button class="tile-img" data-zoom="today" aria-label="Today, full size"><img src="{{img}}c/today.webp" alt="The Today page" loading="lazy"></button>
     </article>
     <article class="tile reveal" data-glow>
@@ -391,7 +408,7 @@
     <article class="tile span2 reveal" data-glow>
       <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-star"/></svg></span><h3>And everything else</h3></div>
       <ul class="chips">
-        <li>Snooze</li><li>Screener</li><li>Masked addresses</li><li>Undo send</li><li>Send later</li><li>Templates</li><li>Mail merge</li><li>OpenPGP</li><li>S/MIME</li><li>Labels</li><li>Saved searches</li><li>Contacts</li><li>Files</li><li>Shared calendars</li><li>Out of office</li><li>Filters</li><li>Five looks</li><li>Recover deleted</li><li>Focus mode</li><li>Command palette</li><li>Read receipts</li>
+        <li>Triage</li><li>Search in plain words</li><li>Snooze</li><li>Screener</li><li>Masked addresses</li><li>Undo send</li><li>Send later</li><li>Templates</li><li>Mail merge</li><li>OpenPGP</li><li>S/MIME</li><li>Labels</li><li>Saved searches</li><li>Contacts</li><li>Files</li><li>Shared calendars</li><li>Out of office</li><li>Filters</li><li>Five looks</li><li>Recover deleted</li><li>Focus mode</li><li>Command palette</li><li>Read receipts</li>
       </ul>
       <a class="more" href="features.html#everything">Every feature <svg class="i"><use href="#i-right"/></svg></a>
     </article>
