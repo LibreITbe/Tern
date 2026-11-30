@@ -144,7 +144,7 @@ export default {
       },
       {
         title: "On your computer",
-        text: "Tern keeps a copy of your mail in a local database so it works offline. Passwords and tokens go to your system's keyring (Secret Service on Linux, Credential Manager on Windows), never to a file. Decrypted OpenPGP messages are only kept in memory.",
+        text: "Tern keeps a copy of your mail in a local database so it works offline. Passwords and tokens go to your system's keyring (Secret Service on Linux, Credential Manager on Windows), never to a file. Decrypted OpenPGP and S/MIME messages are only kept in memory.",
       },
       {
         title: "Safe with untrusted mail",
@@ -168,7 +168,7 @@ export default {
       ["Does Tern work offline?", "Yes. Everything you've opened is kept on your computer. You can read, search, archive, delete and write; Tern sends your changes when you're back online. Sending itself needs a connection."],
       ["Where are my settings stored?", "On your own server, in a hidden .tern folder in your Files, so your other computers pick them up. You can switch this off in Settings › Accounts."],
       ["Can I use several accounts?", "Yes, as many as you like, also on different servers. They appear side by side, and All inboxes combines them."],
-      ["Is my mail encrypted?", "The connection to your server always is. For end-to-end encryption Tern supports OpenPGP. Stalwart can also encrypt your stored mail with your own key; Tern can switch that on for you."],
+      ["Is my mail encrypted?", "The connection to your server always is. For end-to-end encryption Tern supports OpenPGP and S/MIME. Stalwart can also encrypt your stored mail with your own key; Tern can switch that on for you."],
       ["Can I import my old mail?", "Yes. Tern imports mbox files, the format Thunderbird and many other programs export, and can export folders as mbox or a full backup."],
       ["How do I report a problem or ask for a feature?", "Open an issue on GitHub. Please include your Tern version and system, and never send passwords or private mail."],
     ],

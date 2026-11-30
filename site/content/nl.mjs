@@ -144,7 +144,7 @@ export default {
       },
       {
         title: "Op je computer",
-        text: "Tern bewaart een kopie van je mail in een lokale database, zodat het offline werkt. Wachtwoorden en tokens gaan naar de sleutelbos van je systeem (Secret Service op Linux, Referentiebeheer op Windows), nooit naar een bestand. Ontsleutelde OpenPGP-berichten blijven alleen in het geheugen.",
+        text: "Tern bewaart een kopie van je mail in een lokale database, zodat het offline werkt. Wachtwoorden en tokens gaan naar de sleutelbos van je systeem (Secret Service op Linux, Referentiebeheer op Windows), nooit naar een bestand. Ontsleutelde OpenPGP- en S/MIME-berichten blijven alleen in het geheugen.",
       },
       {
         title: "Veilig met onbetrouwbare mail",
@@ -168,7 +168,7 @@ export default {
       ["Werkt Tern offline?", "Ja. Alles wat je opende blijft op je computer. Je kunt lezen, zoeken, archiveren, verwijderen en schrijven; Tern stuurt je wijzigingen door zodra je weer online bent. Versturen zelf vraagt een verbinding."],
       ["Waar staan mijn instellingen?", "Op je eigen server, in een verborgen map .tern in je Bestanden, zodat je andere computers ze oppikken. Uitzetten kan in Instellingen › Accounts."],
       ["Kan ik meerdere accounts gebruiken?", "Ja, zoveel je wilt, ook op verschillende servers. Ze staan naast elkaar en Alle inboxen voegt ze samen."],
-      ["Is mijn mail versleuteld?", "De verbinding met je server altijd. Voor end-to-end-versleuteling ondersteunt Tern OpenPGP. Stalwart kan je bewaarde mail ook versleutelen met je eigen sleutel; Tern kan dat voor je aanzetten."],
+      ["Is mijn mail versleuteld?", "De verbinding met je server altijd. Voor end-to-end-versleuteling ondersteunt Tern OpenPGP en S/MIME. Stalwart kan je bewaarde mail ook versleutelen met je eigen sleutel; Tern kan dat voor je aanzetten."],
       ["Kan ik mijn oude mail importeren?", "Ja. Tern importeert mbox-bestanden, het formaat dat Thunderbird en veel andere programma's exporteren, en kan mappen exporteren als mbox of als volledige back-up."],
       ["Hoe meld ik een probleem of vraag ik een functie?", "Open een issue op GitHub. Vermeld je versie van Tern en je systeem, en stuur nooit wachtwoorden of privémail mee."],
     ],

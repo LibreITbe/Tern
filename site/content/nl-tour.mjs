@@ -181,7 +181,7 @@ export const features = {
         "Bekende trackers laden nooit; trackingparameters verdwijnen uit links",
         "Waarschuwingen bij misleidende links, gevaarlijke bijlagen en mislukte afzendercontroles (SPF, DKIM, DMARC)",
         "Afgeschermde adressen: een apart adres per winkel, met één klik uit te zetten",
-        "OpenPGP: ondertekenen en versleutelen, Autocrypt, WKD en versleuteling op de server van Stalwart",
+        "OpenPGP en S/MIME: ondertekenen en versleutelen, Autocrypt, WKD en versleuteling op de server van Stalwart",
       ],
       shots: [
         ["phishing", "Een link die niet gaat waar hij zegt"],
@@ -190,7 +190,7 @@ export const features = {
         ["masked", "Mail naar een afgeschermd adres toont welk adres"],
         ["set-filters2", "Afgeschermde adressen, één per winkel of site"],
         ["set-filters", "Filters en de Screener, bewaard op je server"],
-        ["set-encryption", "OpenPGP-sleutels en versleuteling op de server"],
+        ["set-encryption", "OpenPGP-sleutels, S/MIME-certificaten en versleuteling op de server"],
       ],
     },
     {
@@ -338,7 +338,7 @@ export const features = {
       ["Stalwarts eigen functies", "Gemaskeerde adressen, bloklijsten, app-wachtwoorden, inlogbeveiliging, verwijderde items terughalen, servergezondheid", "no", "Hangt van de webmail af"],
       ["Privacy", "Externe afbeeldingen en trackers geblokkeerd, tracking uit links gehaald, phishingwaarschuwingen, geen telemetrie", "Externe afbeeldingen meestal geblokkeerd; de rest verschilt", "Verschilt"],
       ["Snoozen, later versturen, verzenden ongedaan maken, screener", "yes", "Een deel, vaak via add-ons", "Een deel"],
-      ["OpenPGP", "Ingebouwd, met Autocrypt en WKD", "Vaak ingebouwd", "Zelden"],
+      ["OpenPGP en S/MIME", "Allebei ingebouwd, met Autocrypt en WKD", "Vaak een van de twee", "Zelden"],
       ["Platformen", "Linux, Windows, Android", "Meestal computer of telefoon, soms beide", "Elke browser"],
       ["Gmail, Outlook.com, elke IMAP-server", "no: alleen Stalwart (JMAP)", "yes", "Alleen de eigen server"],
       ["macOS en iOS", "Nog niet", "Vaak", "Elke browser"],
@@ -416,6 +416,7 @@ export const features = {
       ] },
       { title: "Versleuteling", items: [
         "OpenPGP: ondertekenen en versleutelen, PGP/MIME en inline",
+        "S/MIME: je certificaat uit een .p12-bestand, ondertekenen en versleutelen, die van Outlook lezen",
         "Sleutels alleen in de sleutelbos van je systeem; ontsleutelde mail alleen in het geheugen",
         "Autocrypt, WKD-opzoeking, vingerafdrukcontrole",
         "Stalwarts versleuteling op de server met je eigen sleutel",

@@ -181,7 +181,7 @@ export const features = {
         "Known trackers never load; tracking parameters removed from links",
         "Warnings for misleading links, risky attachments and failed sender checks (SPF, DKIM, DMARC)",
         "Masked addresses: a separate address per shop, switched off in one click",
-        "OpenPGP: sign and encrypt, Autocrypt, WKD, and Stalwart's encryption at rest",
+        "OpenPGP and S/MIME: sign and encrypt, Autocrypt, WKD, and Stalwart's encryption at rest",
       ],
       shots: [
         ["phishing", "A link that doesn't go where it says"],
@@ -190,7 +190,7 @@ export const features = {
         ["masked", "Mail to a masked address shows which one"],
         ["set-filters2", "Masked addresses, one per shop or site"],
         ["set-filters", "Filters and the Screener, stored on your server"],
-        ["set-encryption", "OpenPGP keys and encryption at rest"],
+        ["set-encryption", "OpenPGP keys, S/MIME certificates and encryption at rest"],
       ],
     },
     {
@@ -338,7 +338,7 @@ export const features = {
       ["Stalwart's own features", "Masked addresses, block lists, app passwords, sign-in security, recovering deleted items, server health", "no", "Depends on the webmail"],
       ["Privacy", "Remote images and trackers blocked, tracking removed from links, phishing warnings, no telemetry", "Remote images usually blocked; the rest varies", "Varies"],
       ["Snooze, send later, undo send, screener", "yes", "Some of it, often through add-ons", "Some of it"],
-      ["OpenPGP", "Built in, with Autocrypt and WKD", "Often built in", "Rarely"],
+      ["OpenPGP and S/MIME", "Both built in, with Autocrypt and WKD", "Often one of them", "Rarely"],
       ["Platforms", "Linux, Windows, Android", "Usually desktop or phone, sometimes both", "Any browser"],
       ["Gmail, Outlook.com, any IMAP server", "no: Stalwart (JMAP) only", "yes", "Its own server only"],
       ["macOS and iOS", "Not yet", "Often", "Any browser"],
@@ -416,6 +416,7 @@ export const features = {
       ] },
       { title: "Encryption", items: [
         "OpenPGP: sign and encrypt, PGP/MIME and inline",
+        "S/MIME: your certificate from a .p12 file, sign and encrypt, read Outlook's",
         "Keys only in the system keyring; decrypted mail only in memory",
         "Autocrypt, WKD lookup, fingerprint verification",
         "Stalwart's encryption at rest with your own key",
