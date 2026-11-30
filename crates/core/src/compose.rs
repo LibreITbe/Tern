@@ -74,6 +74,9 @@ pub struct Draft {
     /// stays on this device: it is never stored on the server in plain text.
     #[serde(default)]
     pub pgp_encrypt: bool,
+    /// Sign / encrypt with S/MIME (the sender's certificate) instead of OpenPGP.
+    #[serde(default)]
+    pub smime: bool,
     /// Mail merge: every To recipient gets their own copy, with `{first
     /// name}` etc. filled in (Cc/Bcc aren't used then).
     #[serde(default)]

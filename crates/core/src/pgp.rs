@@ -18,6 +18,9 @@ pub struct PgpView {
     /// Stalwart encrypted it on arrival (encryption at rest), not the sender.
     #[serde(default)]
     pub at_rest: bool,
+    /// S/MIME (certificates) rather than OpenPGP.
+    #[serde(default)]
+    pub smime: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,4 +51,10 @@ pub struct PgpSignature {
     pub verified: bool,
     /// The key belongs to the From address.
     pub matches_sender: bool,
+    /// S/MIME: who issued the signer's certificate.
+    #[serde(default)]
+    pub issuer: Option<String>,
+    /// S/MIME: "trusted" (a known authority vouches for it), "expired" or "unknown".
+    #[serde(default)]
+    pub trust: Option<String>,
 }

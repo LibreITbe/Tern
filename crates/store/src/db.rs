@@ -360,6 +360,29 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE email ADD COLUMN labels TEXT NOT NULL DEFAULT '[]';
     "#,
+    // S/MIME (see db/smime.rs): correspondents' certificates (one per address,
+    // shared by all accounts, collected from their signed mail or imported) and
+    // the accounts' own certificates (private keys are in the OS keyring).
+    r#"
+    CREATE TABLE smime_cert (
+        email TEXT PRIMARY KEY,       -- lower case
+        fingerprint TEXT NOT NULL,    -- SHA-256 of the DER
+        cert BLOB NOT NULL,           -- DER
+        not_after INTEGER NOT NULL,
+        source TEXT NOT NULL,         -- 'mail' | 'import'
+        updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE smime_own (
+        account TEXT NOT NULL,
+        fingerprint TEXT NOT NULL,
+        emails TEXT NOT NULL,         -- JSON array, lower case
+        cert BLOB NOT NULL,           -- DER
+        chain TEXT NOT NULL,          -- JSON array of hex DER
+        not_after INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (account, fingerprint)
+    );
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -1231,6 +1254,7 @@ mod offline;
 mod pgp;
 mod screener;
 mod search;
+mod smime;
 mod split;
 mod stats;
 mod unified;
@@ -1240,6 +1264,7 @@ pub use logo::CachedLogo;
 pub use pgp::{KeyOffer, PgpKeyRow, PgpOwnKey, PgpPrefs};
 pub use screener::ScreenedSender;
 pub use search::fts_match;
+pub use smime::{CertOffer, SmimeCertRow, SmimeOwnRow};
 pub use split::{CategoryCounts, TabCount};
 pub use stats::{MailStats, SenderCount, WeekStat};
 pub use unified::UnifiedView;

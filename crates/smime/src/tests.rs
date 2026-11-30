@@ -172,7 +172,11 @@ fn export_for_openssl() {
     std::fs::write(format!("{dir}/tern-entity.txt"), entity).unwrap();
     std::fs::write(format!("{dir}/tern-signed.p7s"), sign(entity, &id).unwrap()).unwrap();
     let bob = cert(BOB);
-    std::fs::write(format!("{dir}/tern-enc.p7m"), encrypt(entity, &[&bob, &id.certificate]).unwrap()).unwrap();
+    std::fs::write(
+        format!("{dir}/tern-enc.p7m"),
+        encrypt(entity, &[&bob, &id.certificate]).unwrap(),
+    )
+    .unwrap();
     let msg = mime::signed_entity(entity, &sign(entity, &id).unwrap());
     std::fs::write(format!("{dir}/tern-signed.eml"), msg).unwrap();
 }

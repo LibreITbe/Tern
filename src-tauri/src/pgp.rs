@@ -45,7 +45,7 @@ const PASSPHRASE_BRIEFLY: Duration = Duration::from_secs(60);
 const WKD_TIMEOUT: Duration = Duration::from_secs(10);
 const WKD_MAX: usize = 512 * 1024;
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -64,13 +64,13 @@ fn pgp_err(e: tern_pgp::PgpError) -> CommandError {
     }
 }
 
-/// A decrypted (or signature-checked) message, kept in memory.
-struct Opened {
-    email: FullEmail,
-    view: PgpView,
+/// A decrypted (or signature-checked) message, kept in memory (also S/MIME's).
+pub(crate) struct Opened {
+    pub email: FullEmail,
+    pub view: PgpView,
     /// Pseudo blob id → (media type, bytes).
-    blobs: HashMap<String, (String, Vec<u8>)>,
-    size: usize,
+    pub blobs: HashMap<String, (String, Vec<u8>)>,
+    pub size: usize,
 }
 
 #[derive(Default)]
@@ -94,13 +94,13 @@ fn memory() -> std::sync::MutexGuard<'static, Memory> {
 }
 
 /// Forget decrypted messages and signature results (keys changed).
-fn forget_opened() {
+pub(crate) fn forget_opened() {
     let mut m = memory();
     m.opened.clear();
     m.order.clear();
 }
 
-fn remember_opened(account: &str, opened: Opened) {
+pub(crate) fn remember_opened(account: &str, opened: Opened) {
     let mut m = memory();
     let k = (account.to_owned(), opened.email.id.clone());
     m.order.retain(|o| *o != k);
@@ -114,6 +114,32 @@ fn remember_opened(account: &str, opened: Opened) {
         };
         m.opened.remove(&old);
     }
+}
+
+/// An email opened before (decrypted or checked): what the reader showed.
+pub(crate) fn opened(account: &str, email_id: &str) -> Option<(FullEmail, Option<PgpView>)> {
+    let m = memory();
+    let o = m.opened.get(&(account.to_owned(), email_id.to_owned()))?;
+    let view = (o.view != PgpView::default()).then(|| o.view.clone());
+    Some((o.email.clone(), view))
+}
+
+/// Keep the local draft of a message just sent signed/encrypted (for Undo).
+pub(crate) fn remember_sent(account: &str, email_id: &str, draft: &Draft) {
+    let mut m = memory();
+    if m.sent.len() > 32 {
+        m.sent.clear();
+    }
+    m.sent
+        .insert((account.to_owned(), email_id.to_owned()), draft.clone());
+}
+
+/// The opened message was S/MIME (replies to it use S/MIME too).
+pub(crate) fn was_smime(account: &str, email_id: &str) -> bool {
+    memory()
+        .opened
+        .get(&(account.to_owned(), email_id.to_owned()))
+        .is_some_and(|o| o.view.smime)
 }
 
 /// A decrypted part (pseudo blob id) from memory: (media type, bytes).
@@ -800,7 +826,7 @@ pub fn take_sent_draft(account: &str, email_id: &str) -> Option<Draft> {
         .remove(&(account.to_owned(), email_id.to_owned()))
 }
 
-fn leaves(parts: &[tern_jmap::OutgoingPart]) -> Vec<mime::Leaf> {
+pub(crate) fn leaves(parts: &[tern_jmap::OutgoingPart]) -> Vec<mime::Leaf> {
     parts
         .iter()
         .filter_map(|p| match &p.content {
@@ -879,7 +905,7 @@ fn build_message(
     Ok(mime::message(&env, &body))
 }
 
-fn rand_u64() -> u64 {
+pub(crate) fn rand_u64() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
     h.write_i64(now());
@@ -965,6 +991,8 @@ impl Signers {
             signer: found.map(|(_, e, _)| e.clone()),
             verified: found.is_some_and(|(_, _, v)| *v) && state == "good",
             matches_sender,
+            issuer: None,
+            trust: None,
         }
     }
 }
@@ -1113,7 +1141,7 @@ fn pseudo_id(email_id: &str, n: usize) -> String {
 }
 
 /// Build the email to render from decrypted (or signed) content.
-fn from_content(
+pub(crate) fn from_content(
     mut email: FullEmail,
     content: &mime::Content,
     blobs: &mut HashMap<String, (String, Vec<u8>)>,
@@ -1136,7 +1164,10 @@ fn from_content(
     email.inline_parts = Vec::new();
     email.attachments = Vec::new();
     for (i, p) in content.parts.iter().enumerate() {
-        if p.mime_type == "application/pgp-signature" {
+        if p.mime_type == "application/pgp-signature"
+            || tern_smime::mime::kind(&p.mime_type, None, p.name.as_deref())
+                == Some(tern_smime::mime::Kind::Signature)
+        {
             continue;
         }
         let blob_id = part_id(i);
@@ -1177,6 +1208,7 @@ fn failed_view(encrypted: bool, problem: PgpProblem) -> PgpView {
         problem: Some(problem),
         signature: None,
         at_rest: false,
+        smime: false,
     }
 }
 

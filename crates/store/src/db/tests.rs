@@ -630,6 +630,7 @@ fn draft(id: &str, updated_at: i64) -> Draft {
         follow_up_at: None,
         pgp_sign: false,
         pgp_encrypt: false,
+        smime: false,
         merge: false,
         id: id.into(),
         identity_id: Some("i1".into()),

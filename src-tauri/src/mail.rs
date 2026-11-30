@@ -268,7 +268,11 @@ pub async fn render_email(
     email: FullEmail,
 ) -> Result<EmailView, CommandError> {
     // Encrypted or signed: the decrypted content (memory only) and the badge.
-    let (email, pgp) = crate::pgp::open(svc, account, key, email).await;
+    let (email, pgp) = if crate::smime::applies(&email) {
+        crate::smime::open(svc, account, key, email).await
+    } else {
+        crate::pgp::open(svc, account, key, email).await
+    };
     let mut chunks = Vec::with_capacity(email.body.len());
     let mut wanted: Vec<(String, String, String, u64)> = Vec::new(); // key, blob, mime, size
     for part in &email.body {

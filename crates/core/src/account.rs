@@ -38,6 +38,16 @@ impl AccountKey {
             Self(format!("pgp:{account}:{fingerprint}:{part}"))
         }
     }
+
+    /// Keyring entry of an own S/MIME private key (PKCS#8, base64, split like
+    /// OpenPGP's for Windows' 2.5 KB limit).
+    pub fn smime_secret(account: &str, fingerprint: &str, part: usize) -> Self {
+        if part == 0 {
+            Self(format!("smime:{account}:{fingerprint}"))
+        } else {
+            Self(format!("smime:{account}:{fingerprint}:{part}"))
+        }
+    }
 }
 
 impl fmt::Display for AccountKey {

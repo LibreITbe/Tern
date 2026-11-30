@@ -1062,6 +1062,7 @@ fn new_draft(id: &str, version: i64) -> Draft {
         follow_up_at: None,
         pgp_sign: false,
         pgp_encrypt: false,
+        smime: false,
         merge: false,
         id: id.into(),
         identity_id: None,

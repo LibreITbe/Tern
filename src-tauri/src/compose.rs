@@ -246,6 +246,7 @@ pub async fn new_draft(
         follow_up_at: None,
         pgp_sign: false,
         pgp_encrypt: false,
+        smime: false,
         merge: false,
         id: new_id("d"),
         identity_id: ids.first().map(|i| i.id.clone()),
@@ -268,6 +269,7 @@ pub async fn new_draft(
             if crate::pgp::decrypted(source, &email_id).is_some() {
                 draft.pgp_encrypt = true;
                 draft.pgp_sign = true;
+                draft.smime = crate::pgp::was_smime(source, &email_id);
             }
             let mut own: HashSet<String> = ids.iter().map(|i| i.email.to_lowercase()).collect();
             if let Some((user, _)) = k.rsplit_once('@') {
@@ -499,6 +501,9 @@ pub async fn send_draft(
         _ => Hold::Now,
     };
     let sent = match &stored {
+        Some(d) if (d.pgp_sign || d.pgp_encrypt) && d.smime => {
+            crate::smime::send(svc, account, d, hold).await?
+        }
         Some(d) if d.pgp_sign || d.pgp_encrypt => crate::pgp::send(svc, account, d, hold).await?,
         _ => {
             if let Some(from) = sender_address(svc, account, stored.as_ref()).await {
@@ -847,6 +852,7 @@ pub async fn edit_server_draft(
         follow_up_at: None,
         pgp_sign: was_encrypted,
         pgp_encrypt: was_encrypted,
+        smime: was_encrypted && crate::pgp::was_smime(account, email_id),
         merge: false,
         id: new_id("d"),
         identity_id,

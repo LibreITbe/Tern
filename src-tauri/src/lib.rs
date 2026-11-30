@@ -51,6 +51,7 @@ mod search;
 mod settings;
 mod settings_sync;
 mod sharing;
+mod smime;
 mod split;
 mod team;
 mod templates;
@@ -2087,6 +2088,12 @@ pub fn run() {
         })
         .invoke_handler(guarded(tauri::generate_handler![
             pgp::commands::pgp_overview,
+            smime::smime_overview,
+            smime::smime_import_identity,
+            smime::smime_delete_own,
+            smime::smime_import_cert,
+            smime::smime_delete_cert,
+            smime::smime_status,
             pgp::commands::pgp_generate,
             pgp::commands::pgp_import_secret,
             pgp::commands::pgp_delete_own,

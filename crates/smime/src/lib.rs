@@ -43,3 +43,16 @@ pub type Result<T> = std::result::Result<T, SmimeError>;
 fn malformed(e: impl std::fmt::Display) -> SmimeError {
     SmimeError::Malformed(e.to_string())
 }
+
+/// Base64 (standard), for keeping a key in the keyring.
+pub fn to_base64(data: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(data)
+}
+
+pub fn from_base64(text: &str) -> Result<Vec<u8>> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD
+        .decode(text.trim())
+        .map_err(malformed)
+}
