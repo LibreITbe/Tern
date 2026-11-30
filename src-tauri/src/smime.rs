@@ -261,6 +261,34 @@ async fn own_for(
         .max_by_key(|r| r.not_after))
 }
 
+/// Certificates to encrypt to, by address: correspondents' (valid now) and our
+/// own (any account: writing to yourself, or between your accounts).
+async fn encryption_certs(svc: &AccountService) -> CmdResult<HashMap<String, Certificate>> {
+    let now = now();
+    let (people, own) = with_db(svc.db(), |s| {
+        let mut own = Vec::new();
+        for a in s.accounts()? {
+            own.extend(s.smime_own(a.key.as_str())?);
+        }
+        Ok((s.smime_certs()?, own))
+    })
+    .await?;
+    let mut out = HashMap::new();
+    for r in people.iter().filter(|r| r.not_after > now) {
+        if let Ok(c) = Certificate::from_der(&r.cert) {
+            out.insert(r.email.clone(), c);
+        }
+    }
+    for r in own.iter().filter(|r| r.not_after > now) {
+        if let Ok(c) = Certificate::from_der(&r.cert) {
+            for e in &r.emails {
+                out.insert(e.clone(), c.clone());
+            }
+        }
+    }
+    Ok(out)
+}
+
 // --- commands ----------------------------------------------------------------
 
 #[tauri::command]
@@ -422,12 +450,11 @@ async fn status(
     recipients: &[String],
 ) -> CmdResult<Status> {
     let own = own_for(svc, account, from).await?;
-    let rows = with_db(svc.db(), |s| s.smime_certs()).await?;
-    let now = now();
+    let certs = encryption_certs(svc).await?;
     let missing = recipients
         .iter()
         .map(|r| r.trim().to_lowercase())
-        .filter(|r| !rows.iter().any(|c| c.email == *r && c.not_after > now))
+        .filter(|r| !certs.contains_key(r))
         .collect();
     Ok(Status {
         own: own.map(|o| o.fingerprint),
@@ -763,17 +790,13 @@ pub async fn send(
     })?;
     let mut recipients: Vec<Certificate> = Vec::new();
     if draft.pgp_encrypt {
-        let rows = with_db(svc.db(), |s| s.smime_certs()).await?;
-        let now = now();
+        let certs = encryption_certs(svc).await?;
         let mut missing = Vec::new();
         for a in draft.to.iter().chain(&draft.cc).chain(&draft.bcc) {
             let e = a.email.trim().to_lowercase();
-            match rows
-                .iter()
-                .find(|c| c.email == e && c.not_after > now)
-                .and_then(|c| Certificate::from_der(&c.cert).ok())
-            {
-                Some(c) => recipients.push(c),
+            match certs.get(&e) {
+                Some(c) if !recipients.contains(c) => recipients.push(c.clone()),
+                Some(_) => {}
                 None => missing.push(e),
             }
         }
@@ -783,7 +806,9 @@ pub async fn send(
                 format!("no certificate to encrypt to: {}", missing.join(", ")),
             ));
         }
-        recipients.push(own.certificate.clone()); // our own copy in Sent
+        if !recipients.contains(&own.certificate) {
+            recipients.push(own.certificate.clone()); // our own copy in Sent
+        }
     }
     let (sign, encrypt) = (draft.pgp_sign, draft.pgp_encrypt);
     let sent = engine

@@ -56,6 +56,10 @@ export interface PgpSignature {
   signer: string | null;
   verified: boolean;
   matchesSender: boolean;
+  /** S/MIME: who issued the signer's certificate. */
+  issuer?: string | null;
+  /** S/MIME: a known authority vouches for the certificate, it expired, or neither. */
+  trust?: "trusted" | "expired" | "unknown" | null;
 }
 
 export interface PgpView {
@@ -64,6 +68,8 @@ export interface PgpView {
   problem: PgpProblem | null;
   signature: PgpSignature | null;
   atRest?: boolean;
+  /** S/MIME (certificates) rather than OpenPGP. */
+  smime?: boolean;
 }
 
 export interface RecipientStatus {

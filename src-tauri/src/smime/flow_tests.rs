@@ -125,8 +125,7 @@ async fn import_send_and_read_back() {
     let (svc, secrets, db, account) = service("alice@tern.test");
 
     // A wrong password is refused; the right one keeps the key only in the keyring.
-    let wrong =
-        super::import_identity(&svc, &account, P12.to_vec(), Secret::new("nope")).await;
+    let wrong = super::import_identity(&svc, &account, P12.to_vec(), Secret::new("nope")).await;
     assert_eq!(wrong.unwrap_err().message, "wrong password");
     let view = super::import_identity(&svc, &account, P12.to_vec(), Secret::new("test-pw"))
         .await
@@ -242,4 +241,14 @@ async fn import_send_and_read_back() {
         .unwrap();
     assert!(status.own.is_some());
     assert_eq!(status.missing, ["bob@tern.test"]);
+    // Writing to yourself needs no one else's certificate.
+    let me = super::status(
+        &svc,
+        &account,
+        "alice@tern.test",
+        &["Alice@tern.test".into()],
+    )
+    .await
+    .unwrap();
+    assert!(me.missing.is_empty());
 }

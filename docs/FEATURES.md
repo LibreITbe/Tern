@@ -26,7 +26,7 @@ server sees).
 8. [Writing mail](#8-writing-mail)
 9. [Filters, rules and out of office](#9-filters-rules-and-out-of-office)
 10. [Privacy and security](#10-privacy-and-security)
-11. [OpenPGP encryption](#11-openpgp-encryption)
+11. [OpenPGP and S/MIME encryption](#11-openpgp-and-smime-encryption)
 12. [Notifications and the tray](#12-notifications-and-the-tray)
 13. [Calendar](#13-calendar)
 14. [Tasks and the side panel](#14-tasks-and-the-side-panel)
@@ -599,7 +599,7 @@ mail is stored encrypted on the server, and Tern shows "Encrypted on your server
 
 ---
 
-## 11. OpenPGP encryption
+## 11. OpenPGP and S/MIME encryption
 
 Settings › Security.
 
@@ -626,6 +626,20 @@ Settings › Security.
 
 Old mail stays readable after removing and re-adding an account (keys are kept until you delete
 them).
+
+### S/MIME
+The same with a certificate from a certificate provider, as many companies and governments use
+(Settings › Security, below OpenPGP).
+- **Import** your certificate from the .p12 / .pfx file your provider gave you. Its private key
+  goes **only to the system keyring**.
+- **Reading:** signed and encrypted S/MIME mail (also from Outlook) is checked and decrypted;
+  the badge says who issued the signer's certificate and whether it comes from an authority
+  your computer knows. Decrypted content stays in memory only.
+- **Writing:** the same **Sign** / **Encrypt** switches; with both an OpenPGP key and a
+  certificate you choose per message. Encrypted mail is always signed too.
+- **Other people's certificates** are kept from their signed mail (or imported from a file), so
+  you can encrypt to them. Renewed certificates replace old ones.
+- RSA certificates (what providers issue by default).
 
 ---
 
@@ -951,7 +965,7 @@ Calendar: t, j/k, m/w/d/a, c. Newsletters: j/k/n/e. Lists move with ↑/↓/Home
 - **Out of office**
 - **Filters:** rules, screener, masked addresses, invoice collector.
 - **Sharing**
-- **Security:** the phone lock (Android) and OpenPGP encryption.
+- **Security:** the phone lock (Android), OpenPGP and S/MIME encryption.
 - **Server**
 - **Accounts:** accounts, sign-in and security, app passwords, import, backup.
 - **System:** mail links, quick compose, updates, AppImage menu entry, close to tray.

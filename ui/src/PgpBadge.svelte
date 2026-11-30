@@ -1,6 +1,8 @@
 <script lang="ts">
-  // The reader's OpenPGP strip: encrypted / signed status, problems (no key,
-  // passphrase needed, bad signature) and the signer's fingerprint.
+  // The reader's OpenPGP / S/MIME strip: encrypted / signed status, problems (no
+  // key, passphrase needed, bad signature) and the signer's fingerprint. S/MIME
+  // trust comes from the certificate's issuer (a known authority), not from
+  // comparing fingerprints.
   import Icon from "./Icon.svelte";
   import PassphraseDialog from "./PassphraseDialog.svelte";
   import { toCommandError } from "./api";
@@ -29,6 +31,10 @@
     if (sig.state === "bad") return t("Bad signature");
     if (sig.state === "unknownKey") return t("Signed with an unknown key");
     if (!sig.matchesSender) return t("Signed by {signer}, not the sender", { signer: sig.signer ?? "?" });
+    if (view.smime) {
+      if (sig.trust === "expired") return t("Signed (expired certificate)");
+      return sig.verified ? t("Signed (S/MIME certificate)") : t("Signed (unknown certificate authority)");
+    }
     return sig.verified ? t("Signed (verified key)") : t("Signed (unverified key)");
   });
 
@@ -47,6 +53,7 @@
   {#if view.encrypted}
     <span class="chip" class:off={!view.decrypted}>
       <Icon name="lock" size={14} />
+      {#if view.smime}<span class="method">S/MIME</span>{/if}
       {#if view.decrypted}
         {view.atRest ? t("Encrypted on your server") : t("Encrypted")}
       {:else}
@@ -57,6 +64,7 @@
   {#if sig && sigLabel}
     <button class="ghost chip sig {sig.state}" class:verified={sig.verified} aria-expanded={details} onclick={() => (details = !details)}>
       <Icon name={sig.state === "good" && sig.matchesSender ? "shieldCheck" : sig.state === "bad" ? "shieldAlert" : "shield"} size={14} />
+      {#if view.smime && !view.encrypted}<span class="method">S/MIME</span>{/if}
       {sigLabel}
     </button>
   {/if}
@@ -64,7 +72,11 @@
     <span class="text">{t("Enter your passphrase to read this message.")}</span>
     <button class="small" onclick={() => (unlocking = true)}><Icon name="key" size={14} />{t("Unlock")}</button>
   {:else if problem?.kind === "noKey"}
-    <span class="text">{t("Can't decrypt: none of your keys can open this message.")}</span>
+    <span class="text">
+      {view.smime
+        ? t("Can't decrypt: none of your S/MIME certificates can open this message. Import yours in Settings › Encryption.")
+        : t("Can't decrypt: none of your keys can open this message.")}
+    </span>
   {:else if problem?.kind === "failed"}
     <span class="text">{t("Couldn't open the encryption: {reason}", { reason: problem.message })}</span>
   {/if}
@@ -76,7 +88,21 @@
     {#if sig.state === "bad"}
       <p>{t("The message was changed after it was signed, or the signature is broken. Don't trust its contents.")}</p>
     {:else if sig.state === "unknownKey"}
-      <p>{t("You don't have the key that signed this message. Import it in Settings › Encryption to check the signature.")}</p>
+      <p>
+        {view.smime
+          ? t("The message doesn't include the certificate that signed it, so the signature can't be checked.")
+          : t("You don't have the key that signed this message. Import it in Settings › Encryption to check the signature.")}
+      </p>
+    {:else if view.smime}
+      {#if sig.verified}
+        <p>{t("Signed with a certificate for {signer}, issued by {issuer}.", { signer: sig.signer ?? "", issuer: sig.issuer ?? "?" })}</p>
+      {:else if sig.trust === "expired"}
+        <p>{t("The signature is valid, but the certificate for {signer} has expired.", { signer: sig.signer ?? "" })}</p>
+      {:else}
+        <p>
+          {t("The signature is valid, but the certificate for {signer} was issued by {issuer}, which this computer doesn't know as a certificate authority. Ask the sender if in doubt.", { signer: sig.signer ?? "", issuer: sig.issuer ?? "?" })}
+        </p>
+      {/if}
     {:else if sig.verified}
       <p>{t("Signed with the key you verified for {signer}.", { signer: sig.signer ?? "" })}</p>
     {:else}
@@ -85,7 +111,7 @@
     {#if sig.fingerprint}
       <p><span class="muted">{t("Fingerprint")}</span> <code>{groupedFingerprint(sig.fingerprint)}</code></p>
     {/if}
-    {#if sig.state === "good" && !sig.verified && sig.signer}
+    {#if sig.state === "good" && !sig.verified && sig.signer && !view.smime}
       <button class="small secondary" onclick={markVerified}>{t("Mark key as verified")}</button>
     {/if}
   </div>
@@ -122,6 +148,11 @@
     border: 1px solid var(--border);
     background-color: var(--surface-2);
     color: var(--text);
+  }
+  .method {
+    font-size: 0.85em;
+    font-weight: 600;
+    color: var(--muted);
   }
   .chip.off {
     color: var(--muted);

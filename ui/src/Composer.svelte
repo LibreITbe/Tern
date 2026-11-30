@@ -75,6 +75,7 @@
   // Bound by the OpenPGP toggles: never undefined (drafts saved before they existed).
   draft.pgpSign ??= false;
   draft.pgpEncrypt ??= false;
+  draft.smime ??= false;
   draft.merge ??= false;
   // svelte-ignore state_referenced_locally
   let toText = $state(addressList(initial.to));
@@ -538,6 +539,7 @@
       from={fromAddress}
       recipients={[toText, ccText, bccText]}
       bind:sign={draft.pgpSign}
+      bind:smime={draft.smime}
       bind:encrypt={draft.pgpEncrypt}
       fresh={freshDraft}
       onChange={changed}

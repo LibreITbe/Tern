@@ -749,6 +749,8 @@ export interface Draft {
   /** OpenPGP: sign / encrypt (an encrypted draft stays on this device). */
   pgpSign?: boolean;
   pgpEncrypt?: boolean;
+  /** Sign / encrypt with S/MIME instead of OpenPGP. */
+  smime?: boolean;
   /** Mail merge: each To recipient gets their own copy, placeholders filled in. */
   merge?: boolean;
 }

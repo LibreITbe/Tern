@@ -1,12 +1,14 @@
 <script lang="ts">
   // Settings › Security › Encryption: your OpenPGP keys per account (private halves only
   // in the system keyring), other people's keys (verified by comparing
-  // fingerprints), Autocrypt, and Stalwart's encryption at rest.
+  // fingerprints), Autocrypt, and Stalwart's encryption at rest; S/MIME below
+  // (SmimePane).
   import { listIdentities, toCommandError, type Identity } from "./api";
   import { accountLabel, accounts } from "./accounts.svelte";
   import { dateFormat, t } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import PassphraseDialog from "./PassphraseDialog.svelte";
+  import SmimePane from "./SmimePane.svelte";
   import {
     groupedFingerprint,
     pgpAtRest,
@@ -429,6 +431,8 @@
     }}
   />
 {/if}
+
+<SmimePane {account} />
 
 <style>
   .row {
