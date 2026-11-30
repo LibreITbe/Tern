@@ -9,6 +9,7 @@
     listAttachments,
     listFiles,
     listTasks,
+    meetingNoteKey,
     onAppEvent,
     saveTask,
     spaceOverview,
@@ -40,6 +41,7 @@
     onOpen,
     onOpenAttachment,
     onOpenEvent,
+    onOpenMeeting,
     onOpenFile,
     onWrite,
     onPlanMeeting,
@@ -48,11 +50,19 @@
     onOpen: (row: Row) => void;
     onOpenAttachment: (row: AttachmentRow) => void;
     onOpenEvent: (row: OccurrenceRow) => void;
+    /** The meeting companion page (falls back to the calendar). */
+    onOpenMeeting?: (row: OccurrenceRow) => void;
     onOpenFile: (account: string, parentId: string | null, id: string, isFolder: boolean) => void;
     onWrite: (account: string, to: Address) => void;
     onPlanMeeting: (title: string, description: string) => void;
   } = $props();
   startNotes();
+
+  /** Show this space (the meeting page's links to a space). */
+  export function openSpace(id: string) {
+    selectedId = id;
+  }
+  const openMeeting = (r: OccurrenceRow) => (onOpenMeeting ? onOpenMeeting(r) : onOpenEvent(r));
 
   const spaces = $derived(prefs.value.spaces ?? []);
   let selectedId = $state<string | null>(localStorage.getItem("tern.space"));
@@ -350,7 +360,7 @@
             <article class="card">
               <h2><Icon name="calendar" size={15} />{t("Coming up")}</h2>
               {#each coming as m (m.account + m.eventId + (m.recurrenceId ?? ""))}
-                <button class="item meeting" onclick={() => onOpenEvent(m)}>
+                <button class="item meeting" onclick={() => openMeeting(m)}>
                   <span class="when">{when(m)}</span>
                   <span class="subject strong">{m.title || t("(no title)")}</span>
                 </button>
@@ -372,11 +382,13 @@
                 {#if item.kind === "mail"}
                   {@render mailRow(item.row)}
                 {:else}
-                  <button class="item meeting" onclick={() => onOpenEvent(item.row)}>
+                  {@const meetingNote = noteByThread.get(`${item.row.account}|${meetingNoteKey(item.row)}`)}
+                  <button class="item meeting" onclick={() => openMeeting(item.row)}>
                     <span class="icon-cell"><Icon name="calendar" size={16} /></span>
                     <span class="item-body">
                       <span class="item-top"><span class="who">{item.row.title || t("(no title)")}</span><time>{shortDate(item.row.startUtc)}</time></span>
                       <span class="subject">{t("Meeting")}{item.row.location ? ` · ${item.row.location}` : ""}</span>
+                      {#if meetingNote}<span class="note-text"><Icon name="note" size={13} />{meetingNote.split("\n")[0]}</span>{/if}
                     </span>
                   </button>
                 {/if}

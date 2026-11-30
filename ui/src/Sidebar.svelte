@@ -30,7 +30,7 @@
   import { accountLabel, accounts, inboxOf, statusTitle } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
-  import { notes, startNotes } from "./notes.svelte";
+  import { conversationNotes, startNotes } from "./notes.svelte";
   import MailboxList from "./MailboxList.svelte";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import FolderDialog from "./FolderDialog.svelte";
@@ -228,7 +228,7 @@
       const me = accounts.list.find((a) => !a.sharedFrom)?.username ?? "";
       search("assigned", "Assigned to me", "user", `label:$assigned:${me.toLowerCase()}`);
     }
-    if (notes.rows.length) go("notes", "Notes", "note", { kind: "notes" }, notes.rows.length);
+    if (conversationNotes().length) go("notes", "Notes", "note", { kind: "notes" }, conversationNotes().length);
     go("orders", "Orders & trips", "archive", { kind: "orders" });
     go("attachments", "Attachments", "paperclip", { kind: "attachments" });
     go("triage", "Triage", "sparkle", { kind: "triage" });

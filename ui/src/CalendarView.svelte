@@ -59,8 +59,11 @@
   let {
     active,
     onOpenContact,
+    onMeetingPage,
   }: {
     active: boolean;
+    /** The meeting companion page for an event. */
+    onMeetingPage?: (row: OccurrenceRow) => void;
     /** A birthday was clicked: show that contact. */
     onOpenContact?: (account: string, id: string) => void;
   } = $props();
@@ -652,7 +655,17 @@
       newEvent(when.start, !!when.allDay, when.allDay ? undefined : Math.max(15 * 60, secs || 3600));
       if (when.allDay && editing && secs > DAY) editing = { ...editing, event: { ...editing.event, durationSecs: Math.round(secs / DAY) * DAY } };
     } else newEvent();
-    if (editing) editing = { ...editing, event: { ...editing.event, title, description, location: when?.location ?? editing.event.location } };
+    if (editing)
+      editing = {
+        ...editing,
+        event: {
+          ...editing.event,
+          title,
+          description,
+          location: when?.location ?? editing.event.location,
+          participants: when?.participants?.length ? when.participants : editing.event.participants,
+        },
+      };
   }
 
   function newEvent(at?: Date, allDay = false, durationSecs?: number) {
@@ -1156,6 +1169,17 @@
           {#each [["accepted", "Yes"], ["tentative", "Maybe"], ["declined", "No"]] as [s, l] (s)}
             <button class:secondary={r.myStatus !== s} disabled={busy} aria-pressed={r.myStatus === s} onclick={() => respond(r, s as ParticipationStatus)}>{t(l)}</button>
           {/each}
+        </div>
+      {/if}
+      {#if onMeetingPage && !r.allDay && (detail?.participants.length ?? 0) >= 2}
+        <div class="actions">
+          <button
+            onclick={() => {
+              const row = r;
+              selected = null;
+              onMeetingPage(row);
+            }}><Icon name="note" size={16} />{t("Meeting page")}</button
+          >
         </div>
       {/if}
       {#if ask}

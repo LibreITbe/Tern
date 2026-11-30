@@ -29,6 +29,9 @@ export function startNotes() {
   });
 }
 
+/** Notes on conversations (meeting notes, keyed `event:…`, live on the meeting page). */
+export const conversationNotes = () => notes.rows.filter((n) => !n.threadId.startsWith("event:"));
+
 export const noteFor = (account: string, threadId: string) => notes.rows.find((n) => n.account === account && n.threadId === threadId);
 
 export async function setNote(account: string, threadId: string, text: string, subject: string, emailId: string) {

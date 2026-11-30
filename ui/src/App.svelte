@@ -24,6 +24,9 @@
   import AppLock from "./AppLock.svelte";
   import StatsView from "./StatsView.svelte";
   import SpacesView from "./SpacesView.svelte";
+  import MeetingView from "./MeetingView.svelte";
+  import MeetingSoon from "./MeetingSoon.svelte";
+  import type { OccurrenceRow } from "./api";
   import TodayView from "./TodayView.svelte";
   import TernMark from "./TernMark.svelte";
   import WelcomeTour from "./WelcomeTour.svelte";
@@ -33,7 +36,7 @@
   import { takeNotificationTap, takeShare } from "./android.svelte";
 
   type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
-  type Module = "today" | "mail" | "spaces" | "calendar" | "contacts" | "files" | "stats";
+  type Module = "today" | "mail" | "spaces" | "calendar" | "contacts" | "files" | "stats" | "meeting";
 
   /** A message or draft window (`#window=…`), or null in the main window. */
   const extra = windowParams();
@@ -81,6 +84,16 @@
   async function signedIn() {
     await refreshAccounts();
     view = { name: "main" };
+  }
+
+  // The meeting companion: a page of its own (not in the rail); Back returns to where it was opened.
+  let meetingRow = $state<OccurrenceRow | null>(null);
+  let meetingBack: Module = "today";
+  let spacesView = $state<SpacesView | null>(null);
+  function openMeeting(row: OccurrenceRow) {
+    if (module !== "meeting") meetingBack = module;
+    meetingRow = row;
+    module = "meeting";
   }
 
   function write(account: string, to: Address) {
@@ -323,6 +336,7 @@
           <CalendarView
             bind:this={calendar}
             active={module === "calendar"}
+            onMeetingPage={openMeeting}
             onOpenContact={hasContacts ? (account, id) => ((module = "contacts"), contactsView?.openContact(account, id)) : undefined}
           />
         </div>
@@ -340,6 +354,7 @@
       {#if module === "today"}
         <div class="module today">
           <TodayView
+            onMeeting={openMeeting}
             onOpen={(row) => ((module = "mail"), void mail?.openMessage(row))}
             onPlace={(view) => ((module = "mail"), mail?.goTo({ kind: "unified", view }))}
           />
@@ -348,7 +363,9 @@
       <!-- Stays mounted (hidden) like Mail, so a space keeps its scroll position. -->
       <div class="module" class:hidden={module !== "spaces"}>
         <SpacesView
+          bind:this={spacesView}
           active={module === "spaces"}
+          onOpenMeeting={openMeeting}
           onOpen={(row) => ((module = "mail"), void mail?.openMessage(row))}
           onOpenAttachment={(row) => ((module = "mail"), mail?.openAttachment(row))}
           onOpenEvent={(row) => ((module = "calendar"), calendar?.showEvent(row))}
@@ -357,6 +374,21 @@
           onPlanMeeting={(title, description) => ((module = "calendar"), void calendar?.startEventFrom(title, description))}
         />
       </div>
+      {#if module === "meeting" && meetingRow}
+        {#key meetingRow.account + meetingRow.eventId + (meetingRow.recurrenceId ?? "")}
+          <div class="module">
+            <MeetingView
+              row={meetingRow}
+              onBack={() => (module = meetingBack)}
+              onOpen={(row) => ((module = "mail"), void mail?.openMessage(row))}
+              onOpenAttachment={(row) => ((module = "mail"), mail?.openAttachment(row))}
+              onOpenSpace={(id) => ((module = "spaces"), spacesView?.openSpace(id))}
+              onSummary={(draft, account) => ((module = "mail"), void mail?.composeMailto(draft, account))}
+              onPlanNext={(title, description, participants) => ((module = "calendar"), void calendar?.startEventFrom(title, description, { participants }))}
+            />
+          </div>
+        {/key}
+      {/if}
       {#if module === "stats"}
         <div class="module">
           <StatsView active onSearch={(q, title) => ((module = "mail"), mail?.searchFor(q, title))} />
@@ -375,6 +407,7 @@
 {#if view.name === "main" && !extra}
   <TransferPanel />
   <UpdateBanner />
+  {#if hasCalendar && module !== "meeting"}<MeetingSoon onOpen={openMeeting} />{/if}
 {/if}
 
 {#if paletteOpen && view.name === "main" && !extra}

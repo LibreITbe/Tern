@@ -36,6 +36,7 @@ mod invoices;
 mod logo;
 mod mail;
 mod mailto;
+mod meetings;
 mod notes;
 mod notices;
 mod notify;
@@ -316,6 +317,16 @@ async fn nudges(svc: State<'_, AccountService>) -> CmdResult<tern_store::Nudges>
         s.nudges(&accounts, now, 2)
     })
     .await?)
+}
+
+/// The meeting companion: the people in a meeting and your mail with them (cache only).
+#[tauri::command]
+async fn meeting_context(
+    svc: State<'_, AccountService>,
+    account: String,
+    event_id: String,
+) -> CmdResult<meetings::MeetingContext> {
+    meetings::context(&svc, &account, &event_id).await
 }
 
 /// Spaces: everything about one client or project (cache only).
@@ -2172,6 +2183,7 @@ pub fn run() {
             interpret_search,
             nudges,
             space_overview,
+            meeting_context,
             space_suggestions,
             system_accent,
             security_overview,

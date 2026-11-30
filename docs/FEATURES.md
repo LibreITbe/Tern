@@ -20,6 +20,7 @@ server sees).
 2. [The app at a glance](#2-the-app-at-a-glance)
 3. [Today](#3-today)
    - [Spaces](#3b-spaces)
+   - [Meeting companion](#3c-meeting-companion)
 4. [Reading mail](#4-reading-mail)
 5. [Organising mail](#5-organising-mail)
 6. [Search](#6-search)
@@ -169,6 +170,28 @@ already on your device:
   domains, newsletters or no-reply senders), one click to create.
 
 Spaces are a synced setting, so all your devices have the same ones. Works offline.
+
+---
+
+## 3c. Meeting companion
+
+A page per meeting with other people (Dutch "Afspraakpagina"). Open it from the meeting's title
+in Today, the **Meeting page** button in the calendar's event details, a meeting in a space's
+timeline, or the card that appears **10 minutes before** a meeting starts (until 5 minutes after;
+dismissible).
+
+- **Before:** who's coming and their answer; for each person the last contact, number of
+  conversations, what's **waiting for your answer** and their **spaces**; recent mail with them;
+  their attachments; the agenda (the event's description) and the **Join** button.
+- **During:** a notes pad, saved as a private note (synced like conversation notes).
+  `[ ] text` is an action item for you, `[ ] text @Eva` one for Eva (first name, full name or the
+  start of the address), `[x]` is done.
+- **After:**
+  - **Send the summary:** a mail to everyone else, already written from your notes (notes and
+    action items per person), from the meeting's account, ready to check and send;
+  - **Add my tasks:** your own action items become tasks (once; a second click adds only new ones);
+  - **Plan the next one:** the event editor with the same title, agenda and people.
+- A space's timeline shows the first line of a meeting's notes.
 
 ---
 

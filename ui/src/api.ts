@@ -249,6 +249,28 @@ export interface SpaceSuggestion {
 export const spaceOverview = (space: Space): Promise<SpaceOverview> => invoke<SpaceOverview>("space_overview", { space });
 export const spaceSuggestions = (existing: Space[]): Promise<SpaceSuggestion[]> => invoke<SpaceSuggestion[]>("space_suggestions", { existing });
 
+/** The meeting companion (`src-tauri/src/meetings.rs`): the people in a meeting. */
+export interface MeetingAttendee {
+  name: string;
+  email: string;
+  status: ParticipationStatus | null;
+  organizer: boolean;
+  me: boolean;
+  contact: ContactRow | null;
+  spaces: string[];
+  last: number | null;
+  conversations: number;
+  waiting: Row[];
+}
+export interface MeetingContext {
+  attendees: MeetingAttendee[];
+  conversations: Row[];
+}
+export const meetingContext = (account: string, eventId: string): Promise<MeetingContext> =>
+  invoke<MeetingContext>("meeting_context", { account, eventId });
+/** The private note of a meeting (or one occurrence of a repeating one), kept with conversation notes. */
+export const meetingNoteKey = (r: { eventId: string; recurrenceId: string | null }) => `event:${r.eventId}${r.recurrenceId ? "@" + r.recurrenceId : ""}`;
+
 /** Today's nudges (cache only): see `tern_store::Nudges`. */
 export interface FrequentSender {
   name: string | null;
@@ -511,6 +533,8 @@ export interface EventHint {
   end?: Date;
   allDay?: boolean;
   location?: string;
+  /** Invite these people (the meeting companion's "Plan the next one"). */
+  participants?: EventParticipant[];
 }
 
 export type CardKind = "flight" | "train" | "bus" | "hotel" | "restaurant" | "event" | "rentalCar" | "parcel" | "order";

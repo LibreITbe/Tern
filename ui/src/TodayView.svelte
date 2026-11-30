@@ -14,7 +14,11 @@
   import JoinButton from "./JoinButton.svelte";
   import { joinable } from "./meeting";
 
-  let { onOpen, onPlace }: { onOpen: (row: Row) => void; onPlace: (view: "unread" | "flagged") => void } = $props();
+  let {
+    onOpen,
+    onPlace,
+    onMeeting,
+  }: { onOpen: (row: Row) => void; onPlace: (view: "unread" | "flagged") => void; onMeeting?: (row: OccurrenceRow) => void } = $props();
 
   let now = $state(new Date());
   let meetings = $state<OccurrenceRow[]>([]);
@@ -138,7 +142,11 @@
               <li class="meeting" style:--acc={accountOf(m.account)?.color}>
                 <span class="when">{m.allDay ? t("All day") : timeLabel(fromUnix(m.startUtc))}</span>
                 <span class="what">
-                  <strong>{m.title || t("(no title)")}</strong>
+                  {#if onMeeting}
+                    <button class="meeting-open" title={t("Open the meeting page")} onclick={() => onMeeting(m)}>{m.title || t("(no title)")}</button>
+                  {:else}
+                    <strong>{m.title || t("(no title)")}</strong>
+                  {/if}
                   {#if m.location}<span class="muted">{m.location}</span>{/if}
                 </span>
                 {#if m.meeting && joinable(m, now.getTime() / 1000)}
@@ -329,6 +337,22 @@
     gap: 0.8rem;
     padding-left: 0.6rem;
     border-left: 3px solid var(--acc, var(--accent));
+  }
+  .meeting-open {
+    /* A block, so a long title wraps like the plain text did (buttons are inline-flex). */
+    display: block;
+    min-width: 0;
+    padding: 0;
+    background: none;
+    color: var(--fg);
+    font-weight: 700;
+    text-align: start;
+    justify-content: flex-start;
+    white-space: normal;
+  }
+  .meeting-open:hover {
+    color: var(--accent);
+    text-decoration: underline;
   }
   .when {
     flex-shrink: 0;

@@ -6,7 +6,7 @@
   import { shortDate } from "./format";
   import { t, tn } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
-  import { notes, startNotes } from "./notes.svelte";
+  import { conversationNotes, notes, startNotes } from "./notes.svelte";
 
   let { onOpen }: { onOpen: (row: Row) => void } = $props();
 
@@ -15,7 +15,7 @@
   const several = $derived(accounts.list.filter((a) => !a.sharedFrom).length > 1);
   const shown = $derived.by(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-    return notes.rows.filter((n) => words.every((w) => `${n.text} ${n.subject}`.toLowerCase().includes(w)));
+    return conversationNotes().filter((n) => words.every((w) => `${n.text} ${n.subject}`.toLowerCase().includes(w)));
   });
 
   const open = (n: NoteRow) => n.newest && onOpen({ ...n.newest, account: n.account });
@@ -32,7 +32,7 @@
   <div class="scroll">
     {#if !notes.loaded}
       <p class="placeholder">{t("Loading…")}</p>
-    {:else if !notes.rows.length}
+    {:else if !conversationNotes().length}
       <p class="placeholder">{t("No notes yet. Open a conversation and use the note button to add one.")}</p>
     {:else if !shown.length}
       <p class="placeholder">{t("No notes match.")}</p>

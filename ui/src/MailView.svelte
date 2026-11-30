@@ -808,8 +808,8 @@
   }
 
   /** A new message from a mailto: link (Tern as the system's mail app). */
-  export async function composeMailto(m: MailtoDraft) {
-    const account = composeAccount();
+  export async function composeMailto(m: MailtoDraft, from?: string) {
+    const account = from && accountOf(from) ? from : composeAccount();
     if (!account) return;
     try {
       const nd = await newDraft(account);
