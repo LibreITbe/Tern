@@ -18,6 +18,7 @@
     emailAction,
     undoAction,
     getThread,
+    interpretSearch,
     listDrafts,
     listThreads,
     listUnified,
@@ -78,6 +79,7 @@
   import NotesView from "./NotesView.svelte";
   import OrdersView from "./OrdersView.svelte";
   import NewsletterView from "./NewsletterView.svelte";
+  import TriageView from "./TriageView.svelte";
   import type { AttachmentRow, EventHint } from "./api";
   import { prefs, updatePrefs } from "./prefs.svelte";
   import AgendaPanel from "./AgendaPanel.svelte";
@@ -202,7 +204,7 @@
   /** Naming the current search to keep it (Save search). */
   let savingSearch = $state<string | null>(null);
   /** Places that fill the list and reader columns with their own page. */
-  const wideView = $derived(place?.kind === "attachments" || place?.kind === "cleanup" || place?.kind === "newsletters" || place?.kind === "notes" || place?.kind === "orders");
+  const wideView = $derived(place?.kind === "attachments" || place?.kind === "cleanup" || place?.kind === "newsletters" || place?.kind === "notes" || place?.kind === "orders" || place?.kind === "triage");
   let compose = $state<{
 
     account: string;
@@ -244,7 +246,9 @@
             ? t("Notes")
             : place?.kind === "orders"
               ? t("Orders & trips")
-              : "",
+              : place?.kind === "triage"
+                ? t("Triage")
+                : "",
   );
   backLayer(
     () => wideView && !compose && !open && "wide",
@@ -485,7 +489,7 @@
   let threadToken = 0;
 
   async function fetchPage(position: number, limit: number): Promise<{ items: Row[]; total: number | null }> {
-    if (!place || place.kind === "attachments" || place.kind === "cleanup" || place.kind === "newsletters" || place.kind === "notes" || place.kind === "orders") return { items: [], total: 0 };
+    if (!place || place.kind === "attachments" || place.kind === "cleanup" || place.kind === "newsletters" || place.kind === "notes" || place.kind === "orders" || place.kind === "triage") return { items: [], total: 0 };
     if (search) {
       if (search.scope === "all" || place.kind === "unified") {
         const r = await searchAll(search.query, position, limit);
@@ -557,12 +561,20 @@
     showToast(t("Saved as “{name}” in the sidebar.", { name }), false);
   }
 
-  function runSearch(scope = search?.scope ?? (place?.kind === "unified" ? "all" : "folder")) {
+  /** Plain words the search understood ("from bob last week") and what it searches for. */
+  let understood = $state<{ typed: string; query: string } | null>(null);
+
+  async function runSearch(scope = search?.scope ?? (place?.kind === "unified" ? "all" : "folder"), literal = false) {
     searchTitle = null;
     savingSearch = null;
-    const query = searchText.trim();
-    if (!query) return clearSearch();
-    search = { query, scope, offline: false };
+    const typed = searchText.trim();
+    understood = null;
+    if (!typed) return clearSearch();
+    // Plain words → operators (a quick local call); "Search the words instead" skips it.
+    const query = literal ? null : await interpretSearch(typed).catch(() => null);
+    if (searchText.trim() !== typed) return; // typed on meanwhile: that search runs next
+    if (query && query !== typed) understood = { typed, query };
+    search = { query: query || typed, scope, offline: false };
     items = [];
     total = null;
     open = null;
@@ -571,6 +583,7 @@
   }
 
   function clearSearch() {
+    understood = null;
     searchTitle = null;
     savingSearch = null;
     search = null;
@@ -1585,6 +1598,13 @@
   {/if}
   {#if place?.kind === "attachments" && !compose}
     <AttachmentsView onOpenConversation={openAttachment} />
+  {:else if place?.kind === "triage" && !compose}
+    <TriageView
+      onAct={(row, a) => act({ account: row.account, threadId: row.threadId, emailId: prefs.value.threaded ? undefined : row.id }, row, a)}
+      onToast={(m, err = true) => showToast(m, err)}
+      {onEventFrom}
+      onDone={() => selectPlace(listPlace ?? home() ?? { kind: "unified", view: "inboxes" })}
+    />
   {:else if place?.kind === "newsletters" && !compose}
     <NewsletterView onToast={(m, err = true) => showToast(m, err)} {onEventFrom} />
   {:else if place?.kind === "orders" && !compose}
@@ -1617,7 +1637,8 @@
         bind:this={searchInput}
         bind:value={searchText}
         placeholder={place?.kind === "unified" && several ? t("Search all accounts") + "  ( / )" : t("Search mail") + "  ( / )"}
-        title={t('Words or "phrases", plus {operators}', { operators: "from: to: subject: has:attachment is:unread is:read is:flagged before:YYYY-MM-DD after:YYYY-MM-DD" })}
+        title={t('Words or "phrases", plus {operators}; or plain words like "from bob last week with pdf"', { operators: "from: to: subject: has:attachment is:unread is:read is:flagged before:YYYY-MM-DD after:YYYY-MM-DD" })}
+        spellcheck="false"
         aria-label={t("Search mail")}
         onkeydown={(e) => {
           if (e.key === "Escape") {
@@ -1670,6 +1691,9 @@
         </button>
       {/if}
       {#if inboxHere}
+        <button class="ghost" aria-label={t("Triage")} title={t("Triage: decide on each conversation, one at a time")} onclick={() => selectPlace({ kind: "triage" })}>
+          <Icon name="sparkle" size={16} />
+        </button>
         <button class="ghost" aria-label={t("Clean up")} title={t("Clean up: who fills your inbox")} onclick={() => selectPlace({ kind: "cleanup" })}>
           <Icon name="broom" size={16} />
         </button>
@@ -1697,6 +1721,13 @@
         {#if pendingTotal > 0}
           {tn("{n} change waiting to sync.", "{n} changes waiting to sync.", pendingTotal)}
         {/if}
+      </p>
+    {/if}
+    {#if search && understood && search.query === understood.query}
+      <p class="understood pad" role="status">
+        <Icon name="sparkle" size={14} />
+        <span>{t("Searching for")} <code>{understood.query}</code></span>
+        <button class="ghost small" onclick={() => void runSearch(search?.scope, true)}>{t("Search the words instead")}</button>
       </p>
     {/if}
     {#if search?.offline}
@@ -2484,6 +2515,25 @@
     color: var(--muted);
     background: var(--surface-2);
     border: 1px solid var(--border);
+  }
+  /* How plain words in the search box were read. */
+  .understood {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.85em;
+    color: var(--muted);
+    background: color-mix(in srgb, var(--accent) 7%, var(--surface-2));
+    border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border));
+  }
+  .understood code {
+    color: var(--fg);
+    font-size: 0.95em;
+    overflow-wrap: anywhere;
+  }
+  .understood button {
+    margin-left: auto;
   }
   /* Messages float at the bottom centre, above everything. */
   .toast {

@@ -27,7 +27,7 @@
       <h1>{t("Notes")}</h1>
       <p class="hint">{t("Your private notes on conversations. Only you see them; they're kept in your Files.")}</p>
     </div>
-    <input type="search" bind:value={query} placeholder={t("Search notes")} aria-label={t("Search notes")} />
+    <input type="search" spellcheck="false" bind:value={query} placeholder={t("Search notes")} aria-label={t("Search notes")} />
   </header>
   <div class="scroll">
     {#if !notes.loaded}

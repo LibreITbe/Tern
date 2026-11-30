@@ -36,7 +36,8 @@ export default {
   Messages: "Berichten",
   "Search all accounts": "Zoeken in alle accounts",
   "Search mail": "Mail doorzoeken",
-  'Words or "phrases", plus {operators}': 'Woorden of "zinnen", plus {operators}',
+  'Words or "phrases", plus {operators}; or plain words like "from bob last week with pdf"':
+    'Woorden of "zinnen", plus {operators}; of gewone woorden zoals "van bob vorige week met pdf"',
   "Clear search": "Zoekopdracht wissen",
   Results: "Resultaten",
   "Search in": "Zoeken in",

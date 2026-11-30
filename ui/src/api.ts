@@ -214,6 +214,21 @@ export interface QuickEvent {
   allDay: boolean;
   location: string | null;
 }
+/** Today's nudges (cache only): see `tern_store::Nudges`. */
+export interface FrequentSender {
+  name: string | null;
+  email: string;
+  count: number;
+  latest: Row;
+}
+export interface Nudges {
+  waiting: Row[];
+  frequent: FrequentSender[];
+}
+export const nudges = (): Promise<Nudges> => invoke<Nudges>("nudges");
+
+/** Plain words in the search box as search operators (`null`: search as typed). */
+export const interpretSearch = (text: string): Promise<string | null> => invoke<string | null>("interpret_search", { text });
 export const parseQuickEvent = (text: string): Promise<QuickEvent> => invoke<QuickEvent>("parse_quick_event", { text });
 
 /** The next 09:00 (weekdays) in the recipient's timezone, from their last email; null if unknown. */

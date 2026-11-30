@@ -20,6 +20,7 @@ mod ical;
 mod import;
 mod meeting;
 mod model;
+mod natural;
 mod quick;
 mod task;
 
@@ -45,6 +46,7 @@ pub use model::{
     Alert, Calendar, Event, Participant, ParticipationStatus, Recurrence, Role, calendar_from_json,
     card_for_new_event, event_from_json, event_patch, rsvp_patch,
 };
+pub use natural::{natural_search, natural_search_now};
 pub use quick::{QuickEvent, parse_quick_event, parse_quick_event_now};
 pub use task::{Task, card_for_new_task, is_task, task_from_json, task_patch};
 

@@ -587,7 +587,7 @@
     {/if}
     <form class="search" role="search" onsubmit={(e) => e.preventDefault()}>
       <Icon name="search" size={16} />
-      <input type="search" bind:value={query} placeholder={t("Search contacts")} aria-label={t("Search contacts")} oninput={loadList} />
+      <input type="search" spellcheck="false" bind:value={query} placeholder={t("Search contacts")} aria-label={t("Search contacts")} oninput={loadList} />
     </form>
     <div class="count">{loading ? t("Loading…") : tn("{n} contact", "{n} contacts", rows.length)}</div>
     <ul class="list">
@@ -793,6 +793,7 @@
           <div class="member-search">
             <input
               type="search"
+              spellcheck="false"
               bind:value={memberQuery}
               oninput={findMembers}
               placeholder={t("Search contacts")}

@@ -16,7 +16,9 @@
     /** Private notes on conversations (NotesView). */
     | { kind: "notes" }
     /** Orders, parcels and bookings from smart cards (OrdersView). */
-    | { kind: "orders" };
+    | { kind: "orders" }
+    /** The inbox one conversation at a time (TriageView). */
+    | { kind: "triage" };
 
   export interface LocalDraft {
     account: string;
@@ -229,6 +231,7 @@
     if (notes.rows.length) go("notes", "Notes", "note", { kind: "notes" }, notes.rows.length);
     go("orders", "Orders & trips", "archive", { kind: "orders" });
     go("attachments", "Attachments", "paperclip", { kind: "attachments" });
+    go("triage", "Triage", "sparkle", { kind: "triage" });
     go("newsletters", "Newsletters", "book", { kind: "newsletters" });
     go("cleanup", "Clean up", "broom", { kind: "cleanup" });
     return out.map((v) => ({ ...v, pinned: pinned.includes(v.id) }));
@@ -852,6 +855,7 @@
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
+    line-clamp: 2;
     align-self: end;
   }
   .tile.selected .name {

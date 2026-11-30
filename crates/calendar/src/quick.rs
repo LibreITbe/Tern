@@ -92,7 +92,7 @@ pub(crate) fn bare_hour(w: &str) -> Option<NaiveTime> {
 }
 
 /// `3/12`, `3-12`, `3/12/2026` (day first).
-fn numeric_date(w: &str, today: NaiveDate) -> Option<NaiveDate> {
+pub(crate) fn numeric_date(w: &str, today: NaiveDate) -> Option<NaiveDate> {
     let parts: Vec<&str> = w.split(['/', '-']).collect();
     let (d, m, y) = match parts.as_slice() {
         [d, m] => (d.parse().ok()?, m.parse().ok()?, None),

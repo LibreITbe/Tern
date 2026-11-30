@@ -137,6 +137,10 @@ The first module in the rail: your day on one page, read from the local cache (w
 - **Meetings** today, with a **Join** button for video calls from 10 minutes before.
 - **Tasks** due today or overdue.
 - **Unread mail from people** (not newsletters or notifications).
+- **Waiting for your answer:** conversations from people whose newest message is theirs, 2 to
+  30 days old ("Lars Hendriks · 24 days"), and people who wrote three or more times this week
+  ("3× this week"). Mail from your own addresses, muted mail and "Reply later" mail is left
+  out; × hides a nudge until they write again.
 - **Waiting for a reply:** sent mail with a follow-up reminder that nobody answered.
 - **Flagged** mail.
 
@@ -262,6 +266,16 @@ column:
 - keys j/k/n/e;
 - a newsletter is marked read after a moment.
 
+### Triage
+The sparkle button in the Inbox header (or "Triage" in the sidebar's More, or the command
+palette) goes through the inbox **one conversation at a time**:
+- **Archive** (e), **Reply later** (h), **Snooze** (b), **Reply** (r), **Delete** (#),
+  **Skip** (j / →), back to a skipped one (k / ←);
+- the whole inbox, only People, or only unread;
+- a counter and progress bar; at the end, a summary and "Go through the skipped ones";
+- on a phone, swipe the message left to archive, right to skip;
+- undo works as everywhere. Replying returns to the same place afterwards.
+
 ### Labels
 - Coloured labels, stored as **JMAP keywords** on the server: Thunderbird's `$label1…5` plus
   your own tags. Other devices and clients see them.
@@ -355,6 +369,10 @@ See [Filters, rules and out of office](#9-filters-rules-and-out-of-office).
   - `label:` / `tag:`;
   - `before:YYYY-MM-DD`, `after:YYYY-MM-DD`.
   - Unknown operators are searched as plain text.
+- **Plain words**, English and Dutch: "from bob last week with pdf", "van carol vorige maand",
+  "unread from lars", "invoice in december", "since friday", "met bijlage". Tern shows how it
+  read them ("Searching for `from:bob after:… has:attachment pdf`") with **Search the words
+  instead**. A query with operators or quotes is taken literally.
 - **Online**, the server searches everything. Stalwart matches whole words; when all its results
   fit on one page, Tern adds cached mail where your word is **part of a longer word**
   ("contact" finds "Contactformulier"). **Offline**, or when the server fails, Tern

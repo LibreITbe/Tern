@@ -221,6 +221,13 @@ struct QuickEventView {
     location: Option<String>,
 }
 
+/// Plain words in the search box ("from bob last week with pdf") as search
+/// operators, read against the computer's local today; `None` = search as typed.
+#[tauri::command]
+fn interpret_search(text: String) -> Option<String> {
+    tern_calendar::natural_search_now(&text)
+}
+
 #[tauri::command]
 fn parse_quick_event(text: String) -> QuickEventView {
     let e = tern_calendar::parse_quick_event_now(&text);
@@ -286,6 +293,26 @@ async fn mail_stats(svc: State<'_, AccountService>) -> CmdResult<tern_store::Mai
             .map(|a| a.key.as_str().to_owned())
             .collect();
         s.mail_stats(&accounts, &weeks, now)
+    })
+    .await?)
+}
+
+/// Today's nudges: conversations from people waiting for an answer (2+ days) and
+/// people who wrote three times this week, in own accounts, from the cache.
+#[tauri::command]
+async fn nudges(svc: State<'_, AccountService>) -> CmdResult<tern_store::Nudges> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or_default();
+    Ok(with_db(svc.db(), move |s| {
+        let accounts: Vec<String> = s
+            .accounts()?
+            .into_iter()
+            .filter(|a| a.shared_from.is_none())
+            .map(|a| a.key.as_str().to_owned())
+            .collect();
+        s.nudges(&accounts, now, 2)
     })
     .await?)
 }
@@ -2123,6 +2150,8 @@ pub fn run() {
             mail_stats,
             their_morning,
             parse_quick_event,
+            interpret_search,
+            nudges,
             system_accent,
             security_overview,
             change_password,

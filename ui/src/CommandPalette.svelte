@@ -227,6 +227,7 @@
       item("goto", "place-notes", t("Notes"), "note", inMail(() => mail.goTo({ kind: "notes" }))),
       item("goto", "place-orders", t("Orders & trips"), "archive", inMail(() => mail.goTo({ kind: "orders" }))),
       item("goto", "place-cleanup", t("Clean up"), "broom", inMail(() => mail.goTo({ kind: "cleanup" }))),
+      item("goto", "place-triage", t("Triage"), "sparkle", inMail(() => mail.goTo({ kind: "triage" }))),
     );
     const several = accounts.list.length > 1;
     for (const account of accounts.list) {

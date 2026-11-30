@@ -241,6 +241,7 @@
       <Icon name="search" size={16} />
       <input
         type="search"
+        spellcheck="false"
         bind:value={searchText}
         placeholder={t("Search files, senders, subjects")}
         title={t("Words, or from: and subject:")}

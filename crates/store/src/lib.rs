@@ -6,10 +6,10 @@ mod db;
 
 pub use accounts::AccountsFile;
 pub use db::{
-    CachedAvatar, CachedLogo, CategoryCounts, CertOffer, GRAVATAR_MAX_AGE_SECS, KeyOffer,
-    MailStats, PendingContact, PgpKeyRow, PgpOwnKey, PgpPrefs, RemoteAllow, ScreenedSender,
-    SenderCount, SmimeCertRow, SmimeOwnRow, StateKind, Store, Suggestion, TabCount, UnifiedView,
-    WeekStat, fts_match,
+    CachedAvatar, CachedLogo, CategoryCounts, CertOffer, FrequentSender, GRAVATAR_MAX_AGE_SECS,
+    KeyOffer, MailStats, NudgeRow, Nudges, PendingContact, PgpKeyRow, PgpOwnKey, PgpPrefs,
+    RemoteAllow, ScreenedSender, SenderCount, SmimeCertRow, SmimeOwnRow, StateKind, Store,
+    Suggestion, TabCount, UnifiedView, WeekStat, fts_match,
 };
 
 #[derive(Debug, thiserror::Error)]

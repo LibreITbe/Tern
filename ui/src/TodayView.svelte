@@ -3,7 +3,7 @@
   // unread mail from people, sent mail nobody answered, and flagged mail.
   // Everything comes from the cache, so it opens at once and works offline.
   import { onDestroy } from "svelte";
-  import { listOccurrences, listTasks, listUnified, onAppEvent, saveTask, type OccurrenceRow, type Row, type TaskRow } from "./api";
+  import { listOccurrences, listTasks, listUnified, nudges, onAppEvent, saveTask, type FrequentSender, type OccurrenceRow, type Row, type TaskRow } from "./api";
   import { accountOf } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
   import { addDays, fromUnix, startOfDay, timeLabel, unix, ymd } from "./caltime";
@@ -23,17 +23,31 @@
   let peopleTotal = $state(0);
   let followUps = $state<Row[]>([]);
   let flagged = $state<Row[]>([]);
+  let waiting = $state<Row[]>([]);
+  let frequent = $state<FrequentSender[]>([]);
+  // Nudges the user waved away: per message, so a new message from them brings it back.
+  const DISMISSED_KEY = "tern.nudgesDismissed";
+  let dismissed = $state<string[]>(JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? "[]"));
+  const nudgeKey = (r: Row) => `${r.account}|${r.id}`;
+  function dismiss(r: Row) {
+    dismissed = [...dismissed, nudgeKey(r)].slice(-300);
+    localStorage.setItem(DISMISSED_KEY, JSON.stringify(dismissed));
+  }
+  const shownWaiting = $derived(waiting.filter((r) => !dismissed.includes(nudgeKey(r))).slice(0, 6));
+  const shownFrequent = $derived(frequent.filter((f) => !dismissed.includes(nudgeKey(f.latest))).slice(0, 4));
+  const daysAgo = (at: number) => Math.max(1, Math.floor((now.getTime() / 1000 - at) / 86_400));
   let loaded = $state(false);
 
   async function load() {
     now = new Date();
     const day = startOfDay(now);
-    const [occ, allTasks, unread, inbox, flags] = await Promise.all([
+    const [occ, allTasks, unread, inbox, flags, nudged] = await Promise.all([
       listOccurrences(unix(day), unix(addDays(day, 1))).catch(() => []),
       listTasks().catch(() => []),
       listUnified("unread", 0, 40, "people").catch(() => null),
       listUnified("inboxes", 0, 100).catch(() => null),
       listUnified("flagged", 0, 6).catch(() => null),
+      nudges().catch(() => null),
     ]);
     const today = ymd(now);
     meetings = occ
@@ -44,6 +58,8 @@
     peopleTotal = unread?.total ?? people.length;
     followUps = (inbox?.items ?? []).filter((r) => r.followUp).slice(0, 5);
     flagged = (flags?.items ?? []).slice(0, 5);
+    waiting = nudged?.waiting ?? [];
+    frequent = nudged?.frequent ?? [];
     loaded = true;
   }
   void load();
@@ -62,7 +78,7 @@
   const hour = $derived(now.getHours());
   const greeting = $derived(hour < 12 ? t("Good morning") : hour < 18 ? t("Good afternoon") : t("Good evening"));
   const upcoming = $derived(meetings.filter((m) => m.allDay || m.endUtc * 1000 > now.getTime()));
-  const nothing = $derived(loaded && !upcoming.length && !tasks.length && !people.length && !followUps.length && !flagged.length);
+  const nothing = $derived(loaded && !upcoming.length && !tasks.length && !people.length && !followUps.length && !flagged.length && !shownWaiting.length && !shownFrequent.length);
 
   async function complete(task: TaskRow) {
     tasks = tasks.filter((x) => x !== task);
@@ -147,6 +163,42 @@
                   <span>{task.title}</span>
                   {#if task.due!.slice(0, 10) < ymd(now)}<span class="overdue">{t("Overdue")}</span>{/if}
                 </span>
+              </li>
+            {/each}
+          </ul>
+        </article>
+      {/if}
+
+      {#if shownWaiting.length || shownFrequent.length}
+        <article class="card nudges">
+          <h2><Icon name="reply" size={16} />{t("Waiting for your answer")}</h2>
+          <ul>
+            {#each shownFrequent as f (f.email)}
+              {@const who = f.name || f.email}
+              {@const said = tn("{name} wrote {n} time this week", "{name} wrote {n} times this week", f.count, { name: who })}
+              <li class="nudge">
+                <button class="nudge-open" title={said} aria-label={said} onclick={() => onOpen(f.latest)}>
+                  <Avatar address={{ name: f.name, email: f.email }} size={30} />
+                  <span class="nudge-text">
+                    <span class="nudge-top"><strong>{who}</strong><span class="age hot">{tn("{n}× this week", "{n}× this week", f.count)}</span></span>
+                    <span class="subject">{f.latest.subject || t("(no subject)")}</span>
+                  </span>
+                </button>
+                <button class="ghost dismiss" aria-label={t("Not needed")} title={t("Not needed")} onclick={() => dismiss(f.latest)}><Icon name="close" size={14} /></button>
+              </li>
+            {/each}
+            {#each shownWaiting as r (nudgeKey(r))}
+              {@const who = r.from[0] ? displayName(r.from[0]) : t("(no sender)")}
+              {@const said = tn("You haven't answered {name} for {n} day", "You haven't answered {name} for {n} days", daysAgo(r.receivedAt), { name: who })}
+              <li class="nudge">
+                <button class="nudge-open" title={said} aria-label={said} onclick={() => onOpen(r)}>
+                  <Avatar address={r.from[0]} size={30} />
+                  <span class="nudge-text">
+                    <span class="nudge-top"><strong>{who}</strong><span class="age">{tn("{n} day", "{n} days", daysAgo(r.receivedAt))}</span></span>
+                    <span class="subject">{r.subject || t("(no subject)")}</span>
+                  </span>
+                </button>
+                <button class="ghost dismiss" aria-label={t("Not needed")} title={t("Not needed")} onclick={() => dismiss(r)}><Icon name="close" size={14} /></button>
               </li>
             {/each}
           </ul>
@@ -372,6 +424,66 @@
     font-weight: 600;
     background: color-mix(in srgb, var(--lc) 18%, transparent);
     color: color-mix(in srgb, var(--lc) 75%, var(--fg));
+  }
+  .nudge {
+    display: flex;
+    align-items: center;
+    gap: 0.2rem;
+  }
+  .nudge-open {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
+    padding: 0.45rem 0.5rem;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--fg);
+    font-weight: normal;
+    text-align: left;
+    justify-content: flex-start;
+  }
+  .nudge-open:hover {
+    background: var(--hover);
+  }
+  .nudge-text {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+  .nudge-top {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    min-width: 0;
+  }
+  .nudge-top strong {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .age {
+    flex: none;
+    color: var(--muted);
+    font-size: 0.82em;
+  }
+  .age.hot {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .dismiss {
+    flex: none;
+    padding: 0.3rem;
+    color: var(--muted);
+    opacity: 0.6;
+  }
+  .nudge:hover .dismiss,
+  .dismiss:focus-visible {
+    opacity: 1;
   }
   .calm {
     display: grid;
