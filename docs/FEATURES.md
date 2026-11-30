@@ -334,6 +334,16 @@ Catching up after a holiday or a few days off, without reading 300 mails.
 - The open message fills the visible height. Older messages are collapsed.
 - **Drafts** in a conversation are offered as "Continue writing" instead of being shown as
   messages.
+- **Thread map** (conversations of 3 or more messages; the branch button in the toolbar,
+  remembered on this device): the conversation drawn as a map. One lane per person (you on
+  top), time from left to right; each message is a dot in its writer's lane with a curve from
+  the message it answers. A dashed curve is a **fork**: someone went back to a message that was
+  already answered. Small marks show who was addressed (filled: To, hollow: Cc). Open
+  questions to you are amber rings, promises flags (green once the one who promised wrote
+  again, red when late), attachments clips (with a "v" for a new version of a document sent
+  earlier), mentioned dates pins. Lanes say who joined later, who went quiet and who never
+  wrote, with a bar for how much each person wrote. Hover a dot for a preview, click to open
+  the message; long conversations scroll with a mini-map, and "Bigger" opens it window-wide.
 - **Where it stands** (conversations of 6 or more messages): a folded line on top ("2 open
   questions · 1 open promise · 1 date · 3 documents"); opened, it lists questions they asked
   after your last message, promises on both sides (with "wrote again" when the promiser did),

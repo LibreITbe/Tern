@@ -20,6 +20,8 @@
   import { REPLY_LATER, assigneeOf, isMuted, isReplyLater, labelDef, labelName, shownLabels } from "./labels.svelte";
   import { spaceFor } from "./spacematch";
   import ThreadDigest from "./ThreadDigest.svelte";
+  import ThreadMap from "./ThreadMap.svelte";
+  import { modal } from "./dialog";
   import TeamBar from "./TeamBar.svelte";
   import ImageGallery from "./ImageGallery.svelte";
   import {
@@ -122,6 +124,13 @@
     /** The conversation's space chip opens the space; no chip when absent. */
     onOpenSpace?: (id: string) => void;
   } = $props();
+  /** Thread Map: shown on conversations of 3+ messages when switched on (remembered). */
+  let mapOn = $state(localStorage.getItem("tern.threadMap") === "1");
+  let mapBig = $state(false);
+  function toggleMap() {
+    mapOn = !mapOn;
+    localStorage.setItem("tern.threadMap", mapOn ? "1" : "0");
+  }
   const space = $derived(onOpenSpace ? spaceFor(emails.flatMap((e) => [...e.from, ...e.to])) : null);
 
   let flagged = $derived(emails.some((e) => e.flagged));
@@ -883,6 +892,9 @@
     {#if notesHere && emails[0]}
       <button class="ghost" title={t("Note")} aria-label={t("Note")} onclick={() => (noteEditing = true)}><Icon name="note" /></button>
     {/if}
+    {#if shown.length >= 3}
+      <button class="ghost" class:on={mapOn} title={t("Thread map")} aria-label={t("Thread map")} aria-pressed={mapOn} onclick={toggleMap}><Icon name="branches" /></button>
+    {/if}
     {#if onPopOut}
       <button class="ghost" title={t("Open in new window (Shift+Enter)")} aria-label={t("Open in new window")} onclick={onPopOut}>
         <Icon name="popOut" />
@@ -936,6 +948,16 @@
 
     {#if shown.length >= 6 && emails[0]}
       <ThreadDigest {account} threadId={emails[0].threadId} emails={shown} onJump={(id) => (openId = id)} {onEventFrom} />
+    {/if}
+    {#if mapOn && shown.length >= 3}
+      <ThreadMap {account} emails={shown} openId={open?.id ?? null} onOpen={(id) => (openId = id)} onExpand={() => (mapBig = true)} onClose={toggleMap} />
+    {/if}
+    {#if mapBig}
+      <div class="map-backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && (mapBig = false)}>
+        <div class="map-dialog" role="dialog" aria-modal="true" aria-label={t("Thread map")} use:modal={{ onClose: () => (mapBig = false) }}>
+          <ThreadMap big {account} emails={shown} openId={open?.id ?? null} onOpen={(id) => ((openId = id), (mapBig = false))} onClose={() => (mapBig = false)} />
+        </div>
+      </div>
     {/if}
 
     {#each drafts as d (d.id)}
@@ -1835,6 +1857,28 @@
     flex-wrap: wrap;
     gap: 0.35rem;
     margin: -0.4rem 0 0.8rem;
+  }
+  .toolbar .on {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+  }
+  .map-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-items: center;
+    padding: 2rem;
+    background: rgb(0 0 0 / 0.45);
+  }
+  .map-dialog {
+    width: min(96vw, 1500px);
+    max-height: 90vh;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
   }
   .space-chip {
     display: inline-flex;
