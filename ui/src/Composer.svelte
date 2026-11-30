@@ -42,6 +42,7 @@
   import { accountLabel, accounts } from "./accounts.svelte";
   import { lang, t, tn } from "./i18n.svelte";
   import { compact } from "./compact.svelte";
+  import SpaceHint from "./SpaceHint.svelte";
 
   let {
     account: initialAccount,
@@ -53,6 +54,7 @@
     canArchive = false,
     onClose,
     onPopOut,
+    onOpenSpace,
   }: {
     /** The account the draft starts in (moves if the sender changes account). */
     account: string;
@@ -68,6 +70,8 @@
     onClose: (sent: SendResult | null, archive?: boolean) => void;
     /** Move the (saved) draft into a window of its own; no button when absent. */
     onPopOut?: (account: string, draftId: string) => void;
+    /** A recipient's space ("Acme: 2 waiting for your answer"); the name opens it. */
+    onOpenSpace?: (id: string) => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -647,6 +651,7 @@
       <span>{t("Subject")}</span>
       <input bind:value={draft.subject} oninput={changed} />
     </label>
+    {#if !draft.merge}<SpaceHint text={`${toText}, ${ccText}`} {onOpenSpace} />{/if}
   </div>
 
   {#if draft.attachments.length}

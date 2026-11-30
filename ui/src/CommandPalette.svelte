@@ -50,6 +50,7 @@
     modules,
     onModule,
     onClose,
+    onOpenSpace,
   }: {
     mail: MailView | null;
     calendar: CalendarView | null;
@@ -59,6 +60,8 @@
     modules: { id: Module; label: string; icon: string; hint: string }[];
     onModule: (m: Module) => void;
     onClose: () => void;
+    /** Open a space (Spaces module). */
+    onOpenSpace?: (id: string) => void;
   } = $props();
 
   type Group = "recent" | "actions" | "goto" | "people" | "messages" | "events" | "tasks" | "files" | "notes";
@@ -229,6 +232,11 @@
       item("goto", "place-cleanup", t("Clean up"), "broom", inMail(() => mail.goTo({ kind: "cleanup" }))),
       item("goto", "place-triage", t("Triage"), "sparkle", inMail(() => mail.goTo({ kind: "triage" }))),
     );
+    // Spaces: the page, and all mail with its people (search `space:`).
+    for (const s of prefs.value.spaces ?? []) {
+      if (onOpenSpace) out.push(item("goto", `space-${s.id}`, s.name, "compass", () => onOpenSpace(s.id), undefined, t("Space")));
+      out.push(item("goto", `space-mail-${s.id}`, t("Mail with {space}", { space: s.name }), "mail", inMail(() => mail.searchFor(`space:"${s.name}"`, s.name))));
+    }
     const several = accounts.list.length > 1;
     for (const account of accounts.list) {
       const boxes = accounts.mailboxes[account.key] ?? [];

@@ -329,6 +329,7 @@
           onNoAccounts={() => (view = { name: "login", notice: null })}
           onOpenCalendar={() => (module = "calendar")}
           onEventFrom={hasCalendar ? (title, description, when) => ((module = "calendar"), calendar?.startEventFrom(title, description, when)) : undefined}
+          onOpenSpace={(id) => ((module = "spaces"), spacesView?.openSpace(id))}
         />
       </div>
       {#if hasCalendar}
@@ -371,7 +372,7 @@
           onOpenEvent={(row) => ((module = "calendar"), calendar?.showEvent(row))}
           onOpenFile={(account, parentId, id, isFolder) => ((module = "files"), void filesView?.reveal(account, parentId, id, isFolder))}
           onWrite={write}
-          onPlanMeeting={(title, description) => ((module = "calendar"), void calendar?.startEventFrom(title, description))}
+          onPlanMeeting={(title, description, participants) => ((module = "calendar"), void calendar?.startEventFrom(title, description, { participants }))}
           onSearch={(q, title) => ((module = "mail"), mail?.searchFor(q, title))}
         />
       </div>
@@ -412,7 +413,7 @@
 {/if}
 
 {#if paletteOpen && view.name === "main" && !extra}
-  <CommandPalette {mail} {calendar} files={filesView} {module} modules={paletteModules} onModule={(m) => (module = m)} onClose={() => (paletteOpen = false)} />
+  <CommandPalette {mail} {calendar} files={filesView} {module} modules={paletteModules} onModule={(m) => (module = m)} onClose={() => (paletteOpen = false)} onOpenSpace={(id) => ((module = "spaces"), spacesView?.openSpace(id))} />
 {/if}
 
 <!-- Android: fingerprint / face lock over everything (Settings › Reading). -->

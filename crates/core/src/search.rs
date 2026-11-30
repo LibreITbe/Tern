@@ -24,6 +24,10 @@ pub struct SearchQuery {
     pub vip: bool,
     /// From any of these addresses (one condition, OR).
     pub any_from: Vec<String>,
+    /// `space:` names as typed; `resolve_spaces` fills `any_party`.
+    pub space: Vec<String>,
+    /// From, to or cc any of these addresses or domains (one condition, OR).
+    pub any_party: Vec<String>,
     /// Unix seconds (UTC): received before / at-or-after.
     pub before: Option<i64>,
     pub after: Option<i64>,
@@ -42,6 +46,27 @@ impl SearchQuery {
             } else {
                 vips.to_vec()
             };
+        }
+        self
+    }
+
+    /// `space:` names (or ids) → the spaces' domains and addresses. An unknown
+    /// space matches nothing.
+    pub fn resolve_spaces(mut self, spaces: &[crate::Space]) -> Self {
+        if !self.space.is_empty() {
+            let mut terms: Vec<String> = Vec::new();
+            for name in &self.space {
+                if let Some(s) = spaces
+                    .iter()
+                    .find(|s| s.name.eq_ignore_ascii_case(name.trim()) || s.id == *name)
+                {
+                    terms.extend(s.domains.iter().chain(&s.addresses).cloned());
+                }
+            }
+            if terms.is_empty() {
+                terms.push("\u{0}nobody".into());
+            }
+            self.any_party = terms;
         }
         self
     }
@@ -125,6 +150,7 @@ pub fn parse_search(input: &str) -> SearchQuery {
             ("is", "flagged" | "starred") => q.flagged = true,
             ("is", "vip") => q.vip = true,
             ("label" | "tag", _) => q.labels.push(value),
+            ("space", _) => q.space.push(value),
             ("before", _) if parse_date(&value).is_some() => q.before = parse_date(&value),
             ("after", _) if parse_date(&value).is_some() => q.after = parse_date(&value),
             _ => q.text.push(token),
@@ -136,6 +162,24 @@ pub fn parse_search(input: &str) -> SearchQuery {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spaces_resolve_to_their_people() {
+        let acme = crate::Space {
+            id: "1".into(),
+            name: "Acme Corp".into(),
+            domains: vec!["acme.com".into()],
+            addresses: vec!["jan@gmail.com".into()],
+            ..Default::default()
+        };
+        let q =
+            parse_search(r#"space:"acme corp" offer"#).resolve_spaces(std::slice::from_ref(&acme));
+        assert_eq!(q.any_party, ["acme.com", "jan@gmail.com"]);
+        assert_eq!(q.text, ["offer"]);
+        let none = parse_search("space:Nope").resolve_spaces(&[acme]);
+        assert_eq!(none.any_party.len(), 1);
+        assert!(none.any_party[0].starts_with('\u{0}'));
+    }
 
     #[test]
     fn parses_terms_phrases_and_operators() {

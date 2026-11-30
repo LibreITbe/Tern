@@ -28,7 +28,8 @@ pub async fn search(
     let prefs = crate::settings::get(svc).await.unwrap_or_default();
     let query = parse_search(input)
         .resolve_labels(&prefs.labels)
-        .resolve_vips(&prefs.vips);
+        .resolve_vips(&prefs.vips)
+        .resolve_spaces(&prefs.spaces);
     if query.is_empty() {
         return Ok(SearchResult {
             items: vec![],

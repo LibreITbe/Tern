@@ -12,11 +12,14 @@
     meetingNoteKey,
     onAppEvent,
     saveTask,
+    spaceHandover,
     spaceOverview,
+    spacePromises,
     spaceSuggestions,
     toCommandError,
     type Address,
     type AttachmentRow,
+    type EventParticipant,
     type FileNode,
     type OccurrenceRow,
     type Row,
@@ -29,6 +32,7 @@
   import Avatar from "./Avatar.svelte";
   import { fromUnix, timeLabel } from "./caltime";
   import { compact } from "./compact.svelte";
+  import { modal } from "./dialog";
   import { displayName, fileSize, shortDate } from "./format";
   import { dateFormat, t, tn } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
@@ -36,6 +40,11 @@
   import { prefs, updatePrefs } from "./prefs.svelte";
   import SpaceEditor from "./SpaceEditor.svelte";
   import FlockView from "./FlockView.svelte";
+  import SpaceDocuments from "./SpaceDocuments.svelte";
+  import SpacePromises from "./SpacePromises.svelte";
+  import SpacePulse from "./SpacePulse.svelte";
+  import { groupDocuments, spaceAttachments } from "./spacematch";
+  import { isAndroid } from "./compact.svelte";
 
   let {
     active,
@@ -56,16 +65,19 @@
     onOpenMeeting?: (row: OccurrenceRow) => void;
     onOpenFile: (account: string, parentId: string | null, id: string, isFolder: boolean) => void;
     onWrite: (account: string, to: Address) => void;
-    onPlanMeeting: (title: string, description: string) => void;
+    onPlanMeeting: (title: string, description: string, participants: EventParticipant[]) => void;
     /** Flock's "Their mail": a search in Mail. */
     onSearch: (query: string, title: string) => void;
   } = $props();
   startNotes();
 
   /** Show this space (the meeting page's links to a space). */
-  export function openSpace(id: string) {
+  export function openSpace(id: string, tab?: Tab) {
     selectedId = id;
+    if (tab) view = tab;
   }
+  type Tab = "overview" | "flock" | "pulse" | "documents";
+  let view = $state<Tab>("overview");
   const openMeeting = (r: OccurrenceRow) => (onOpenMeeting ? onOpenMeeting(r) : onOpenEvent(r));
 
   const spaces = $derived(prefs.value.spaces ?? []);
@@ -152,12 +164,12 @@
     void unlisten.then((f) => f());
   });
 
-  async function saveSpace(s: Space) {
+  async function saveSpace(s: Space, close = true) {
     const list = spaces.some((x) => x.id === s.id) ? spaces.map((x) => (x.id === s.id ? s : x)) : [...spaces, s];
     try {
       await updatePrefs({ spaces: list });
       selectedId = s.id;
-      editing = null;
+      if (close) editing = null;
       void loadSuggestions();
     } catch (e) {
       error = toCommandError(e).message;
@@ -246,6 +258,134 @@
     await saveTask(task.account, { ...task, done: true }).catch(() => void load());
   }
 
+  // --- Since you were last here ---------------------------------------------------
+
+  const SEEN = "tern.spaceSeen";
+  /** The previous visit of the open space (captured when it opens), if long enough ago. */
+  let lastVisit = $state<number | null>(null);
+  let sinceDismissed = $state(false);
+  $effect(() => {
+    const id = selected?.id;
+    if (!id || !active) return;
+    untrack(() => {
+      const seen: Record<string, number> = JSON.parse(localStorage.getItem(SEEN) ?? "{}");
+      const at = Math.floor(Date.now() / 1000);
+      // Away for at least two hours: worth a summary.
+      lastVisit = seen[id] && at - seen[id] >= 2 * 3600 ? seen[id] : null;
+      sinceDismissed = false;
+      seen[id] = at;
+      localStorage.setItem(SEEN, JSON.stringify(seen));
+    });
+  });
+  const since = $derived.by(() => {
+    const at = lastVisit;
+    if (!at || !overview || sinceDismissed) return null;
+    const rows = overview.threads.filter((r) => r.receivedAt > at);
+    const fromThem = rows.filter((r) => r.from.some((a) => selected && inSpaceOf(selected, a.email)));
+    const docs = attachments.filter((a) => a.receivedAt > at);
+    const soon = coming.filter((m) => m.startUtc < now + 7 * DAY);
+    const answers = (overview.waiting ?? []).filter((r) => r.receivedAt > at);
+    if (!rows.length && !docs.length && !soon.length) return null;
+    return { at, rows, fromThem, docs, soon, answers };
+  });
+  function inSpaceOf(sp: Space, email: string) {
+    const e = email.toLowerCase();
+    const host = e.split("@")[1] ?? "";
+    return sp.addresses.includes(e) || sp.domains.some((d) => host === d || host.endsWith("." + d));
+  }
+  const awayLabel = (at: number) => {
+    const d = Math.floor((now - at) / DAY);
+    return d < 1 ? t("earlier today") : d === 1 ? t("yesterday") : tn("{n} day ago", "{n} days ago", d);
+  };
+
+  // --- Plan a meeting: pick who to invite first -------------------------------
+
+  let planning = $state(false);
+  let invite = $state<Set<string>>(new Set());
+  function startPlanning() {
+    writeMenu = false;
+    // The people you mail most there are ticked (the first three).
+    invite = new Set(people.slice(0, 3).map((p) => p.email.toLowerCase()));
+    planning = true;
+  }
+  function planWith() {
+    const s = selected;
+    if (!s) return;
+    const chosen: EventParticipant[] = people
+      .filter((p) => invite.has(p.email.toLowerCase()))
+      .map((p) => ({ key: null, name: p.name ?? "", email: p.email, role: "required", status: "needs-action" }));
+    planning = false;
+    onPlanMeeting(t("Meeting with {name}", { name: s.name }), `Space: ${s.name}`, chosen);
+  }
+
+  // --- Handover pack -----------------------------------------------------------
+
+  let moreMenu = $state(false);
+  let handover = $state<"idle" | "busy" | string>("idle");
+  /** Markdown: who they are, where things stand, what's open; the files go beside it. */
+  async function handoverPack() {
+    const s = selected;
+    const o = overview;
+    if (!s || !o) return;
+    moreMenu = false;
+    handover = "busy";
+    try {
+      const snap = $state.snapshot(s) as Space;
+      const [rows, promises] = await Promise.all([spaceAttachments(snap), spacePromises(snap).catch(() => [])]);
+      const docs = groupDocuments(rows).slice(0, 60).map((g) => g.versions[0]);
+      const date = (x: number) => dateFormat({ day: "numeric", month: "short", year: "numeric" }).format(new Date(x * 1000));
+      const lines: string[] = [];
+      lines.push(`# ${s.name}`, "", t("Handover pack made by Tern on {date}.", { date: date(now) }), "");
+      lines.push(`**${t("Who")}:** ${[...s.domains, ...s.addresses].join(", ")}`);
+      lines.push(`**${t("Conversations")}:** ${o.total}${o.last ? ` · ${t("Last contact {when}", { when: date(o.last) })}` : ""}`, "");
+      lines.push(`## ${t("People")}`, "");
+      for (const p of people) lines.push(`- ${p.name ? `${p.name} <${p.email}>` : p.email}${p.contact ? "" : ` (${t("not in contacts")})`}`);
+      if (o.waiting.length) {
+        lines.push("", `## ${t("Waiting for an answer")}`, "");
+        for (const r of o.waiting) lines.push(`- ${date(r.receivedAt)}: ${r.from.map(displayName).join(", ")} — ${r.subject || t("(no subject)")}`);
+      }
+      const openPromises = promises.filter((p) => !p.due || p.due > now - 60 * DAY);
+      if (openPromises.length) {
+        lines.push("", `## ${t("Promises")}`, "");
+        for (const p of openPromises)
+          lines.push(`- ${p.mine ? t("We") : p.from ? displayName(p.from) : t("They")}, ${date(p.at)}: “${p.text}”${p.due ? ` (${t("due {date}", { date: date(p.due) })})` : ""}`);
+      }
+      if (coming.length) {
+        lines.push("", `## ${t("Coming up")}`, "");
+        for (const m of coming) lines.push(`- ${when(m)}: ${m.title || t("(no title)")}`);
+      }
+      if (tasks.length) {
+        lines.push("", `## ${t("Tasks")}`, "");
+        for (const x of tasks) lines.push(`- [ ] ${x.title}`);
+      }
+      const noted = o.threads.filter((r) => noteByThread.get(`${r.account}|${r.threadId}`));
+      if (noted.length) {
+        lines.push("", `## ${t("Notes")}`, "");
+        for (const r of noted) lines.push(`- **${r.subject || t("(no subject)")}**: ${noteByThread.get(`${r.account}|${r.threadId}`)!.replace(/\n/g, " ")}`);
+      }
+      lines.push("", `## ${t("Recent conversations")}`, "");
+      for (const r of o.threads.slice(0, 30)) lines.push(`- ${date(r.receivedAt)} · ${r.from.map(displayName).join(", ")} — ${r.subject || t("(no subject)")}`);
+      if (docs.length) {
+        lines.push("", `## ${t("Documents (newest versions)")}`, "");
+        for (const d of docs) lines.push(`- ${d.name} (${date(d.receivedAt)}${d.from ? `, ${displayName(d.from)}` : ""})`);
+      }
+      lines.push("");
+      const result = await spaceHandover(
+        snap,
+        lines.join("\n"),
+        o.threads.slice(0, 60).map((r) => [r.account, r.id] as [string, string]),
+        docs.map((d) => ({ account: d.account, blobId: d.blobId, name: d.name ?? "document", size: d.size })),
+      );
+      handover = !result
+        ? "idle"
+        : result.failed
+          ? t("Handover pack saved in the folder “{folder}”: {written} files; {failed} couldn't be downloaded (offline?).", { ...result })
+          : t("Handover pack saved in the folder “{folder}”: {written} files.", { ...result });
+    } catch (e) {
+      handover = toCommandError(e).message;
+    }
+  }
+
   const when = (m: OccurrenceRow) =>
     m.allDay
       ? dateFormat({ weekday: "short", day: "numeric", month: "short" }).format(new Date(m.startUtc * 1000))
@@ -310,7 +450,7 @@
     {/if}
   </aside>
 
-  <div class="page" class:sky-page={!selected}>
+  <div class="page" class:sky-page={!selected} style:--sc={selected?.color || "var(--accent)"}>
     {#if !selected}
       {#if compact.on}
         <button class="ghost back-flock" aria-label={t("All spaces")} onclick={() => (selectedId = null)}><Icon name="left" size={18} /></button>
@@ -347,15 +487,77 @@
               </ul>
             {/if}
           </div>
-          <button class="secondary" onclick={() => onPlanMeeting(t("Meeting with {name}", { name: s.name }), `Space: ${s.name}`)}><Icon name="calendar" size={16} />{t("Plan a meeting")}</button>
-          <button class="ghost" aria-label={t("Edit space")} title={t("Edit space")} onclick={() => (editing = s)}><Icon name="settings" size={17} /></button>
+          <button class="secondary" onclick={startPlanning}><Icon name="calendar" size={16} />{t("Plan a meeting")}</button>
+          <div class="menu-wrap">
+            <button class="ghost" aria-label={t("More")} title={t("More")} aria-expanded={moreMenu} onclick={() => (moreMenu = !moreMenu)}><Icon name="more" size={17} /></button>
+            {#if moreMenu}
+              <ul class="menu" role="menu">
+                <li role="none"><button role="menuitem" onclick={() => ((moreMenu = false), onSearch(`space:"${s.name}"`, s.name))}>{t("All mail with them")}</button></li>
+                {#if !isAndroid}
+                  <li role="none"><button role="menuitem" disabled={!overview || handover === "busy"} onclick={() => void handoverPack()}>{t("Handover pack…")}</button></li>
+                {/if}
+                <li role="none"><button role="menuitem" onclick={() => ((moreMenu = false), (editing = s))}>{t("Edit space")}</button></li>
+              </ul>
+            {/if}
+          </div>
         </div>
       </header>
 
-      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      <nav class="tabs" aria-label={t("Views of this space")}>
+        {#each [["overview", t("Overview"), "inbox"], ["flock", t("Flock"), "sparkle"], ["pulse", t("Pulse"), "chart"], ["documents", t("Documents"), "file"]] as [id, label, icon] (id)}
+          <button class:on={view === id} aria-current={view === id ? "page" : undefined} onclick={() => (view = id as Tab)}><Icon name={icon} size={15} />{label}</button>
+        {/each}
+      </nav>
 
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      {#if handover === "busy"}
+        <p class="notice" role="status">{t("Making the handover pack…")}</p>
+      {:else if handover !== "idle"}
+        <p class="notice" role="status">{handover} <button class="link-inline" onclick={() => (handover = "idle")}>{t("OK")}</button></p>
+      {/if}
+
+      {#if view === "flock"}
+        <div class="space-sky">
+          <FlockView
+            space={s}
+            {onWrite}
+            {onSearch}
+            {onOpen}
+            onOpenSpace={() => {}}
+            onAddToSpace={(email) => void saveSpace({ ...s, addresses: [...s.addresses, email] }, false)}
+          />
+        </div>
+      {:else if view === "pulse"}
+        <SpacePulse space={s} meetings={overview?.meetings ?? []} />
+      {:else if view === "documents"}
+        <SpaceDocuments space={s} {onOpenAttachment} />
+      {:else}
       <div class="grid">
         <div class="main">
+          {#if since}
+            <article class="card since">
+              <h2>
+                <Icon name="sparkle" size={15} />{t("Since you were last here")} <span class="away">({awayLabel(since.at)})</span>
+                <button class="link" onclick={() => (sinceDismissed = true)}>{t("Got it")}</button>
+              </h2>
+              <ul class="since-list">
+                {#if since.rows.length}
+                  <li>{tn("{n} conversation with new mail", "{n} conversations with new mail", since.rows.length)}{since.fromThem.length ? ` · ${tn("{n} from them", "{n} from them", since.fromThem.length)}` : ""}</li>
+                {/if}
+                {#if since.answers.length}
+                  <li class="hot">{tn("{n} waits for your answer", "{n} wait for your answer", since.answers.length)}</li>
+                {/if}
+                {#if since.docs.length}
+                  <li>{tn("{n} new document", "{n} new documents", since.docs.length)}: {since.docs.slice(0, 3).map((d) => d.name).join(", ")}</li>
+                {/if}
+                {#if since.soon.length}
+                  <li>{tn("{n} meeting this week", "{n} meetings this week", since.soon.length)}: {since.soon.map((m) => `${m.title} (${when(m)})`).join(", ")}</li>
+                {/if}
+              </ul>
+              {#each since.rows.slice(0, 4) as r (r.account + r.id)}{@render mailRow(r)}{/each}
+            </article>
+          {/if}
+
           {#if overview?.waiting.length}
             <article class="card waiting">
               <h2><Icon name="reply" size={15} />{t("Waiting for your answer")}</h2>
@@ -374,6 +576,8 @@
               {/each}
             </article>
           {/if}
+
+          <SpacePromises space={s} rows={overview?.threads ?? []} {ownAccount} {onOpen} {onSearch} onTaskAdded={() => void load()} />
 
           <article class="card timeline">
             <h2><Icon name="clock" size={15} />{t("Timeline")}</h2>
@@ -474,9 +678,46 @@
           {/if}
         </div>
       </div>
+      {/if}
     {/if}
   </div>
 </section>
+
+{#if planning && selected}
+  <div class="backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && (planning = false)}>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="plan-title" use:modal={{ onClose: () => (planning = false) }}>
+      <h2 id="plan-title">{t("Who do you want to invite?")}</h2>
+      <p class="muted">{t("People of {space}; you can still change it in the calendar.", { space: selected.name })}</p>
+      <ul class="pick">
+        {#each people as p (p.email)}
+          {@const key = p.email.toLowerCase()}
+          <li>
+            <label>
+              <input
+                type="checkbox"
+                checked={invite.has(key)}
+                onchange={(e) => {
+                  const next = new Set(invite);
+                  if (e.currentTarget.checked) next.add(key);
+                  else next.delete(key);
+                  invite = next;
+                }}
+              />
+              <Avatar address={{ name: p.name, email: p.email }} size={26} />
+              <span class="item-body"><span class="who">{p.name || p.email}</span>{#if p.name}<span class="muted small">{p.email}</span>{/if}</span>
+            </label>
+          </li>
+        {:else}
+          <li class="muted">{t("Nobody yet.")}</li>
+        {/each}
+      </ul>
+      <div class="dialog-buttons">
+        <button class="secondary" onclick={() => (planning = false)}>{t("Cancel")}</button>
+        <button onclick={planWith}><Icon name="calendar" size={15} />{invite.size ? tn("Plan with {n} person", "Plan with {n} people", invite.size) : t("Plan without invitations")}</button>
+      </div>
+    </div>
+  </div>
+{/if}
 
 {#if editing}
   {@const e = editing}
@@ -683,6 +924,117 @@
   }
   .menu button:hover {
     background: var(--hover);
+  }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin: -0.4rem 0 1rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.8rem;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font-weight: 600;
+  }
+  .tabs button:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .tabs button.on {
+    background: color-mix(in srgb, var(--sc, var(--accent)) 16%, transparent);
+    color: var(--fg);
+  }
+  /* The space's flock fills what's left of the page. */
+  .space-sky {
+    display: flex;
+    height: calc(var(--app-h, 100vh) - 2 * var(--pane-gap) - 12rem);
+    min-height: 26rem;
+    margin: 0 -1.6rem -2rem;
+    border-top: 1px solid var(--border);
+  }
+  .notice {
+    margin: 0 0 0.8rem;
+    color: var(--accent);
+  }
+  .link-inline {
+    padding: 0 0.3rem;
+    background: none;
+    color: var(--accent);
+    font-weight: 700;
+  }
+  .card.since {
+    border-color: color-mix(in srgb, var(--sc, var(--accent)) 50%, var(--border));
+    background: color-mix(in srgb, var(--sc, var(--accent)) 6%, var(--surface));
+  }
+  .away {
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .since-list {
+    display: grid;
+    gap: 0.2rem;
+    margin: 0 0 0.4rem;
+    padding-left: 1.2rem;
+    list-style: disc;
+  }
+  .since-list .hot {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: grid;
+    place-items: center;
+    background: rgb(0 0 0 / 0.35);
+  }
+  .dialog {
+    width: min(26rem, calc(100vw - 2rem));
+    max-height: 80vh;
+    overflow-y: auto;
+    padding: 1.1rem 1.2rem;
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg);
+  }
+  .dialog h2 {
+    margin: 0 0 0.3rem;
+    font-size: 1.1rem;
+  }
+  .pick {
+    display: grid;
+    gap: 0.1rem;
+    margin: 0.8rem 0;
+  }
+  .pick label {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.3rem 0.3rem;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+  }
+  .pick label:hover {
+    background: var(--hover);
+  }
+  .dialog-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+  .dialog-buttons button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
   }
   .grid {
     display: grid;

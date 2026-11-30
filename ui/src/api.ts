@@ -268,7 +268,50 @@ export interface Flock {
   people: FlockPerson[];
   links: FlockLink[];
 }
-export const flock = (from: number, until: number): Promise<Flock> => invoke<Flock>("flock", { from, until });
+/** With a space: only the conversations that involve its people. */
+export const flock = (from: number, until: number, space: Space | null = null): Promise<Flock> => invoke<Flock>("flock", { from, until, space });
+
+/** A space's Pulse (`tern_store::SpacePulse`). Reply times in minutes. */
+export interface SpacePulse {
+  weeks: { start: number; received: number; sent: number }[];
+  conversationsNow: number;
+  conversationsBefore: number;
+  youReply: number | null;
+  youReplyBefore: number | null;
+  theyReply: number | null;
+  theyReplyBefore: number | null;
+  last: number | null;
+}
+export const spacePulse = (space: Space): Promise<SpacePulse> => invoke<SpacePulse>("space_pulse", { space });
+
+/** A promise in mail with a space ("I'll send it Friday"). */
+export interface SpacePromise {
+  account: string;
+  emailId: string;
+  threadId: string;
+  subject: string;
+  at: number;
+  mine: boolean;
+  from: Address | null;
+  text: string;
+  due: number | null;
+}
+export const spacePromises = (space: Space): Promise<SpacePromise[]> => invoke<SpacePromise[]>("space_promises", { space });
+
+export interface HandoverDocument {
+  account: string;
+  blobId: string;
+  name: string;
+  size: number;
+}
+export interface HandoverResult {
+  folder: string;
+  written: number;
+  failed: number;
+}
+/** Null: the folder dialog was cancelled. */
+export const spaceHandover = (space: Space, summary: string, emails: [string, string][], documents: HandoverDocument[]): Promise<HandoverResult | null> =>
+  invoke<HandoverResult | null>("space_handover", { space, summary, emails, documents });
 
 /** The meeting companion (`src-tauri/src/meetings.rs`): the people in a meeting. */
 export interface MeetingAttendee {

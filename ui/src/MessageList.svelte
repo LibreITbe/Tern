@@ -16,6 +16,7 @@
   import { cubicInOut, cubicOut } from "svelte/easing";
   import { reducedMotion } from "./focus.svelte";
   import { assigneeOf, labelDef, labelName, shownLabels } from "./labels.svelte";
+  import { spaceFor } from "./spacematch";
   import InboxZero from "./InboxZero.svelte";
   import { rowIsVip } from "./vip.svelte";
   import { noteFor, startNotes } from "./notes.svelte";
@@ -385,6 +386,10 @@
               {@const who = assigneeOf(e.labels)!}
               <span class="assigned" title={t("Assigned to {name}", { name: who })}><Icon name="user" size={11} />{who.split("@")[0]}</span>
             {/if}
+            {#if spaceFor(outgoing ? e.to : e.from)}
+              {@const sp = spaceFor(outgoing ? e.to : e.from)!}
+              <span class="space-chip" style:--lc={sp.color || "var(--accent)"} title={t("Space: {name}", { name: sp.name })}>{sp.name}</span>
+            {/if}
             {#each shownLabels(e.labels) as k (k)}
               {@const d = labelDef(k)}
               <span class="label-chip" style:--lc={d.color} title={labelName(d)}>{labelName(d)}</span>
@@ -524,6 +529,33 @@
     line-height: 1.6;
     background: color-mix(in srgb, #f59e0b 22%, transparent);
     color: color-mix(in srgb, #b45309 70%, var(--fg));
+  }
+  /* A space: an outlined chip with a dot (labels are filled). */
+  .space-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 8rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0 0.45rem;
+    border: 1px solid color-mix(in srgb, var(--lc) 45%, transparent);
+    border-radius: 999px;
+    color: color-mix(in srgb, var(--lc) 70%, var(--fg));
+    font-size: 0.72em;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .space-chip::before {
+    content: "";
+    flex: none;
+    width: 0.45em;
+    height: 0.45em;
+    border-radius: 50%;
+    background: var(--lc);
   }
   .label-chip {
     flex-shrink: 1;

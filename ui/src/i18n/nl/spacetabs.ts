@@ -1,0 +1,121 @@
+// Dutch for a space's tabs (Pulse, Documents, Promises, its Flock), "since you were
+// last here", planning with its people, the handover pack, and the space chips in
+// mail and the composer. A space is a "dossier".
+export default {
+  Space: "Dossier",
+  "Mail with {space}": "Mail met {space}",
+  "Space: {name}": "Dossier: {name}",
+  "Open the space": "Dossier openen",
+
+  // Flock of one space
+  new: "nieuw",
+  "Not in {space}, but in conversations with them.": "Niet in {space}, maar wel in gesprekken met hen.",
+  "Add to {space}": "Toevoegen aan {space}",
+  "Their flock": "Hun zwerm",
+  "{n} bridge": "{n} brug",
+  "{n} bridges": "{n} bruggen",
+  "Ring: the person you mail most": "Ring: met wie je het meest mailt",
+  "Colours: where they work": "Kleuren: waar ze werken",
+  "Grey: others in their conversations (bridges)": "Grijs: anderen in hun gesprekken (bruggen)",
+  "New faces": "Nieuwe gezichten",
+  "No mail with them in the three months before.": "Geen mail met hen in de drie maanden ervoor.",
+  Bridges: "Bruggen",
+  "Not in this space, but in its conversations: colleagues, partners, advisers.":
+    "Niet in dit dossier, maar wel in de gesprekken: collega's, partners, adviseurs.",
+
+  // Documents
+  "{saved} saved to {folder}; {skipped} couldn't be (another account, or offline).":
+    "{saved} bewaard in {folder}; {skipped} lukte niet (een ander account, of offline).",
+  "{n} document saved to {folder}.": "{n} document bewaard in {folder}.",
+  "{n} documents saved to {folder}.": "{n} documenten bewaard in {folder}.",
+  "Find a document": "Document zoeken",
+  "Save the newest versions to {folder}": "Nieuwste versies bewaren in {folder}",
+  "No attachments from them in the mail saved on this device yet.": "Nog geen bijlagen van hen in de mail op dit toestel.",
+  "{n} document": "{n} document",
+  "{n} documents": "{n} documenten",
+  "Versions of one document are stacked, the newest on top.": "Versies van één document liggen op een stapel, de nieuwste bovenaan.",
+  "{n} version": "{n} versie",
+  "{n} versions": "{n} versies",
+  Latest: "Nieuwste",
+
+  // Composer line
+  "{n} waiting for your answer": "{n} wacht op je antwoord",
+  "meeting {when}": "afspraak {when}",
+  "last contact today": "laatste contact vandaag",
+  "last contact {n} day ago": "laatste contact {n} dag geleden",
+  "last contact {n} days ago": "laatste contact {n} dagen geleden",
+  "nothing open": "niets open",
+
+  // Promises
+  "You promised": "Jij beloofde",
+  "{name} promised": "{name} beloofde",
+  They: "Zij",
+  "was due {date}": "was voor {date}",
+  "due {date}": "voor {date}",
+  "Make it a task": "Er een taak van maken",
+  Promises: "Beloftes",
+  "Hide kept": "Nagekomen verbergen",
+  "{n} kept": "{n} nagekomen",
+  "No promises found. Tern reads sentences like “I'll send the quote by Friday” in the mail on this device (last four months).":
+    "Geen beloftes gevonden. Tern leest zinnen als “ik stuur je vrijdag de offerte” in de mail op dit toestel (laatste vier maanden).",
+  "Every promise is kept.": "Elke belofte is nagekomen.",
+
+  // Pulse
+  "Quiet for {n} week — unusual for them.": "Al {n} week stil — ongewoon voor hen.",
+  "Quiet for {n} weeks — unusual for them.": "Al {n} weken stil — ongewoon voor hen.",
+  "Busier than usual: {now} conversations in the last three months, {before} in the three before.":
+    "Drukker dan anders: {now} gesprekken in de laatste drie maanden, {before} in de drie ervoor.",
+  "Cooling down: {now} conversations in the last three months, {before} in the three before.":
+    "Het koelt af: {now} gesprekken in de laatste drie maanden, {before} in de drie ervoor.",
+  "Steady: {now} conversations in the last three months.": "Stabiel: {now} gesprekken in de laatste drie maanden.",
+  "They usually wait longer for you than you wait for them.": "Zij wachten meestal langer op jou dan jij op hen.",
+  "You usually wait longer for them than they wait for you.": "Jij wacht meestal langer op hen dan zij op jou.",
+  "You answer them more slowly than in the three months before.": "Je antwoordt hen trager dan in de drie maanden ervoor.",
+  "Couldn't read the mail on this device.": "De mail op dit toestel kon niet gelezen worden.",
+  "A year of mail with them": "Een jaar mail met hen",
+  "Messages per week: theirs above the line, yours below": "Berichten per week: die van hen boven de lijn, die van jou eronder",
+  "{received} from them, {sent} from you": "{received} van hen, {sent} van jou",
+  "From them": "Van hen",
+  "From you": "Van jou",
+  "You answer them in": "Jij antwoordt hen in",
+  "faster than before ({was})": "sneller dan eerder ({was})",
+  "slower than before ({was})": "trager dan eerder ({was})",
+  "median, last three months": "mediaan, laatste drie maanden",
+  "They answer you in": "Zij antwoorden jou in",
+  "last three months ({before} before)": "laatste drie maanden ({before} ervoor)",
+
+  // The space page
+  "earlier today": "eerder vandaag",
+  "Handover pack made by Tern on {date}.": "Overdrachtspakket gemaakt door Tern op {date}.",
+  Who: "Wie",
+  "not in contacts": "niet in contacten",
+  "Waiting for an answer": "Wacht op antwoord",
+  We: "Wij",
+  "Recent conversations": "Recente gesprekken",
+  "Documents (newest versions)": "Documenten (nieuwste versies)",
+  "Handover pack saved in the folder “{folder}”: {written} files; {failed} couldn't be downloaded (offline?).":
+    "Overdrachtspakket bewaard in de map “{folder}”: {written} bestanden; {failed} konden niet gedownload worden (offline?).",
+  "Handover pack saved in the folder “{folder}”: {written} files.": "Overdrachtspakket bewaard in de map “{folder}”: {written} bestanden.",
+  "All mail with them": "Alle mail met hen",
+  "Handover pack…": "Overdrachtspakket…",
+  "Views of this space": "Weergaven van dit dossier",
+  Overview: "Overzicht",
+  Pulse: "Hartslag",
+  "Making the handover pack…": "Overdrachtspakket maken…",
+  "Since you were last here": "Sinds je laatste bezoek",
+  "Got it": "Gezien",
+  "{n} conversation with new mail": "{n} gesprek met nieuwe mail",
+  "{n} conversations with new mail": "{n} gesprekken met nieuwe mail",
+  "{n} from them": "{n} van hen",
+  "{n} waits for your answer": "{n} wacht op je antwoord",
+  "{n} wait for your answer": "{n} wachten op je antwoord",
+  "{n} new document": "{n} nieuw document",
+  "{n} new documents": "{n} nieuwe documenten",
+  "{n} meeting this week": "{n} afspraak deze week",
+  "{n} meetings this week": "{n} afspraken deze week",
+  "Who do you want to invite?": "Wie wil je uitnodigen?",
+  "People of {space}; you can still change it in the calendar.": "Mensen van {space}; je kunt het nog aanpassen in de agenda.",
+  "Plan with {n} person": "Plannen met {n} persoon",
+  "Plan with {n} people": "Plannen met {n} personen",
+  "Plan without invitations": "Plannen zonder uitnodigingen",
+};

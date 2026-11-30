@@ -21,6 +21,7 @@ mod import;
 mod meeting;
 mod model;
 mod natural;
+mod promises;
 mod quick;
 mod task;
 
@@ -48,6 +49,7 @@ pub use model::{
     card_for_new_event, event_from_json, event_patch, rsvp_patch,
 };
 pub use natural::{natural_search, natural_search_now};
+pub use promises::{Promise, find_promises};
 pub use quick::{QuickEvent, parse_quick_event, parse_quick_event_now};
 pub use task::{Task, card_for_new_task, is_task, task_from_json, task_patch};
 

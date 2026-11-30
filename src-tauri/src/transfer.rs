@@ -1415,3 +1415,178 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+/// A document for the handover pack: an attachment by blob.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HandoverDocument {
+    pub account: String,
+    pub blob_id: String,
+    pub name: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HandoverResult {
+    /// The folder's name (in the place the user picked).
+    pub folder: String,
+    pub written: u32,
+    /// Messages or documents that couldn't be downloaded (offline, gone).
+    pub failed: u32,
+}
+
+/// A space's handover pack in a new folder the user picks: the summary the UI
+/// wrote (Markdown), the space's contacts as vCard, its conversations as .eml
+/// and the newest version of each document. None: the dialog was cancelled.
+pub async fn space_handover(
+    app: AppHandle,
+    svc: &AccountService,
+    space: tern_core::Space,
+    summary: String,
+    emails: Vec<(String, String)>,
+    documents: Vec<HandoverDocument>,
+) -> Result<Option<HandoverResult>, CommandError> {
+    let space = space
+        .normalized()
+        .ok_or_else(|| CommandError::new(ErrorKind::InvalidInput, "this space is empty"))?;
+    let today = &tern_calendar::utc_text(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs() as i64),
+    )[..10];
+    let label = path_part(&format!("{} handover {today}", space.name));
+    let dialog_app = app.clone();
+    let Some(parent) = tokio::task::spawn_blocking(move || {
+        let mut dialog = dialog_app.dialog().file();
+        let path = dialog_app.path();
+        if let Ok(dir) = path.document_dir().or_else(|_| path.home_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        dialog = crate::windows::parented(dialog, crate::windows::dialog_parent(&dialog_app));
+        crate::windows::pick_folder(dialog)
+    })
+    .await?
+    else {
+        return Ok(None);
+    };
+    let io = |e: std::io::Error| {
+        CommandError::new(
+            ErrorKind::Storage,
+            format!("could not write the files: {e}"),
+        )
+    };
+    let root = new_dir(&parent, &label).map_err(io)?;
+    let mut written = 0u32;
+    let mut failed = 0u32;
+    std::fs::write(root.join("Summary.md"), summary.as_bytes()).map_err(io)?;
+    written += 1;
+
+    // Contacts with an address in the space (own accounts).
+    let own: Vec<String> = with_db(svc.db(), |s| {
+        Ok(s.accounts()?
+            .into_iter()
+            .filter(|a| a.shared_from.is_none())
+            .map(|a| a.key.as_str().to_owned())
+            .collect::<Vec<_>>())
+    })
+    .await?;
+    let cards = with_db(svc.db(), |s| s.contact_cards(None)).await?;
+    let cards: Vec<(String, serde_json::Value)> = cards
+        .into_iter()
+        .filter(|(acc, card)| {
+            own.contains(acc)
+                && card["emails"].as_object().is_some_and(|m| {
+                    m.values()
+                        .any(|e| e["address"].as_str().is_some_and(|a| space.matches(a)))
+                })
+        })
+        .collect();
+    if !cards.is_empty() {
+        let text = crate::contact_transfer::vcard_text(svc, cards).await;
+        std::fs::write(root.join("Contacts.vcf"), text.as_bytes()).map_err(io)?;
+        written += 1;
+    }
+
+    // Conversations (online: the messages are downloaded).
+    if !emails.is_empty() {
+        let dir = root.join("Conversations");
+        std::fs::create_dir_all(&dir).map_err(io)?;
+        let mut by_account: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+        for (acc, id) in emails.into_iter().take(200) {
+            by_account.entry(acc).or_default().push(id);
+        }
+        for (acc, ids) in by_account {
+            let Ok(client) = client(svc, &acc) else {
+                failed += ids.len() as u32;
+                continue;
+            };
+            for chunk in ids.chunks(50) {
+                let infos = match client.export_info(chunk).await {
+                    Ok(i) => i,
+                    Err(_) => {
+                        failed += chunk.len() as u32;
+                        continue;
+                    }
+                };
+                failed += (chunk.len() - infos.len()) as u32;
+                for info in infos {
+                    let date = &tern_calendar::utc_text(info.received_at)[..10];
+                    let subject = info.subject.trim();
+                    let name = path_part(&format!(
+                        "{date} {}",
+                        if subject.is_empty() {
+                            "message"
+                        } else {
+                            subject
+                        }
+                    ));
+                    match download(&client, &info.blob_id, info.size).await {
+                        Ok(data) => {
+                            let target = dir.join(unique_name(&dir, &format!("{name}.eml")));
+                            std::fs::write(target, data).map_err(io)?;
+                            written += 1;
+                        }
+                        Err(_) => failed += 1,
+                    }
+                }
+            }
+        }
+    }
+
+    // Documents.
+    if !documents.is_empty() {
+        let dir = root.join("Documents");
+        std::fs::create_dir_all(&dir).map_err(io)?;
+        for d in documents.into_iter().take(100) {
+            let data = match client(svc, &d.account) {
+                Ok(c) => download(&c, &d.blob_id, d.size).await.ok(),
+                Err(_) => None,
+            };
+            match data {
+                Some(data) => {
+                    let target = dir.join(unique_name(&dir, &path_part(&d.name)));
+                    std::fs::write(target, data).map_err(io)?;
+                    written += 1;
+                }
+                None => failed += 1,
+            }
+        }
+    }
+    Ok(Some(HandoverResult {
+        folder: file_label(&root),
+        written,
+        failed,
+    }))
+}
+
+/// `name` in `dir`, numbered ("x (2).pdf") when taken.
+fn unique_name(dir: &Path, name: &str) -> String {
+    let mut candidate = name.to_owned();
+    let mut n = 2;
+    while dir.join(&candidate).exists() && n < 1000 {
+        candidate = numbered_name(name, n);
+        n += 1;
+    }
+    candidate
+}

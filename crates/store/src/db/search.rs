@@ -127,6 +127,17 @@ impl Store {
                 .collect();
             conditions.push(format!("({})", parts.join(" OR ")));
         }
+        if !q.any_party.is_empty() {
+            let parts: Vec<String> = q
+                .any_party
+                .iter()
+                .map(|a| {
+                    let p = arg(Box::new(a.to_lowercase()), &mut args);
+                    format!("instr(lower(e.sender || e.recipients), {p}) > 0")
+                })
+                .collect();
+            conditions.push(format!("({})", parts.join(" OR ")));
+        }
         for label in &q.labels {
             let p = arg(Box::new(json(label)), &mut args);
             conditions.push(format!("instr(e.labels, {p}) > 0"));

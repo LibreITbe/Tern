@@ -95,12 +95,15 @@
     onNoAccounts,
     onOpenCalendar = () => {},
     onEventFrom,
+    onOpenSpace,
   }: {
     active?: boolean;
     onNoAccounts: () => void;
     onOpenCalendar?: () => void;
     /** Make a calendar event from an email (opens Calendar's editor). */
     onEventFrom?: (title: string, description: string, when?: EventHint) => void;
+    /** Open a space (its chips in the reader and the composer). */
+    onOpenSpace?: (id: string) => void;
   } = $props();
 
   const hasCalendar = $derived(accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY)));
@@ -1815,6 +1818,7 @@
           online={accounts.statuses[compose.account]?.state === "online"}
           onClose={closeCompose}
           onPopOut={isAndroid ? undefined : popOutCompose}
+          {onOpenSpace}
         />
       {/key}
     {:else if checkedRows.length > 1}
@@ -1842,6 +1846,7 @@
           onLabels={(x, y) => open && (labelMenu = { x, y, target: { account: open.account, threadId: open.threadId, emailId: open.emailId }, row: openRow, active: openRow?.labels ?? [] })}
           onSenderRule={(kind, sender) => open && (ruleFor = { account: open.account, sender, kind })}
           {onEventFrom}
+          {onOpenSpace}
         />
       {/key}
     {:else if threadLoading}

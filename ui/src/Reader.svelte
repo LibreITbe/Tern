@@ -18,6 +18,7 @@
 
 <script lang="ts">
   import { REPLY_LATER, assigneeOf, isMuted, isReplyLater, labelDef, labelName, shownLabels } from "./labels.svelte";
+  import { spaceFor } from "./spacematch";
   import TeamBar from "./TeamBar.svelte";
   import ImageGallery from "./ImageGallery.svelte";
   import {
@@ -96,6 +97,7 @@
     onPerson,
     onPopOut,
     onSenderRule,
+    onOpenSpace,
   }: {
     /** The account the conversation belongs to. */
     account: string;
@@ -116,7 +118,10 @@
     onPopOut?: () => void;
     /** "Always move / mark read / delete mail from {sender}" (no button when absent). */
     onSenderRule?: (kind: SenderRuleKind, sender: string) => void;
+    /** The conversation's space chip opens the space; no chip when absent. */
+    onOpenSpace?: (id: string) => void;
   } = $props();
+  const space = $derived(onOpenSpace ? spaceFor(emails.flatMap((e) => [...e.from, ...e.to])) : null);
 
   let flagged = $derived(emails.some((e) => e.flagged));
   let anyUnread = $derived(emails.some((e) => !e.seen));
@@ -913,8 +918,14 @@
         <button class="link" onclick={() => onAction({ kind: "mute", muted: false })}>{t("Unmute")}</button>
       </p>
     {/if}
-    {#if shownLabels(labels).length}
+    {#if shownLabels(labels).length || space}
       <div class="labels">
+        {#if space && onOpenSpace}
+          {@const sp = space}
+          <button class="space-chip" style:--lc={sp.color || "var(--accent)"} title={t("Open the space")} onclick={() => onOpenSpace(sp.id)}>
+            <Icon name="compass" size={12} />{sp.name}
+          </button>
+        {/if}
         {#each shownLabels(labels) as k (k)}
           {@const d = labelDef(k)}
           <span class="label-chip" style:--lc={d.color}>{labelName(d)}</span>
@@ -1819,6 +1830,21 @@
     flex-wrap: wrap;
     gap: 0.35rem;
     margin: -0.4rem 0 0.8rem;
+  }
+  .space-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.05rem 0.6rem;
+    border: 1px solid color-mix(in srgb, var(--lc) 50%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--lc) 8%, transparent);
+    color: color-mix(in srgb, var(--lc) 70%, var(--fg));
+    font-size: 0.78em;
+    font-weight: 650;
+  }
+  .space-chip:hover {
+    background: color-mix(in srgb, var(--lc) 18%, transparent);
   }
   .label-chip {
     padding: 0.05rem 0.55rem;

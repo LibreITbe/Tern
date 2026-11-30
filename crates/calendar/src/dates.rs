@@ -37,7 +37,7 @@ pub struct DateMention {
 
 /// The start of an older message (a reply's attribution line, a forwarded or
 /// Outlook-style header): everything after it is skipped.
-fn older_starts(line: &str) -> bool {
+pub(crate) fn older_starts(line: &str) -> bool {
     let lower = line.trim().to_lowercase();
     lower.ends_with("wrote:")
         || lower.ends_with("schreef:")

@@ -198,3 +198,278 @@ impl Store {
         Ok(out)
     }
 }
+
+/// How the relationship with a space is going (the Pulse tab).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpacePulse {
+    /// Messages with them per week, oldest first (`week_starts`).
+    pub weeks: Vec<crate::WeekStat>,
+    /// Conversations with mail in the last 91 days / the 91 days before.
+    pub conversations_now: u32,
+    pub conversations_before: u32,
+    /// Median minutes from their message to your next one in the conversation
+    /// (within 14 days), last 91 days / the 91 days before.
+    pub you_reply: Option<u32>,
+    pub you_reply_before: Option<u32>,
+    /// The same from your message to their next one.
+    pub they_reply: Option<u32>,
+    pub they_reply_before: Option<u32>,
+    /// Newest message with them (unix seconds).
+    pub last: Option<i64>,
+}
+
+/// One message with a space: (account/thread, time, sent by me).
+pub(crate) type PulseItem = (String, i64, bool);
+
+fn median(mut v: Vec<i64>) -> Option<u32> {
+    v.sort_unstable();
+    (!v.is_empty()).then(|| (v[v.len() / 2] / 60) as u32)
+}
+
+/// Pure part of `space_pulse`.
+pub(crate) fn pulse(items: &[PulseItem], week_starts: &[i64], now: i64) -> SpacePulse {
+    const DAY: i64 = 86_400;
+    const PERIOD: i64 = 91 * DAY;
+    let mut out = SpacePulse {
+        weeks: week_starts
+            .iter()
+            .map(|&start| crate::WeekStat {
+                start,
+                ..Default::default()
+            })
+            .collect(),
+        last: items.iter().map(|i| i.1).max(),
+        ..Default::default()
+    };
+    let mut threads_now: HashSet<&str> = HashSet::new();
+    let mut threads_before: HashSet<&str> = HashSet::new();
+    let mut by_thread: HashMap<&str, Vec<(i64, bool)>> = HashMap::new();
+    for (thread, at, mine) in items {
+        if let Some(w) = out.weeks.iter_mut().rev().find(|w| *at >= w.start)
+            && *at < w.start + 7 * DAY
+        {
+            if *mine { w.sent += 1 } else { w.received += 1 }
+        }
+        if *at >= now - PERIOD {
+            threads_now.insert(thread);
+        } else if *at >= now - 2 * PERIOD {
+            threads_before.insert(thread);
+        }
+        by_thread.entry(thread).or_default().push((*at, *mine));
+    }
+    out.conversations_now = threads_now.len() as u32;
+    out.conversations_before = threads_before.len() as u32;
+    // Each turn in a conversation: the first message of the other side after one
+    // of yours (and the other way round) is an answer.
+    let (mut you, mut you_before, mut they, mut they_before) = (vec![], vec![], vec![], vec![]);
+    for list in by_thread.values_mut() {
+        list.sort_unstable();
+        let mut waiting: Option<(i64, bool)> = None;
+        for &(at, mine) in list.iter() {
+            match waiting {
+                Some((since, side)) if side != mine => {
+                    let delta = at - since;
+                    if delta <= 14 * DAY {
+                        let bucket = match (mine, at >= now - PERIOD) {
+                            (true, true) => &mut you,
+                            (true, false) => &mut you_before,
+                            (false, true) => &mut they,
+                            (false, false) => &mut they_before,
+                        };
+                        if at >= now - 2 * PERIOD {
+                            bucket.push(delta);
+                        }
+                    }
+                    waiting = Some((at, mine));
+                }
+                Some(_) => {}
+                None => waiting = Some((at, mine)),
+            }
+        }
+    }
+    out.you_reply = median(you);
+    out.you_reply_before = median(you_before);
+    out.they_reply = median(they);
+    out.they_reply_before = median(they_before);
+    out
+}
+
+impl Store {
+    /// Messages with a space's people in the last `week_starts` weeks (at least
+    /// 182 days), for the Pulse tab. Cache only, own accounts.
+    pub fn space_pulse(
+        &self,
+        accounts: &[String],
+        space: &Space,
+        week_starts: &[i64],
+        now: i64,
+    ) -> Result<SpacePulse> {
+        let since = week_starts
+            .first()
+            .copied()
+            .unwrap_or(now)
+            .min(now - 182 * 86_400);
+        let patterns: Vec<String> = space
+            .domains
+            .iter()
+            .chain(&space.addresses)
+            .cloned()
+            .collect();
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT e.account, e.thread_id, e.received_at, e.sender, e.recipients,
+                    EXISTS (SELECT 1 FROM email_mailbox s JOIN mailbox sb ON sb.account = s.account AND sb.id = s.mailbox_id
+                            WHERE s.account = e.account AND s.email_id = e.id AND sb.role = 'sent')
+             FROM email e
+             WHERE e.received_at >= ?2
+               AND EXISTS (SELECT 1 FROM json_each(?1) p WHERE instr(lower(e.sender || e.recipients), p.value) > 0)
+               AND {KEPT}
+             LIMIT 20000"
+        ))?;
+        let patterns = serde_json::to_string(&patterns).unwrap_or_default();
+        let rows = stmt.query_map(params![patterns, since], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, bool>(5)?,
+            ))
+        })?;
+        let mut items: Vec<PulseItem> = Vec::new();
+        for row in rows {
+            let (account, thread, at, sender, recipients, mine) = row?;
+            if !accounts.contains(&account) {
+                continue;
+            }
+            // Theirs: sent by one of them; mine: sent to one of them.
+            let involved = if mine {
+                addresses(&recipients)
+                    .iter()
+                    .any(|a| space.matches(&a.email))
+            } else {
+                addresses(&sender).iter().any(|a| space.matches(&a.email))
+            };
+            if involved {
+                items.push((format!("{account}/{thread}"), at, mine));
+            }
+        }
+        Ok(pulse(&items, week_starts, now))
+    }
+}
+
+/// A message with a space whose text is in the cache (opened or kept offline).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpaceText {
+    pub account: String,
+    pub email_id: String,
+    pub thread_id: String,
+    pub subject: String,
+    pub at: i64,
+    pub mine: bool,
+    pub from: Vec<Address>,
+    pub text: String,
+}
+
+impl Store {
+    /// Messages with a space's people since `since` whose body text is cached,
+    /// newest first (at most 400): mine to them and theirs.
+    pub fn space_texts(
+        &self,
+        accounts: &[String],
+        space: &Space,
+        since: i64,
+    ) -> Result<Vec<SpaceText>> {
+        let patterns: Vec<String> = space
+            .domains
+            .iter()
+            .chain(&space.addresses)
+            .cloned()
+            .collect();
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT e.account, e.id, e.thread_id, e.subject, e.received_at, e.sender, e.recipients, f.body,
+                    EXISTS (SELECT 1 FROM email_mailbox s JOIN mailbox sb ON sb.account = s.account AND sb.id = s.mailbox_id
+                            WHERE s.account = e.account AND s.email_id = e.id AND sb.role = 'sent')
+             FROM email e JOIN email_fts f ON f.rowid = e.rowid
+             WHERE e.received_at >= ?2 AND f.body IS NOT NULL AND f.body != ''
+               AND EXISTS (SELECT 1 FROM json_each(?1) p WHERE instr(lower(e.sender || e.recipients), p.value) > 0)
+               AND {KEPT}
+             ORDER BY e.received_at DESC
+             LIMIT 2000"
+        ))?;
+        let patterns = serde_json::to_string(&patterns).unwrap_or_default();
+        let rows = stmt.query_map(params![patterns, since], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, String>(5)?,
+                r.get::<_, String>(6)?,
+                r.get::<_, String>(7)?,
+                r.get::<_, bool>(8)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (account, email_id, thread_id, subject, at, sender, recipients, text, mine) = row?;
+            if !accounts.contains(&account) {
+                continue;
+            }
+            let from = addresses(&sender);
+            let involved = if mine {
+                addresses(&recipients)
+                    .iter()
+                    .any(|a| space.matches(&a.email))
+            } else {
+                from.iter().any(|a| space.matches(&a.email))
+            };
+            if involved {
+                out.push(SpaceText {
+                    account,
+                    email_id,
+                    thread_id,
+                    subject: subject.unwrap_or_default(),
+                    at,
+                    mine,
+                    from,
+                    text,
+                });
+                if out.len() >= 400 {
+                    break;
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pulse_counts_weeks_and_turns() {
+        let day = 86_400;
+        let now = 400 * day;
+        let weeks = vec![now - 14 * day, now - 7 * day];
+        let items: Vec<PulseItem> = vec![
+            // Now: they ask, I answer after 2 h, they answer me after 1 day.
+            ("t1".into(), now - 6 * day, false),
+            ("t1".into(), now - 6 * day + 7200, true),
+            ("t1".into(), now - 5 * day + 7200, false),
+            // Before: they ask, I answer after 3 days.
+            ("t2".into(), now - 120 * day, false),
+            ("t2".into(), now - 117 * day, true),
+        ];
+        let p = pulse(&items, &weeks, now);
+        assert_eq!((p.weeks[1].received, p.weeks[1].sent), (2, 1));
+        assert_eq!((p.conversations_now, p.conversations_before), (1, 1));
+        assert_eq!(p.you_reply, Some(120));
+        assert_eq!(p.they_reply, Some(1440));
+        assert_eq!(p.you_reply_before, Some(3 * 1440));
+        assert_eq!(p.last, Some(now - 5 * day + 7200));
+    }
+}

@@ -325,7 +325,9 @@ async fn flock(
     svc: State<'_, AccountService>,
     from: i64,
     until: i64,
+    space: Option<tern_core::Space>,
 ) -> CmdResult<tern_store::Flock> {
+    let space = space.and_then(tern_core::Space::normalized);
     Ok(with_db(svc.db(), move |s| {
         let accounts: Vec<String> = s
             .accounts()?
@@ -333,7 +335,7 @@ async fn flock(
             .filter(|a| a.shared_from.is_none())
             .map(|a| a.key.as_str().to_owned())
             .collect();
-        s.flock(&accounts, from, until, 80)
+        s.flock(&accounts, from, until, 80, space.as_ref())
     })
     .await?)
 }
@@ -355,6 +357,38 @@ async fn space_overview(
     space: tern_core::Space,
 ) -> CmdResult<spaces::SpaceOverview> {
     spaces::overview(&svc, space).await
+}
+
+/// A space's Pulse: activity per week and reply times both ways (cache only).
+#[tauri::command]
+async fn space_pulse(
+    svc: State<'_, AccountService>,
+    space: tern_core::Space,
+) -> CmdResult<tern_store::SpacePulse> {
+    spaces::pulse(&svc, space).await
+}
+
+/// Promises in mail with a space ("I'll send it Friday"), cache only.
+#[tauri::command]
+async fn space_promises(
+    svc: State<'_, AccountService>,
+    space: tern_core::Space,
+) -> CmdResult<Vec<spaces::SpacePromise>> {
+    spaces::promises(&svc, space).await
+}
+
+/// A space's handover pack in a folder the user picks (summary, contacts,
+/// conversations, documents).
+#[tauri::command]
+async fn space_handover(
+    app: AppHandle,
+    svc: State<'_, AccountService>,
+    space: tern_core::Space,
+    summary: String,
+    emails: Vec<(String, String)>,
+    documents: Vec<transfer::HandoverDocument>,
+) -> CmdResult<Option<transfer::HandoverResult>> {
+    transfer::space_handover(app, &svc, space, summary, emails, documents).await
 }
 
 /// Domains you mail with a lot that could become a space.
@@ -2204,6 +2238,9 @@ pub fn run() {
             space_overview,
             meeting_context,
             flock,
+            space_pulse,
+            space_promises,
+            space_handover,
             space_suggestions,
             system_accent,
             security_overview,

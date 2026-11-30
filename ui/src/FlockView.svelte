@@ -6,7 +6,7 @@
   // you used to talk to but no longer do sit at the edge, and are listed as drifting.
   // Everything comes from the cache (`flock`, `nudges`); nothing moves on its own.
   import { onDestroy } from "svelte";
-  import { flock, nudges, onAppEvent, type Address, type Flock, type FlockPerson, type Row } from "./api";
+  import { flock, nudges, onAppEvent, type Address, type Flock, type FlockPerson, type Row, type Space } from "./api";
   import { accounts } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
   import { reducedMotion } from "./focus.svelte";
@@ -19,11 +19,17 @@
     onSearch,
     onOpenSpace,
     onOpen,
+    space = null,
+    onAddToSpace,
   }: {
     onWrite: (account: string, to: Address) => void;
     onSearch: (query: string, title: string) => void;
     onOpenSpace: (id: string) => void;
     onOpen: (row: Row) => void;
+    /** One space's flock: its people grouped by where they work, others as bridges. */
+    space?: Space | null;
+    /** Add a bridge's address to the space. */
+    onAddToSpace?: (email: string) => void;
   } = $props();
 
   const DAY = 86_400;
@@ -45,13 +51,16 @@
   let asked = 0;
   async function load() {
     const n = ++asked;
-    const [f, w] = await Promise.all([flock(from, until), weeksBack === 0 ? nudges().catch(() => null) : Promise.resolve(null)]);
+    const [f, w] = await Promise.all([flock(from, until, space ? $state.snapshot(space) : null), weeksBack === 0 ? nudges().catch(() => null) : Promise.resolve(null)]);
     if (n !== asked) return;
     data = f;
     waiting = w?.waiting ?? [];
   }
   $effect(() => {
     void from;
+    void space?.id;
+    void space?.domains.join();
+    void space?.addresses.join();
     clearTimeout(timer);
     timer = setTimeout(() => void load(), data ? 120 : 0);
   });
@@ -87,7 +96,26 @@
   }
   const hue = (s: string) => Math.floor(hash(s) * 360);
 
-  type Node = FlockPerson & { x: number; y: number; r: number; color: string; space: string | null; drifting: boolean; waiting: number; vip: boolean };
+  type Node = FlockPerson & { x: number; y: number; r: number; color: string; space: string | null; drifting: boolean; waiting: number; vip: boolean; fresh: boolean };
+
+  /** In a space's flock: one of its people (else a bridge). */
+  function inSpace(email: string) {
+    if (!space) return false;
+    const host = email.split("@")[1] ?? "";
+    return space.addresses.includes(email) || space.domains.some((d) => host === d || host.endsWith("." + d));
+  }
+  /** The group (constellation) someone belongs to: a space, or in a space's flock the domain. */
+  function groupOf(email: string): { id: string; name: string; color: string } | null {
+    if (space) {
+      if (!inSpace(email)) return null;
+      const host = email.split("@")[1] ?? "";
+      const d = space.domains.find((x) => host === x || host.endsWith("." + x)) ?? host;
+      const several = space.domains.length + (space.addresses.length ? 1 : 0) > 1;
+      return { id: "d:" + d, name: d, color: several ? `hsl(${hue(d)} 55% 50%)` : space.color || "var(--accent)" };
+    }
+    const s = spaceOf(email);
+    return s ? { id: s.id, name: s.name, color: s.color || "var(--accent)" } : null;
+  }
   type Group = { id: string | null; name: string; color: string; people: FlockPerson[]; angle: number; start: number; end: number };
 
   const cx = $derived(width / 2);
@@ -100,12 +128,19 @@
     const people = data.people;
     const maxConv = Math.max(1, ...people.map((p) => p.conversations));
     // Groups: each space with members, then everyone else.
-    const groups: Group[] = [];
-    for (const s of spaces) {
-      const members = people.filter((p) => spaceOf(p.email)?.id === s.id);
-      if (members.length) groups.push({ id: s.id, name: s.name, color: s.color || "var(--accent)", people: members, angle: 0, start: 0, end: 0 });
+    const byGroup = new Map<string, Group>();
+    for (const p of people) {
+      const g = groupOf(p.email);
+      if (!g) continue;
+      const known = byGroup.get(g.id);
+      if (known) known.people.push(p);
+      else byGroup.set(g.id, { id: g.id, name: g.name, color: g.color, people: [p], angle: 0, start: 0, end: 0 });
     }
-    const rest = people.filter((p) => !spaceOf(p.email));
+    // Spaces in their own order; a space's domains biggest first.
+    const groups: Group[] = space
+      ? [...byGroup.values()].sort((a, b) => b.people.length - a.people.length || a.name.localeCompare(b.name))
+      : spaces.flatMap((s) => byGroup.get(s.id) ?? []);
+    const rest = people.filter((p) => !groupOf(p.email));
     if (rest.length) groups.push({ id: null, name: "", color: "", people: rest, angle: 0, start: 0, end: 0 });
     // Each group gets a share of the circle by size (at least a little), starting at the top.
     const total = groups.reduce((n, g) => n + Math.max(g.people.length, 3), 0);
@@ -128,18 +163,19 @@
         const step = sorted.length > 1 ? (i * 0.6180339887) % 1 : 0.5;
         const angle = a + (0.04 + step * 0.92) * share + (hash(p.email) - 0.5) * (share / Math.max(sorted.length, 6)) * 0.5;
         const r = drifting ? 5 : Math.min(22, 6 + 3.2 * Math.sqrt(p.conversations));
-        const space = g.id ? spaces.find((s) => s.id === g.id) : null;
         nodes.push({
           ...p,
           x: cx + Math.cos(angle) * d,
           y: cy + Math.sin(angle) * d,
           r,
-          // People outside a space are calm, so constellations stand out.
-          color: space?.color || `hsl(${hue(p.email)} 22% 56%)`,
+          // People outside a space are calm, so constellations stand out (in a
+          // space's flock the bridges are plain grey).
+          color: g.id ? g.color : space ? "hsl(220 8% 62%)" : `hsl(${hue(p.email)} 22% 56%)`,
           space: g.id,
           drifting,
           waiting: waitingBy.get(p.email)?.length ?? 0,
           vip: vips.has(p.email),
+          fresh: !drifting && p.previous === 0,
         });
       });
       a += share;
@@ -170,6 +206,10 @@
   const short = (p: FlockPerson) => (p.name ?? p.email.split("@")[0]).split(/\s+/)[0];
 
   const person = $derived(selected ? (byEmail.get(selected) ?? null) : null);
+  /** In a space's flock: the person you mail most there. */
+  const keyPerson = $derived(space ? ([...layout.nodes].filter((n) => n.space && !n.drifting).sort((a, b) => b.conversations - a.conversations)[0]?.email ?? null) : null);
+  const bridges = $derived(space ? layout.nodes.filter((n) => !n.space && !n.drifting) : []);
+  const newFaces = $derived(space && weeksBack < 40 ? layout.nodes.filter((n) => n.space && n.fresh) : []);
   const drifting = $derived(layout.nodes.filter((n) => n.drifting));
   const active = $derived(layout.nodes.filter((n) => !n.drifting));
   const fmt = (s: number) => dateFormat({ day: "numeric", month: "short", year: "numeric" }).format(new Date(s * 1000));
@@ -233,7 +273,7 @@
           anchor === "start" ? Math.min(rawX, width - 10 - textW) : anchor === "end" ? Math.max(rawX, 10 + textW) : Math.max(10 + textW / 2, Math.min(rawX, width - 10 - textW / 2))}
         {@const ly = Math.max(16, Math.min(cy + Math.sin(g.angle) * (outer + 34), height - 96))}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-        <text class="space-name" x={lx} y={ly} fill={g.color} text-anchor={anchor} onclick={() => onOpenSpace(g.id!)}>{g.name}</text>
+        <text class="space-name" class:plain={!!space} x={lx} y={ly} fill={g.color} text-anchor={anchor} onclick={() => !space && onOpenSpace(g.id!)}>{g.name}</text>
       {/each}
       <!-- Lines between people in the same conversations. -->
       {#each data?.links ?? [] as l (l.a + l.b)}
@@ -287,8 +327,10 @@
         >
           {#if n.waiting}<circle class="halo" r={n.r + 7} filter="url(#flock-halo)" />{/if}
           {#if n.vip}<circle class="vip" r={n.r + 3.5} />{/if}
+          {#if keyPerson === n.email}<circle class="key" r={n.r + 6} stroke={n.color} />{/if}
           <circle class="dot" r={n.r} fill={n.color} />
           {#if n.r >= 12}<text class="ini" dy="0.35em" text-anchor="middle" font-size={Math.round(n.r * 0.72)}>{initials(n)}</text>{/if}
+          {#if space && n.fresh && n.space && weeksBack < 40}<text class="new" y={-n.r - 6} text-anchor="middle">{t("new")}</text>{/if}
           {#if labelled.has(n.email) || focus === n.email}
             <text class="name" y={n.r + 13} text-anchor="middle">{short(n)}</text>
           {/if}
@@ -325,7 +367,12 @@
             <li class:down={p.previous > p.conversations}>{t("{n} in the three months before", { n: p.previous })}</li>
           {/if}
         </ul>
-        {#if spaceOf(p.email)}
+        {#if space && !inSpace(p.email)}
+          <p class="muted small">{t("Not in {space}, but in conversations with them.", { space: space.name })}</p>
+          {#if onAddToSpace}
+            <button class="secondary small-btn" onclick={() => onAddToSpace(p.email)}><Icon name="plus" size={13} />{t("Add to {space}", { space: space.name })}</button>
+          {/if}
+        {:else if !space && spaceOf(p.email)}
           {@const s = spaceOf(p.email)!}
           <button class="chip" style:--sc={s.color || "var(--accent)"} onclick={() => onOpenSpace(s.id)}><span class="dot-s"></span>{s.name}</button>
         {/if}
@@ -339,9 +386,11 @@
       </div>
     {:else}
       <div class="card">
-        <h2>{t("Your flock")}</h2>
+        <h2>{space ? t("Their flock") : t("Your flock")}</h2>
         <p class="muted">
-          {#if data}
+          {#if data && space}
+            {tn("{n} person", "{n} people", active.length - bridges.length)}{bridges.length ? ` · ${tn("{n} bridge", "{n} bridges", bridges.length)}` : ""}
+          {:else if data}
             {tn("{n} person", "{n} people", active.length)}{layout.groups.filter((g) => g.id).length ? ` · ${tn("{n} constellation", "{n} constellations", layout.groups.filter((g) => g.id).length)}` : ""}
           {:else}{t("Loading…")}{/if}
         </p>
@@ -349,11 +398,41 @@
           <li><span class="l-dot"></span>{t("Closer to you: more, and more recent, mail")}</li>
           <li><span class="l-line"></span>{t("Lines: in the same conversations")}</li>
           <li><span class="l-halo"></span>{t("Halo: waiting for your answer")}</li>
-          <li><span class="l-vip"></span>{t("Ring: a VIP")}</li>
-          <li><span class="l-space"></span>{t("Colours: your spaces")}</li>
+          {#if space}
+            <li><span class="l-key"></span>{t("Ring: the person you mail most")}</li>
+            <li><span class="l-space"></span>{t("Colours: where they work")}</li>
+            <li><span class="l-bridge"></span>{t("Grey: others in their conversations (bridges)")}</li>
+          {:else}
+            <li><span class="l-vip"></span>{t("Ring: a VIP")}</li>
+            <li><span class="l-space"></span>{t("Colours: your spaces")}</li>
+          {/if}
         </ul>
         <p class="muted small">{t("Made from the mail on this device; nothing leaves your computer.")}</p>
       </div>
+      {#if newFaces.length}
+        <div class="card">
+          <h2><Icon name="sparkle" size={14} />{t("New faces")}</h2>
+          <p class="muted small">{t("No mail with them in the three months before.")}</p>
+          {#each newFaces as d (d.email)}
+            <button class="row" onclick={() => (selected = d.email)}>
+              <Avatar address={{ name: d.name, email: d.email }} size={26} />
+              <span class="row-text"><span>{d.name ?? d.email}</span><span class="muted small">{d.email}</span></span>
+            </button>
+          {/each}
+        </div>
+      {/if}
+      {#if bridges.length}
+        <div class="card">
+          <h2><Icon name="contacts" size={14} />{t("Bridges")}</h2>
+          <p class="muted small">{t("Not in this space, but in its conversations: colleagues, partners, advisers.")}</p>
+          {#each bridges.slice(0, 8) as d (d.email)}
+            <button class="row" onclick={() => (selected = d.email)}>
+              <Avatar address={{ name: d.name, email: d.email }} size={26} />
+              <span class="row-text"><span>{d.name ?? d.email}</span><span class="muted small">{tn("{n} conversation", "{n} conversations", d.conversations)}</span></span>
+            </button>
+          {/each}
+        </div>
+      {/if}
       {#if drifting.length}
         <div class="card">
           <h2><Icon name="clock" size={14} />{t("Drifting away")}</h2>
@@ -671,6 +750,38 @@
   }
   .l-vip {
     border: 2px solid #fbbf24;
+  }
+  .l-key {
+    border: 2px dashed var(--accent);
+  }
+  .l-bridge {
+    background: hsl(220 8% 62%);
+  }
+  .key {
+    fill: none;
+    stroke-width: 1.5;
+    stroke-dasharray: 3 3;
+  }
+  .new {
+    fill: var(--accent);
+    font-size: 0.62rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    paint-order: stroke;
+    stroke: var(--surface);
+    stroke-width: 3px;
+    pointer-events: none;
+  }
+  .space-name.plain {
+    cursor: default;
+  }
+  .small-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    justify-self: start;
+    font-size: 0.85em;
   }
   .l-space {
     background: conic-gradient(#0d9488 0 33%, #e11d48 0 66%, #d97706 0);

@@ -55,6 +55,14 @@ pub fn search_filter(q: &SearchQuery, mailbox: Option<&str>) -> EmailFilter {
                 .collect::<Vec<_>>(),
         ));
     }
+    if !q.any_party.is_empty() {
+        all.push(Q::or(
+            q.any_party
+                .iter()
+                .flat_map(|a| [F::from(a.clone()), F::to(a.clone()), F::cc(a.clone())])
+                .collect::<Vec<_>>(),
+        ));
+    }
     Q::and(all)
 }
 

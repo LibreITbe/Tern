@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 
 use rusqlite::params;
 use serde::Serialize;
-use tern_core::Address;
+use tern_core::{Address, Space};
 
 use super::{Result, Store};
 
@@ -208,8 +208,17 @@ fn addresses(json: &str) -> Vec<Address> {
 }
 
 impl Store {
-    /// The flock of `accounts` for `from..=until` (unix seconds).
-    pub fn flock(&self, accounts: &[String], from: i64, until: i64, limit: usize) -> Result<Flock> {
+    /// The flock of `accounts` for `from..=until` (unix seconds). With a space: only
+    /// the conversations that involve its people (everyone in them is listed, so
+    /// colleagues and others they bring along show up too).
+    pub fn flock(
+        &self,
+        accounts: &[String],
+        from: i64,
+        until: i64,
+        limit: usize,
+        space: Option<&Space>,
+    ) -> Result<Flock> {
         let before = from - (until - from).max(0);
         let mut stmt = self.conn.prepare_cached(
             "SELECT e.account, e.thread_id, e.received_at, e.sender, e.recipients, e.category,
@@ -248,6 +257,14 @@ impl Store {
                     mine,
                 ));
             }
+        }
+        if let Some(space) = space {
+            let involved: HashSet<(String, String)> = mails
+                .iter()
+                .filter(|m| m.3.iter().chain(&m.4).any(|a| space.matches(&a.email)))
+                .map(|m| (m.0.clone(), m.1.clone()))
+                .collect();
+            mails.retain(|m| involved.contains(&(m.0.clone(), m.1.clone())));
         }
         let own: HashSet<String> = self
             .conn

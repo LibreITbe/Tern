@@ -155,3 +155,80 @@ pub async fn suggestions(
     })
     .await?)
 }
+
+/// The Pulse tab: activity per week (a year) and reply times both ways.
+pub async fn pulse(
+    svc: &AccountService,
+    space: Space,
+) -> Result<tern_store::SpacePulse, CommandError> {
+    let space = normalized(space)?;
+    let accounts = own_accounts(svc).await?;
+    let now = now();
+    let weeks = tern_calendar::week_starts(now, 52);
+    Ok(with_db(svc.db(), move |s| {
+        s.space_pulse(&accounts, &space, &weeks, now)
+    })
+    .await?)
+}
+
+fn normalized(space: Space) -> Result<Space, CommandError> {
+    space.normalized().ok_or_else(|| {
+        CommandError::new(
+            crate::error::ErrorKind::InvalidInput,
+            "this space has no domains or addresses",
+        )
+    })
+}
+
+/// A promise found in mail with a space (`tern_calendar::find_promises`).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpacePromise {
+    pub account: String,
+    pub email_id: String,
+    pub thread_id: String,
+    pub subject: String,
+    /// When the mail was sent (unix seconds).
+    pub at: i64,
+    /// You promised (in mail you sent), or they did.
+    pub mine: bool,
+    pub from: Option<tern_core::Address>,
+    pub text: String,
+    pub due: Option<i64>,
+}
+
+/// Promises in the last 120 days of mail with a space whose text is cached
+/// (opened, or kept offline), newest first, at most 40.
+pub async fn promises(
+    svc: &AccountService,
+    space: Space,
+) -> Result<Vec<SpacePromise>, CommandError> {
+    let space = normalized(space)?;
+    let accounts = own_accounts(svc).await?;
+    let since = now() - 120 * DAY;
+    let texts = with_db(svc.db(), move |s| s.space_texts(&accounts, &space, since)).await?;
+    Ok(tokio::task::spawn_blocking(move || {
+        let mut out = Vec::new();
+        for t in texts {
+            for p in tern_calendar::find_promises(&t.text, t.at, 3) {
+                out.push(SpacePromise {
+                    account: t.account.clone(),
+                    email_id: t.email_id.clone(),
+                    thread_id: t.thread_id.clone(),
+                    subject: t.subject.clone(),
+                    at: t.at,
+                    mine: t.mine,
+                    from: t.from.first().cloned(),
+                    text: p.text,
+                    due: p.due,
+                });
+            }
+            if out.len() >= 40 {
+                break;
+            }
+        }
+        out.truncate(40);
+        out
+    })
+    .await?)
+}

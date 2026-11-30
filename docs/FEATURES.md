@@ -165,11 +165,53 @@ already on your device:
 - **Tasks:** open tasks that mention them, plus "New task" (marked with the space).
 - **Folder in Files** (optional): its files, with Open in Files.
 - **Attachments** they sent.
-- **Write** to one of them, **Plan a meeting**, edit or delete the space (only the space goes).
+- **Write** to one of them, edit or delete the space (only the space goes).
+- **Plan a meeting:** first tick who to invite (the people of the space, the three you mail
+  most already ticked), then the calendar opens with them invited.
 - **Suggested spaces:** the domains you mail with most (not free-mail providers, your own
   domains, newsletters or no-reply senders), one click to create.
 
-Spaces are a synced setting, so all your devices have the same ones. Works offline.
+A space page has four tabs:
+- **Overview:** everything above, plus:
+  - **Since you were last here** (after two hours away): conversations with new mail, what
+    waits for your answer, new documents, meetings this week. "Got it" hides it.
+  - **Promises:** sentences in your mail with them where you or they commit to something
+    ("I'll send the quote by Friday", "ik stuur je morgen de offerte"), English and Dutch,
+    with the date when one is mentioned; overdue ones stand out. Tick one off when it's kept
+    (remembered on this device), or make your own a task (due on that date). Read from the
+    mail text on this device (opened or kept offline), last four months.
+- **Flock:** the space's own sky. Its people grouped by where they work (one colour per
+  domain when the space has several), **bridges** in grey (others in their conversations:
+  colleagues, advisers; "Add to space" on the person card), a dashed ring around the person
+  you mail most, and **new faces** (no mail in the three months before). Same time slider.
+- **Pulse:** a year of mail with them per week (theirs above the line, yours below, meetings
+  marked), how fast you answer them and they answer you (median, last three months, and
+  whether that changed), conversations now vs. the three months before, and plain sentences
+  when something is unusual ("Quiet for 4 weeks — unusual for them", "Cooling down",
+  "They usually wait longer for you than you wait for them").
+- **Documents:** their attachments with the versions of one document stacked ("Offerte v1",
+  "Offerte v2 (1)", "offerte_final", "Offerte 2026-11-03" are one document), the newest on
+  top, older versions folded out. Save one, open its conversation, or **save the newest
+  versions to the space's folder** in Files (no upload: the same file on the server).
+
+More (the "…" menu):
+- **All mail with them:** a search `space:"Name"` (mail from, to or cc any of its people;
+  also typed by hand in the search box).
+- **Handover pack…** (desktop): a new folder with `Summary.md` (people, what's waiting,
+  promises, coming up, tasks, notes, recent conversations, documents), `Contacts.vcf`, the
+  conversations as `.eml` files and the newest version of each document. Online (the mail and
+  documents are downloaded).
+
+Spaces outside the Spaces page:
+- **Mail:** a chip with the space's name on list rows (sender, or recipient for your own mail)
+  and in the reader under the subject (click: opens the space).
+- **Composer:** when a recipient belongs to a space, a quiet line under the subject: "Acme:
+  2 waiting for your answer · meeting Thu 14:00 · last contact 3 days ago" (the name opens
+  the space).
+- **Command palette:** every space, and "Mail with <space>".
+
+Spaces are a synced setting, so all your devices have the same ones. Works offline (except
+the handover pack).
 
 ---
 
@@ -432,6 +474,7 @@ See [Filters, rules and out of office](#9-filters-rules-and-out-of-office).
   - `from:`, `to:`, `subject:`;
   - `has:attachment`, `is:unread` / `is:read` / `is:flagged` / `is:vip`;
   - `label:` / `tag:`;
+  - `space:Name` (or `space:"Two words"`): mail from, to or cc anyone in that space;
   - `before:YYYY-MM-DD`, `after:YYYY-MM-DD`.
   - Unknown operators are searched as plain text.
 - **Plain words**, English and Dutch: "from bob last week with pdf", "van carol vorige maand",
