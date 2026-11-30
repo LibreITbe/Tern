@@ -80,6 +80,8 @@ pub struct Settings {
     pub default_identity: Option<String>,
     pub reply_position: ReplyPosition,
     pub include_quote: bool,
+    /// Underline spelling mistakes while writing.
+    pub spell_check: bool,
     /// "All inboxes", "Unread" and "Flagged" on top of the sidebar (with
     /// several accounts).
     pub unified_views: bool,
@@ -218,6 +220,7 @@ impl Default for Settings {
             default_identity: None,
             reply_position: ReplyPosition::Above,
             include_quote: true,
+            spell_check: true,
             unified_views: true,
             undo_send_secs: 10,
             read_receipts: ReceiptPolicy::Ask,

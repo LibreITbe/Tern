@@ -654,6 +654,13 @@
           </label>
         </div>
         <div class="row">
+          <span class="label"></span>
+          <label class="check">
+            <input type="checkbox" checked={p.spellCheck} onchange={(e) => set({ spellCheck: e.currentTarget.checked })} />
+            {t("Underline spelling mistakes while writing")}
+          </label>
+        </div>
+        <div class="row">
           <div class="label" id="undo-label">{t("Undo send")}</div>
           <div class="segmented" role="radiogroup" aria-labelledby="undo-label">
             {#each [[0, "Off"], [5, "5 s"], [10, "10 s"], [20, "20 s"], [30, "30 s"]] as [v, l] (v)}

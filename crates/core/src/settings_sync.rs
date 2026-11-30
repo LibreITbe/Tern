@@ -27,6 +27,7 @@ pub const SYNCED: &[&str] = &[
     "defaultIdentity",
     "replyPosition",
     "includeQuote",
+    "spellCheck",
     "unifiedViews",
     "undoSendSecs",
     "readReceipts",

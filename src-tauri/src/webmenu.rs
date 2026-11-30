@@ -7,6 +7,79 @@
 /// Install the filter on a window's webview (main and secondary windows).
 pub fn restrict(window: &tauri::WebviewWindow) {
     let _ = window.with_webview(install);
+    #[cfg(target_os = "linux")]
+    {
+        let languages = LANGUAGES.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let _ = window.with_webview(move |w| spell_check(w, &languages));
+    }
+}
+
+/// Spell-checking languages (Linux): WebKitGTK checks spelling only when the
+/// app switches it on (WebView2 on Windows always does). Whether a text field is
+/// checked is the page's `spellcheck` attribute (the editor follows the setting).
+#[cfg(target_os = "linux")]
+static LANGUAGES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// Dictionaries to ask for, one per language (two of one language list every
+/// suggestion twice): the computer's locale, Tern's language and English (people
+/// write in more than one). Enchant falls back from "nl_BE" to "nl" when needed;
+/// WebKitGTK skips languages without a dictionary.
+pub fn spelling_languages(language: &str, locale: Option<&str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |l: &str| {
+        let base = |x: &str| x.split('_').next().unwrap_or(x).to_owned();
+        if !l.is_empty() && !out.iter().any(|x| base(x) == base(l)) {
+            out.push(l.to_owned());
+        }
+    };
+    if let Some(locale) = locale {
+        // "nl_BE.UTF-8" → "nl_BE"
+        let l = locale.split(['.', '@']).next().unwrap_or("");
+        if l != "C" && l != "POSIX" {
+            add(l);
+        }
+    }
+    match language {
+        "nl" => add("nl_NL"),
+        "en" => add("en_US"),
+        _ => {}
+    }
+    add("en_US");
+    out
+}
+
+/// Apply the languages to every open window (at start and when the language changes).
+pub fn apply_spelling(app: &tauri::AppHandle, settings: &tern_core::Settings) {
+    #[cfg(target_os = "linux")]
+    {
+        use tauri::Manager;
+        let locale = std::env::var("LC_ALL")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .or_else(|| std::env::var("LC_MESSAGES").ok().filter(|v| !v.is_empty()))
+            .or_else(|| std::env::var("LANG").ok());
+        let languages = spelling_languages(&settings.language, locale.as_deref());
+        *LANGUAGES.lock().unwrap_or_else(|e| e.into_inner()) = languages.clone();
+        for window in app.webview_windows().values() {
+            let languages = languages.clone();
+            let _ = window.with_webview(move |w| spell_check(w, &languages));
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (app, settings);
+}
+
+#[cfg(target_os = "linux")]
+fn spell_check(webview: tauri::webview::PlatformWebview, languages: &[String]) {
+    use webkit2gtk::{WebContextExt, WebViewExt};
+    if languages.is_empty() {
+        return;
+    }
+    if let Some(context) = webview.inner().context() {
+        let list: Vec<&str> = languages.iter().map(String::as_str).collect();
+        context.set_spell_checking_languages(&list);
+        context.set_spell_checking_enabled(true);
+    }
 }
 
 /// Kept on Linux (WebKitGTK stock actions).
@@ -130,3 +203,22 @@ fn install(webview: tauri::webview::PlatformWebview) {
 
 #[cfg(not(any(target_os = "linux", windows)))]
 fn install(_webview: tauri::webview::PlatformWebview) {}
+
+#[cfg(test)]
+mod spelling_tests {
+    use super::spelling_languages;
+
+    #[test]
+    fn locale_language_and_english() {
+        assert_eq!(
+            spelling_languages("system", Some("nl_BE.UTF-8")),
+            ["nl_BE", "en_US"]
+        );
+        assert_eq!(
+            spelling_languages("nl", Some("en_GB.UTF-8")),
+            ["en_GB", "nl_NL"]
+        );
+        assert_eq!(spelling_languages("en", Some("C")), ["en_US"]);
+        assert_eq!(spelling_languages("nl", None), ["nl_NL", "en_US"]);
+    }
+}

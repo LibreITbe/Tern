@@ -12,6 +12,7 @@ const defaults: Settings = {
   defaultIdentity: null,
   replyPosition: "above",
   includeQuote: true,
+  spellCheck: true,
   unifiedViews: true,
   undoSendSecs: 10,
   readReceipts: "ask",

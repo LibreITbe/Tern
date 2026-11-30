@@ -444,6 +444,11 @@ links get a **Join** button.
 - If another app changes your signature, an open composer picks up the change within seconds.
 
 ### Sending
+- **Send and archive** (replies, Ctrl+Shift+Enter): sends and archives the conversation in one
+  go. Undo of the send brings the conversation back too.
+- **Spell check** while writing (Settings › Writing): typos are underlined, right-click for
+  suggestions. On Linux it uses your computer's language, Tern's language and English (the
+  dictionaries installed on the system).
 - **Undo send** (0–30 s, default 10): the message is held on the server and Undo brings it back
   as a draft.
 - **Send later** at a chosen time: it waits in a **Scheduled** folder (on the server, so your

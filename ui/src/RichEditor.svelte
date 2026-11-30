@@ -434,6 +434,7 @@
     style:min-height={minHeight}
     bind:this={editor}
     contenteditable="true"
+    spellcheck={prefs.value.spellCheck}
     role="textbox"
     aria-multiline="true"
     aria-label={t("Message")}

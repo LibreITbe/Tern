@@ -50,6 +50,7 @@
     kind = null,
     intro = "",
     online = true,
+    canArchive = false,
     onClose,
     onPopOut,
   }: {
@@ -61,8 +62,10 @@
     /** Text to start a new message with, above the signature (escaped HTML, e.g. a mailto: link's body). */
     intro?: string;
     online?: boolean;
-    /** The send result, or null when closed without sending. */
-    onClose: (sent: SendResult | null) => void;
+    /** A reply whose conversation can be archived: offers "Send and archive". */
+    canArchive?: boolean;
+    /** The send result, or null when closed without sending; `archive`: also archive the conversation. */
+    onClose: (sent: SendResult | null, archive?: boolean) => void;
     /** Move the (saved) draft into a window of its own; no button when absent. */
     onPopOut?: (account: string, draftId: string) => void;
   } = $props();
@@ -333,9 +336,9 @@
   });
 
   /** Asking "send anyway?" (a missing attachment, a greeting to someone else). */
-  let warnings = $state<{ list: SendWarning[]; at: number | null } | null>(null);
+  let warnings = $state<{ list: SendWarning[]; at: number | null; archive: boolean } | null>(null);
 
-  async function send(at: number | null = null, checked = false) {
+  async function send(at: number | null = null, checked = false, archive = false) {
     later = false;
     warnings = null;
     sending = true;
@@ -348,7 +351,7 @@
     if (!checked) {
       const list = checkBeforeSend(draft.html, draft.subject, draft.attachments.length, [...draft.to, ...draft.cc, ...draft.bcc]);
       if (list.length) {
-        warnings = { list, at };
+        warnings = { list, at, archive };
         sending = false;
         return;
       }
@@ -369,7 +372,7 @@
         onClose({ emailId: "", threadId: "", submissionId: "", sendAt: m.sendAt, merge: m });
         return;
       }
-      onClose(await sendDraft(account, draft.id, at));
+      onClose(await sendDraft(account, draft.id, at), archive && canArchive);
     } catch (e) {
       message = toCommandError(e).message;
       sending = false;
@@ -443,7 +446,7 @@
   function onKeydown(e: KeyboardEvent) {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !sending) {
       e.preventDefault();
-      void send();
+      void send(null, false, e.shiftKey && canArchive && !draft.merge);
     }
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "t") {
       e.preventDefault();
@@ -502,6 +505,15 @@
       <button class="send" onclick={() => send()} disabled={sending} title={t("Send (Ctrl+Enter)")}>
         <Icon name="sent" size={16} />{sending ? t("Sending…") : t("Send")}
       </button>
+      {#if canArchive && !draft.merge}
+        <button
+          class="send-more"
+          disabled={sending}
+          aria-label={t("Send and archive")}
+          title={t("Send and archive (Ctrl+Shift+Enter)")}
+          onclick={() => send(null, false, true)}><Icon name="archive" size={16} /></button
+        >
+      {/if}
       <button
         class="send-more"
         disabled={sending || !online}
@@ -583,7 +595,7 @@
       </div>
       <span class="spacer"></span>
       <button class="secondary small" onclick={() => (warnings = null)}>{t("Go back")}</button>
-      <button class="small" onclick={() => warnings && void send(warnings.at, true)}>{t("Send anyway")}</button>
+      <button class="small" onclick={() => warnings && void send(warnings.at, true, warnings.archive)}>{t("Send anyway")}</button>
     </div>
   {/if}
 
@@ -774,6 +786,10 @@
     display: flex;
   }
   .send-group .send {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .send-group .send-more:not(:last-child) {
     border-top-right-radius: 0;
     border-bottom-right-radius: 0;
   }

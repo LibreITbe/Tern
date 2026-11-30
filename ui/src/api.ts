@@ -879,6 +879,7 @@ export interface Settings {
   defaultIdentity: string | null;
   replyPosition: "above" | "below";
   includeQuote: boolean;
+  spellCheck: boolean;
   unifiedViews: boolean;
   /** Seconds a sent message can still be undone (0 = off). */
   undoSendSecs: number;

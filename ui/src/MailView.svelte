@@ -211,6 +211,8 @@
     kind: ComposeKind | null;
     /** A mailto: link's body (escaped HTML) for a new message. */
     intro?: string;
+    /** A reply's conversation, for "Send and archive". */
+    archive?: { account: string; threadId: string; mailboxId: string };
   } | null>(null);
 
   // Phone layout: folders in a drawer; a message or the composer covers the list and
@@ -413,6 +415,9 @@
     clearInterval(countdown);
     toast = null;
     toastAction = null;
+    const archived = archivedWithSend?.emailId === emailId ? archivedWithSend : null;
+    archivedWithSend = null;
+    if (archived) await undoAction(archived.account, archived.token).catch(() => {});
     try {
       const draft = await cancelSend(account, emailId, threadId, submissionId);
       await openDraft(account, draft);
@@ -755,7 +760,21 @@
     if (!account) return;
     try {
       const nd = await newDraft(account, kind ?? undefined, emailId, emailId ? threadId : undefined);
+      // A reply to the open conversation may archive it when sent (same rules as Archive).
+      const box = actionMailbox(openRow);
+      const archive =
+        (kind === "reply" || kind === "replyAll") &&
+        open &&
+        threadId &&
+        open.account === account &&
+        open.threadId === threadId &&
+        box &&
+        !openShared &&
+        !["archive", "drafts", "scheduled", "trash", "sent"].includes(box.role ?? "")
+          ? { account, threadId, mailboxId: box.id }
+          : undefined;
       await openDraft(nd.account, nd.draft, nd.context, kind);
+      if (compose && compose.draft.id === nd.draft.id) compose.archive = archive;
     } catch (e) {
       showToast(toCommandError(e).message);
     }
@@ -952,9 +971,22 @@
     popOut({ account: open.account, threadId: open.threadId, emailId: open.emailId }, openRow, thread?.[0]?.subject);
   }
 
-  function closeCompose(sent: SendResult | null) {
+  /** Archived together with a sent reply: Undo of the send puts the conversation back too. */
+  let archivedWithSend: { emailId: string; account: string; token: number } | null = null;
+
+  async function closeCompose(sent: SendResult | null, archive = false) {
     const account = compose?.account;
+    const target = compose?.archive;
     compose = null;
+    if (sent && archive && target) {
+      if (open && open.account === target.account && open.threadId === target.threadId) {
+        open = null;
+        thread = null;
+      }
+      // No toast of its own: the send's (with its Undo) stays on screen.
+      const token = await run(target.account, { type: "archive", threadIds: [target.threadId], mailboxId: target.mailboxId }, null);
+      archivedWithSend = token === null ? null : { emailId: sent.emailId, account: target.account, token };
+    }
     if (sent && account) sentToast(account, sent);
     void refreshDrafts();
     if (open) void loadThread(open.account, open.threadId, false);
@@ -1748,6 +1780,7 @@
           context={compose.context}
           kind={compose.kind}
           intro={compose.intro}
+          canArchive={!!compose.archive}
           online={accounts.statuses[compose.account]?.state === "online"}
           onClose={closeCompose}
           onPopOut={isAndroid ? undefined : popOutCompose}

@@ -565,6 +565,9 @@ async fn save_settings(
     let saved = settings::save(&svc, settings).await?;
     notify::apply_settings(&app, &saved);
     titlebar::apply(&app, &saved);
+    if before.language != saved.language {
+        webmenu::apply_spelling(&app, &saved);
+    }
     if before.compose_shortcut != saved.compose_shortcut {
         shortcut::apply(&app, &saved.compose_shortcut);
     }
@@ -2055,6 +2058,7 @@ pub fn run() {
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(720.0, 480.0)
                 .build()?;
+            webmenu::apply_spelling(app.handle(), &prefs);
             webmenu::restrict(&main);
             titlebar::apply_effects(&main);
             notify::setup(app.handle(), &prefs);
