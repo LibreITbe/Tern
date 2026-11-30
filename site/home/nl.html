@@ -61,7 +61,7 @@
   <span class="bird" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#tern"/></svg></span>
 
   <div class="hero-copy">
-    <a class="announce rise" href="features.html#spaces"><span class="tag">Nieuw in 0.1.9</span> Dossiers: één pagina per klant of project <svg class="i"><use href="#i-right"/></svg></a>
+    <a class="announce rise" href="features.html#flock"><span class="tag">Nieuw in 0.1.10</span> Zwerm en de afspraakpagina <svg class="i"><use href="#i-right"/></svg></a>
     <h1 class="rise">Mail die <span class="grad">vliegt.</span></h1>
     <p class="lead rise">Mail, agenda, contacten en bestanden voor <b>Stalwart</b>. Meteen bij, klaar voor offline, en standaard privé.</p>
     <div class="cta rise">
@@ -145,6 +145,11 @@
         <h3>Een klant belt. Jij bent klaar.</h3>
         <p>Hun dossier toont elk gesprek met hen, je notities, de volgende afspraak, hun bestanden en wat nog op je antwoord wacht. Geef Tern één keer hun domein; de rest vindt het zelf.</p>
       </li>
+      <li class="step" data-shot="meeting">
+        <span class="time">13:55</span>
+        <h3>Over vijf minuten een afspraak. Je bent voorbereid.</h3>
+        <p>De afspraakpagina toont wie er komt, je laatste mail met elk van hen en wat je hen nog verschuldigd bent. Maak notities tijdens het gesprek, stuur daarna de samenvatting en maak van je actiepunten taken, met één klik.</p>
+      </li>
       <li class="step" data-shot="week">
         <span class="time">14:00</span>
         <h3>Je agenda, vlak naast je mail.</h3>
@@ -165,13 +170,14 @@
             <img class="dshot" data-shot="inbox" src="{{img}}allinboxes.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.35;--o:22% 8%">
             <img class="dshot" data-shot="triage" src="{{img}}triage.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:45% 30%">
             <img class="dshot" data-shot="spaces" src="{{img}}spaces.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:40% 8%">
+            <img class="dshot" data-shot="meeting" src="{{img}}meeting.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:30% 10%">
             <img class="dshot" data-shot="compose" src="{{img}}compose-later.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.7;--o:44% 42%">
             <img class="dshot" data-shot="week" src="{{img}}week.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:55% 35%">
             <img class="dshot" data-shot="phishing" src="{{img}}phishing.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.75;--o:62% 22%">
           </div>
         </div>
       </div>
-      <div class="day-foot"><div class="progress"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i></div><button class="zoom-hint" data-day-zoom><svg class="i"><use href="#i-search"/></svg>Bekijk het hele scherm</button></div>
+      <div class="day-foot"><div class="progress"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><button class="zoom-hint" data-day-zoom><svg class="i"><use href="#i-search"/></svg>Bekijk het hele scherm</button></div>
     </div>
   </div>
 </section>
@@ -378,6 +384,10 @@
   </div>
   <div class="bento">
     <article class="tile wide reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-sparkle"/></svg></span><h3>Zwerm</h3><p>Iedereen met wie je mailt, als een sterrenhemel. Hoe dichter, hoe meer contact; je klanten zijn sterrenbeelden, en een gloed toont wie op je wacht. Schuif een jaar terug en zie je kring veranderen.</p></div>
+      <button class="tile-img" data-zoom="flock" aria-label="Zwerm, volle grootte"><img src="{{img}}c/flock.webp" alt="Zwerm: mensen rond jou, met klanten als gekleurde sterrenbeelden" loading="lazy"></button>
+    </article>
+    <article class="tile wide reveal" data-glow>
       <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-compass"/></svg></span><h3>Dossiers</h3><p>Eén pagina per klant of project: hun mail, afspraken, mensen, taken, notities en bestanden op één tijdlijn.</p></div>
       <button class="tile-img" data-zoom="spaces" aria-label="Dossiers, volle grootte"><img src="{{img}}c/spaces.webp" alt="De pagina van een klant" loading="lazy"></button>
     </article>
@@ -408,7 +418,7 @@
     <article class="tile span2 reveal" data-glow>
       <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-star"/></svg></span><h3>En al de rest</h3></div>
       <ul class="chips">
-        <li>Doorwerken</li><li>Zoeken in gewone woorden</li><li>Uitstellen</li><li>Screener</li><li>Gemaskeerde adressen</li><li>Verzenden ongedaan maken</li><li>Later versturen</li><li>Sjablonen</li><li>Afzonderlijk versturen</li><li>OpenPGP</li><li>S/MIME</li><li>Labels</li><li>Bewaarde zoekopdrachten</li><li>Contacten</li><li>Bestanden</li><li>Gedeelde agenda's</li><li>Afwezigheid</li><li>Filters</li><li>Vijf uiterlijken</li><li>Verwijderde items terughalen</li><li>Focusmodus</li><li>Opdrachtenpalet</li><li>Leesbevestigingen</li>
+        <li>Afspraakpagina</li><li>Doorwerken</li><li>Zoeken in gewone woorden</li><li>Uitstellen</li><li>Screener</li><li>Gemaskeerde adressen</li><li>Verzenden ongedaan maken</li><li>Later versturen</li><li>Sjablonen</li><li>Afzonderlijk versturen</li><li>OpenPGP</li><li>S/MIME</li><li>Labels</li><li>Bewaarde zoekopdrachten</li><li>Contacten</li><li>Bestanden</li><li>Gedeelde agenda's</li><li>Afwezigheid</li><li>Filters</li><li>Vijf uiterlijken</li><li>Verwijderde items terughalen</li><li>Focusmodus</li><li>Opdrachtenpalet</li><li>Leesbevestigingen</li>
       </ul>
       <a class="more" href="features.html#everything">Alle functies <svg class="i"><use href="#i-right"/></svg></a>
     </article>
