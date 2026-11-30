@@ -52,6 +52,7 @@ mod settings;
 mod settings_sync;
 mod sharing;
 mod smime;
+mod spaces;
 mod split;
 mod team;
 mod templates;
@@ -315,6 +316,24 @@ async fn nudges(svc: State<'_, AccountService>) -> CmdResult<tern_store::Nudges>
         s.nudges(&accounts, now, 2)
     })
     .await?)
+}
+
+/// Spaces: everything about one client or project (cache only).
+#[tauri::command]
+async fn space_overview(
+    svc: State<'_, AccountService>,
+    space: tern_core::Space,
+) -> CmdResult<spaces::SpaceOverview> {
+    spaces::overview(&svc, space).await
+}
+
+/// Domains you mail with a lot that could become a space.
+#[tauri::command]
+async fn space_suggestions(
+    svc: State<'_, AccountService>,
+    existing: Vec<tern_core::Space>,
+) -> CmdResult<Vec<tern_store::SpaceSuggestion>> {
+    spaces::suggestions(&svc, existing).await
 }
 
 /// AppImage desktop integration (Linux): status, add to / remove from the menu.
@@ -2152,6 +2171,8 @@ pub fn run() {
             parse_quick_event,
             interpret_search,
             nudges,
+            space_overview,
+            space_suggestions,
             system_accent,
             security_overview,
             change_password,

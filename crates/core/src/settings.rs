@@ -114,6 +114,8 @@ pub struct Settings {
     pub labels: Vec<crate::LabelDef>,
     /// Searches kept as smart folders in the sidebar.
     pub saved_searches: Vec<SavedSearch>,
+    /// Spaces: a page per client or project (`crate::spaces`).
+    pub spaces: Vec<crate::Space>,
     /// A sound with new-mail notifications.
     pub new_mail_sound: bool,
     /// Two-finger horizontal swipe on a message row archives (left) or snoozes (right).
@@ -235,6 +237,7 @@ impl Default for Settings {
             split_inbox: true,
             labels: crate::default_labels(),
             saved_searches: Vec::new(),
+            spaces: Vec::new(),
             new_mail_sound: false,
             swipe_actions: true,
             vips: Vec::new(),
@@ -320,6 +323,7 @@ impl Settings {
             s.query = s.query.trim().chars().take(500).collect();
         }
         self.saved_searches.truncate(30);
+        self.spaces = crate::spaces::normalize_spaces(std::mem::take(&mut self.spaces));
         let mut vips: Vec<String> = self
             .vips
             .iter()

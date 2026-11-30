@@ -30,6 +30,7 @@ mod settings;
 mod settings_sync;
 mod shop;
 mod signature;
+mod spaces;
 mod spam;
 mod vcard;
 
@@ -96,6 +97,7 @@ pub use settings_sync::{
 };
 pub use shop::{ShopOrder, shop_orders};
 pub use signature::{SignatureDetails, signature_details};
+pub use spaces::{SHARED_MAIL_DOMAINS, Space, SpaceFolder, clean_domain, normalize_spaces};
 pub use spam::{SpamInfo, spam_info};
 pub use vcard::{cards_to_vcard, escape_text, fold_line};
 

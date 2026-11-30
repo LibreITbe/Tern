@@ -208,6 +208,21 @@ mod morning_tests {
     }
 }
 
+/// 1 January 00:00 of `now`'s year in the computer's zone (unix seconds).
+pub fn year_start_local(now: i64) -> i64 {
+    use chrono::Datelike;
+    Local
+        .timestamp_opt(now, 0)
+        .single()
+        .and_then(|d| chrono::NaiveDate::from_ymd_opt(d.year(), 1, 1))
+        .and_then(|d| {
+            Local
+                .from_local_datetime(&d.and_hms_opt(0, 0, 0)?)
+                .earliest()
+        })
+        .map_or(now, |d| d.timestamp())
+}
+
 /// The last `n` weeks' Monday 00:00 in the computer's zone (unix seconds), oldest first.
 pub fn week_starts(now: i64, n: usize) -> Vec<i64> {
     use chrono::{Datelike, Duration};

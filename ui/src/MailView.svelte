@@ -449,7 +449,7 @@
   }
 
   /** "Open conversation" in the attachments view: its folder (Inbox if it's there), with the thread open. */
-  function openAttachment(r: AttachmentRow) {
+  export function openAttachment(r: AttachmentRow) {
     const boxes = r.mailboxIds.map((id) => mailboxOf(r.account, id)).filter((m): m is Mailbox => !!m);
     const mb =
       boxes.find((m) => m.role === "inbox") ?? boxes.find((m) => m.role !== "trash" && m.role !== "junk") ?? inboxOf(r.account);

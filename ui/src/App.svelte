@@ -23,6 +23,7 @@
   import TitleBar from "./TitleBar.svelte";
   import AppLock from "./AppLock.svelte";
   import StatsView from "./StatsView.svelte";
+  import SpacesView from "./SpacesView.svelte";
   import TodayView from "./TodayView.svelte";
   import TernMark from "./TernMark.svelte";
   import WelcomeTour from "./WelcomeTour.svelte";
@@ -32,7 +33,7 @@
   import { takeNotificationTap, takeShare } from "./android.svelte";
 
   type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
-  type Module = "today" | "mail" | "calendar" | "contacts" | "files" | "stats";
+  type Module = "today" | "mail" | "spaces" | "calendar" | "contacts" | "files" | "stats";
 
   /** A message or draft window (`#window=…`), or null in the main window. */
   const extra = windowParams();
@@ -60,6 +61,7 @@
   const paletteModules = $derived([
     { id: "today" as Module, label: t("Today"), icon: "sparkle", hint: "Ctrl+1" },
     { id: "mail" as Module, label: t("Mail"), icon: "mail", hint: "Ctrl+2" },
+    { id: "spaces" as Module, label: t("Spaces"), icon: "compass", hint: "Ctrl+7" },
     ...(hasCalendar ? [{ id: "calendar" as Module, label: t("Calendar"), icon: "calendar", hint: "Ctrl+3" }] : []),
     ...(hasContacts ? [{ id: "contacts" as Module, label: t("Contacts"), icon: "contacts", hint: "Ctrl+4" }] : []),
     ...(hasFiles ? [{ id: "files" as Module, label: t("Files"), icon: "cloud", hint: "Ctrl+5" }] : []),
@@ -170,6 +172,7 @@
     else if (e.key === "4" && hasContacts) module = "contacts";
     else if (e.key === "5" && hasFiles) module = "files";
     else if (e.key === "6") module = "stats";
+    else if (e.key === "7") module = "spaces";
     else return;
     e.preventDefault();
   }
@@ -261,6 +264,9 @@
           <button class:active={module === "mail"} aria-current={module === "mail" ? "page" : undefined} title={t("Mail") + " (Ctrl+2)"} onclick={() => (module = "mail")}>
             <Icon name="mail" size={20} /><span>{t("Mail")}</span>
           </button>
+          <button class:active={module === "spaces"} aria-current={module === "spaces" ? "page" : undefined} title={t("Spaces") + " (Ctrl+7)"} onclick={() => (module = "spaces")}>
+            <Icon name="compass" size={20} /><span>{t("Spaces")}</span>
+          </button>
           {#if hasCalendar}
             <button
               class:active={module === "calendar"}
@@ -339,6 +345,18 @@
           />
         </div>
       {/if}
+      <!-- Stays mounted (hidden) like Mail, so a space keeps its scroll position. -->
+      <div class="module" class:hidden={module !== "spaces"}>
+        <SpacesView
+          active={module === "spaces"}
+          onOpen={(row) => ((module = "mail"), void mail?.openMessage(row))}
+          onOpenAttachment={(row) => ((module = "mail"), mail?.openAttachment(row))}
+          onOpenEvent={(row) => ((module = "calendar"), calendar?.showEvent(row))}
+          onOpenFile={(account, parentId, id, isFolder) => ((module = "files"), void filesView?.reveal(account, parentId, id, isFolder))}
+          onWrite={write}
+          onPlanMeeting={(title, description) => ((module = "calendar"), void calendar?.startEventFrom(title, description))}
+        />
+      </div>
       {#if module === "stats"}
         <div class="module">
           <StatsView active onSearch={(q, title) => ((module = "mail"), mail?.searchFor(q, title))} />

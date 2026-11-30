@@ -41,6 +41,7 @@ const defaults: Settings = {
     { keyword: "$label5", name: "Later", color: "#9333ea" },
   ],
   savedSearches: [],
+  spaces: [],
   newMailSound: false,
   swipeActions: true,
   vips: [],

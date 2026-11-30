@@ -41,6 +41,7 @@ pub const SYNCED: &[&str] = &[
     "splitInbox",
     "labels",
     "savedSearches",
+    "spaces",
     "newMailSound",
     "swipeActions",
     "vips",

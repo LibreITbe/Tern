@@ -214,6 +214,41 @@ export interface QuickEvent {
   allDay: boolean;
   location: string | null;
 }
+/** Spaces (`tern_core::Space`): a client or project, by its domains and addresses. */
+export interface SpaceFolder {
+  account: string;
+  id: string;
+  name: string;
+}
+export interface Space {
+  id: string;
+  name: string;
+  /** `#rrggbb` or "". */
+  color: string;
+  domains: string[];
+  addresses: string[];
+  folder: SpaceFolder | null;
+  /** Unix seconds. */
+  created: number;
+}
+export interface SpaceOverview {
+  threads: Row[];
+  total: number;
+  thisYear: number;
+  last: number | null;
+  waiting: Row[];
+  meetings: OccurrenceRow[];
+  contacts: ContactRow[];
+}
+export interface SpaceSuggestion {
+  domain: string;
+  name: string | null;
+  conversations: number;
+  people: number;
+}
+export const spaceOverview = (space: Space): Promise<SpaceOverview> => invoke<SpaceOverview>("space_overview", { space });
+export const spaceSuggestions = (existing: Space[]): Promise<SpaceSuggestion[]> => invoke<SpaceSuggestion[]>("space_suggestions", { existing });
+
 /** Today's nudges (cache only): see `tern_store::Nudges`. */
 export interface FrequentSender {
   name: string | null;
@@ -935,6 +970,8 @@ export interface Settings {
   titleBar: "integrated" | "system";
   labels: LabelDef[];
   savedSearches: SavedSearch[];
+  /** Spaces: a page per client or project (synced). */
+  spaces: Space[];
   /** A sound with new-mail notifications. */
   newMailSound: boolean;
   /** Two-finger swipe on a row: left archives, right snoozes. */

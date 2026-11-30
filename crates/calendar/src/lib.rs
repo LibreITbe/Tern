@@ -27,6 +27,7 @@ mod task;
 pub use alerts::{DueAlert, due_alerts};
 pub use batch::{
     is_quiet, last_slot, local_hm_date, parse_slot, their_morning, utc_offset_minutes, week_starts,
+    year_start_local,
 };
 pub use birthdays::{BirthdayDay, birthday_days, birthday_days_in};
 pub use dates::{DateMention, find_dates, local_date};

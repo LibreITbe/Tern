@@ -148,6 +148,29 @@ Opening something switches to the module where it lives.
 
 ---
 
+## 3b. Spaces
+
+A page per client or project (rail: **Spaces**, Ctrl+7; Dutch "Dossiers"). You tell Tern who
+belongs to it: their **email domains** (subdomains count too) and/or **single addresses** (for
+people at gmail.com and the like). Everything else is gathered from the mail, calendar and files
+already on your device:
+
+- **Facts:** last contact, number of conversations (and this year), the next meeting.
+- **Timeline:** every conversation with them, newest first, by month, with your private notes on
+  the row, and past meetings.
+- **Waiting for your answer** and **Coming up** (meetings with them in the next 90 days).
+- **People:** their contacts and everyone else seen in the conversations.
+- **Tasks:** open tasks that mention them, plus "New task" (marked with the space).
+- **Folder in Files** (optional): its files, with Open in Files.
+- **Attachments** they sent.
+- **Write** to one of them, **Plan a meeting**, edit or delete the space (only the space goes).
+- **Suggested spaces:** the domains you mail with most (not free-mail providers, your own
+  domains, newsletters or no-reply senders), one click to create.
+
+Spaces are a synced setting, so all your devices have the same ones. Works offline.
+
+---
+
 ## 4. Reading mail
 
 ### Message list
