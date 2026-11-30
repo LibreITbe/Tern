@@ -629,6 +629,7 @@
   }
   .panel {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     align-content: start;
     gap: 0.8rem;
     width: 19rem;
@@ -733,7 +734,10 @@
     white-space: nowrap;
   }
   .touch select {
-    max-width: 10rem;
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+    max-width: 9rem;
   }
   .buttons {
     display: flex;

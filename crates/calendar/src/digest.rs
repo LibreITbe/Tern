@@ -175,7 +175,8 @@ pub fn digest(messages: &[DigestMessage], own: &HashSet<String>, now: i64) -> Di
             }
         }
     }
-    d.questions.reverse();
+    // Newest message first; a message's questions in reading order.
+    d.questions.sort_by_key(|q| std::cmp::Reverse(q.at));
     d
 }
 

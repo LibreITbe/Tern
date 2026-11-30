@@ -133,7 +133,7 @@
         <small>{t("Its files show on the space's page.")}</small>
       </div>
     {/if}
-    <label>
+    <label class="field">
       <span>{t("Keep in touch")}</span>
       <select bind:value={cadence}>
         {#each CADENCES as d (d)}<option value={d}>{cadenceLabel(d)}</option>{/each}

@@ -450,7 +450,7 @@
     {/if}
   </aside>
 
-  <div class="page" class:sky-page={!selected} style:--sc={selected?.color || "var(--accent)"}>
+  <div class="page" class:sky-page={!selected} class:fill={!!selected && view === "flock"} style:--sc={selected?.color || "var(--accent)"}>
     {#if !selected}
       {#if compact.on}
         <button class="ghost back-flock" aria-label={t("All spaces")} onclick={() => (selectedId = null)}><Icon name="left" size={18} /></button>
@@ -951,13 +951,17 @@
     background: color-mix(in srgb, var(--sc, var(--accent)) 16%, transparent);
     color: var(--fg);
   }
+  .page.fill {
+    overflow: hidden;
+  }
   /* The space's flock fills what's left of the page. */
   .space-sky {
     display: flex;
     height: calc(var(--app-h, 100vh) - 2 * var(--pane-gap) - 12rem);
     min-height: 26rem;
-    margin: 0 -1.6rem -2rem;
-    border-top: 1px solid var(--border);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
   }
   .notice {
     margin: 0 0 0.8rem;
