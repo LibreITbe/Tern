@@ -135,10 +135,10 @@
     letter-spacing: 0.07em;
     text-transform: uppercase;
   }
+  /* A section intro: full size, like the other settings sections. */
   .hint {
-    margin: 0 0 0.5rem;
+    margin: 0 0 0.6rem;
     color: var(--muted);
-    font-size: 0.9em;
   }
   .acc {
     margin-top: 0.6rem;

@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Settings › Encryption › S/MIME: your certificate per account (imported from the
+  // Settings › Security › S/MIME: your certificate per account (imported from the
   // .p12 / .pfx file your certificate provider gave you; the private key goes only
   // to the system keyring), and other people's certificates (collected from their
   // signed mail, or imported from a file).
@@ -9,7 +9,7 @@
   import { groupedFingerprint } from "./pgp";
   import { smimeDeleteCert, smimeDeleteOwn, smimeImportCert, smimeImportIdentity, smimeOverview, type SmimeCert } from "./smime";
 
-  let { account }: { account: string } = $props();
+  let { account, ownCount = $bindable(null) }: { account: string; ownCount?: number | null } = $props();
 
   let own = $state<SmimeCert[]>([]);
   let people = $state<SmimeCert[]>([]);
@@ -33,6 +33,7 @@
       if (a !== account) return;
       own = o.own;
       people = o.contacts;
+      ownCount = o.own.length;
     } catch (e) {
       error = toCommandError(e).message;
     }
@@ -92,15 +93,14 @@
   };
 </script>
 
-<h4 id="smime">{t("S/MIME certificates")}</h4>
 <p class="hint">
-  {t("S/MIME does the same as OpenPGP with a certificate from a certificate provider, as many companies and governments use. Import the .p12 or .pfx file you got from your provider; its private key stays in your system's keyring on this device.")}
+  {t("Get an email certificate from a certificate provider (your employer may give you one), then import the .p12 or .pfx file here. Its private key stays in your system's keyring on this device.")}
 </p>
 
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 {#if notice}<p class="notice" role="status">{notice}</p>{/if}
 
-<h5>{t("Your certificates")}</h5>
+<h4 id="smime">{t("Your S/MIME certificates")}</h4>
 {#if own.length === 0}
   <p class="empty">{t("No certificate yet for this account.")}</p>
 {:else}
@@ -143,7 +143,7 @@
   </div>
 </form>
 
-<h5>{t("Other people's certificates")}</h5>
+<h4>{t("Other people's S/MIME certificates")}</h4>
 <p class="hint">{t("When someone sends you a signed S/MIME message, their certificate is kept here, so you can encrypt to them.")}</p>
 {#if people.length === 0}
   <p class="empty">{t("No certificates yet.")}</p>
@@ -189,16 +189,19 @@
 </div>
 
 <style>
-  h4 {
-    margin-top: 2rem;
+  h5 {
+    margin: 0 0 0.5rem;
+    font-size: 0.95rem;
   }
   .hint,
   .empty,
   .muted {
     color: var(--muted);
   }
-  .hint {
-    font-size: 0.9em;
+  /* Like the OpenPGP panel (EncryptionPane). */
+  .hint,
+  .empty {
+    margin: 0 0 0.8rem;
   }
   .error {
     color: var(--danger);
@@ -214,9 +217,10 @@
     gap: 0.6rem;
   }
   .keys li {
-    padding: 0.6rem 0.75rem;
+    padding: 0.6rem 0.8rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
+    border-radius: 10px;
+    background-color: var(--surface-2);
   }
   .key-head {
     display: flex;
@@ -252,10 +256,14 @@
     color: var(--danger);
     font-size: 0.88em;
   }
+  /* Like the OpenPGP panel's forms (EncryptionPane). */
   .block {
     display: grid;
     gap: 0.45rem;
-    margin-top: 1rem;
+    margin: 0.8rem 0;
+    padding: 0.8rem;
+    border: 1px dashed var(--border);
+    border-radius: 10px;
   }
   .file {
     display: grid;

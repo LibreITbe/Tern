@@ -74,7 +74,7 @@
   {:else if problem?.kind === "noKey"}
     <span class="text">
       {view.smime
-        ? t("Can't decrypt: none of your S/MIME certificates can open this message. Import yours in Settings › Encryption.")
+        ? t("Can't decrypt: none of your S/MIME certificates can open this message. Import yours in Settings › Security.")
         : t("Can't decrypt: none of your keys can open this message.")}
     </span>
   {:else if problem?.kind === "failed"}
@@ -91,7 +91,7 @@
       <p>
         {view.smime
           ? t("The message doesn't include the certificate that signed it, so the signature can't be checked.")
-          : t("You don't have the key that signed this message. Import it in Settings › Encryption to check the signature.")}
+          : t("You don't have the key that signed this message. Import it in Settings › Security to check the signature.")}
       </p>
     {:else if view.smime}
       {#if sig.verified}

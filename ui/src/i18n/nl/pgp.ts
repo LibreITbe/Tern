@@ -1,4 +1,4 @@
-// Dutch for OpenPGP: Settings › Encryption (EncryptionPane), the passphrase
+// Dutch for OpenPGP: Settings › Security (EncryptionPane), the passphrase
 // dialog, the reader's badge (PgpBadge), the composer's toggles (PgpToggles)
 // and messages from Rust (src-tauri/src/pgp.rs, tern-pgp).
 export default {
@@ -14,9 +14,6 @@ export default {
   "Found a key for {address}. Compare its fingerprint with them before you mark it verified.":
     "Sleutel gevonden voor {address}. Vergelijk de vingerafdruk met die persoon voordat je hem als geverifieerd markeert.",
   "Your public key is on the clipboard.": "Je openbare sleutel staat op het klembord.",
-  "With an OpenPGP key you can sign messages (recipients see they're really from you) and encrypt them (only the recipients can read them). Your private key stays in your system's keyring on this device.":
-    "Met een OpenPGP-sleutel kun je berichten ondertekenen (ontvangers zien dat ze echt van jou komen) en versleutelen (alleen de ontvangers kunnen ze lezen). Je privésleutel blijft in de sleutelbos van je systeem op dit apparaat.",
-  "Your keys": "Jouw sleutels",
   "No key yet for this account.": "Nog geen sleutel voor dit account.",
   "Private key missing": "Privésleutel ontbreekt",
   Unlocked: "Ontgrendeld",
@@ -45,15 +42,11 @@ export default {
   "Private key": "Privésleutel",
   Passphrase: "Wachtzin",
   "The address in the key": "Het adres in de sleutel",
-  Preferences: "Voorkeuren",
   "Attach my public key to messages I send (Autocrypt), so others can write to me encrypted":
     "Mijn openbare sleutel meesturen met berichten (Autocrypt), zodat anderen me versleuteld kunnen schrijven",
-  "Sign new messages by default": "Nieuwe berichten standaard ondertekenen",
   "Passphrases forgotten.": "Wachtzinnen vergeten.",
   "Forget passphrases now": "Wachtzinnen nu vergeten",
   "Encryption on the server": "Versleuteling op de server",
-  "Your mail server can encrypt every message it receives with your public key before storing it. Then only apps with your private key can read your stored mail, and the server can't search its contents. Mail already stored stays as it is.":
-    "Je mailserver kan elk ontvangen bericht met je openbare sleutel versleutelen voordat het wordt opgeslagen. Dan kunnen alleen apps met je privésleutel je opgeslagen mail lezen, en kan de server de inhoud niet doorzoeken. Mail die al is opgeslagen blijft zoals hij is.",
   "On: new mail is stored encrypted with key {fingerprint}.": "Aan: nieuwe mail wordt versleuteld opgeslagen met sleutel {fingerprint}.",
   "Encryption on the server is off. Mail stored encrypted stays encrypted.":
     "Versleuteling op de server staat uit. Versleuteld opgeslagen mail blijft versleuteld.",
@@ -64,7 +57,6 @@ export default {
   "Encrypt mail stored on the server with this key": "Mail op de server versleuteld opslaan met deze sleutel",
   "Keep a backup of the private key: if it's lost, mail stored this way can't be read by anyone.":
     "Bewaar een reservekopie van de privésleutel: als die verloren gaat, kan niemand de zo opgeslagen mail nog lezen.",
-  "Other people's keys": "Sleutels van anderen",
   "Keys come from their mail (Autocrypt), from their domain when you look one up, or from a file. Compare the fingerprint with the person (in person or by phone) before you mark a key verified.":
     "Sleutels komen uit hun mail (Autocrypt), van hun domein als je er een opzoekt, of uit een bestand. Vergelijk de vingerafdruk met de persoon (persoonlijk of telefonisch) voordat je een sleutel als geverifieerd markeert.",
   "No keys yet.": "Nog geen sleutels.",
@@ -103,8 +95,8 @@ export default {
   "Couldn't open the encryption: {reason}": "De versleuteling kon niet worden geopend: {reason}",
   "The message was changed after it was signed, or the signature is broken. Don't trust its contents.":
     "Het bericht is na het ondertekenen gewijzigd, of de handtekening is beschadigd. Vertrouw de inhoud niet.",
-  "You don't have the key that signed this message. Import it in Settings › Encryption to check the signature.":
-    "Je hebt de sleutel niet waarmee dit bericht is ondertekend. Importeer hem in Instellingen › Versleuteling om de handtekening te controleren.",
+  "You don't have the key that signed this message. Import it in Settings › Security to check the signature.":
+    "Je hebt de sleutel niet waarmee dit bericht is ondertekend. Importeer hem in Instellingen › Beveiliging om de handtekening te controleren.",
   "Signed with the key you verified for {signer}.": "Ondertekend met de sleutel die je voor {signer} hebt geverifieerd.",
   "The signature is valid, but you haven't confirmed that the key really belongs to {signer}. Compare the fingerprint with them (in person or by phone), then mark it verified.":
     "De handtekening is geldig, maar je hebt nog niet bevestigd dat de sleutel echt van {signer} is. Vergelijk de vingerafdruk met die persoon (persoonlijk of telefonisch) en markeer hem dan als geverifieerd.",
@@ -112,8 +104,8 @@ export default {
   "Mark key as verified": "Sleutel als geverifieerd markeren",
   "This message is encrypted to your key.": "Dit bericht is versleuteld voor jouw sleutel.",
   // PgpToggles
-  "There's no OpenPGP key for {address}. Create or import one in Settings › Encryption.":
-    "Er is geen OpenPGP-sleutel voor {address}. Maak of importeer er een in Instellingen › Versleuteling.",
+  "There's no OpenPGP key for {address}. Create or import one in Settings › Security.":
+    "Er is geen OpenPGP-sleutel voor {address}. Maak of importeer er een in Instellingen › Beveiliging.",
   "No key to encrypt to: {addresses}": "Geen sleutel om voor te versleutelen: {addresses}",
   "Sign with your OpenPGP key, so recipients can check it's from you and unchanged":
     "Ondertekenen met je OpenPGP-sleutel, zodat ontvangers kunnen controleren dat het van jou komt en ongewijzigd is",
@@ -150,4 +142,29 @@ export default {
   "the encrypted part isn't available offline": "het versleutelde deel is offline niet beschikbaar",
   "the signature can't be checked offline": "de handtekening kan offline niet worden gecontroleerd",
   "none of your keys can open this message": "geen van je sleutels kan dit bericht openen",
+  // Settings › Security: the two standards
+  "Signing and encrypting mail": "Mail ondertekenen en versleutelen",
+  "Signing shows recipients that a message really comes from you and wasn't changed; encrypting makes sure only the recipients can read it. There are two standards for this, and they don't work together: use the one the people you write to use. You can set up both; the composer then lets you choose per message.":
+    "Ondertekenen toont ontvangers dat een bericht echt van jou komt en niet gewijzigd is; versleutelen zorgt dat alleen de ontvangers het kunnen lezen. Daar bestaan twee standaarden voor, en die werken niet met elkaar samen: gebruik de standaard die de mensen gebruiken aan wie je schrijft. Je kunt ze allebei instellen; bij het schrijven kies je dan per bericht.",
+  "Sign new messages by default (with OpenPGP or S/MIME, whichever the sender has)":
+    "Nieuwe berichten standaard ondertekenen (met OpenPGP of S/MIME, wat de afzender heeft)",
+  Standard: "Standaard",
+  "Keys you make yourself, free. Used by Thunderbird, Proton Mail, GnuPG and many privacy-minded people.":
+    "Sleutels die je zelf maakt, gratis. Gebruikt door Thunderbird, Proton Mail, GnuPG en veel privacybewuste mensen.",
+  "A certificate from a certificate provider. Used by many companies and governments, Outlook and Apple Mail.":
+    "Een certificaat van een certificaatleverancier. Gebruikt door veel bedrijven en overheden, Outlook en Apple Mail.",
+  "{n} key": "{n} sleutel",
+  "{n} keys": "{n} sleutels",
+  "{n} certificate": "{n} certificaat",
+  "{n} certificates": "{n} certificaten",
+  "Not set up": "Niet ingesteld",
+  "Create a key here (or import one you already have). Your private key stays in your system's keyring on this device; give people your public key, or let Tern attach it to your mail.":
+    "Maak hier een sleutel (of importeer er een die je al hebt). Je privésleutel blijft in de sleutelbos van je systeem op dit apparaat; geef mensen je openbare sleutel, of laat Tern hem aan je mail toevoegen.",
+  "Your OpenPGP keys": "Je OpenPGP-sleutels",
+  "Other people's OpenPGP keys": "OpenPGP-sleutels van anderen",
+  "OpenPGP options": "OpenPGP-opties",
+  "Your mail server can encrypt every message it receives with your OpenPGP public key before storing it. Then only apps with your private key can read your stored mail, and the server can't search its contents. Mail already stored stays as it is.":
+    "Je mailserver kan elk bericht dat binnenkomt met je openbare OpenPGP-sleutel versleutelen voordat het wordt opgeslagen. Dan kunnen alleen apps met je privésleutel je opgeslagen mail lezen, en kan de server de inhoud niet doorzoeken. Mail die al is opgeslagen blijft zoals hij is.",
+  "Your password, two-step verification and app passwords are on the {page} page.":
+    "Je wachtwoord, tweestapsverificatie en app-wachtwoorden staan op de pagina {page}.",
 };

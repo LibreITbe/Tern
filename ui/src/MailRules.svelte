@@ -460,12 +460,14 @@
     margin-bottom: 0.9rem;
     font-weight: 600;
   }
+  /* Settings draws checkboxes as switches; a fixed 1rem box squeezed the rule's
+     switch into a bare knob. Only the small "keep" box stays a plain size. */
   .switch input,
-  .rule header input[type="checkbox"],
+  .rule header input[type="checkbox"] {
+    flex: none;
+  }
   .keep input {
     accent-color: var(--accent);
-    width: 1rem;
-    height: 1rem;
   }
   .vacation {
     display: grid;
@@ -541,12 +543,13 @@
   }
   .line {
     display: grid;
-    grid-template-columns: 9.75rem 8rem minmax(0, 1fr) auto;
+    /* Wide enough for the longest action in Dutch ("Naar map verplaatsen"). */
+    grid-template-columns: 13.5rem 8rem minmax(0, 1fr) auto;
     gap: 0.4rem;
     align-items: center;
   }
   .line:has(> .keep) {
-    grid-template-columns: 9.75rem minmax(0, 1fr) auto auto;
+    grid-template-columns: 13.5rem minmax(0, 1fr) auto auto;
   }
   .wide {
     grid-column: span 2;

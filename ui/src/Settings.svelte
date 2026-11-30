@@ -80,6 +80,12 @@
 
   // svelte-ignore state_referenced_locally
   let tab = $state<Tab>(initialTab);
+  /** The scrolling page: every tab starts at its top (else a tab opens halfway down). */
+  let content = $state<HTMLElement | null>(null);
+  $effect(() => {
+    void tab;
+    content?.scrollTo(0, 0);
+  });
   // svelte-ignore state_referenced_locally
   let rulesAccount = $state(initialAccount ?? accounts.list[0]?.key ?? "");
   // svelte-ignore state_referenced_locally
@@ -334,7 +340,7 @@
 
     <!-- Outside the scrolling content: nothing in a tab can cover or scroll it away. -->
     <button class="ghost close" aria-label={t("Close settings")} title={t("Close settings")} onclick={onClose}><Icon name="close" /></button>
-    <section class="content">
+    <section class="content" bind:this={content}>
 
       {#if tab === "appearance"}
         <h3>{t("Appearance")}</h3>
@@ -603,7 +609,7 @@
           <p class="empty">{t('No senders allowed yet. Use "Always from …" on a message to add one.')}</p>
         {/if}
         <LabelSettings />
-        <h3>{t("Offline")}</h3>
+        <h4>{t("Offline")}</h4>
         <div class="row">
           <label class="label" for="offline-days">{t("Keep mail offline")}</label>
           <select id="offline-days" value={p.offlineDays} onchange={(e) => set({ offlineDays: Number(e.currentTarget.value) })}>
@@ -622,7 +628,7 @@
           </label>
         {/if}
         {#if offline}
-          <p class="hint">{tn("{n} message available offline · {size} on this device", "{n} messages available offline · {size} on this device", offline[0], { n: offline[0].toLocaleString(), size: fileSize(offline[1]) })}</p>
+          <p class="hint sub" role="status">{tn("{n} message available offline · {size} on this device", "{n} messages available offline · {size} on this device", offline[0], { n: offline[0].toLocaleString(), size: fileSize(offline[1]) })}</p>
         {/if}
       {:else if tab === "writing"}
         <h3>{t("Writing")}</h3>
@@ -857,7 +863,7 @@
           <p class="hint">{t("While it's on, Tern's content is also hidden in the recent-apps overview and screenshots are blocked. New-mail notifications still show the sender and subject.")}</p>
           {#if lockError}<p class="error" role="alert">{lockError}</p>{/if}
         {/if}
-        <EncryptionPane />
+        <EncryptionPane onShowAccounts={() => (tab = "accounts")} />
       {:else if tab === "server"}
         <h3>{t("My server")}</h3>
         <ServerHealth account={healthAccount} />
@@ -1164,7 +1170,13 @@
     margin: 0.4rem 0 0.2rem calc(11rem + 1.2rem);
     font-size: 0.86em;
   }
-  .check + .hint {
+  /* A second line under a row's explanation (lines up with it). */
+  .hint.sub {
+    margin: 0.2rem 0 0.2rem calc(11rem + 1.2rem);
+    font-size: 0.86em;
+  }
+  /* An explanation under a switch, also in the settings components. */
+  .content :global(label.check + p.hint) {
     padding-right: 3.8rem;
     font-size: 0.88em;
   }
@@ -1583,7 +1595,7 @@
   }
   /* Label above its control; wide controls (segments, looks, colours) scroll
      sideways rather than leave the screen. */
-  :global(:root[data-compact]) .row + .hint {
+  :global(:root[data-compact]) :is(.row + .hint, .hint.sub) {
     margin-left: 0;
   }
   :global(:root[data-compact]) .row {

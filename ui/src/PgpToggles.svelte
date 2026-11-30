@@ -115,7 +115,7 @@
     await refresh();
     if (smime) {
       if (!sm?.own) {
-        message = t("There's no S/MIME certificate for {address}. Import one in Settings › Encryption.", { address: from });
+        message = t("There's no S/MIME certificate for {address}. Import one in Settings › Security.", { address: from });
         return false;
       }
       if (encrypt && sm.missing.length) {
@@ -125,7 +125,7 @@
       return true;
     }
     if (!status?.ownKey) {
-      message = t("There's no OpenPGP key for {address}. Create or import one in Settings › Encryption.", { address: from });
+      message = t("There's no OpenPGP key for {address}. Create or import one in Settings › Security.", { address: from });
       return false;
     }
     if (encrypt && status.missing.length) {
