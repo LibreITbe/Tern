@@ -20,6 +20,9 @@
     listOccurrences,
     listBirthdays,
     type BirthdayRow,
+    allPromises,
+    followUpsDue,
+    listTasks,
     onAppEvent,
     respondEvent,
     toCommandError,
@@ -53,6 +56,8 @@
   import EventEditor from "./EventEditor.svelte";
   import JoinButton from "./JoinButton.svelte";
   import Icon from "./Icon.svelte";
+  import { displayName } from "./format";
+  import { isKept } from "./promisekeep.svelte";
   import { dateFormat, t, tn } from "./i18n.svelte";
   import { backLayer, compact } from "./compact.svelte";
 
@@ -60,8 +65,11 @@
     active,
     onOpenContact,
     onMeetingPage,
+    onOpenMail,
   }: {
     active: boolean;
+    /** A promise or follow-up in the "Due" calendar was clicked: show its mail. */
+    onOpenMail?: (to: { account: string; emailId: string; threadId: string; role?: string }) => void;
     /** The meeting companion page for an event. */
     onMeetingPage?: (row: OccurrenceRow) => void;
     /** A birthday was clicked: show that contact. */
@@ -132,7 +140,84 @@
     } catch (e) {
       if (req === token) error = toCommandError(e).message;
     }
+    void loadDue(req);
   }
+
+  // Things due (a computed, read-only "Due" calendar): promises (yours and
+  // theirs, not kept yet), follow-up reminders on sent mail, tasks with a date.
+  const DUE = "tern:due";
+  type DueItem = {
+    key: string;
+    account: string;
+    date: string;
+    title: string;
+    /** The mail to open, in the folder with this role (sent mail: Sent). */
+    target: { account: string; emailId: string; threadId: string; role?: string } | null;
+  };
+  let dueItems = $state<DueItem[]>([]);
+  let dueLoaded = 0;
+  const short = (text: string) => (text.length > 70 ? text.slice(0, 68).trimEnd() + "…" : text);
+
+  async function loadDue(req: number) {
+    dueLoaded = Date.now();
+    const [from, until] = range;
+    const [follow, promises, tasks] = await Promise.all([
+      followUpsDue(unix(from), unix(until)).catch(() => []),
+      allPromises().catch(() => []),
+      listTasks().catch(() => []),
+    ]);
+    if (req !== token) return;
+    const first = ymd(from);
+    const last = ymd(addDays(until, -1));
+    const items: DueItem[] = [];
+    for (const p of promises) {
+      if (p.due === null || p.followed || isKept(p)) continue;
+      const target = { account: p.account, emailId: p.emailId, threadId: p.threadId, role: p.mine ? "sent" : undefined };
+      const title = p.mine
+        ? t("Promised: {text}", { text: short(p.text) })
+        : t("{name} promised: {text}", { name: p.from ? displayName(p.from) : t("They"), text: short(p.text) });
+      items.push({ key: `promise:${p.account}:${p.emailId}:${p.text}`, account: p.account, date: ymd(new Date(p.due * 1000)), title, target });
+    }
+    for (const f of follow) {
+      const who = f.to[0] ? displayName(f.to[0]) : "";
+      items.push({
+        key: `followup:${f.account}:${f.emailId}`,
+        account: f.account,
+        date: ymd(new Date(f.at * 1000)),
+        title: who ? t("Reply from {name} due: {subject}", { name: who, subject: short(f.subject) }) : t("Reply due: {subject}", { subject: short(f.subject) }),
+        target: { account: f.account, emailId: f.emailId, threadId: f.threadId, role: "sent" },
+      });
+    }
+    for (const task of tasks) {
+      if (task.done || !task.due) continue;
+      items.push({ key: `task:${task.account}:${task.id}`, account: task.account, date: task.due.slice(0, 10), title: t("Task: {title}", { title: short(task.title) }), target: null });
+    }
+    dueItems = items.filter((i) => i.date >= first && i.date <= last);
+  }
+  const dueRows = $derived(
+    dueItems.map((d): OccurrenceRow => {
+      const [y, m, day] = d.date.split("-").map(Number);
+      const start = new Date(y, m - 1, day);
+      const end = addDays(start, 1);
+      return {
+        account: d.account,
+        calendarId: DUE,
+        eventId: d.key,
+        recurrenceId: d.date,
+        startUtc: unix(start),
+        endUtc: unix(end),
+        allDay: true,
+        startDate: d.date,
+        endDate: ymd(end),
+        title: d.title,
+        location: "",
+        meeting: null,
+        status: "confirmed",
+        recurring: false,
+        myStatus: null,
+      };
+    }),
+  );
 
   $effect(() => {
     void range;
@@ -141,6 +226,8 @@
 
   const unlisten = onAppEvent((e) => {
     if (e.type === "synced" && e.calendars && active) void load();
+    // New mail can bring promises or change follow-ups: at most once a minute.
+    else if (e.type === "synced" && e.emails && active && Date.now() - dueLoaded > 60_000) void loadDue(token);
   });
   onDestroy(() => {
     unlisten.then((f) => f());
@@ -173,10 +260,11 @@
       }),
     ),
   );
-  const shownKey = (r: OccurrenceRow) => (r.calendarId === BIRTHDAYS ? BIRTHDAYS : calKey(r.account, r.calendarId));
-  const visible = $derived([...rows, ...birthdayRows].filter((r) => !hidden.includes(shownKey(r)) && r.status !== "cancelled"));
+  const shownKey = (r: OccurrenceRow) => (r.calendarId === BIRTHDAYS || r.calendarId === DUE ? r.calendarId : calKey(r.account, r.calendarId));
+  const visible = $derived([...rows, ...birthdayRows, ...dueRows].filter((r) => !hidden.includes(shownKey(r)) && r.status !== "cancelled"));
   function colorOf(account: string, calendarId: string): string {
     if (calendarId === BIRTHDAYS) return "#db2777";
+    if (calendarId === DUE) return "#d97706";
     const c = calendars.find((x) => x.account === account && x.id === calendarId);
     return c?.color ?? accountOf(account)?.color ?? "var(--accent)";
   }
@@ -591,6 +679,12 @@
   async function open(r: OccurrenceRow) {
     // Birthdays aren't events: they belong to the contact.
     if (r.calendarId === BIRTHDAYS) return void onOpenContact?.(r.account, r.eventId.slice("birthday:".length));
+    // Due items belong to their mail (tasks live in the side panel and Today).
+    if (r.calendarId === DUE) {
+      const target = dueItems.find((d) => d.key === r.eventId)?.target;
+      if (target) onOpenMail?.(target);
+      return;
+    }
     selected = r;
     detail = null;
     error = null;
@@ -960,6 +1054,15 @@
             <input type="checkbox" checked={!hidden.includes(BIRTHDAYS)} onchange={() => (hidden = hidden.includes(BIRTHDAYS) ? hidden.filter((x) => x !== BIRTHDAYS) : [...hidden, BIRTHDAYS])} />
             <span class="sw"></span>
             <span class="name">{t("Birthdays")}</span>
+          </label>
+        </div>
+      {/if}
+      {#if dueItems.length || hidden.includes(DUE)}
+        <div class="cal-row">
+          <label class="cal" style:--c={colorOf("", DUE)} title={t("Promises, follow-up reminders and tasks from your mail (read-only)")}>
+            <input type="checkbox" checked={!hidden.includes(DUE)} onchange={() => (hidden = hidden.includes(DUE) ? hidden.filter((x) => x !== DUE) : [...hidden, DUE])} />
+            <span class="sw"></span>
+            <span class="name">{t("Due")}</span>
           </label>
         </div>
       {/if}

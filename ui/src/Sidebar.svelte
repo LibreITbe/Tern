@@ -10,7 +10,7 @@
     | { kind: "attachments" }
     /** The day at a glance (TodayView). */
     /** Who sends the most mail, with bulk archive / unsubscribe (CleanupView). */
-    | { kind: "cleanup" }
+    | { kind: "cleanup"; tab?: "senders" | "size" }
     /** Newsletters of every inbox as a reading list (NewsletterView). */
     | { kind: "newsletters" }
     /** Private notes on conversations (NotesView). */
@@ -592,10 +592,16 @@
         {#if quota}
           {#if quota.limit}
             {@const share = Math.min(quota.used / quota.limit, 1)}
-            <div class="quota" class:under-head={several} class:after-logo={several && !!accounts.logos[account.key]} title={t("Storage used on the server: {usage}", { usage: usage(quota.used, quota.limit) })}>
+            <button
+              class="quota"
+              class:under-head={several}
+              class:after-logo={several && !!accounts.logos[account.key]}
+              title={t("Storage used on the server: {usage}. Click to see your biggest messages.", { usage: usage(quota.used, quota.limit) })}
+              onclick={() => onPlace({ kind: "cleanup", tab: "size" })}
+            >
               <div class="bar"><span class:full={share > 0.9} style:width="{Math.max(share * 100, 1.5)}%"></span></div>
               <span class="quota-text">{usage(quota.used, quota.limit)}</span>
-            </div>
+            </button>
           {:else}
             <div
               class="quota"
@@ -1100,6 +1106,19 @@
     align-items: center;
     gap: 0.5rem;
     margin: 0.1rem 1.1rem 0.3rem;
+  }
+  button.quota {
+    justify-content: flex-start;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  button.quota:hover .quota-text {
+    color: var(--fg);
   }
   /* Under the account name: line up with the label (after the chevron and dot). */
   .quota.under-head {

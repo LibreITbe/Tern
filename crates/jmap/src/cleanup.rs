@@ -190,3 +190,109 @@ mod tests {
         assert_eq!(stats[0].newest_at, 1_795_651_200 + 8 * 3600);
     }
 }
+
+/// A big message, for freeing storage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BigEmail {
+    pub id: String,
+    pub thread_id: String,
+    pub subject: String,
+    pub from_name: Option<String>,
+    pub from_email: String,
+    pub received_at: i64,
+    pub size: u64,
+    pub mailbox_ids: Vec<String>,
+    /// Its attachments, biggest first.
+    pub attachments: Vec<BigAttachment>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BigAttachment {
+    pub name: Option<String>,
+    pub mime_type: String,
+    pub size: u64,
+}
+
+/// `Email/get` results → big messages.
+pub fn big_emails(list: &[Value]) -> Vec<BigEmail> {
+    list.iter()
+        .filter_map(|e| {
+            let from = e["from"].as_array().and_then(|a| a.first());
+            let mut attachments: Vec<BigAttachment> = e["attachments"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|a| BigAttachment {
+                    name: a["name"]
+                        .as_str()
+                        .filter(|n| !n.trim().is_empty())
+                        .map(str::to_owned),
+                    mime_type: a["type"]
+                        .as_str()
+                        .unwrap_or("application/octet-stream")
+                        .to_owned(),
+                    size: a["size"].as_u64().unwrap_or(0),
+                })
+                .collect();
+            attachments.sort_by_key(|a| std::cmp::Reverse(a.size));
+            Some(BigEmail {
+                id: e["id"].as_str()?.to_owned(),
+                thread_id: e["threadId"].as_str().unwrap_or_default().to_owned(),
+                subject: e["subject"].as_str().unwrap_or_default().to_owned(),
+                from_name: from
+                    .and_then(|f| f["name"].as_str())
+                    .filter(|n| !n.trim().is_empty())
+                    .map(str::to_owned),
+                from_email: from
+                    .and_then(|f| f["email"].as_str())
+                    .unwrap_or_default()
+                    .to_owned(),
+                received_at: e["receivedAt"]
+                    .as_str()
+                    .and_then(utc_seconds)
+                    .unwrap_or_default(),
+                size: e["size"].as_u64().unwrap_or(0),
+                mailbox_ids: e["mailboxIds"]
+                    .as_object()
+                    .map(|m| {
+                        m.iter()
+                            .filter(|(_, v)| v.as_bool() == Some(true))
+                            .map(|(k, _)| k.clone())
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+                attachments,
+            })
+        })
+        .collect()
+}
+
+impl JmapClient {
+    /// The `limit` biggest messages in every folder, biggest first.
+    pub async fn largest_emails(&self, limit: usize) -> Result<Vec<BigEmail>, JmapError> {
+        let r = self
+            .raw_call(
+                &[CORE, MAIL],
+                vec![
+                    (
+                        "Email/query",
+                        json!({"accountId": self.mail_account_id,
+                               "sort": [{"property": "size", "isAscending": false}],
+                               "limit": limit}),
+                    ),
+                    (
+                        "Email/get",
+                        json!({"accountId": self.mail_account_id,
+                               "#ids": {"resultOf": "c0", "name": "Email/query", "path": "/ids"},
+                               "properties": ["threadId", "subject", "from", "receivedAt", "size", "mailboxIds", "attachments"]}),
+                    ),
+                ],
+            )
+            .await?;
+        let mut out = big_emails(r[1]["list"].as_array().map_or(&[][..], Vec::as_slice));
+        out.sort_by_key(|e| std::cmp::Reverse(e.size));
+        Ok(out)
+    }
+}

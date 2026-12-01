@@ -1,7 +1,10 @@
 <script lang="ts" module>
+  import type { Address as Recipient } from "./api";
   export type ReaderAction =
     | { kind: "compose"; compose: "reply" | "replyAll" | "forward"; emailId: string }
     | { kind: "editDraft"; emailId: string }
+    | { kind: "resend"; emailId: string; threadId: string; to: Recipient[] }
+    | { kind: "openEmail"; emailId: string; threadId: string; role: string }
     | { kind: "archive" }
     | { kind: "delete" }
     | { kind: "unread" }
@@ -65,6 +68,7 @@
   import NoteBox from "./NoteBox.svelte";
   import { maskedEntry, remember, rememberServer, serverMaskedFor } from "./masked.svelte";
   import Icon from "./Icon.svelte";
+  import BounceNotice from "./BounceNotice.svelte";
   import SmartCards from "./SmartCards.svelte";
   import SourceDialog from "./SourceDialog.svelte";
   import { markMatches } from "./findmarks";
@@ -1151,6 +1155,14 @@
               </div>
             {/if}
           </div>
+        {/if}
+        {#if open.bounce}
+          {@const b = open.bounce}
+          <BounceNotice
+            bounce={b}
+            onOpenOriginal={b.originalEmailId && b.originalThreadId ? () => onAction({ kind: "openEmail", emailId: b.originalEmailId!, threadId: b.originalThreadId!, role: "sent" }) : undefined}
+            onResend={b.originalEmailId && b.originalThreadId && !shared ? (to) => onAction({ kind: "resend", emailId: b.originalEmailId!, threadId: b.originalThreadId!, to }) : undefined}
+          />
         {/if}
         {#if receipt}
           <div class="invite" role="status">

@@ -2,7 +2,8 @@
   // Mail › Clean up: who fills the Inbox, most mail first, with one-click
   // archive / delete of everything from a sender, unsubscribe, or a rule.
   // Counted on the server (newest 3000 Inbox messages per account).
-  import { clearSender, inboxSenders, toCommandError, unsubscribeSender, type CleanupList, type SenderRow } from "./api";
+  import { clearSender, inboxSenders, toCommandError, unsubscribeSender, type BigRow, type CleanupList, type SenderRow } from "./api";
+  import BiggestMail from "./BiggestMail.svelte";
   import { accountOf, accounts } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
   import { shortDate } from "./format";
@@ -10,13 +11,32 @@
   import { t, tn } from "./i18n.svelte";
 
   let {
+    tab,
     onToast,
     onRule,
+    onOpen,
   }: {
+    /** The tab to start on ("size" from the storage bar in the sidebar). */
+    tab?: "senders" | "size";
     onToast: (message: string, isError?: boolean) => void;
     /** "Always archive/delete mail from …" (opens the rule dialog). */
     onRule: (account: string, sender: string) => void;
+    /** Open a message (Biggest messages). */
+    onOpen: (row: BigRow) => void;
   } = $props();
+
+  // svelte-ignore state_referenced_locally
+  let view = $state<"senders" | "size">(tab ?? "senders");
+  $effect(() => {
+    if (tab) view = tab;
+  });
+  let sendersAsked = false;
+  $effect(() => {
+    if (view === "senders" && !sendersAsked) {
+      sendersAsked = true;
+      void load();
+    }
+  });
 
   let data = $state<CleanupList | null>(null);
   let error = $state<string | null>(null);
@@ -33,7 +53,6 @@
       error = toCommandError(e).message;
     }
   }
-  void load();
 
   const rowKey = (r: SenderRow) => r.account + "|" + r.email;
 
@@ -72,17 +91,27 @@
     <div>
       <h1>{t("Clean up")}</h1>
       <p class="hint">
-        {#if data}
+        {#if view === "size"}
+          {t("What takes the most room on your server, biggest first.")}
+        {:else if data}
           {t("Who sends the most mail to your inbox (the newest {n} messages).", { n: data.scanned })}
         {:else}
           {t("Counting who sends the most mail to your inbox…")}
         {/if}
       </p>
     </div>
-    <button class="ghost" aria-label={t("Count again")} title={t("Count again")} onclick={() => ((data = null), void load())}><Icon name="refresh" /></button>
+    {#if view === "senders"}
+      <button class="ghost" aria-label={t("Count again")} title={t("Count again")} onclick={() => ((data = null), void load())}><Icon name="refresh" /></button>
+    {/if}
   </header>
+  <div class="tabs" role="tablist">
+    <button role="tab" aria-selected={view === "senders"} class:on={view === "senders"} onclick={() => (view = "senders")}>{t("Who sends the most")}</button>
+    <button role="tab" aria-selected={view === "size"} class:on={view === "size"} onclick={() => (view = "size")}>{t("Biggest messages")}</button>
+  </div>
   <div class="scroll">
-    {#if error}
+    {#if view === "size"}
+      <BiggestMail {onToast} {onOpen} />
+    {:else if error}
       <p class="error" role="alert">{error}</p>
     {:else if !data}
       <p class="placeholder">{t("Loading…")}</p>
@@ -146,6 +175,24 @@
   .hint {
     margin: 0.2rem 0 0;
     color: var(--muted);
+  }
+  .tabs {
+    display: flex;
+    gap: 0.3rem;
+    padding: 0 1.3rem 0.5rem;
+  }
+  .tabs button {
+    padding: 0.3rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .tabs button.on {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--fg);
   }
   .scroll {
     flex: 1;

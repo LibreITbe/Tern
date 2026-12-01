@@ -27,7 +27,7 @@
   } from "./api";
   import { addressList, displayName, escapeHtml, fileSize, longDate } from "./format";
   import Icon from "./Icon.svelte";
-  import { checkBeforeSend, type SendWarning } from "./sendcheck";
+  import { BIG_REPLY_ALL, checkBeforeSend, outsiders, type SendWarning } from "./sendcheck";
   import RichEditor from "./RichEditor.svelte";
   import ReplyCoach from "./ReplyCoach.svelte";
   import { covered, readReply } from "./coachmatch";
@@ -40,7 +40,7 @@
   import { prefs } from "./prefs.svelte";
   import { newMeetingUrl } from "./meeting";
   import ProposeTimes from "./ProposeTimes.svelte";
-  import { CALENDARS_CAPABILITY, replyAsks, type Ask } from "./api";
+  import { CALENDARS_CAPABILITY, checkAddresses, replyAsks, type Ask } from "./api";
   import { accountLabel, accounts } from "./accounts.svelte";
   import { lang, t, tn } from "./i18n.svelte";
   import { compact } from "./compact.svelte";
@@ -371,6 +371,32 @@
   /** Asking "send anyway?" (a missing attachment, a greeting to someone else). */
   let warnings = $state<{ list: SendWarning[]; at: number | null; archive: boolean } | null>(null);
 
+  /** A warning was dealt with: drop it, and the bar when none are left. */
+  function settle(w: SendWarning) {
+    if (!warnings) return;
+    const list = warnings.list.filter((x) => x !== w);
+    warnings = list.length ? { ...warnings, list } : null;
+  }
+
+  /** Replace a mistyped address in whichever field has it. */
+  function useFix(w: Extract<SendWarning, { kind: "typo" }>) {
+    const swap = (text: string) => text.replace(new RegExp(w.address.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), w.fix);
+    toText = swap(toText);
+    ccText = swap(ccText);
+    bccText = swap(bccText);
+    changed();
+    settle(w);
+  }
+
+  /** Reply all → reply to the sender only. */
+  function onlySender(w: SendWarning) {
+    if (!context?.originalFrom.length) return;
+    toText = addressList(context.originalFrom);
+    ccText = "";
+    changed();
+    settle(w);
+  }
+
   async function send(at: number | null = null, checked = false, archive = false) {
     later = false;
     warnings = null;
@@ -385,6 +411,19 @@
       const list = checkBeforeSend(draft.html, draft.subject, draft.attachments.length, [...draft.to, ...draft.cc, ...draft.bcc]);
       liveHtml = draft.html;
       if (openAsks.length) list.push({ kind: "asks", asks: openAsks.map((a) => a.text) });
+      const everyone = [...draft.to, ...draft.cc, ...draft.bcc];
+      try {
+        for (const [address, fix] of await checkAddresses(everyone.map((a) => a.email))) list.push({ kind: "typo", address, fix });
+      } catch {
+        // The check is a help, never a reason not to send.
+      }
+      const visible = draft.to.length + draft.cc.length;
+      if (kind === "replyAll" && !draft.merge && visible >= BIG_REPLY_ALL) list.push({ kind: "big", count: visible });
+      if (context) {
+        const conversation = [...context.originalFrom, ...context.originalTo, ...context.to, ...context.cc];
+        const out = outsiders(everyone, conversation, identities.map((i) => i.email));
+        if (out.length) list.push({ kind: "external", addresses: out });
+      }
       if (list.length) {
         warnings = { list, at, archive };
         sending = false;
@@ -617,12 +656,34 @@
 
   {#if warnings}
     <div class="send-check" role="alert">
-      <Icon name={warnings.list.every((w) => w.kind === "asks") ? "reply" : "paperclip"} size={17} />
+      <Icon
+        name={warnings.list.every((w) => w.kind === "asks")
+          ? "reply"
+          : warnings.list.some((w) => w.kind === "typo" || w.kind === "big" || w.kind === "external")
+            ? "contacts"
+            : "paperclip"}
+        size={17}
+      />
       <div>
-        {#each warnings.list as w (w.kind)}
+        {#each warnings.list as w, i (i)}
           <p>
             {#if w.kind === "attachment"}
               {t("You mention an attachment, but nothing is attached.")}
+            {:else if w.kind === "typo"}
+              {t("“{address}” looks like a typo.", { address: w.address })}
+              <button class="ghost small" onclick={() => useFix(w)}>{t("Use {address}", { address: w.fix })}</button>
+            {:else if w.kind === "big"}
+              {t("You're replying to all {n} people.", { n: w.count })}
+              {#if context?.originalFrom[0]}
+                <button class="ghost small" onclick={() => onlySender(w)}>{t("Reply to {name} only", { name: displayName(context.originalFrom[0]) })}</button>
+              {/if}
+            {:else if w.kind === "external"}
+              {tn(
+                "{address} is outside your organisation, and this conversation was internal so far.",
+                "{n} people are outside your organisation, like {address}, and this conversation was internal so far.",
+                w.addresses.length,
+                { address: w.addresses[0] },
+              )}
             {:else if w.kind === "asks"}
               {tn("You haven't answered: “{ask}”", "You haven't answered {n} things, like “{ask}”", w.asks.length, { ask: w.asks[0] })}
             {:else}

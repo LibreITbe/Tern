@@ -815,6 +815,50 @@ pub async fn edit_server_draft(
         return Ok(local);
     }
     let email = original(svc, account, email_id, thread_id).await?;
+    let draft = draft_from(svc, account, &email).await?;
+    let (k, stored) = (key(svc, account).await?, draft.clone());
+    with_db(svc.db(), move |s| {
+        s.save_draft(&k, &stored)?;
+        // It already is on the server as-is.
+        s.mark_draft_synced(
+            &k,
+            &stored.id,
+            stored.updated_at,
+            &stored.server_email_id.clone().unwrap_or_default(),
+        )
+    })
+    .await?;
+    Ok(draft)
+}
+
+/// A sent message again as a new draft, to `to` only (a bounce's recipients,
+/// typos fixed). The original stays where it is.
+pub async fn resend_draft(
+    svc: &AccountService,
+    account: &str,
+    email_id: &str,
+    thread_id: &str,
+    to: Vec<Address>,
+) -> Result<Draft, CommandError> {
+    let email = original(svc, account, email_id, thread_id).await?;
+    let mut draft = draft_from(svc, account, &email).await?;
+    draft.to = to;
+    draft.cc = Vec::new();
+    draft.bcc = Vec::new();
+    draft.server_email_id = None;
+    let (k, stored) = (key(svc, account).await?, draft.clone());
+    with_db(svc.db(), move |s| s.save_draft(&k, &stored)).await?;
+    Ok(draft)
+}
+
+/// The editable draft of a message on the server (its body, inline images and
+/// attachments by blob id).
+async fn draft_from(
+    svc: &AccountService,
+    account: &str,
+    email: &FullEmail,
+) -> Result<Draft, CommandError> {
+    let email_id = email.id.as_str();
     let was_encrypted = crate::pgp::decrypted(account, email_id).is_some();
     let ids = identities(svc, account).await.unwrap_or_default();
     let from = email.from.first().map(|a| a.email.to_lowercase());
@@ -826,7 +870,7 @@ pub async fn edit_server_draft(
 
     // Inline images: bring the cid: parts back as data: URLs for the editor.
     let mut html = String::new();
-    for chunk in chunks(&email) {
+    for chunk in chunks(email) {
         match chunk {
             BodyChunk::Html(h) => html.push_str(&h),
             BodyChunk::Text(t) => {
@@ -882,18 +926,6 @@ pub async fn edit_server_draft(
         server_email_id: Some(email.id.clone()),
         updated_at: now_ms(),
     };
-    let (k, stored) = (key(svc, account).await?, draft.clone());
-    with_db(svc.db(), move |s| {
-        s.save_draft(&k, &stored)?;
-        // It already is on the server as-is.
-        s.mark_draft_synced(
-            &k,
-            &stored.id,
-            stored.updated_at,
-            &stored.server_email_id.clone().unwrap_or_default(),
-        )
-    })
-    .await?;
     Ok(draft)
 }
 

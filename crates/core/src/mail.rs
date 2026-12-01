@@ -171,6 +171,9 @@ pub struct EmailView {
     pub signature: Option<SignatureOffer>,
     /// This message is a read receipt (parse it with `read_receipt`).
     pub is_receipt: bool,
+    /// This message is a bounce: who wasn't reached and why.
+    #[serde(default)]
+    pub bounce: Option<crate::Bounce>,
     /// `Message-ID` and `References` (without `<>`): the conversation's reply tree.
     #[serde(default)]
     pub message_id: Option<String>,

@@ -12,6 +12,7 @@
     CALENDARS_CAPABILITY,
     cancelSend,
     editServerDraft,
+    resendDraft,
     type SendResult,
     type MergeResult,
     undoMerge,
@@ -1092,6 +1093,18 @@
     const { account, threadId } = target;
     if (a.kind === "compose") return startCompose(a.compose, account, a.emailId, threadId);
     if (a.kind === "cancelScheduled") return unsend(account, a.emailId, threadId, null);
+    if (a.kind === "resend") {
+      try {
+        await openDraft(account, await resendDraft(account, a.emailId, a.threadId, a.to));
+      } catch (e) {
+        showToast(translateMessage(toCommandError(e).message));
+      }
+      return;
+    }
+    if (a.kind === "openEmail") {
+      const box = flattenMailboxes(accounts.mailboxes[account] ?? []).find((x) => x.mailbox.role === a.role)?.mailbox.id;
+      return openNotified({ account, emailId: a.emailId, threadId: a.threadId, mailboxId: box });
+    }
     if (a.kind === "editDraft") {
       try {
         await openDraft(account, await editServerDraft(account, a.emailId, threadId));
@@ -1639,7 +1652,9 @@
   {:else if place?.kind === "notes" && !compose}
     <NotesView onOpen={(row) => void openMessage(row)} />
   {:else if place?.kind === "cleanup" && !compose}
-    <CleanupView onToast={(m, err = true) => showToast(m, err)} onRule={(account, sender) => (ruleFor = { account, sender, kind: "move" })} />
+    <CleanupView tab={place?.kind === "cleanup" ? place.tab : undefined} onToast={(m, err = true) => showToast(m, err)} onRule={(account, sender) => (ruleFor = { account, sender, kind: "move" })}
+      onOpen={(r) => void openMessage({ account: r.account, id: r.id, threadId: r.threadId, mailboxIds: r.mailboxIds, seen: true } as Row)}
+    />
   {:else}
   <section class="list-pane" aria-label={title ? t("{folder} messages", { folder: title }) : t("Messages")}>
     {#if compact.on && !open && !compose && !drawer}

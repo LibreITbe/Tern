@@ -1792,6 +1792,16 @@ fn due_follow_ups_come_back_to_the_inbox_unread() {
 
     assert_eq!(ids(&s.due_follow_ups(A, 600).unwrap()), ["s1"]);
     assert!(s.due_follow_ups(A, 400).unwrap().is_empty());
+    // The calendar's markers: sent mail only, in the range, with the time.
+    let between = s.follow_ups_between(A, 0, 1000).unwrap();
+    assert_eq!(
+        between
+            .iter()
+            .map(|(e, at)| (e.id.as_str(), *at))
+            .collect::<Vec<_>>(),
+        [("s1", 500), ("s2", 900)]
+    );
+    assert_eq!(s.follow_ups_between(A, 600, 1000).unwrap().len(), 1);
 
     s.finish_follow_up(A, "s1", true).unwrap();
     assert!(s.due_follow_ups(A, 600).unwrap().is_empty());

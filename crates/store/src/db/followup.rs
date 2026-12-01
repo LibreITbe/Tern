@@ -27,6 +27,37 @@ impl Store {
         load_emails(&self.conn, account, &ids)
     }
 
+    /// Sent emails with a follow-up reminder in `[from, until)`, with its time
+    /// (the calendar's due markers).
+    pub fn follow_ups_between(
+        &self,
+        account: &str,
+        from: i64,
+        until: i64,
+    ) -> Result<Vec<(EmailSummary, i64)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT e.id, e.follow_up_at FROM email e
+             WHERE e.account = ?1 AND e.follow_up_at IS NOT NULL AND e.follow_up_at >= ?2 AND e.follow_up_at < ?3
+               AND EXISTS (SELECT 1 FROM email_mailbox m JOIN mailbox b
+                             ON b.account = m.account AND b.id = m.mailbox_id
+                           WHERE m.account = ?1 AND m.email_id = e.id AND b.role = 'sent')
+             ORDER BY e.follow_up_at",
+        )?;
+        let found: Vec<(String, i64)> = stmt
+            .query_map(params![account, from, until], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let ids: Vec<String> = found.iter().map(|(id, _)| id.clone()).collect();
+        Ok(load_emails(&self.conn, account, &ids)?
+            .into_iter()
+            .filter_map(|e| {
+                let at = found.iter().find(|(id, _)| *id == e.id)?.1;
+                Some((e, at))
+            })
+            .collect())
+    }
+
     /// Record a handled reminder: the dated keyword is gone; without a reply the
     /// email is also back in the Inbox, unread, marked `$followup`.
     pub fn finish_follow_up(

@@ -183,3 +183,128 @@ pub async fn unsubscribe_sender(
         })?;
     crate::unsubscribe::unsubscribe(svc, account, &newest.id).await
 }
+
+/// A big message of one account.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BigRow {
+    pub account: String,
+    #[serde(flatten)]
+    pub email: tern_jmap::BigEmail,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LargeList {
+    pub mail: Vec<BigRow>,
+    /// Accounts that couldn't be asked (offline).
+    pub offline: Vec<String>,
+}
+
+/// The biggest messages of every own account (or `only`), biggest first.
+pub async fn largest(
+    svc: &AccountService,
+    only: Option<String>,
+) -> Result<LargeList, CommandError> {
+    const PER_ACCOUNT: usize = 150;
+    let accounts = with_db(svc.db(), |s| s.accounts()).await?;
+    let mut mail = Vec::new();
+    let mut offline_accounts = Vec::new();
+    for a in accounts.into_iter().filter(|a| a.shared_from.is_none()) {
+        let key = a.key.as_str().to_owned();
+        if only.as_deref().is_some_and(|o| o != key) {
+            continue;
+        }
+        let Some(engine) = svc.engine(&key).filter(|e| e.server().supports_mail()) else {
+            offline_accounts.push(key);
+            continue;
+        };
+        match engine.server().largest_emails(PER_ACCOUNT).await {
+            Ok(list) => mail.extend(list.into_iter().map(|email| BigRow {
+                account: key.clone(),
+                email,
+            })),
+            Err(_) => offline_accounts.push(key),
+        }
+    }
+    mail.sort_by_key(|r| std::cmp::Reverse(r.email.size));
+    mail.truncate(PER_ACCOUNT);
+    Ok(LargeList {
+        mail,
+        offline: offline_accounts,
+    })
+}
+
+/// A message to remove: in Trash it goes for good, elsewhere to Trash.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Removal {
+    pub id: String,
+    pub mailbox_id: String,
+}
+
+/// Remove big messages (queued like any action). Returns how many went for good.
+pub async fn remove_large(
+    svc: &AccountService,
+    account: &str,
+    items: Vec<Removal>,
+) -> Result<u32, CommandError> {
+    let acc = svc.require(account).await?;
+    if acc.shared_from.is_some() {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            "that isn't possible in a shared folder",
+        ));
+    }
+    let key = acc.key.as_str().to_owned();
+    let k = key.clone();
+    let trash = with_db(svc.db(), move |s| s.role_mailbox(&k, "trash")).await?;
+    let gone = items
+        .iter()
+        .filter(|i| Some(&i.mailbox_id) == trash.as_ref())
+        .count() as u32;
+    with_db(svc.db(), move |s| {
+        let (forever, to_trash): (Vec<Removal>, Vec<Removal>) = items
+            .into_iter()
+            .partition(|i| Some(&i.mailbox_id) == trash.as_ref());
+        if !forever.is_empty() {
+            s.enqueue(
+                &key,
+                &EmailOp::Destroy {
+                    email_ids: forever.into_iter().map(|i| i.id).collect(),
+                },
+            )?;
+        }
+        let mut by_box: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+        for i in to_trash {
+            by_box.entry(i.mailbox_id).or_default().push(i.id);
+        }
+        for (from, ids) in by_box {
+            s.enqueue(
+                &key,
+                &EmailOp::Move {
+                    email_ids: ids,
+                    from,
+                    to: MailboxTarget::Role {
+                        role: "trash".into(),
+                        name: "Trash".into(),
+                    },
+                },
+            )?;
+        }
+        Ok(())
+    })
+    .await?;
+    svc.emit(AppEvent::Synced {
+        account: account.to_owned(),
+        mailboxes: true,
+        emails: true,
+        threads: false,
+        contacts: false,
+        files: false,
+        calendars: false,
+        identities: false,
+    });
+    svc.kick(account).await;
+    Ok(gone)
+}

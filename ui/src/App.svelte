@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { flattenMailboxes } from "./mailboxTree";
   import { compact } from "./compact.svelte";
   import { askNotificationsOnce, hasBridge, setStayConnected } from "./android.svelte";
   import { loadPrefs, prefs, updatePrefs } from "./prefs.svelte";
@@ -110,7 +111,9 @@
     module = "mail";
     void mail?.composeMailto({ to, cc: [], bcc: [], subject, bodyHtml: html, files: 0 }, account ?? undefined);
   }
-  type MailTarget = { account: string; emailId: string; threadId: string };
+  type MailTarget = { account: string; emailId: string; threadId: string; mailboxId?: string };
+  const roleMailbox = (account: string, role: string) =>
+    flattenMailboxes(accounts.mailboxes[account] ?? []).find((x) => x.mailbox.role === role)?.mailbox.id;
   const openMail = (to: MailTarget) => ((module = "mail"), void mail?.openNotified(to));
 
   function write(account: string, to: Address) {
@@ -368,6 +371,7 @@
             bind:this={calendar}
             active={module === "calendar"}
             onMeetingPage={openMeeting}
+            onOpenMail={(to) => openMail({ ...to, mailboxId: to.role ? roleMailbox(to.account, to.role) : undefined })}
             onOpenContact={hasContacts ? (account, id) => ((module = "contacts"), contactsView?.openContact(account, id)) : undefined}
           />
         </div>

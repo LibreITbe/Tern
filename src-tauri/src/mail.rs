@@ -261,6 +261,73 @@ async fn remote_images(
     found
 }
 
+const DELIVERY_STATUS: &[&str] = &["message/delivery-status", "message/global-delivery-status"];
+const RETURNED: &[&str] = &[
+    "message/rfc822",
+    "message/global",
+    "text/rfc822-headers",
+    "message/global-headers",
+];
+
+fn is_report_part(mime: &str) -> bool {
+    let m = mime.to_ascii_lowercase();
+    DELIVERY_STATUS.contains(&m.as_str()) || RETURNED.contains(&m.as_str())
+}
+
+/// A bounce: its delivery-status part, the returned message's headers, and
+/// (online, best effort) the original in this account.
+async fn bounce_info(
+    svc: &AccountService,
+    account: &str,
+    key: &str,
+    email: &FullEmail,
+    text: &str,
+) -> Option<tern_core::Bounce> {
+    let (status_part, _) = email.attachments.iter().find(|(a, _)| {
+        DELIVERY_STATUS.contains(&a.mime_type.to_ascii_lowercase().as_str()) && a.size <= 64 * 1024
+    })?;
+    let status = cached_blob(
+        svc,
+        account,
+        key,
+        &status_part.blob_id,
+        &status_part.mime_type,
+    )
+    .await?;
+    let recipients = tern_core::parse_bounce(&String::from_utf8_lossy(&status), text);
+    if recipients.is_empty() {
+        return None;
+    }
+    let mut bounce = tern_core::Bounce {
+        recipients,
+        ..Default::default()
+    };
+    if let Some((returned, _)) = email.attachments.iter().find(|(a, _)| {
+        RETURNED.contains(&a.mime_type.to_ascii_lowercase().as_str()) && a.size <= 25 * 1024 * 1024
+    }) && let Some(raw) =
+        cached_blob(svc, account, key, &returned.blob_id, &returned.mime_type).await
+    {
+        let head = String::from_utf8_lossy(&raw[..raw.len().min(64 * 1024)]).into_owned();
+        (bounce.original_message_id, bounce.original_subject) = tern_core::returned_headers(&head);
+    }
+    if let (Some(id), Some(subject), Some(engine)) = (
+        bounce.original_message_id.clone(),
+        bounce.original_subject.clone(),
+        svc.engine(account),
+    ) {
+        let server = engine.server().clone();
+        let found = tokio::time::timeout(std::time::Duration::from_secs(5), async move {
+            server.find_by_message_id(&subject, &id).await
+        })
+        .await;
+        if let Ok(Ok(Some((email_id, thread_id)))) = found {
+            bounce.original_email_id = Some(email_id);
+            bounce.original_thread_id = Some(thread_id);
+        }
+    }
+    Some(bounce)
+}
+
 pub async fn render_email(
     svc: &AccountService,
     account: &str,
@@ -393,10 +460,13 @@ pub async fn render_email(
             email.sent_at.unwrap_or(email.received_at),
         );
     }
+    let bounce = bounce_info(svc, account, key, &email, &text).await;
     let attachments: Vec<Attachment> = email
         .attachments
         .into_iter()
         .filter(|(_, cid)| !cid.as_ref().is_some_and(|c| rendered.used_cids.contains(c)))
+        // A bounce's report parts are shown as its banner.
+        .filter(|(a, _)| bounce.is_none() || !is_report_part(&a.mime_type))
         .map(|(a, _)| a)
         .collect();
 
@@ -430,6 +500,7 @@ pub async fn render_email(
     };
     Ok(EmailView {
         is_receipt: email.receipt_report.is_some(),
+        bounce,
         receipt_requested,
         masked_tag,
         dates,

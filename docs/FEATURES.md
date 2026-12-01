@@ -515,6 +515,12 @@ messages per account) and offers, per sender:
 - unsubscribe;
 - make a rule ("always …").
 
+A second tab, **Biggest messages**, lists the messages that take the most room on the server
+(every folder, biggest first, asked from the server) with their attachments, folder and size,
+and your storage use on top. Tick some to see how much they free, then move them to Trash;
+those already in Trash are deleted for good (asked first). Clicking the storage bar under an
+account in the sidebar opens this tab.
+
 ### Unsubscribe
 - **One-click unsubscribe** when the sender supports the standard one-click method.
 - Otherwise an unsubscribe mail is sent for you, or the sender's page opens in your browser
@@ -619,6 +625,14 @@ Tern tells codes from order numbers, postcodes, amounts, phone numbers and years
 When a sender's signature has phone numbers, a job title or a company that their contact lacks,
 a quiet line offers **Add to contact** (or creates one). Nothing is saved on its own.
 
+### Bounces
+- When the server returns a message ("Failed to deliver"), the reader says in plain words who
+  wasn't reached and why: the address doesn't exist, the domain has no mail server, their
+  mailbox is full, too big, refused, or not delivered yet. A likely typo comes with
+  "Did you mean …?". **Send again** (or **Fix and send again**) opens the original as a new
+  draft to just those people; **Open the original** shows it in Sent. The server's own words
+  are one click away.
+
 ### Read receipts
 - Requests for a read receipt: **ask / always / never** (Settings › Reading). "Always" never
   answers for mail in Junk, so spammers don't learn your address works.
@@ -676,7 +690,13 @@ links get a **Join** button.
   - "see attached" with no attachment (English, Dutch, German, French);
   - "Hi Carol" when no Carol is among the recipients;
   - a question or request from the message you're answering that your reply doesn't cover
-    (see Reply coach).
+    (see Reply coach);
+  - an address with a likely typo in a well-known mail domain or a top-level domain that
+    doesn't exist ("gmial.com", "outlook.con"), with the fix in one click; people you wrote to
+    before or who are in your contacts are never questioned;
+  - Reply all to 10 or more people, with "Reply to {sender} only";
+  - someone outside your organisation (the domains of your own addresses) in a reply or
+    forward of a conversation that was internal so far.
   - You get **Send anyway** / **Go back**.
 - **Reply coach** (new replies): a card above the text lists what the message you're answering
   asks of you: questions (sentences ending in "?", the subject too: "Can you review my PR before
@@ -930,6 +950,10 @@ Shown once per day, on one computer, and not if it's more than 3 hours late.
   "tandarts morgen 9u".
 - **Drag** an event to another time or day, or drag its bottom edge to change how long it lasts
   (week/day view; repeating events: that occurrence only).
+
+- **Due** (a calendar of its own, can be hidden): promises found in your mail that aren't kept
+  yet (yours and theirs), follow-up reminders of sent mail ("Reply from Maria due") and tasks
+  with a date, as all-day items. A promise or reminder opens its mail.
 
 ### Invitations
 - Add **attendees**. Stalwart sends the invitations and updates.

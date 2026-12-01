@@ -3,6 +3,7 @@
 
 mod account;
 mod attachments;
+mod bounce;
 mod cards;
 mod category;
 mod compose;
@@ -32,12 +33,16 @@ mod shop;
 mod signature;
 mod spaces;
 mod spam;
+mod typos;
 mod vcard;
 
 pub use account::{Account, AccountKey, AuthMethod};
 pub use attachments::{
     AttachmentFilter, AttachmentItem, AttachmentKind, LOGO_MAX_SIZE, classify_attachment,
     is_inline_decoration,
+};
+pub use bounce::{
+    Bounce, BounceReason, BouncedRecipient, bounce_reason, parse_bounce, returned_headers,
 };
 pub use cards::{CardKind, SmartCard, smart_cards};
 pub use category::{
@@ -102,6 +107,7 @@ pub use spaces::{
     normalize_spaces,
 };
 pub use spam::{SpamInfo, spam_info};
+pub use typos::{fix_address, fix_domain};
 pub use vcard::{cards_to_vcard, escape_text, fold_line};
 
 /// Name of the application, used for keyring service names, data directories, etc.

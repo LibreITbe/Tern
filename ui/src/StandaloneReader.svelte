@@ -10,6 +10,7 @@
     getThread,
     onAppEvent,
     openWindow,
+    resendDraft,
     setWindowTitle,
     toCommandError,
     translateMessage,
@@ -90,6 +91,18 @@
       return void openWindow({ kind: "compose", account, threadId, emailId: a.emailId, editServerDraft: true }).catch(
         (e) => (error = toCommandError(e).message),
       );
+    }
+    if (a.kind === "resend") {
+      try {
+        const draft = await resendDraft(account, a.emailId, a.threadId, a.to);
+        await openWindow({ kind: "compose", account, draftId: draft.id, title: draft.subject });
+      } catch (e) {
+        error = toCommandError(e).message;
+      }
+      return;
+    }
+    if (a.kind === "openEmail") {
+      return void openWindow({ kind: "thread", account, threadId: a.threadId }).catch((e) => (error = toCommandError(e).message));
     }
     if (a.kind === "cancelScheduled") {
       try {

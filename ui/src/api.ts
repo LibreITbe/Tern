@@ -143,6 +143,32 @@ export interface CleanupList {
 export const inboxSenders = (account: string | null = null): Promise<CleanupList> => invoke<CleanupList>("inbox_senders", { account });
 export const clearSender = (account: string, address: string, del: boolean): Promise<number> =>
   invoke<number>("clear_sender", { account, address, delete: del });
+/** Clean up › Biggest messages. */
+export interface BigAttachment {
+  name: string | null;
+  mimeType: string;
+  size: number;
+}
+export interface BigRow {
+  account: string;
+  id: string;
+  threadId: string;
+  subject: string;
+  fromName: string | null;
+  fromEmail: string;
+  receivedAt: number;
+  size: number;
+  mailboxIds: string[];
+  attachments: BigAttachment[];
+}
+export interface LargeList {
+  mail: BigRow[];
+  offline: string[];
+}
+export const largestMail = (account: string | null = null): Promise<LargeList> => invoke<LargeList>("largest_mail", { account });
+/** To Trash, or for good when already there; returns how many went for good. */
+export const removeLarge = (account: string, items: { id: string; mailboxId: string }[]): Promise<number> =>
+  invoke<number>("remove_large", { account, items });
 export const unsubscribeSender = (account: string, address: string): Promise<"unsubscribed" | "pageOpened"> =>
   invoke<"unsubscribed" | "pageOpened">("unsubscribe_sender", { account, address });
 
@@ -760,6 +786,8 @@ export interface EmailView {
   signature: SignatureOffer | null;
   /** This message is a read receipt: see `readReceipt`. */
   isReceipt: boolean;
+  /** This message is a bounce: who wasn't reached and why. */
+  bounce?: Bounce | null;
   /** Message-ID and References (without <>), for the reply tree. */
   messageId: string | null;
   references: string[];
@@ -1069,6 +1097,31 @@ export const scheduledSend = (account: string, emailId: string): Promise<number 
 
 export const editServerDraft = (account: string, emailId: string, threadId: string): Promise<Draft> =>
   invoke<Draft>("edit_server_draft", { account, emailId, threadId });
+
+export type BounceReason = "noSuchUser" | "noSuchDomain" | "mailboxFull" | "tooBig" | "refused" | "delayed" | "other";
+export interface BouncedRecipient {
+  address: string;
+  reason: BounceReason;
+  /** The server's own words. */
+  detail: string;
+  /** The address with a likely typo fixed. */
+  suggestion: string | null;
+}
+export interface Bounce {
+  recipients: BouncedRecipient[];
+  originalMessageId: string | null;
+  originalSubject: string | null;
+  originalEmailId: string | null;
+  originalThreadId: string | null;
+}
+
+/** A sent message again as a new draft, to `to` only. */
+export const resendDraft = (account: string, emailId: string, threadId: string, to: Address[]): Promise<Draft> =>
+  invoke<Draft>("resend_draft", { account, emailId, threadId, to });
+
+/** Likely typos among these addresses: [address, fixed]. */
+export const checkAddresses = (addresses: string[]): Promise<[string, string][]> =>
+  invoke<[string, string][]>("check_addresses", { addresses });
 
 export const addAttachments = (account: string, draftId: string): Promise<DraftAttachment[]> =>
   invoke<DraftAttachment[]>("add_attachments", { account, draftId });
@@ -1739,6 +1792,16 @@ export interface Task {
 export interface TaskRow extends Task {
   account: string;
 }
+/** A follow-up reminder: Tern checks sent mail for a reply at `at`. */
+export interface FollowUpDue {
+  account: string;
+  emailId: string;
+  threadId: string;
+  subject: string;
+  to: Address[];
+  at: number;
+}
+export const followUpsDue = (from: number, until: number): Promise<FollowUpDue[]> => invoke<FollowUpDue[]>("follow_ups_due", { from, until });
 export const listTasks = (): Promise<TaskRow[]> => invoke<TaskRow[]>("list_tasks");
 export const saveTask = (account: string, task: Task): Promise<string> => invoke<string>("save_task", { account, task });
 export const deleteTask = (account: string, id: string): Promise<void> => invoke<void>("delete_task", { account, id });

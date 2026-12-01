@@ -99,6 +99,25 @@ async fn inbox_senders(
     cleanup::senders(&svc, account).await
 }
 
+/// Clean up › Biggest: the biggest messages of every own account (or one).
+#[tauri::command]
+async fn largest_mail(
+    svc: State<'_, AccountService>,
+    account: Option<String>,
+) -> CmdResult<cleanup::LargeList> {
+    cleanup::largest(&svc, account).await
+}
+
+/// Remove big messages: to Trash, or for good when already there.
+#[tauri::command]
+async fn remove_large(
+    svc: State<'_, AccountService>,
+    account: String,
+    items: Vec<cleanup::Removal>,
+) -> CmdResult<u32> {
+    cleanup::remove_large(&svc, &account, items).await
+}
+
 /// Archive (or delete) every Inbox message from a sender; returns how many.
 #[tauri::command]
 async fn clear_sender(
@@ -381,6 +400,44 @@ async fn space_promises(
 #[tauri::command]
 async fn promises(svc: State<'_, AccountService>) -> CmdResult<Vec<spaces::SpacePromise>> {
     spaces::all_promises(&svc).await
+}
+
+/// A follow-up reminder in the calendar: sent mail Tern checks for a reply then.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FollowUpDue {
+    account: String,
+    email_id: String,
+    thread_id: String,
+    subject: String,
+    to: Vec<tern_core::Address>,
+    at: i64,
+}
+
+/// Follow-up reminders of own accounts in `[from, until)` (unix seconds; cache).
+#[tauri::command]
+async fn follow_ups_due(
+    svc: State<'_, AccountService>,
+    from: i64,
+    until: i64,
+) -> CmdResult<Vec<FollowUpDue>> {
+    let accounts = with_db(svc.db(), |s| s.accounts()).await?;
+    let mut out = Vec::new();
+    for a in accounts.into_iter().filter(|a| a.shared_from.is_none()) {
+        let key = a.key.as_str().to_owned();
+        let k = key.clone();
+        let found = with_db(svc.db(), move |s| s.follow_ups_between(&k, from, until)).await?;
+        out.extend(found.into_iter().map(|(e, at)| FollowUpDue {
+            account: key.clone(),
+            email_id: e.id,
+            thread_id: e.thread_id,
+            subject: e.subject,
+            to: e.to,
+            at,
+        }));
+    }
+    out.sort_by_key(|f| f.at);
+    Ok(out)
 }
 
 /// Spaces and people you wanted to keep in touch with, now due (Today).
@@ -1937,6 +1994,42 @@ async fn edit_server_draft(
     compose::edit_server_draft(&svc, &account, &email_id, &thread_id).await
 }
 
+/// A sent message again as a new draft to `to` only (a bounce's recipients).
+#[tauri::command]
+async fn resend_draft(
+    svc: State<'_, AccountService>,
+    account: String,
+    email_id: String,
+    thread_id: String,
+    to: Vec<tern_core::Address>,
+) -> CmdResult<Draft> {
+    compose::resend_draft(&svc, &account, &email_id, &thread_id, to).await
+}
+
+/// Likely typos in recipients ("gmial.com"): (address, fixed address). People
+/// written to before or in contacts are never questioned.
+#[tauri::command]
+async fn check_addresses(
+    svc: State<'_, AccountService>,
+    addresses: Vec<String>,
+) -> CmdResult<Vec<(String, String)>> {
+    let fixes: Vec<(String, String)> = addresses
+        .iter()
+        .filter_map(|a| tern_core::fix_address(a).map(|f| (a.clone(), f)))
+        .collect();
+    if fixes.is_empty() {
+        return Ok(fixes);
+    }
+    let asked: Vec<String> = fixes.iter().map(|(a, _)| a.clone()).collect();
+    let known = with_db(svc.db(), move |s| s.gravatar_eligible(&asked))
+        .await
+        .unwrap_or_default();
+    Ok(fixes
+        .into_iter()
+        .filter(|(a, _)| !known.iter().any(|k| k.eq_ignore_ascii_case(a.trim())))
+        .collect())
+}
+
 /// Files shared from another app (Android) go into the draft.
 #[tauri::command]
 async fn attach_shared(
@@ -2280,6 +2373,8 @@ pub fn run() {
             desktop_integration,
             integrate_desktop,
             inbox_senders,
+            largest_mail,
+            remove_large,
             clear_sender,
             pdf::view_pdf,
             gallery_image,
@@ -2295,6 +2390,7 @@ pub fn run() {
             space_promises,
             promises,
             keep_in_touch,
+            follow_ups_due,
             thread_digest,
             week_review,
             catch_up,
@@ -2443,6 +2539,8 @@ pub fn run() {
             discard_draft,
             send_draft,
             edit_server_draft,
+            resend_draft,
+            check_addresses,
             cancel_send,
             scheduled_send,
             answer_receipt,
