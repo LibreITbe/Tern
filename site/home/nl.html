@@ -61,7 +61,7 @@
   <span class="bird" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#tern"/></svg></span>
 
   <div class="hero-copy">
-    <a class="announce rise" href="features.html#writing"><span class="tag">Nieuw in 0.1.13</span> Teruggekomen mail uitgelegd, en ruimte over <svg class="i"><use href="#i-right"/></svg></a>
+    <a class="announce rise" href="features.html#sign"><span class="tag">Nieuw in 0.1.15</span> Pdf's ondertekenen, en zoeken in bijlagen <svg class="i"><use href="#i-right"/></svg></a>
     <h1 class="rise">Mail die <span class="grad">vliegt.</span></h1>
     <p class="lead rise">Mail, agenda, contacten en bestanden voor <b>Stalwart</b>. Meteen bij, klaar voor offline, en standaard privé.</p>
     <div class="cta rise">
@@ -396,6 +396,10 @@
   </div>
   <div class="bento">
     <article class="tile wide reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-compose"/></svg></span><h3>Pdf's invullen en ondertekenen</h3><p>Een contract om te ondertekenen? Vul de velden in, onderteken met je getekende of getypte handtekening, en antwoord met de ondertekende kopie in één klik. Geen printer, geen scanner, geen ander programma.</p></div>
+      <button class="tile-img" data-zoom="sign" aria-label="Pdf's invullen en ondertekenen, volle grootte"><img src="{{img}}c/sign.webp" alt="Een contract ingevuld en ondertekend in Tern" loading="lazy"></button>
+    </article>
+    <article class="tile wide reveal" data-glow>
       <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-compass"/></svg></span><h3>Inboxradar</h3><p>Alles wat jou nodig heeft op één rond scherm: vragen die niemand beantwoordde, mail aan jou alleen, beloftes en uitnodigingen. Hoe dichter bij het midden, hoe sneller het je nodig heeft.</p></div>
       <button class="tile-img" data-zoom="radar" aria-label="Inboxradar, volle grootte"><img src="{{img}}c/radar.webp" alt="Inboxradar: wat jou nodig heeft, het dringendste vooraan" loading="lazy"></button>
     </article>
@@ -451,10 +455,18 @@
       <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-cloud"/></svg></span><h3>Grootste berichten</h3><p>Wat de meeste ruimte inneemt op je server, het grootste eerst. Selecteren, zien wat het vrijmaakt, klaar.</p></div>
       <button class="tile-img" data-zoom="biggest" aria-label="Grootste berichten, volle grootte"><img src="{{img}}c/biggest.webp" alt="De grootste berichten, twee geselecteerd" loading="lazy"></button>
     </article>
+    <article class="tile reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-search"/></svg></span><h3>Zoeken in bijlagen</h3><p>Gevonden op wat er in de pdf, het Word- of Excel-bestand staat, met de gevonden regel erbij. Ook offline.</p></div>
+      <button class="tile-img" data-zoom="attach-search" aria-label="Zoeken in bijlagen, volle grootte"><img src="{{img}}c/attach-search.webp" alt="Zoekresultaten met regels uit pdf's" loading="lazy"></button>
+    </article>
+    <article class="tile reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-copy"/></svg></span><h3>Facturen en verlengingen</h3><p>Bedragen, vervaldatums, IBAN's en mededelingen uit je facturen; de laatste dag om een contract op te zeggen.</p></div>
+      <button class="tile-img" data-zoom="bills" aria-label="Facturen en verlengingen, volle grootte"><img src="{{img}}c/bills.webp" alt="Te betalen facturen, gelezen uit de facturen" loading="lazy"></button>
+    </article>
     <article class="tile span2 reveal" data-glow>
       <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-star"/></svg></span><h3>En al de rest</h3></div>
       <ul class="chips">
-        <li>Deadlines in de agenda</li><li>Controle op tikfouten in adressen</li><li>Bescherming bij Allen beantwoorden</li><li>Inboxradar</li><li>Antwoordcoach</li><li>Gesprekskaart</li><li>Beloftes bijhouden</li><li>Contact houden</li><li>Waar het staat</li><li>Weekoverzicht</li><li>Afspraakpagina</li><li>Doorwerken</li><li>Zoeken in gewone woorden</li><li>Uitstellen</li><li>Screener</li><li>Gemaskeerde adressen</li><li>Verzenden ongedaan maken</li><li>Later versturen</li><li>Sjablonen</li><li>Afzonderlijk versturen</li><li>OpenPGP</li><li>S/MIME</li><li>Labels</li><li>Bewaarde zoekopdrachten</li><li>Contacten</li><li>Bestanden</li><li>Gedeelde agenda's</li><li>Afwezigheid</li><li>Filters</li><li>Vijf uiterlijken</li><li>Verwijderde items terughalen</li><li>Focusmodus</li><li>Opdrachtenpalet</li><li>Leesbevestigingen</li>
+        <li>Wie antwoordt er al</li><li>Deadlines in de agenda</li><li>Controle op tikfouten in adressen</li><li>Bescherming bij Allen beantwoorden</li><li>Inboxradar</li><li>Antwoordcoach</li><li>Gesprekskaart</li><li>Beloftes bijhouden</li><li>Contact houden</li><li>Waar het staat</li><li>Weekoverzicht</li><li>Afspraakpagina</li><li>Doorwerken</li><li>Zoeken in gewone woorden</li><li>Uitstellen</li><li>Screener</li><li>Gemaskeerde adressen</li><li>Verzenden ongedaan maken</li><li>Later versturen</li><li>Sjablonen</li><li>Afzonderlijk versturen</li><li>OpenPGP</li><li>S/MIME</li><li>Labels</li><li>Bewaarde zoekopdrachten</li><li>Contacten</li><li>Bestanden</li><li>Gedeelde agenda's</li><li>Afwezigheid</li><li>Filters</li><li>Vijf uiterlijken</li><li>Verwijderde items terughalen</li><li>Focusmodus</li><li>Opdrachtenpalet</li><li>Leesbevestigingen</li>
       </ul>
       <a class="more" href="features.html#everything">Alle functies <svg class="i"><use href="#i-right"/></svg></a>
     </article>

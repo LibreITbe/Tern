@@ -184,6 +184,51 @@ export const features = {
       ],
     },
     {
+      id: "sign",
+      title: "Fill in and sign PDFs",
+      intro: "A contract or form to sign? Do it in Tern and send it back in one click.",
+      points: [
+        "Type into the PDF's form fields",
+        "Put text anywhere on a page: a place and date, a name on a scanned form",
+        "Sign with a signature you draw, or your name in a handwriting font",
+        "Reply with the signed copy attached, or save it",
+        "Written into the PDF the standard way: every PDF reader shows it; the original stays as it was",
+      ],
+      shots: [
+        ["sign", "A contract filled in and signed in Tern's PDF window"],
+        ["sign-pad", "A typed signature: your name in a handwriting font"],
+      ],
+    },
+    {
+      id: "attachsearch",
+      title: "Search inside attachments",
+      intro: "“The PDF with the IBAN”, “the contract with the notice period”: found by what's inside.",
+      points: [
+        "Words in PDFs, Word, Excel, PowerPoint, OpenDocument and text files count",
+        "Results show the matching line from inside the file",
+        "Offline too: Tern reads the attachments of the mail it keeps offline, on your device",
+        "Only the text is kept, never a second copy of the files",
+      ],
+      shots: [
+        ["attach-search", "Search results with the matching line from each PDF"],
+      ],
+    },
+    {
+      id: "bills",
+      title: "Bills & renewals",
+      intro: "Tern reads your invoices and contracts, so nothing to pay or cancel slips through.",
+      points: [
+        "Bills to pay: amount, due date, IBAN and payment reference, with copy buttons",
+        "IBANs and Belgian payment references are checked, so a misread number isn't offered",
+        "Paid marks a bill on every device; “check the invoice” when Tern isn't sure",
+        "Renewals: when a contract or subscription renews, and the last day to cancel",
+        "On Today and in the calendar; Dutch, English, French and German",
+      ],
+      shots: [
+        ["bills", "Bills to pay, read from the invoices"],
+      ],
+    },
+    {
       id: "radar",
       title: "Inbox radar",
       intro: "Everything that needs you, on one round screen at the top of Today.",
@@ -432,9 +477,11 @@ export const features = {
         "Assign conversations; \"Assigned to me\" collects what's yours",
         "Team notes in the conversation, never sent to the customer",
         "Private notes on any conversation, on all your devices",
+        "See who's already replying, and get a warning before you answer too",
       ],
       shots: [
         ["team", "A shared support inbox with a team note"],
+        ["replying", "Bob is already replying: a warning in the composer"],
         ["assign", "Assign to a colleague"],
         ["teamnote", "Write a team note"],
         ["assigned", "Assigned to me"],
@@ -533,6 +580,9 @@ export const features = {
         "Sanitized, sandboxed rendering; dark mode for plain messages",
         "Find in message, show original, print, save as .eml",
         "PDF viewer and image gallery inside Tern",
+        "Fill in and sign PDFs, and reply with the signed copy",
+        "Search inside attachments, offline too",
+        "Bills to pay and contract renewals read from your mail",
         "Person card: contact, their mail, attachments and meetings",
         "Newsletters as a reading list",
       ] },

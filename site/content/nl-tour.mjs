@@ -184,6 +184,51 @@ export const features = {
       ],
     },
     {
+      id: "sign",
+      title: "Pdf's invullen en ondertekenen",
+      intro: "Een contract of formulier om te ondertekenen? Doe het in Tern en stuur het in één klik terug.",
+      points: [
+        "Typ in de formuliervelden van de pdf",
+        "Zet tekst waar je wilt op een pagina: plaats en datum, een naam op een gescand formulier",
+        "Onderteken met een getekende handtekening, of je naam in een handschriftlettertype",
+        "Antwoord met de ondertekende kopie als bijlage, of bewaar ze",
+        "Op de standaardmanier in de pdf geschreven: elke pdf-lezer toont het; het origineel blijft zoals het was",
+      ],
+      shots: [
+        ["sign", "Een contract ingevuld en ondertekend in het pdf-venster van Tern"],
+        ["sign-pad", "Een getypte handtekening: je naam in een handschriftlettertype"],
+      ],
+    },
+    {
+      id: "attachsearch",
+      title: "Zoeken in bijlagen",
+      intro: "“De pdf met het IBAN”, “het contract met de opzegtermijn”: gevonden op wat erin staat.",
+      points: [
+        "Woorden in pdf's, Word, Excel, PowerPoint, OpenDocument en tekstbestanden tellen mee",
+        "Resultaten tonen de regel uit het bestand waar het woord staat",
+        "Ook offline: Tern leest de bijlagen van de mail die het offline bewaart, op je toestel",
+        "Enkel de tekst wordt bewaard, nooit een tweede kopie van de bestanden",
+      ],
+      shots: [
+        ["attach-search", "Zoekresultaten met de gevonden regel uit elke pdf"],
+      ],
+    },
+    {
+      id: "bills",
+      title: "Facturen en verlengingen",
+      intro: "Tern leest je facturen en contracten, zodat je niets vergeet te betalen of op te zeggen.",
+      points: [
+        "Te betalen: bedrag, vervaldatum, IBAN en mededeling, met kopieerknoppen",
+        "IBAN's en gestructureerde mededelingen worden gecontroleerd: een verkeerd gelezen nummer wordt niet getoond",
+        "Betaald markeert een factuur op al je apparaten; “controleer de factuur” als Tern niet zeker is",
+        "Verlengingen: wanneer een contract of abonnement verlengt, en de laatste dag om op te zeggen",
+        "Op Vandaag en in de agenda; Nederlands, Engels, Frans en Duits",
+      ],
+      shots: [
+        ["bills", "Te betalen facturen, gelezen uit de facturen zelf"],
+      ],
+    },
+    {
       id: "radar",
       title: "Inboxradar",
       intro: "Alles wat jou nodig heeft, op één rond scherm bovenaan Vandaag.",
@@ -432,9 +477,11 @@ export const features = {
         "Gesprekken toewijzen; \"Aan mij toegewezen\" verzamelt wat van jou is",
         "Teamnotities in het gesprek, nooit naar de klant verstuurd",
         "Privénotities bij elk gesprek, op al je apparaten",
+        "Zie wie al antwoordt, en krijg een waarschuwing voor je zelf antwoordt",
       ],
       shots: [
         ["team", "Een gedeeld supportpostvak met een teamnotitie"],
+        ["replying", "Bob antwoordt al: een waarschuwing in de opsteller"],
         ["assign", "Toewijzen aan een collega"],
         ["teamnote", "Een teamnotitie schrijven"],
         ["assigned", "Aan mij toegewezen"],
@@ -533,6 +580,9 @@ export const features = {
         "Opgeschoonde, afgeschermde weergave; donkere modus voor gewone berichten",
         "Zoeken in een bericht, origineel tonen, afdrukken, opslaan als .eml",
         "Pdf-viewer en fotogalerij in Tern",
+        "Pdf's invullen en ondertekenen, en antwoorden met de ondertekende kopie",
+        "Zoeken in bijlagen, ook offline",
+        "Te betalen facturen en contractverlengingen uit je mail",
         "Persoonskaart: contact, hun mail, bijlagen en afspraken",
         "Nieuwsbrieven als leeslijst",
       ] },
