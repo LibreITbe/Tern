@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.19" date="2026-12-01">
+      <description>
+        <p>AI assistants: let AI apps on your computer, such as Claude Desktop or GitHub Copilot in VS Code, search and read your mail, agenda and contacts through MCP, and optionally save drafts. Off by default; Tern asks before an app may connect and never sends, moves or deletes anything for it.</p>
+      </description>
+    </release>
     <release version="0.1.18" date="2026-12-01">
       <description>
         <p>Fixes an account going offline after adding an attachment to a draft (for example with "Reply with signed copy"): attachments now keep their uploaded copy, and a draft that can't be saved no longer stops the account from syncing.</p>
