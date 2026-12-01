@@ -25,10 +25,12 @@
     listTemplates,
     theirMorning,
   } from "./api";
-  import { addressList, escapeHtml, fileSize, longDate } from "./format";
+  import { addressList, displayName, escapeHtml, fileSize, longDate } from "./format";
   import Icon from "./Icon.svelte";
   import { checkBeforeSend, type SendWarning } from "./sendcheck";
   import RichEditor from "./RichEditor.svelte";
+  import ReplyCoach from "./ReplyCoach.svelte";
+  import { covered, readReply } from "./coachmatch";
   import RecipientInput from "./RecipientInput.svelte";
   import FilePicker from "./FilePicker.svelte";
   import WhenMenu from "./WhenMenu.svelte";
@@ -38,7 +40,7 @@
   import { prefs } from "./prefs.svelte";
   import { newMeetingUrl } from "./meeting";
   import ProposeTimes from "./ProposeTimes.svelte";
-  import { CALENDARS_CAPABILITY } from "./api";
+  import { CALENDARS_CAPABILITY, replyAsks, type Ask } from "./api";
   import { accountLabel, accounts } from "./accounts.svelte";
   import { lang, t, tn } from "./i18n.svelte";
   import { compact } from "./compact.svelte";
@@ -98,6 +100,23 @@
   // svelte-ignore state_referenced_locally
   let fromValue = $state("");
   let rich = $state<RichEditor | null>(null);
+
+  // Reply coach: what the message being answered asks, and whether the reply covers it.
+  let asks = $state<Ask[]>([]);
+  let tickedAsks = $state<Record<string, boolean>>({});
+  // svelte-ignore state_referenced_locally
+  let liveHtml = $state(initial.html);
+  let liveTimer: ReturnType<typeof setTimeout> | undefined;
+  const reply = $derived(readReply(liveHtml));
+  const askDone = (a: Ask) => tickedAsks[a.text] ?? covered(a, reply, asks.length === 1);
+  const openAsks = $derived(asks.filter((a) => !askDone(a)));
+  const asker = $derived(context?.originalFrom[0] ? displayName(context.originalFrom[0]) : t("They"));
+  function answerHere(a: Ask) {
+    void rich?.insertAtCaret(`<blockquote><p>${escapeHtml(a.text)}</p></blockquote><p><br></p>`).then(() => {
+      liveHtml = rich?.getHtml() ?? liveHtml;
+      changed();
+    });
+  }
   let status = $state<"idle" | "dirty" | "saving" | "saved" | "error">("idle");
   let message = $state<string | null>(null);
   let sending = $state(false);
@@ -225,6 +244,11 @@
     if (replyBelow && !draft.html.trim()) rich?.focusAfterQuote();
     // Reply/forward drafts (and filled-in mailto: links) are worth keeping right away; blank ones only once edited.
     if (context || intro) changed();
+    // Only fresh replies have the original at hand (a reopened draft has no context).
+    if (context && kind !== "forward" && context.quotedHtml)
+      void replyAsks(context.quotedHtml, context.originalSubject)
+        .then((found) => (asks = found))
+        .catch(() => {});
   });
 
   // A signature changed elsewhere (another app, or Settings): refresh the
@@ -251,6 +275,8 @@
   const label = (i: Identity) => (i.name && i.name !== i.email ? `${i.name} <${i.email}>` : i.email);
 
   function changed() {
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(() => (liveHtml = rich?.getHtml() ?? liveHtml), 300);
     status = "dirty";
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => void save(true), 1200);
@@ -357,6 +383,8 @@
     }
     if (!checked) {
       const list = checkBeforeSend(draft.html, draft.subject, draft.attachments.length, [...draft.to, ...draft.cc, ...draft.bcc]);
+      liveHtml = draft.html;
+      if (openAsks.length) list.push({ kind: "asks", asks: openAsks.map((a) => a.text) });
       if (list.length) {
         warnings = { list, at, archive };
         sending = false;
@@ -589,12 +617,14 @@
 
   {#if warnings}
     <div class="send-check" role="alert">
-      <Icon name="paperclip" size={17} />
+      <Icon name={warnings.list.every((w) => w.kind === "asks") ? "reply" : "paperclip"} size={17} />
       <div>
         {#each warnings.list as w (w.kind)}
           <p>
             {#if w.kind === "attachment"}
               {t("You mention an attachment, but nothing is attached.")}
+            {:else if w.kind === "asks"}
+              {tn("You haven't answered: “{ask}”", "You haven't answered {n} things, like “{ask}”", w.asks.length, { ask: w.asks[0] })}
             {:else}
               {t("You greet {name}, but {name} isn't among the recipients.", { name: w.name })}
             {/if}
@@ -666,6 +696,10 @@
         </li>
       {/each}
     </ul>
+  {/if}
+
+  {#if asks.length}
+    <ReplyCoach {asks} done={askDone} who={asker} onAnswerHere={answerHere} onToggle={(a) => (tickedAsks = { ...tickedAsks, [a.text]: !askDone(a) })} />
   {/if}
 
   <RichEditor

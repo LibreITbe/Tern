@@ -10,6 +10,7 @@
 //!   (`chrono-tz`), daylight-saving changes included.
 
 mod alerts;
+mod asks;
 mod batch;
 mod birthdays;
 mod catchup;
@@ -29,6 +30,7 @@ mod radar;
 mod task;
 
 pub use alerts::{DueAlert, due_alerts};
+pub use asks::{Ask, AskKind, find_asks, find_asks_in};
 pub use batch::{
     is_quiet, last_slot, local_hm_date, parse_slot, their_morning, utc_offset_minutes, week_starts,
     year_start_local,

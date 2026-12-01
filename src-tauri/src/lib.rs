@@ -408,6 +408,16 @@ async fn week_review(
     spaces::week_review(&svc, weeks_back).await
 }
 
+/// Reply coach: the questions and requests in the message being answered
+/// (its subject, and its HTML as the composer got it).
+#[tauri::command]
+fn reply_asks(html: String, subject: String) -> Vec<tern_calendar::Ask> {
+    if html.len() > 512 * 1024 {
+        return Vec::new();
+    }
+    tern_calendar::find_asks_in(&subject, &tern_render::html_to_text(&html), 8)
+}
+
 /// The inbox radar: what needs you, scored by urgency (cache only).
 #[tauri::command]
 async fn radar(svc: State<'_, AccountService>) -> CmdResult<Vec<spaces::Blip>> {
@@ -2289,6 +2299,7 @@ pub fn run() {
             week_review,
             catch_up,
             radar,
+            reply_asks,
             space_handover,
             space_suggestions,
             system_accent,

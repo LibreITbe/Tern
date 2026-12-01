@@ -3,7 +3,7 @@
 // wrote counts: quotes, the signature and a forwarded message are left out.
 import type { Address } from "./api";
 
-export type SendWarning = { kind: "attachment" } | { kind: "name"; name: string };
+export type SendWarning = { kind: "attachment" } | { kind: "name"; name: string } | { kind: "asks"; asks: string[] };
 
 const ATTACHMENT =
   /\b(attach(ed|ment|ments|ing)?|enclosed|bijlagen?|bijgevoegd|meegestuurd|toegevoegd als bijlage|anbei|im anhang|ci-joint|en pièce jointe)\b/i;

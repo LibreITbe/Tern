@@ -674,8 +674,21 @@ links get a **Join** button.
   09:00 their time.
 - **Check before sending:**
   - "see attached" with no attachment (English, Dutch, German, French);
-  - "Hi Carol" when no Carol is among the recipients.
+  - "Hi Carol" when no Carol is among the recipients;
+  - a question or request from the message you're answering that your reply doesn't cover
+    (see Reply coach).
   - You get **Send anyway** / **Go back**.
+- **Reply coach** (new replies): a card above the text lists what the message you're answering
+  asks of you: questions (sentences ending in "?", the subject too: "Can you review my PR before
+  3pm?") and requests ("Please send me the budget for Q3.", "Kun je de offerte nakijken."),
+  English and Dutch, from the writer's own text only (no quotes, signature or older messages;
+  small talk like "How are you?" and courtesies like "let me know if you have any questions"
+  are left out; the same thing asked in subject and text counts once). Each one ticks itself
+  off while you type when your reply uses its telling words ("budget", "Q3"), when you answer
+  it right under a quote of it (**Answer here** quotes it at the cursor), or, for a single
+  question, when you start with yes / no / sure / ja / prima… You can also tick one by hand.
+  "Carol asked 3 things · 2 answered", with a small meter; the card turns green when all is
+  answered and can be folded away (remembered). Not for forwards, or for drafts reopened later.
 - **Read receipt** request, **OpenPGP** sign/encrypt (see below), **follow-up reminder**.
 
 ### Templates and text shortcuts

@@ -387,6 +387,14 @@ export interface Blip {
   promise: SpacePromise | null;
   meeting: OccurrenceRow | null;
 }
+/** Reply coach (`tern_calendar::find_asks`): something the message you answer asks of you. */
+export interface Ask {
+  kind: "question" | "request";
+  text: string;
+  /** Telling words (lower case): a reply using them probably covers it. */
+  keywords: string[];
+}
+export const replyAsks = (html: string, subject: string): Promise<Ask[]> => invoke<Ask[]>("reply_asks", { html, subject });
 export const radar = (): Promise<Blip[]> => invoke<Blip[]>("radar");
 export const catchUp = (since: number): Promise<CatchUp> => invoke<CatchUp>("catch_up", { since });
 export const weekReview = (weeksBack: number): Promise<WeekReview> => invoke<WeekReview>("week_review", { weeksBack });

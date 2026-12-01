@@ -249,8 +249,12 @@ pub(crate) fn sentences(paragraph: &str) -> Vec<String> {
         cur.push(c);
         let end = matches!(c, '.' | '!' | '?')
             && chars.get(i + 1).is_none_or(|n| n.is_whitespace())
-            // "e.g." / "bv." / a number "3." don't end a sentence.
-            && !cur.trim_end_matches(['.', '!', '?']).ends_with(|x: char| x.is_ascii_digit())
+            // "e.g." / "bv." / a number "3." don't end a sentence ("Q3." does).
+            && !cur
+                .split_whitespace()
+                .last()
+                .map(|w| w.trim_end_matches(['.', '!', '?']))
+                .is_some_and(|w| !w.is_empty() && w.chars().all(|x| x.is_ascii_digit() || x == '.'))
             && !matches!(
                 cur.split_whitespace().last().map(|w| w.to_lowercase()).as_deref(),
                 Some("e.g." | "i.e." | "bv." | "bijv." | "o.a." | "ca." | "nr.")
