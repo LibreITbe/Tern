@@ -33,6 +33,7 @@ const BYTES_PER_RUN: u64 = 200 * 1024 * 1024;
 #[cfg(not(target_os = "android"))]
 const PDF_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 /// The helper's argument.
+#[cfg(not(target_os = "android"))]
 pub const PDF_HELPER_ARG: &str = "--tern-pdf-text";
 
 #[derive(Default)]

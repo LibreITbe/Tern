@@ -2224,10 +2224,10 @@ fn open_external(url: &Url) {
     }
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 #[cfg(not(target_os = "android"))]
 pub use attach_index::{PDF_HELPER_ARG, pdf_helper};
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Linux: the window's Wayland app id / X11 WM_CLASS is the program name. Make it
     // "Tern" so the desktop shell finds Tern.desktop (the bundler names it after the
