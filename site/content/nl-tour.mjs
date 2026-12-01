@@ -201,6 +201,24 @@ export const features = {
       ],
     },
     {
+      id: "ai",
+      title: "AI-assistenten",
+      intro: "Vraag Claude of Copilot naar je mail: ze gebruiken Tern op je computer, en jij houdt de touwtjes in handen.",
+      points: [
+        "Claude Desktop, GitHub Copilot in VS Code of een lokaal model kan via MCP je mail, agenda en contacten doorzoeken en lezen",
+        "Ze lezen wat Tern al heeft: hele gesprekken, en de tekst in pdf- en Office-bijlagen",
+        "Als je het toestaat, slaan ze concepten op, ook antwoorden, die jij nakijkt en verstuurt. Ze versturen, verplaatsen of verwijderen nooit iets",
+        "Uit tot je het aanzet; Tern vraagt het voor een app verbinding mag maken, en jij kiest welke accounts ze zien",
+        "Versleutelde mail wordt nooit doorgegeven; een lijst toont wat elke app deed",
+        "Draait op je computer: geen account, geen clouddienst en geen sleutel van ons. Wat een app leest gaat naar de AI die ze gebruikt",
+      ],
+      shots: [
+        ["set-ai", "Instellingen › Systeem: aanzetten, accounts kiezen, de instellingen voor Claude Desktop of VS Code kopiëren"],
+        ["ai-ask", "De eerste keer dat een app verbinding maakt, vraagt Tern het"],
+        ["set-ai-log", "Toegestane apps en wat ze deden"],
+      ],
+    },
+    {
       id: "attachsearch",
       title: "Zoeken in bijlagen",
       intro: "“De pdf met het IBAN”, “het contract met de opzegtermijn”: gevonden op wat erin staat.",
@@ -550,6 +568,7 @@ export const features = {
       ["Privacy", "Externe afbeeldingen en trackers geblokkeerd, tracking uit links gehaald, phishingwaarschuwingen, geen telemetrie", "Externe afbeeldingen meestal geblokkeerd; de rest verschilt", "Verschilt"],
       ["Snoozen, later versturen, verzenden ongedaan maken, screener", "yes", "Een deel, vaak via add-ons", "Een deel"],
       ["OpenPGP en S/MIME", "Allebei ingebouwd, met Autocrypt en WKD", "Vaak een van de twee", "Zelden"],
+      ["Je eigen AI-assistent", "Claude, Copilot of een lokaal model via MCP, op je computer, eerst gevraagd, verstuurt nooit", "Zelden", "De eigen AI van de aanbieder, op hun servers"],
       ["Eén pagina per klant of project", "Dossiers: hun mail, afspraken, mensen, taken en bestanden samen", "no", "no"],
       ["Afspraken voorbereiden en opvolgen", "Een pagina per afspraak: wie er komt, je mail met hen, notities, samenvatting en taken", "no", "no"],
       ["Bijwerken na een tijd weg", "Welkom terug: wat jou nodig heeft, wat zonder jou opgelost raakte, de rest gearchiveerd in één klik", "no", "no"],
@@ -623,6 +642,7 @@ export const features = {
         "Contactgegevens uit handtekeningen",
         "Agenda-uitnodigingen: ja, misschien, nee, met conflicten getoond",
         "Leesbevestigingen: vragen, altijd of nooit",
+        "AI-assistenten (Claude Desktop, Copilot, lokale modellen) via MCP, op je computer, met je toestemming",
       ] },
       { title: "Schrijven", items: [
         "Antwoordcoach: wat het bericht van je vraagt, afgevinkt terwijl je schrijft",

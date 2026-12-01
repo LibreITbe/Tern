@@ -201,6 +201,24 @@ export const features = {
       ],
     },
     {
+      id: "ai",
+      title: "AI assistants",
+      intro: "Ask Claude or Copilot about your mail: they use Tern on your computer, and you stay in charge.",
+      points: [
+        "Claude Desktop, GitHub Copilot in VS Code or a local model can search and read your mail, agenda and contacts through MCP",
+        "They read what Tern already has: whole conversations, and the text inside PDF and Office attachments",
+        "If you allow it, they save drafts, replies included, for you to check and send. They never send, move or delete anything",
+        "Off until you switch it on; Tern asks before an app may connect, and you choose which accounts it sees",
+        "Encrypted mail is never handed over; a list shows what each app did",
+        "Runs on your computer: no account, no cloud service and no key from us. What an app reads goes to the AI it uses",
+      ],
+      shots: [
+        ["set-ai", "Settings › System: switch it on, choose the accounts, copy the setup for Claude Desktop or VS Code"],
+        ["ai-ask", "The first time an app connects, Tern asks"],
+        ["set-ai-log", "Allowed apps and what they did"],
+      ],
+    },
+    {
       id: "attachsearch",
       title: "Search inside attachments",
       intro: "“The PDF with the IBAN”, “the contract with the notice period”: found by what's inside.",
@@ -550,6 +568,7 @@ export const features = {
       ["Privacy", "Remote images and trackers blocked, tracking removed from links, phishing warnings, no telemetry", "Remote images usually blocked; the rest varies", "Varies"],
       ["Snooze, send later, undo send, screener", "yes", "Some of it, often through add-ons", "Some of it"],
       ["OpenPGP and S/MIME", "Both built in, with Autocrypt and WKD", "Often one of them", "Rarely"],
+      ["Your own AI assistant", "Claude, Copilot or a local model through MCP, on your computer, asked first, never sends", "Rarely", "The provider's own AI, on their servers"],
       ["A page per client or project", "Spaces: their mail, meetings, people, tasks and files together", "no", "no"],
       ["Meeting preparation and follow-up", "A page per meeting: who's coming, your mail with them, notes, summary mail and tasks", "no", "no"],
       ["Catching up after time off", "Welcome back: what needs you, what got solved without you, the rest archived in one click", "no", "no"],
@@ -623,6 +642,7 @@ export const features = {
         "Contact details picked up from signatures",
         "Calendar invitations: accept, maybe, decline, with conflicts shown",
         "Read receipts: ask, always or never",
+        "AI assistants (Claude Desktop, Copilot, local models) through MCP, on your computer, with your permission",
       ] },
       { title: "Writing", items: [
         "Reply coach: what the message asks of you, ticked off as you write",
