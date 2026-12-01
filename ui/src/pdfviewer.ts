@@ -643,7 +643,16 @@ async function draw(holder: HTMLElement) {
   holder.style.setProperty("--user-unit", "1");
   holder.style.setProperty("--total-scale-factor", String(s));
   // Form fields are drawn as inputs by the annotation layer, not on the canvas.
-  await page.render({ canvas, viewport, annotationMode: pdfjs.AnnotationMode.ENABLE_FORMS, annotationStorage: pdf.annotationStorage } as never).promise;
+  // Checkboxes and radio buttons show their checked / unchecked look on canvases
+  // pdf.js draws into this map (without it a click changes nothing you can see).
+  const annotationCanvasMap = new Map();
+  await page.render({
+    canvas,
+    viewport,
+    annotationMode: pdfjs.AnnotationMode.ENABLE_FORMS,
+    annotationStorage: pdf.annotationStorage,
+    annotationCanvasMap,
+  } as never).promise;
   const forms = document.createElement("div");
   forms.className = "annotationLayer";
   const overlay = document.createElement("div");
@@ -655,7 +664,7 @@ async function draw(holder: HTMLElement) {
     const layer = new pdfjs.AnnotationLayer({
       div: forms,
       accessibilityManager: null,
-      annotationCanvasMap: null,
+      annotationCanvasMap,
       annotationEditorUIManager: null,
       page,
       viewport: cssViewport.clone({ dontFlip: true }),

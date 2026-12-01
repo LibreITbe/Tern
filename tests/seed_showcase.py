@@ -178,8 +178,9 @@ def pdf(title, lines=()):
     return out
 
 
-def pdf_form(title, lines, fields):
-    """A one-page PDF with fillable text fields (AcroForm): fields = [(name, x, y, w)]."""
+def pdf_form(title, lines, fields, checks=()):
+    """A one-page PDF with fillable text fields (AcroForm): fields = [(name, x, y, w)];
+    checks = [(label, x, y)] checkboxes (with On/Off appearances, like real forms)."""
     def esc(s):
         return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
     text = [f"BT /F1 20 Tf 60 770 Td ({esc(title)}) Tj ET", "BT /F1 11 Tf 60 730 Td 16 TL"]
@@ -188,13 +189,20 @@ def pdf_form(title, lines, fields):
     for (name, x, y, w) in fields:
         text.append(f"BT /F1 10 Tf {x} {y + 18} Td ({esc(name)}) Tj ET")
         text.append(f"0.6 g {x} {y - 2} {w} 0.8 re f 0 g")
+    for (label, x, y) in checks:
+        text.append(f"BT /F1 10 Tf {x + 16} {y + 2} Td ({esc(label)}) Tj ET")
     stream = "\n".join(text).encode("latin-1")
-    first_field = 7
+    first_field = 9
     widgets = []
     for i, (name, x, y, w) in enumerate(fields):
         widgets.append(f"<< /Type /Annot /Subtype /Widget /FT /Tx /T ({esc(name)}) /Rect [{x} {y} {x + w} {y + 16}] /F 4 "
                        f"/P 3 0 R /DA (/Helv 11 Tf 0 g) /MK << >> >>".encode("latin-1"))
-    refs = " ".join(f"{first_field + i} 0 R" for i in range(len(fields)))
+    for i, (label, x, y) in enumerate(checks):
+        widgets.append(f"<< /Type /Annot /Subtype /Widget /FT /Btn /T (check{i + 1}) /TU ({esc(label)}) /Rect [{x} {y} {x + 11} {y + 11}] "
+                       f"/F 4 /P 3 0 R /V /Off /AS /Off /MK << /BC [0] /BG [1] >> /AP << /N << /Yes 7 0 R /Off 8 0 R >> >> >>".encode("latin-1"))
+    refs = " ".join(f"{first_field + i} 0 R" for i in range(len(widgets)))
+    box = b"0 G 0.8 w 0.4 0.4 10.2 10.2 re S"
+    yes = box + b" 0 g 2 6 m 4.5 3 l 9 9 l 8 9.6 l 4.5 4.6 l 3 6.8 l f"
     objs = [
         f"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{refs}] /DA (/Helv 11 Tf 0 g) /DR << /Font << /Helv 6 0 R >> >> /NeedAppearances true >> >>".encode(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -202,6 +210,8 @@ def pdf_form(title, lines, fields):
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        b"<< /Type /XObject /Subtype /Form /BBox [0 0 11 11] /Length %d >>\nstream\n" % len(yes) + yes + b"\nendstream",
+        b"<< /Type /XObject /Subtype /Form /BBox [0 0 11 11] /Length %d >>\nstream\n" % len(box) + box + b"\nendstream",
     ] + widgets
     out, offsets = b"%PDF-1.4\n", []
     for i, o in enumerate(objs):
@@ -512,7 +522,8 @@ m.add_attachment(pdf_form("Supplier agreement", [
     "2. Invoices are paid within 30 days.",
     "3. This agreement runs for one year and renews automatically.",
     "", "", "", "", "Signature of the supplier:"],
-    [("Name", 60, 560, 220), ("Company", 320, 560, 220), ("Date", 60, 510, 120)]),
+    [("Name", 60, 560, 220), ("Company", 320, 560, 220), ("Date", 60, 510, 120)],
+    [("I sign as the company's representative", 60, 470), ("I sign with a power of attorney", 60, 450)]),
     maintype="application", subtype="pdf", filename="Supplier agreement.pdf")
 put("sign-form", m, ["inbox"], [], ago(hours=5))
 
