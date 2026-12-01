@@ -61,7 +61,7 @@
   <span class="bird" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#tern"/></svg></span>
 
   <div class="hero-copy">
-    <a class="announce rise" href="features.html#welcome"><span class="tag">New in 0.1.11</span> Welcome back, and promises kept <svg class="i"><use href="#i-right"/></svg></a>
+    <a class="announce rise" href="features.html#radar"><span class="tag">New in 0.1.12</span> Inbox radar, and every question answered <svg class="i"><use href="#i-right"/></svg></a>
     <h1 class="rise">Mail that <span class="grad">flies.</span></h1>
     <p class="lead rise">Mail, calendar, contacts and files for <b>Stalwart</b>. Instant, ready for offline, and private by default.</p>
     <div class="cta rise">
@@ -140,6 +140,11 @@
         <h3>Twenty minutes, inbox done.</h3>
         <p>Triage puts one conversation in front of you at a time: archive, reply later, snooze or reply, one key each. The counter goes down; the coffee is still warm.</p>
       </li>
+      <li class="step" data-shot="coach">
+        <span class="time">11:00</span>
+        <h3>Four questions in one mail. All four answered.</h3>
+        <p>The Reply coach lists what they asked and ticks it off while you write. Forget one, and Tern asks before it sends.</p>
+      </li>
       <li class="step" data-shot="compose">
         <span class="time">11:30</span>
         <h3>Write now, send when it suits them.</h3>
@@ -177,13 +182,14 @@
             <img class="dshot" data-shot="triage" src="{{img}}triage.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:45% 30%">
             <img class="dshot" data-shot="spaces" src="{{img}}spaces.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:40% 8%">
             <img class="dshot" data-shot="meeting" src="{{img}}meeting.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:30% 10%">
+            <img class="dshot" data-shot="coach" src="{{img}}reply-coach.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.6;--o:52% 22%">
             <img class="dshot" data-shot="compose" src="{{img}}compose-later.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.7;--o:44% 42%">
             <img class="dshot" data-shot="week" src="{{img}}week.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:55% 35%">
             <img class="dshot" data-shot="phishing" src="{{img}}phishing.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.75;--o:62% 22%">
           </div>
         </div>
       </div>
-      <div class="day-foot"><div class="progress"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><button class="zoom-hint" data-day-zoom><svg class="i"><use href="#i-search"/></svg>See the whole screen</button></div>
+      <div class="day-foot"><div class="progress"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><button class="zoom-hint" data-day-zoom><svg class="i"><use href="#i-search"/></svg>See the whole screen</button></div>
     </div>
   </div>
 </section>
@@ -390,6 +396,10 @@
   </div>
   <div class="bento">
     <article class="tile wide reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-compass"/></svg></span><h3>Inbox radar</h3><p>Everything that needs you on one round screen: questions nobody answered, mail to you alone, promises and invitations. The closer to the centre, the sooner it needs you.</p></div>
+      <button class="tile-img" data-zoom="radar" aria-label="Inbox radar, full size"><img src="{{img}}c/radar.webp" alt="Inbox radar: what needs you, closest first" loading="lazy"></button>
+    </article>
+    <article class="tile wide reveal" data-glow>
       <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-inbox"/></svg></span><h3>Welcome back</h3><p>Back from a holiday? Tern sorts what came in: questions nobody answered, threads that got solved without you, and mail that was only for your information. Archive the noise in one click.</p></div>
       <button class="tile-img" data-zoom="welcome" aria-label="Welcome back, full size"><img src="{{img}}c/welcome.webp" alt="Welcome back: 18 of 31 conversations need you" loading="lazy"></button>
     </article>
@@ -425,10 +435,18 @@
       <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-chart"/></svg></span><h3>Statistics</h3><p>Your busiest hours, who writes most, your median reply time. Computed on your device, sent nowhere.</p></div>
       <button class="tile-img" data-zoom="stats" aria-label="Statistics, full size"><img src="{{img}}c/stats.webp" alt="Mail statistics" loading="lazy"></button>
     </article>
+    <article class="tile reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-reply"/></svg></span><h3>Reply coach</h3><p>What the message asks of you, ticked off as you write. Nothing forgotten.</p></div>
+      <button class="tile-img" data-zoom="reply-coach" aria-label="Reply coach, full size"><img src="{{img}}c/reply-coach.webp" alt="The Reply coach: three of four questions answered" loading="lazy"></button>
+    </article>
+    <article class="tile reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-move"/></svg></span><h3>Thread map</h3><p>A long conversation as a map: who answered whom, where it split, what's still open.</p></div>
+      <button class="tile-img" data-zoom="thread-map" aria-label="Thread map, full size"><img src="{{img}}c/thread-map.webp" alt="A conversation drawn as a map" loading="lazy"></button>
+    </article>
     <article class="tile span2 reveal" data-glow>
       <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-star"/></svg></span><h3>And everything else</h3></div>
       <ul class="chips">
-        <li>Promise keeper</li><li>Keep in touch</li><li>Where it stands</li><li>Week in review</li><li>Meeting companion</li><li>Triage</li><li>Search in plain words</li><li>Snooze</li><li>Screener</li><li>Masked addresses</li><li>Undo send</li><li>Send later</li><li>Templates</li><li>Mail merge</li><li>OpenPGP</li><li>S/MIME</li><li>Labels</li><li>Saved searches</li><li>Contacts</li><li>Files</li><li>Shared calendars</li><li>Out of office</li><li>Filters</li><li>Five looks</li><li>Recover deleted</li><li>Focus mode</li><li>Command palette</li><li>Read receipts</li>
+        <li>Inbox radar</li><li>Reply coach</li><li>Thread map</li><li>Promise keeper</li><li>Keep in touch</li><li>Where it stands</li><li>Week in review</li><li>Meeting companion</li><li>Triage</li><li>Search in plain words</li><li>Snooze</li><li>Screener</li><li>Masked addresses</li><li>Undo send</li><li>Send later</li><li>Templates</li><li>Mail merge</li><li>OpenPGP</li><li>S/MIME</li><li>Labels</li><li>Saved searches</li><li>Contacts</li><li>Files</li><li>Shared calendars</li><li>Out of office</li><li>Filters</li><li>Five looks</li><li>Recover deleted</li><li>Focus mode</li><li>Command palette</li><li>Read receipts</li>
       </ul>
       <a class="more" href="features.html#everything">Every feature <svg class="i"><use href="#i-right"/></svg></a>
     </article>

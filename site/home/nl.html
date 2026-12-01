@@ -61,7 +61,7 @@
   <span class="bird" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#tern"/></svg></span>
 
   <div class="hero-copy">
-    <a class="announce rise" href="features.html#welcome"><span class="tag">Nieuw in 0.1.11</span> Welkom terug, en beloftes nakomen <svg class="i"><use href="#i-right"/></svg></a>
+    <a class="announce rise" href="features.html#radar"><span class="tag">Nieuw in 0.1.12</span> Inboxradar, en elke vraag beantwoord <svg class="i"><use href="#i-right"/></svg></a>
     <h1 class="rise">Mail die <span class="grad">vliegt.</span></h1>
     <p class="lead rise">Mail, agenda, contacten en bestanden voor <b>Stalwart</b>. Meteen bij, klaar voor offline, en standaard privé.</p>
     <div class="cta rise">
@@ -140,6 +140,11 @@
         <h3>Twintig minuten, postvak klaar.</h3>
         <p>Doorwerken zet één gesprek tegelijk voor je: archiveren, later beantwoorden, uitstellen of antwoorden, met één toets per keuze. De teller loopt af; de koffie is nog warm.</p>
       </li>
+      <li class="step" data-shot="coach">
+        <span class="time">11:00</span>
+        <h3>Vier vragen in één mail. Alle vier beantwoord.</h3>
+        <p>De antwoordcoach zet op een rij wat ze vroegen en vinkt het af terwijl je schrijft. Vergeet je er een, dan vraagt Tern het voor het versturen.</p>
+      </li>
       <li class="step" data-shot="compose">
         <span class="time">11:30</span>
         <h3>Nu schrijven, versturen wanneer het hen past.</h3>
@@ -177,13 +182,14 @@
             <img class="dshot" data-shot="triage" src="{{img}}triage.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:45% 30%">
             <img class="dshot" data-shot="spaces" src="{{img}}spaces.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:40% 8%">
             <img class="dshot" data-shot="meeting" src="{{img}}meeting.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:30% 10%">
+            <img class="dshot" data-shot="coach" src="{{img}}reply-coach.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.6;--o:52% 22%">
             <img class="dshot" data-shot="compose" src="{{img}}compose-later.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.7;--o:44% 42%">
             <img class="dshot" data-shot="week" src="{{img}}week.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.3;--o:55% 35%">
             <img class="dshot" data-shot="phishing" src="{{img}}phishing.webp" alt="" width="1720" height="1060" decoding="async" style="--z:1.75;--o:62% 22%">
           </div>
         </div>
       </div>
-      <div class="day-foot"><div class="progress"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><button class="zoom-hint" data-day-zoom><svg class="i"><use href="#i-search"/></svg>Bekijk het hele scherm</button></div>
+      <div class="day-foot"><div class="progress"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><button class="zoom-hint" data-day-zoom><svg class="i"><use href="#i-search"/></svg>Bekijk het hele scherm</button></div>
     </div>
   </div>
 </section>
@@ -390,6 +396,10 @@
   </div>
   <div class="bento">
     <article class="tile wide reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-compass"/></svg></span><h3>Inboxradar</h3><p>Alles wat jou nodig heeft op één rond scherm: vragen die niemand beantwoordde, mail aan jou alleen, beloftes en uitnodigingen. Hoe dichter bij het midden, hoe sneller het je nodig heeft.</p></div>
+      <button class="tile-img" data-zoom="radar" aria-label="Inboxradar, volle grootte"><img src="{{img}}c/radar.webp" alt="Inboxradar: wat jou nodig heeft, het dringendste vooraan" loading="lazy"></button>
+    </article>
+    <article class="tile wide reveal" data-glow>
       <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-inbox"/></svg></span><h3>Welkom terug</h3><p>Terug van vakantie? Tern sorteert wat er binnenkwam: vragen die niemand beantwoordde, gesprekken die zonder jou opgelost raakten, en mail die enkel ter info was. Archiveer de ruis in één klik.</p></div>
       <button class="tile-img" data-zoom="welcome" aria-label="Welkom terug, volle grootte"><img src="{{img}}c/welcome.webp" alt="Welkom terug: 18 van de 31 gesprekken hebben jou nodig" loading="lazy"></button>
     </article>
@@ -425,10 +435,18 @@
       <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-chart"/></svg></span><h3>Statistieken</h3><p>Je drukste uren, wie het meest schrijft, je mediane antwoordtijd. Berekend op je toestel, nergens heen gestuurd.</p></div>
       <button class="tile-img" data-zoom="stats" aria-label="Statistieken, volle grootte"><img src="{{img}}c/stats.webp" alt="Mailstatistieken" loading="lazy"></button>
     </article>
+    <article class="tile reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-reply"/></svg></span><h3>Antwoordcoach</h3><p>Wat het bericht van je vraagt, afgevinkt terwijl je schrijft. Niets vergeten.</p></div>
+      <button class="tile-img" data-zoom="reply-coach" aria-label="Antwoordcoach, volle grootte"><img src="{{img}}c/reply-coach.webp" alt="De antwoordcoach: drie van de vier vragen beantwoord" loading="lazy"></button>
+    </article>
+    <article class="tile reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-move"/></svg></span><h3>Gesprekskaart</h3><p>Een lang gesprek als kaart: wie op wie antwoordde, waar het splitste, wat nog open staat.</p></div>
+      <button class="tile-img" data-zoom="thread-map" aria-label="Gesprekskaart, volle grootte"><img src="{{img}}c/thread-map.webp" alt="Een gesprek getekend als kaart" loading="lazy"></button>
+    </article>
     <article class="tile span2 reveal" data-glow>
       <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-star"/></svg></span><h3>En al de rest</h3></div>
       <ul class="chips">
-        <li>Beloftes bijhouden</li><li>Contact houden</li><li>Waar het staat</li><li>Weekoverzicht</li><li>Afspraakpagina</li><li>Doorwerken</li><li>Zoeken in gewone woorden</li><li>Uitstellen</li><li>Screener</li><li>Gemaskeerde adressen</li><li>Verzenden ongedaan maken</li><li>Later versturen</li><li>Sjablonen</li><li>Afzonderlijk versturen</li><li>OpenPGP</li><li>S/MIME</li><li>Labels</li><li>Bewaarde zoekopdrachten</li><li>Contacten</li><li>Bestanden</li><li>Gedeelde agenda's</li><li>Afwezigheid</li><li>Filters</li><li>Vijf uiterlijken</li><li>Verwijderde items terughalen</li><li>Focusmodus</li><li>Opdrachtenpalet</li><li>Leesbevestigingen</li>
+        <li>Inboxradar</li><li>Antwoordcoach</li><li>Gesprekskaart</li><li>Beloftes bijhouden</li><li>Contact houden</li><li>Waar het staat</li><li>Weekoverzicht</li><li>Afspraakpagina</li><li>Doorwerken</li><li>Zoeken in gewone woorden</li><li>Uitstellen</li><li>Screener</li><li>Gemaskeerde adressen</li><li>Verzenden ongedaan maken</li><li>Later versturen</li><li>Sjablonen</li><li>Afzonderlijk versturen</li><li>OpenPGP</li><li>S/MIME</li><li>Labels</li><li>Bewaarde zoekopdrachten</li><li>Contacten</li><li>Bestanden</li><li>Gedeelde agenda's</li><li>Afwezigheid</li><li>Filters</li><li>Vijf uiterlijken</li><li>Verwijderde items terughalen</li><li>Focusmodus</li><li>Opdrachtenpalet</li><li>Leesbevestigingen</li>
       </ul>
       <a class="more" href="features.html#everything">Alle functies <svg class="i"><use href="#i-right"/></svg></a>
     </article>

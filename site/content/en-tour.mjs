@@ -183,6 +183,50 @@ export const features = {
       ],
     },
     {
+      id: "radar",
+      title: "Inbox radar",
+      intro: "Everything that needs you, on one round screen at the top of Today.",
+      points: [
+        "Questions nobody answered, mail to you alone from people you know, your mail nobody replied to",
+        "Promises: yours due soon, theirs overdue; invitations you haven't answered",
+        "The more urgent, the closer to the centre: age, due dates and how soon a meeting starts",
+        "VIPs come closer; Reply later moves things outward",
+        "Hover a blip for why it's there, click to open it; the list beside it shows the same, most urgent first",
+        "Worked out on your device from your cache",
+      ],
+      shots: [
+        ["radar", "Inbox radar on the Today page"],
+      ],
+    },
+    {
+      id: "threadmap",
+      title: "Thread map",
+      intro: "A long conversation with many people, drawn as a map.",
+      points: [
+        "One lane per person, you first; people only in Cc in their own lanes",
+        "Lines show who answered whom; a fork where the conversation split",
+        "Open questions, promises, dates and new versions of a document marked on the message",
+        "Click a message on the map to jump to it; open it window-wide for big threads",
+      ],
+      shots: [
+        ["thread-map", "Thread map: seven messages, five people, two forks"],
+      ],
+    },
+    {
+      id: "coach",
+      title: "Reply coach",
+      intro: "When you reply, Tern lists what the message asks of you and ticks it off as you write.",
+      points: [
+        "Questions and requests, in English and Dutch, the subject included; small talk left out",
+        "Ticked as your reply covers them, or by hand",
+        "“Answer here” quotes a question at your cursor so you answer right under it",
+        "Send with something still open and Tern asks first",
+      ],
+      shots: [
+        ["reply-coach", "The Reply coach: three of Lars's four questions answered"],
+      ],
+    },
+    {
       id: "welcome",
       title: "Welcome back",
       intro: "Back from a holiday to hundreds of mails? Tern sorts them before you start.",
@@ -496,6 +540,8 @@ export const features = {
         "Spaces: a page per client or project, with suggestions from your mail",
         "Flock: everyone you mail with as a sky, with your clients as constellations",
         "Meeting companion: prepare, take notes, send the summary, make tasks",
+        "Inbox radar: what needs you on one round screen, the most urgent in the centre",
+        "Thread map: a long conversation drawn as a map of who answered whom",
         "Welcome back: after time off, what needs you and what got solved without you",
         "Promise keeper, keep in touch, and where a long conversation stands",
         "Week in review, also mailed to yourself",
@@ -521,6 +567,7 @@ export const features = {
         "Read receipts: ask, always or never",
       ] },
       { title: "Writing", items: [
+        "Reply coach: what the message asks of you, ticked off as you write",
         "Rich text, inline images, attachments from disk or Files",
         "Undo send, send later, their morning (another time zone)",
         "Checks before sending: forgotten attachment, wrong name",

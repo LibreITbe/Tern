@@ -183,6 +183,50 @@ export const features = {
       ],
     },
     {
+      id: "radar",
+      title: "Inboxradar",
+      intro: "Alles wat jou nodig heeft, op één rond scherm bovenaan Vandaag.",
+      points: [
+        "Vragen die niemand beantwoordde, mail aan jou alleen van mensen die je kent, je mail waar niemand op antwoordde",
+        "Beloftes: die van jou die bijna vervallen, die van hen die te laat zijn; uitnodigingen die je nog niet beantwoordde",
+        "Hoe dringender, hoe dichter bij het midden: leeftijd, deadlines en hoe snel een afspraak begint",
+        "VIP's komen dichterbij; Later beantwoorden schuift naar buiten",
+        "Wijs een stip aan om te zien waarom ze er staat, klik om te openen; de lijst ernaast toont hetzelfde, het dringendste eerst",
+        "Berekend op je toestel, uit je cache",
+      ],
+      shots: [
+        ["radar", "De inboxradar op de pagina Vandaag"],
+      ],
+    },
+    {
+      id: "threadmap",
+      title: "Gesprekskaart",
+      intro: "Een lang gesprek met veel mensen, getekend als kaart.",
+      points: [
+        "Eén baan per persoon, jij eerst; mensen enkel in Cc in hun eigen baan",
+        "Lijnen tonen wie op wie antwoordde; een aftakking waar het gesprek splitste",
+        "Open vragen, beloftes, data en nieuwe versies van een document gemarkeerd op het bericht",
+        "Klik een bericht op de kaart om ernaar te springen; open hem over het hele venster voor grote gesprekken",
+      ],
+      shots: [
+        ["thread-map", "Gesprekskaart: zeven berichten, vijf personen, twee aftakkingen"],
+      ],
+    },
+    {
+      id: "coach",
+      title: "Antwoordcoach",
+      intro: "Als je antwoordt, zet Tern op een rij wat het bericht van je vraagt en vinkt het af terwijl je schrijft.",
+      points: [
+        "Vragen en verzoeken, in het Nederlands en Engels, het onderwerp inbegrepen; beleefdheden laat hij weg",
+        "Afgevinkt zodra je antwoord ze behandelt, of met de hand",
+        "“Hier antwoorden” citeert een vraag bij je cursor, zodat je er meteen onder antwoordt",
+        "Verstuur je met iets nog open, dan vraagt Tern het eerst",
+      ],
+      shots: [
+        ["reply-coach", "De antwoordcoach: drie van de vier vragen van Lars beantwoord"],
+      ],
+    },
+    {
       id: "welcome",
       title: "Welkom terug",
       intro: "Terug van vakantie met honderden mails? Tern sorteert ze voor je begint.",
@@ -496,6 +540,8 @@ export const features = {
         "Dossiers: één pagina per klant of project, met voorstellen uit je mail",
         "Zwerm: iedereen met wie je mailt als sterrenhemel, met je klanten als sterrenbeelden",
         "Afspraakpagina: voorbereiden, notities, samenvatting versturen, taken maken",
+        "Inboxradar: wat jou nodig heeft op één rond scherm, het dringendste in het midden",
+        "Gesprekskaart: een lang gesprek getekend als kaart van wie op wie antwoordde",
         "Welkom terug: na een tijd weg, wat jou nodig heeft en wat zonder jou opgelost raakte",
         "Beloftes bijhouden, contact houden, en waar een lang gesprek staat",
         "Weekoverzicht, ook naar jezelf gemaild",
@@ -521,6 +567,7 @@ export const features = {
         "Leesbevestigingen: vragen, altijd of nooit",
       ] },
       { title: "Schrijven", items: [
+        "Antwoordcoach: wat het bericht van je vraagt, afgevinkt terwijl je schrijft",
         "Opgemaakte tekst, afbeeldingen in de tekst, bijlagen van schijf of uit Bestanden",
         "Verzenden ongedaan maken, later versturen, hun ochtend (andere tijdzone)",
         "Controle voor het versturen: vergeten bijlage, verkeerde naam",
