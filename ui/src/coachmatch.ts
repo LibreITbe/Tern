@@ -46,7 +46,7 @@ function answeredInline(ask: Ask, html: string): boolean {
 export function covered(ask: Ask, reply: ReplyText, onlyOne: boolean): boolean {
   if (answeredInline(ask, reply.html)) return true;
   if (onlyOne && ask.kind === "question" && SHORT_ANSWER.test(reply.opening)) return true;
-  const keys = ask.keywords.slice(0, 4);
+  const keys = ask.keywords;
   if (!keys.length) return false;
   const hits = keys.filter((k) => {
     const s = stem(plain(k));

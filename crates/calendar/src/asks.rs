@@ -195,6 +195,8 @@ const STOP: &[&str] = &[
     "anything",
     "something",
     "able",
+    "confirm",
+    "whether",
     "around",
     "give",
     "look",
@@ -318,7 +320,9 @@ fn keywords(sentence: &str) -> Vec<String> {
         let w = w.trim_matches(|c| c == '-' || c == '\'');
         let lower = w.to_lowercase();
         let digits = w.chars().any(|c| c.is_ascii_digit());
-        if !digits && w.chars().count() < 4 {
+        // Short words count only as acronyms ("NDA", "PR").
+        let acronym = w.chars().count() >= 2 && w.chars().all(|c| c.is_uppercase());
+        if !digits && w.chars().count() < 4 && !acronym {
             continue;
         }
         if digits && w.chars().count() < 2 {
@@ -338,12 +342,28 @@ fn keywords(sentence: &str) -> Vec<String> {
     scored.into_iter().take(5).map(|(_, _, w)| w).collect()
 }
 
+/// Without a lead-in that ends in a colon ("A few things before I book
+/// everything: Can you send …" → "Can you send …"). Times ("at 14:00?") stay.
+fn after_lead_in(s: &str) -> &str {
+    match s.rfind(':') {
+        Some(i) => {
+            let rest = s[i + 1..].trim_start();
+            if rest.chars().next().is_some_and(char::is_uppercase) && rest.chars().count() >= 8 {
+                rest
+            } else {
+                s
+            }
+        }
+        None => s,
+    }
+}
+
 /// Questions and requests in the writer's own text, in order, at most `max`.
 pub fn find_asks(text: &str, max: usize) -> Vec<Ask> {
     let mut out: Vec<Ask> = Vec::new();
     for paragraph in own_text(text) {
         for s in sentences(&paragraph) {
-            let s = without_greeting(&s).trim();
+            let s = after_lead_in(without_greeting(&s).trim());
             if s.chars().count() < 8 {
                 continue;
             }
@@ -458,6 +478,17 @@ mod tests {
     }
 
     #[test]
+    fn lead_in_with_a_colon() {
+        let mail = "Hi Alice,\n\nA few things before I book everything:\n\nCan you send me the agenda by Wednesday? \
+                    Please confirm the room for 12 people at the Utrecht office. Can we meet at 14:00?";
+        let found = find_asks(mail, 8);
+        assert_eq!(found[0].text, "Can you send me the agenda by Wednesday?");
+        assert!(!found[1].keywords.contains(&"confirm".to_owned()));
+        assert!(found[1].keywords.contains(&"room".to_owned()));
+        assert_eq!(found[2].text, "Can we meet at 14:00?");
+    }
+
+    #[test]
     fn dutch() {
         let mail = "Hoi Alice,\n\nHoe gaat het? Kun je de offerte voor Northwind nakijken. \
                     Wanneer komt de nieuwe versie uit?\nAls je nog vragen hebt, bel me.\n\nGroet,\nEva";
@@ -505,7 +536,7 @@ mod tests {
             "Hi Alice,\n\nplease confirm you got the NDA. Signed copy attached.\n\nGrace",
             5,
         );
-        assert_eq!(found.len(), 1);
+        assert_eq!(found.len(), 1, "{found:?}");
         let found = find_asks("Hi Alice,\n\nplease confirm you got the NDA.", 5);
         assert_eq!(found[0].text, "Please confirm you got the NDA.");
     }

@@ -452,6 +452,13 @@ put("eva-dates", mail("Eva Smit <eva.smit@northwind.example>", ME, "Proposal: ne
                       "I'll bring Frank from finance.\n\nBest regards,\n\nEva Smit\nHead of Procurement | Northwind\nT +31 20 555 0142\nM +31 6 4123 8890\nnorthwind.example\n"),
     ["inbox"], [], ago(hours=2))
 
+# Several questions and requests for the Reply coach.
+COACH_BODY = ("Hi Alice,\n\nThe Northwind workshop is on. A few things before I book everything:\n\n"
+              "Can you send me the agenda by Wednesday? Please confirm the room for 12 people at the Utrecht office. "
+              "Do we need a projector, or is the screen there enough? Also, could you ask Frank whether finance joins in the afternoon?\n\n"
+              "Thanks!\nLars\n")
+put("coach", mail("Lars Hendriks <lars@tern.test>", ME, "Workshop with Northwind", ago(minutes=25), COACH_BODY), ["inbox"], [], ago(minutes=25))
+
 # Mail to masked addresses (one passed on to a spammer).
 put("masked1", mail("Bol Shop <news@shop.example>", "alice+bolshop@tern.test", "Black Friday: 30% off headphones", ago(hours=9),
                     "Only today: 30% off all headphones.", html=branded("Bol Shop", "#1d4ed8", "Black Friday deals", [("Headphones", "30% off"), ("Speakers", "20% off")]),
