@@ -59,6 +59,13 @@ const text = {
   padUse: nl ? "Gebruiken" : "Use",
   newSignature: nl ? "Nieuwe handtekening tekenen" : "Draw a new signature",
   remove: nl ? "Verwijderen" : "Remove",
+  fillMe: nl ? "Mijn gegevens" : "My details",
+  fillMeTitle: nl ? "Vul je naam, e-mail, bedrijf en de datum in de passende lege velden in" : "Fill your name, email, company and the date into the matching empty fields",
+  filled: nl ? "{n} velden ingevuld. Kijk ze even na." : "{n} fields filled in. Please check them.",
+  filledOne: nl ? "1 veld ingevuld. Kijk het even na." : "1 field filled in. Please check it.",
+  filledNone: nl ? "Geen lege velden gevonden om in te vullen." : "No empty fields found to fill in.",
+  move: nl ? "Slepen om te verplaatsen" : "Drag to move",
+  resize: nl ? "Slepen om groter of kleiner te maken" : "Drag to make it bigger or smaller",
   padDraw: nl ? "Tekenen" : "Draw",
   padType: nl ? "Naam typen" : "Type your name",
   padName: nl ? "Je naam" : "Your name",
@@ -101,7 +108,7 @@ function store(a: Added) {
   const storage = pdf.annotationStorage;
   if (a.kind === "text") {
     if (!a.text.trim()) return storage.remove(storageKey(a));
-    const el = main.querySelector<HTMLElement>(`[data-added="${a.id}"]`);
+    const el = main.querySelector<HTMLElement>(`[data-added="${a.id}"] .edit`);
     const vp = viewports.get(a.page);
     const s = vp ? vp.scale : 1;
     const w = el ? el.offsetWidth / s : a.text.length * a.size * 0.6;
@@ -160,10 +167,43 @@ function store(a: Added) {
   }
 }
 
-function forget(a: Added) {
+function forget(a: Added, remember = true) {
+  if (remember) snapshot();
   added.splice(added.indexOf(a), 1);
   pdf?.annotationStorage.remove(storageKey(a));
   main.querySelector(`[data-added="${a.id}"]`)?.remove();
+}
+
+// --- undo (Ctrl+Z): the added items as they were before each change ---------
+const history: string[] = [];
+function snapshot() {
+  // Empty text items are left out (a new text field undoes to nothing).
+  history.push(JSON.stringify(added.filter((a) => a.kind !== "text" || a.text.trim())));
+  if (history.length > 100) history.shift();
+}
+function undo() {
+  const last = history.pop();
+  if (last === undefined) return;
+  for (const a of [...added]) forget(a, false);
+  for (const a of JSON.parse(last) as Added[]) {
+    added.push(a);
+    place(a);
+    store(a);
+  }
+}
+
+function removeButton(a: Added): HTMLButtonElement {
+  const x = document.createElement("button");
+  x.className = "remove";
+  x.textContent = "×";
+  x.title = text.remove;
+  x.setAttribute("aria-label", text.remove);
+  x.addEventListener("pointerdown", (e) => e.stopPropagation());
+  x.addEventListener("click", (e) => {
+    e.stopPropagation();
+    forget(a);
+  });
+  return x;
 }
 
 /** Show an added item on its page's overlay (after drawing or zooming). */
@@ -178,21 +218,39 @@ function place(a: Added) {
       el = document.createElement("div");
       el.className = "added text";
       el.dataset.added = String(a.id);
-      el.contentEditable = "plaintext-only";
-      el.spellcheck = false;
-      el.textContent = a.text;
-      el.addEventListener("input", () => {
-        a.text = el!.innerText.replace(/\n$/, "");
-        if (/[^\u0000-ɏ\s€‘’“”–—…•]/.test(a.text)) flash(text.latin);
+      const edit = document.createElement("span");
+      edit.className = "edit";
+      edit.contentEditable = "plaintext-only";
+      edit.spellcheck = false;
+      edit.textContent = a.text;
+      let before = a.text;
+      edit.addEventListener("focus", () => (before = a.text));
+      edit.addEventListener("input", () => {
+        a.text = edit.innerText.replace(/\n$/, "");
+        if (/[^\u0000-\u024f\s€‘’“”–—…•]/.test(a.text)) flash(text.latin);
       });
-      el.addEventListener("blur", () => {
-        if (!a.text.trim()) forget(a);
+      edit.addEventListener("blur", () => {
+        if (a.text !== before) {
+          // Undo goes back to the text as it was before this edit.
+          const now = a.text;
+          a.text = before;
+          snapshot();
+          a.text = now;
+        }
+        if (!a.text.trim()) forget(a, false);
         else store(a);
       });
-      el.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") el!.blur();
+      edit.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") edit.blur();
         e.stopPropagation();
       });
+      // A grip to move it (the text itself is for typing).
+      const grip = document.createElement("span");
+      grip.className = "grip";
+      grip.textContent = "⠿";
+      grip.title = text.move;
+      el.append(grip, edit, removeButton(a));
+      draggable(el, grip, a, "move");
       overlay.append(el);
     }
     el.style.left = `${left}px`;
@@ -210,6 +268,7 @@ function place(a: Added) {
         const img = document.createElement("img");
         img.src = typedCanvas(a.sig, 600).toDataURL("image/png");
         img.alt = a.sig.name;
+        img.draggable = false;
         picture = img;
       } else {
         const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -224,17 +283,12 @@ function place(a: Added) {
         }
         picture = svg;
       }
-      const x = document.createElement("button");
-      x.className = "remove";
-      x.textContent = "×";
-      x.title = text.remove;
-      x.setAttribute("aria-label", text.remove);
-      x.addEventListener("click", (e) => {
-        e.stopPropagation();
-        forget(a);
-      });
-      el.append(picture, x);
-      draggable(el, a);
+      const handle = document.createElement("span");
+      handle.className = "resize";
+      handle.title = text.resize;
+      el.append(picture, removeButton(a), handle);
+      draggable(el, el, a, "move");
+      draggable(el, handle, a, "resize");
       el.addEventListener("keydown", (e) => {
         if (e.key === "Delete" || e.key === "Backspace") forget(a);
       });
@@ -244,32 +298,47 @@ function place(a: Added) {
     el.style.top = `${top}px`;
     el.style.width = `${a.w * vp.scale}px`;
     el.style.height = `${a.h * vp.scale}px`;
-    // The same line width as saved (1.6 pt).
-    el.style.setProperty("--sw", `${1.6 * vp.scale}px`);
+    // The same line width as saved (1.6 pt), growing with the signature.
+    el.style.setProperty("--sw", `${1.6 * vp.scale * Math.max(0.6, a.w / 150)}px`);
   }
 }
 
-/** Move a signature by dragging it. */
-function draggable(el: HTMLElement, a: Added & { kind: "sign" }) {
-  el.addEventListener("pointerdown", (e) => {
+/** Drag `handle` to move the item, or (signatures) to resize it keeping its shape. */
+function draggable(el: HTMLElement, handle: HTMLElement, a: Added, mode: "move" | "resize") {
+  handle.addEventListener("pointerdown", (e) => {
     if ((e.target as HTMLElement).closest(".remove")) return;
+    if (mode === "move" && handle === el && (e.target as HTMLElement).closest(".resize")) return;
     e.preventDefault();
     e.stopPropagation();
-    el.setPointerCapture(e.pointerId);
+    handle.setPointerCapture(e.pointerId);
     const vp = viewports.get(a.page)!;
-    const start = { x: e.clientX, y: e.clientY, ax: a.x, ay: a.y };
+    const start = { x: e.clientX, y: e.clientY, ax: a.x, ay: a.y, w: a.kind === "sign" ? a.w : 0, h: a.kind === "sign" ? a.h : 0 };
+    let moved = false;
     const move = (m: PointerEvent) => {
-      a.x = start.ax + (m.clientX - start.x) / vp.scale;
-      a.y = start.ay - (m.clientY - start.y) / vp.scale;
+      if (!moved) {
+        snapshot();
+        moved = true;
+      }
+      const dx = (m.clientX - start.x) / vp.scale;
+      const dy = (m.clientY - start.y) / vp.scale;
+      if (mode === "resize" && a.kind === "sign") {
+        // The top-left corner stays; the shape is kept.
+        const w = Math.max(30, start.w + dx);
+        a.w = w;
+        a.h = w * (start.h / start.w);
+      } else {
+        a.x = start.ax + dx;
+        a.y = start.ay - dy;
+      }
       place(a);
     };
     const up = () => {
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
-      store(a);
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      if (moved) store(a);
     };
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
   });
 }
 
@@ -284,16 +353,18 @@ function onPageClick(e: MouseEvent, pageNo: number) {
     // Today's date as it's usually written ("1/12/2026", "01/12/2026"); still editable.
     const today = tool === "date" ? new Date().toLocaleDateString(nl ? "nl-BE" : "en-GB") : "";
     const a: Added = { id: nextId++, kind: "text", page: pageNo, x: px, y: py + 6, text: today, size: 11 };
+    if (tool === "date") snapshot();
     added.push(a);
     place(a);
-    if (tool === "date") {
-      store(a);
-      setTool("none");
-    } else main.querySelector<HTMLElement>(`[data-added="${a.id}"]`)?.focus();
+    if (tool === "date") store(a);
+    else main.querySelector<HTMLElement>(`[data-added="${a.id}"] .edit`)?.focus();
+    // One item per click of the tool: clicking elsewhere afterwards just deselects.
+    setTool("none");
   } else if (signature) {
     const w = signature.kind === "typed" ? 170 : 150;
     const h = w * signature.ratio;
     const a: Added = { id: nextId++, kind: "sign", page: pageNo, x: px - w / 2, y: py + h / 2, w, h, sig: signature };
+    snapshot();
     added.push(a);
     place(a);
     store(a);
@@ -584,6 +655,80 @@ async function sendNow(action: "save" | "reply") {
 $("save").addEventListener("click", () => void send("save"));
 replyButton.addEventListener("click", () => void send("reply"));
 
+// --- fill in my details ---------------------------------------------------------
+// The user's details come from Tern (`/me/<n>`, only for this window); fields are
+// matched by their name or tooltip ("Voornaam", "E-mail", "Datum handtekening").
+type Me = { given: string; surname: string; full: string; email: string; phone: string; company: string; title: string };
+type FormField = { id: string; key: string };
+let me: Me | null = null;
+let formFields: FormField[] = [];
+const plainKey = (s: string) =>
+  s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+const RULES: [keyof Me | "date", RegExp][] = [
+  ["email", /\b(e ?mail|email adres|emailadres|courriel)\b/],
+  ["phone", /\b(tel|telefoon|telefoonnummer|telephone|phone|gsm|mobiel|mobile|portable|handy)\b/],
+  ["company", /\b(bedrijf|bedrijfsnaam|onderneming|naam onderneming|firma|firmanaam|company|company name|organisation|organization|organisatie|societe|entreprise|firmenname)\b/],
+  ["title", /\b(functie|function|job title|titel|fonction|position)\b/],
+  ["given", /\b(voornaam|voornamen|first ?name|given ?name|prenom|vorname|forename)\b/],
+  ["surname", /\b(achternaam|familienaam|last ?name|surname|family ?name|nachname)\b/],
+  ["date", /^(datum|date|dated|datum (van )?(de )?(handtekening|ondertekening)|date (of )?signature|date de signature)$/],
+  ["full", /^(naam|name|nom|volledige naam|full ?name|naam en voornaam|nom et prenom|ondergetekende|undersigned|le soussigne|naam ondertekenaar|signatory)$/],
+];
+/** What a field asks for (a bare "naam"/"name" is the surname when there's a first-name field). */
+function wantOf(key: string, hasGiven: boolean): keyof Me | "date" | null {
+  if (hasGiven && /^(naam|name|nom)$/.test(key)) return "surname";
+  // Not a birth date, due date, start date…
+  if (/geboorte|birth|naissance|geburt|verval|start|eind|due/.test(key)) return null;
+  for (const [want, re] of RULES) if (re.test(key)) return want;
+  return null;
+}
+const fillButton = $<HTMLButtonElement>("fill-me");
+fillButton.textContent = `👤  ${text.fillMe}`;
+fillButton.title = text.fillMeTitle;
+async function findFields() {
+  if (!pdf || !canEdit) return;
+  me = await fetch(`/me/${encodeURIComponent(n)}`)
+    .then((r) => (r.ok ? (r.json() as Promise<Me>) : null))
+    .catch(() => null);
+  const found: FormField[] = [];
+  for (let i = 1; i <= pdf.numPages; i++) {
+    const annots = await (await pdf.getPage(i)).getAnnotations({ intent: "display" });
+    for (const a of annots as { fieldType?: string; id: string; fieldName?: string; alternativeText?: string; readOnly?: boolean }[]) {
+      if (a.fieldType !== "Tx" || a.readOnly) continue;
+      found.push({ id: a.id, key: plainKey(`${a.alternativeText ?? ""}`) || plainKey(a.fieldName ?? "") });
+      // The name and the tooltip both count.
+      if (a.alternativeText && a.fieldName) found.push({ id: a.id, key: plainKey(a.fieldName) });
+    }
+  }
+  formFields = found;
+  const hasGiven = found.some((f) => wantOf(f.key, false) === "given");
+  fillButton.hidden = !me || !found.some((f) => wantOf(f.key, hasGiven));
+}
+function fillMine() {
+  if (!pdf || !me) return;
+  const storage = pdf.annotationStorage;
+  const hasGiven = formFields.some((f) => wantOf(f.key, false) === "given");
+  const done = new Set<string>();
+  for (const f of formFields) {
+    if (done.has(f.id)) continue;
+    const want = wantOf(f.key, hasGiven);
+    if (!want) continue;
+    const value = want === "date" ? new Date().toLocaleDateString(nl ? "nl-BE" : "en-GB") : me[want];
+    if (!value) continue;
+    // pdf.js marks the input itself.
+    const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      `input[data-element-id="${f.id}"], textarea[data-element-id="${f.id}"]`,
+    );
+    const current = (storage.getValue(f.id, { value: "" }) as { value?: string }).value ?? input?.value ?? "";
+    if (String(current).trim()) continue; // never overwrite
+    storage.setValue(f.id, { value });
+    if (input) input.value = value;
+    done.add(f.id);
+  }
+  flash(done.size === 1 ? text.filledOne : done.size ? text.filled.replace("{n}", String(done.size)) : text.filledNone, 5000);
+}
+fillButton.addEventListener("click", fillMine);
+
 // --- showing the document ---------------------------------------------------------
 // Links in forms and annotations: plain links (the window hands them to the
 // system browser); nothing else in the document is acted on.
@@ -617,6 +762,7 @@ async function load() {
   }).promise;
   pagesLabel.textContent = `${pdf.numPages} ${pdf.numPages === 1 ? text.page : text.pages}`;
   await layout();
+  void findFields();
 }
 
 function fitScale(width: number): number {
@@ -730,6 +876,10 @@ $("fit").addEventListener("click", () => zoom(0));
 addEventListener("keydown", (e) => {
   const typing = (e.target as HTMLElement).closest("input, textarea, select, [contenteditable]");
   if (typing || !pad.hidden) return;
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+    e.preventDefault();
+    return undo();
+  }
   if (e.key === "+" || e.key === "=") zoom(Math.min(4, (scale || currentFit()) * 1.2));
   else if (e.key === "-") zoom(Math.max(0.3, (scale || currentFit()) / 1.2));
   else if (e.key === "0") zoom(0);
@@ -782,9 +932,17 @@ style.textContent = `
   :root[data-tool="text"] .overlay, :root[data-tool="date"] .overlay, :root[data-tool="sign"] .overlay { pointer-events: auto; cursor: crosshair; }
   :root[data-tool="text"] .overlay { cursor: text; }
   .added { position: absolute; pointer-events: auto; }
-  .added.text { min-width: 1ch; padding: 0; outline: 1px dashed color-mix(in srgb, var(--accent) 70%, transparent);
-    color: #000; font-family: Helvetica, Arial, sans-serif; line-height: 1.35; white-space: pre; cursor: text; }
-  .added.text:focus { outline: 2px solid var(--accent); background: rgba(255,255,255,0.6); }
+  .added.text { color: #000; font-family: Helvetica, Arial, sans-serif; line-height: 1.35; white-space: pre; }
+  .added.text .edit { display: block; min-width: 1ch; outline: 1px dashed color-mix(in srgb, var(--accent) 70%, transparent); cursor: text; }
+  .added.text .edit:focus { outline: 2px solid var(--accent); background: rgba(255,255,255,0.6); }
+  .added.text .grip { position: absolute; top: 50%; left: -1.25rem; display: none; width: 1.1rem; transform: translateY(-50%);
+    color: var(--accent); font: 14px/1 system-ui, sans-serif; text-align: center; cursor: move; touch-action: none; }
+  .added.text .remove { position: absolute; top: -0.9rem; right: -0.9rem; display: none; min-width: 1.4rem; height: 1.4rem; padding: 0;
+    border-radius: 50%; background: var(--bar); font: 13px/1 system-ui, sans-serif; }
+  .added.text:hover :is(.grip, .remove), .added.text:focus-within :is(.grip, .remove) { display: block; }
+  .added.sign .resize { position: absolute; right: -6px; bottom: -6px; display: none; width: 12px; height: 12px;
+    border: 2px solid var(--accent); border-radius: 3px; background: #fff; cursor: nwse-resize; touch-action: none; }
+  .added.sign:hover .resize, .added.sign:focus .resize, .added.sign:focus-within .resize { display: block; }
   .added.sign { cursor: move; outline: 1px dashed transparent; }
   .added.sign:hover, .added.sign:focus { outline-color: color-mix(in srgb, var(--accent) 70%, transparent); }
   .added.sign svg { width: 100%; height: 100%; overflow: visible; }

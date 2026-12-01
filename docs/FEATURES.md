@@ -407,7 +407,12 @@ Under the reply buttons, in a fixed order of importance:
   typed text anywhere on a page (a place and date, a name on a scanned form); **Sign** places
   your signature, drawn with the mouse, touchpad or finger, or **typed**: your name in a
   handwriting font of your choice (remembered on this device if you like; ✎ makes a new one;
-  drag to move, × to remove); **Date** puts today's date where you click. **Save copy…** writes
+  drag to move, the corner handle to resize, × to remove); **Date** puts today's date where
+  you click; typed text moves by its ⠿ grip; **Ctrl+Z** undoes adding, moving, resizing,
+  editing and removing. **My details** fills empty fields named like "Voornaam", "Naam",
+  "E-mail", "Telefoon", "Bedrijf", "Functie" or "Datum" (also French, German, English) with
+  your name, address, phone, company and today's date, from your sending address and your
+  own contact card; it never overwrites what's there. **Save copy…** writes
   "name (signed).pdf"; **Reply with signed copy** opens a reply to the message with it attached
   and closes the PDF window. **Lock** (on by default, remembered) flattens the copy: fields,
   text and signature become part of the pages, so it can't be changed in any PDF reader any

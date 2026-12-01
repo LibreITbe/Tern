@@ -46,6 +46,8 @@ pub struct PdfDocs {
 struct DocMeta {
     account: String,
     name: String,
+    /// "Fill in my details": the user's own name, address and company.
+    me: Me,
     /// The message it's attached to (None: no reply possible).
     email: Option<(String, String)>,
 }
@@ -195,6 +197,13 @@ pub fn protocol<R: Runtime>(
             }
             return;
         }
+        if let Some(n) = path.strip_prefix("/me/") {
+            let me = (n == own).then(|| meta_of(&app, n)).flatten().map(|m| m.me);
+            return responder.respond(match me.and_then(|m| serde_json::to_vec(&m).ok()) {
+                Some(json) => respond(StatusCode::OK, "application/json", json, false),
+                None => not_found(),
+            });
+        }
         if let Some(n) = path.strip_prefix("/doc/") {
             let doc = (n == own)
                 .then(|| app.state::<PdfDocs>().docs.lock().ok()?.get(n).cloned())
@@ -298,6 +307,74 @@ async fn reply_with<R: Runtime>(app: &AppHandle<R>, n: &str, bytes: Vec<u8>) -> 
     app.emit_to("main", "tern-open-draft", &nd).is_ok()
 }
 
+/// The user, for filling in forms: the account's sending identity, completed
+/// from their own contact card (any account) when there is one.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Me {
+    given: String,
+    surname: String,
+    full: String,
+    email: String,
+    phone: String,
+    company: String,
+    title: String,
+}
+
+async fn me(svc: &AccountService, account: &str) -> Me {
+    let Ok(acc) = svc.require(account).await else {
+        return Me::default();
+    };
+    let key = acc.key.as_str().to_owned();
+    let login = acc.username.clone();
+    let (identities, contacts) = with_db(svc.db(), move |s| {
+        let ids = s.identities(&key)?;
+        let mut addresses: Vec<String> = ids.iter().map(|i| i.email.to_lowercase()).collect();
+        addresses.push(login.to_lowercase());
+        Ok((ids, s.contacts_by_address(&addresses)?))
+    })
+    .await
+    .unwrap_or_default();
+    let identity = identities
+        .iter()
+        .find(|i| i.email.eq_ignore_ascii_case(&acc.username))
+        .or(identities.first());
+    let mut me = Me {
+        email: identity.map_or_else(|| acc.username.clone(), |i| i.email.clone()),
+        // A sending name that is just the address is no name.
+        full: identity
+            .map(|i| i.name.trim().to_owned())
+            .filter(|n| !n.contains('@'))
+            .unwrap_or_default(),
+        ..Default::default()
+    };
+    if let Some((_, c)) = contacts.first() {
+        me.given = c.given.trim().to_owned();
+        me.surname = c.surname.trim().to_owned();
+        if me.full.is_empty() {
+            me.full = c.display_name.trim().to_owned();
+        }
+        if me.full.is_empty() {
+            me.full = format!("{} {}", me.given, me.surname).trim().to_owned();
+        }
+        me.phone = c
+            .phones
+            .first()
+            .map(|p| p.value.trim().to_owned())
+            .unwrap_or_default();
+        me.company = c.organization.trim().to_owned();
+        me.title = c.title.trim().to_owned();
+    }
+    // Without a contact card: "Matija Terzic" → given "Matija", surname "Terzic".
+    if me.given.is_empty()
+        && let Some((g, s)) = me.full.split_once(' ')
+    {
+        me.given = g.trim().to_owned();
+        me.surname = s.trim().to_owned();
+    }
+    me
+}
+
 async fn bytes(svc: &AccountService, account: &str, blob_id: &str) -> Option<Vec<u8>> {
     if crate::pgp::is_pseudo(blob_id) {
         return crate::pgp::memory_blob(account, blob_id).map(|(_, data)| data);
@@ -393,12 +470,14 @@ pub async fn view_pdf(
                 "en"
             },
         );
+    let me = me(&svc, &account).await;
     if let Ok(mut m) = docs.meta.lock() {
         m.insert(
             n.clone(),
             DocMeta {
                 account: account.clone(),
                 name: name.clone(),
+                me,
                 email,
             },
         );
