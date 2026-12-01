@@ -3,7 +3,16 @@
 // comes from `/doc/<n>`, which Rust serves only to this window while it is open. pdf.js (v6) has no
 // eval left and the CSP forbids it anyway; the PDF's own scripts and XFA forms
 // are not run (no scripting sandbox is loaded, enableXfa off).
+//
+// Fill in and sign: form fields are pdf.js's own (AnnotationLayer, values in the
+// document's annotationStorage); typed text and a drawn signature are ours,
+// shown as an overlay and stored as new FreeText / Ink annotations
+// (`pdfjs_internal_editor_*` entries, the format pdf.js's editors use), so
+// `saveDocument()` writes them all into the PDF as standard annotations. The
+// result goes back with `POST /save/<n>?action=save|reply` (Rust: save dialog,
+// or a reply to the message with the signed copy attached).
 import * as pdfjs from "pdfjs-dist";
+import "pdfjs-dist/web/pdf_viewer.css";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -11,7 +20,9 @@ pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const params = new URLSearchParams(location.hash.slice(1));
 const n = params.get("n") ?? "";
 const dark = params.get("dark") === "1";
-// No access to Tern here (no commands), so the few texts are translated in place.
+const canEdit = params.get("edit") === "1";
+const canReply = canEdit && params.get("reply") === "1";
+// No access to Tern here (no commands), so the texts are translated in place.
 const nl = params.get("lang") === "nl";
 const text = {
   page: nl ? "pagina" : "page",
@@ -22,21 +33,547 @@ const text = {
   locked: nl
     ? "Deze PDF is beveiligd met een wachtwoord. Bewaar het in Tern en open het met een ander programma."
     : "This PDF is protected with a password. Save it from Tern and open it with another program.",
+  textTool: nl ? "Tekst" : "Text",
+  textHint: nl ? "Klik op de pagina waar de tekst moet komen." : "Click on the page where the text should go.",
+  signTool: nl ? "Ondertekenen" : "Sign",
+  signHint: nl ? "Klik op de pagina waar je handtekening moet komen. Sleep om te verplaatsen." : "Click on the page where your signature should go. Drag to move it.",
+  save: nl ? "Kopie bewaren…" : "Save copy…",
+  reply: nl ? "Antwoorden met ondertekende kopie" : "Reply with signed copy",
+  saved: nl ? "Bewaard." : "Saved.",
+  replied: nl ? "Je antwoord met de ondertekende kopie staat klaar in Tern." : "Your reply with the signed copy is ready in Tern.",
+  failedSave: nl ? "Bewaren lukte niet." : "Couldn't save.",
+  working: nl ? "Bezig…" : "Working…",
+  padTitle: nl ? "Teken je handtekening" : "Draw your signature",
+  padKeep: nl ? "Onthouden op dit apparaat" : "Remember on this device",
+  padClear: nl ? "Wissen" : "Clear",
+  padCancel: nl ? "Annuleren" : "Cancel",
+  padUse: nl ? "Gebruiken" : "Use",
+  newSignature: nl ? "Nieuwe handtekening tekenen" : "Draw a new signature",
+  remove: nl ? "Verwijderen" : "Remove",
+  padDraw: nl ? "Tekenen" : "Draw",
+  padType: nl ? "Naam typen" : "Type your name",
+  padName: nl ? "Je naam" : "Your name",
+  latin: nl
+    ? "Let op: tekens buiten het Latijnse alfabet kunnen niet in getypte tekst."
+    : "Note: characters outside the Latin alphabet can't be used in typed text.",
 };
 document.documentElement.lang = nl ? "nl" : "en";
 const name = params.get("name") ?? "PDF";
 document.documentElement.dataset.theme = dark ? "dark" : "light";
 document.title = `${name} – Tern`;
-(document.getElementById("name") as HTMLElement).textContent = name;
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+$("name").textContent = name;
 
 // Same origin as this page (the tern-pdf scheme), served only to this window.
 const docUrl = `/doc/${encodeURIComponent(n)}`;
-const main = document.getElementById("doc") as HTMLElement;
-const pagesLabel = document.getElementById("pages") as HTMLElement;
+const main = $("doc");
+const pagesLabel = $("pages");
+const statusLine = $("status");
 
 let scale = 0; // 0 = fit width
 let pdf: pdfjs.PDFDocumentProxy | null = null;
 const rendered = new Map<number, number>(); // page → scale it was drawn at
+const viewports = new Map<number, pdfjs.PageViewport>(); // page (1-based) → CSS-pixel viewport
+
+// --- what the user added ---------------------------------------------------------
+type Stroke = number[]; // x0, y0, x1, y1… in 0..1 of the signature's box (y down)
+type Added =
+  | { id: number; kind: "text"; page: number; x: number; y: number; text: string; size: number }
+  | { id: number; kind: "sign"; page: number; x: number; y: number; w: number; h: number; sig: Signature };
+const added: Added[] = [];
+let nextId = 1;
+let tool: "none" | "text" | "sign" = "none";
+const SIGN_COLOR = [16, 38, 110];
+const storageKey = (a: Added) => `pdfjs_internal_editor_tern${a.id}`;
+
+/** Write one added item into the document's annotation storage (what saveDocument saves). */
+function store(a: Added) {
+  if (!pdf) return;
+  const storage = pdf.annotationStorage;
+  if (a.kind === "text") {
+    if (!a.text.trim()) return storage.remove(storageKey(a));
+    const el = main.querySelector<HTMLElement>(`[data-added="${a.id}"]`);
+    const vp = viewports.get(a.page);
+    const s = vp ? vp.scale : 1;
+    const w = el ? el.offsetWidth / s : a.text.length * a.size * 0.6;
+    const h = el ? el.offsetHeight / s : a.size * 1.35;
+    storage.setValue(storageKey(a), {
+      annotationType: pdfjs.AnnotationEditorType.FREETEXT,
+      color: [0, 0, 0],
+      fontSize: a.size,
+      value: a.text,
+      pageIndex: a.page - 1,
+      rect: [a.x, a.y - h, a.x + w, a.y],
+      rotation: 0,
+      structTreeParentId: null,
+    });
+  } else if (a.sig.kind === "typed") {
+    // A typed signature is an image (a stamp annotation); a fresh bitmap each
+    // time, because saving hands the bitmap to the worker.
+    void createImageBitmap(typedCanvas(a.sig, 1200)).then((bitmap) => {
+      if (!added.includes(a)) return;
+      storage.setValue(storageKey(a), {
+        annotationType: pdfjs.AnnotationEditorType.STAMP,
+        bitmapId: `tern_signature_${a.id}_${Date.now()}`,
+        bitmap,
+        isSvg: false,
+        pageIndex: a.page - 1,
+        rect: [a.x, a.y - a.h, a.x + a.w, a.y],
+        rotation: 0,
+        structTreeParentId: null,
+      });
+    });
+  } else {
+    const strokes = a.sig.strokes;
+    const line = (st: Stroke) => {
+      const out: number[] = [];
+      const points: number[] = [];
+      for (let i = 0; i + 1 < st.length; i += 2) {
+        const X = a.x + st[i] * a.w;
+        const Y = a.y - st[i + 1] * a.h;
+        out.push(NaN, NaN, NaN, NaN, X, Y);
+        points.push(X, Y);
+      }
+      return { out, points };
+    };
+    const lines = strokes.map(line);
+    storage.setValue(storageKey(a), {
+      annotationType: pdfjs.AnnotationEditorType.INK,
+      color: SIGN_COLOR,
+      thickness: 1.6,
+      opacity: 1,
+      paths: { lines: lines.map((l) => l.out), points: lines.map((l) => l.points) },
+      pageIndex: a.page - 1,
+      rect: [a.x, a.y - a.h, a.x + a.w, a.y],
+      rotation: 0,
+      structTreeParentId: null,
+    });
+  }
+}
+
+function forget(a: Added) {
+  added.splice(added.indexOf(a), 1);
+  pdf?.annotationStorage.remove(storageKey(a));
+  main.querySelector(`[data-added="${a.id}"]`)?.remove();
+}
+
+/** Show an added item on its page's overlay (after drawing or zooming). */
+function place(a: Added) {
+  const vp = viewports.get(a.page);
+  const overlay = main.querySelector<HTMLElement>(`.page[data-page="${a.page}"] .overlay`);
+  if (!vp || !overlay) return;
+  let el = overlay.querySelector<HTMLElement>(`[data-added="${a.id}"]`);
+  const [left, top] = vp.convertToViewportPoint(a.x, a.y);
+  if (a.kind === "text") {
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "added text";
+      el.dataset.added = String(a.id);
+      el.contentEditable = "plaintext-only";
+      el.spellcheck = false;
+      el.textContent = a.text;
+      el.addEventListener("input", () => {
+        a.text = el!.innerText.replace(/\n$/, "");
+        if (/[^\u0000-ɏ\s€‘’“”–—…•]/.test(a.text)) flash(text.latin);
+      });
+      el.addEventListener("blur", () => {
+        if (!a.text.trim()) forget(a);
+        else store(a);
+      });
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") el!.blur();
+        e.stopPropagation();
+      });
+      overlay.append(el);
+    }
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+    el.style.fontSize = `${a.size * vp.scale}px`;
+  } else {
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "added sign";
+      el.dataset.added = String(a.id);
+      el.tabIndex = 0;
+      el.title = text.signHint;
+      let picture: Element;
+      if (a.sig.kind === "typed") {
+        const img = document.createElement("img");
+        img.src = typedCanvas(a.sig, 600).toDataURL("image/png");
+        img.alt = a.sig.name;
+        picture = img;
+      } else {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 1000 1000");
+        svg.setAttribute("preserveAspectRatio", "none");
+        for (const st of a.sig.strokes) {
+          const path = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+          const pts: string[] = [];
+          for (let i = 0; i + 1 < st.length; i += 2) pts.push(`${st[i] * 1000},${st[i + 1] * 1000}`);
+          path.setAttribute("points", pts.join(" "));
+          svg.append(path);
+        }
+        picture = svg;
+      }
+      const x = document.createElement("button");
+      x.className = "remove";
+      x.textContent = "×";
+      x.title = text.remove;
+      x.setAttribute("aria-label", text.remove);
+      x.addEventListener("click", (e) => {
+        e.stopPropagation();
+        forget(a);
+      });
+      el.append(picture, x);
+      draggable(el, a);
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Delete" || e.key === "Backspace") forget(a);
+      });
+      overlay.append(el);
+    }
+    el.style.left = `${left}px`;
+    el.style.top = `${top}px`;
+    el.style.width = `${a.w * vp.scale}px`;
+    el.style.height = `${a.h * vp.scale}px`;
+    // The same line width as saved (1.6 pt).
+    el.style.setProperty("--sw", `${1.6 * vp.scale}px`);
+  }
+}
+
+/** Move a signature by dragging it. */
+function draggable(el: HTMLElement, a: Added & { kind: "sign" }) {
+  el.addEventListener("pointerdown", (e) => {
+    if ((e.target as HTMLElement).closest(".remove")) return;
+    e.preventDefault();
+    e.stopPropagation();
+    el.setPointerCapture(e.pointerId);
+    const vp = viewports.get(a.page)!;
+    const start = { x: e.clientX, y: e.clientY, ax: a.x, ay: a.y };
+    const move = (m: PointerEvent) => {
+      a.x = start.ax + (m.clientX - start.x) / vp.scale;
+      a.y = start.ay - (m.clientY - start.y) / vp.scale;
+      place(a);
+    };
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      store(a);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+  });
+}
+
+/** A click on a page in the Text or Sign tool. */
+function onPageClick(e: MouseEvent, pageNo: number) {
+  if (tool === "none" || (e.target as HTMLElement).closest(".added")) return;
+  const vp = viewports.get(pageNo);
+  if (!vp) return;
+  const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  const [px, py] = vp.convertToPdfPoint(e.clientX - box.left, e.clientY - box.top);
+  if (tool === "text") {
+    const a: Added = { id: nextId++, kind: "text", page: pageNo, x: px, y: py + 6, text: "", size: 11 };
+    added.push(a);
+    place(a);
+    main.querySelector<HTMLElement>(`[data-added="${a.id}"]`)?.focus();
+  } else if (signature) {
+    const w = signature.kind === "typed" ? 170 : 150;
+    const h = w * signature.ratio;
+    const a: Added = { id: nextId++, kind: "sign", page: pageNo, x: px - w / 2, y: py + h / 2, w, h, sig: signature };
+    added.push(a);
+    place(a);
+    store(a);
+    setTool("none");
+  }
+}
+
+// --- tools -----------------------------------------------------------------------
+const textButton = $<HTMLButtonElement>("tool-text");
+const signButton = $<HTMLButtonElement>("tool-sign");
+textButton.textContent = `T  ${text.textTool}`;
+signButton.textContent = `✍  ${text.signTool}`;
+$("save").textContent = text.save;
+const replyButton = $<HTMLButtonElement>("reply");
+replyButton.textContent = text.reply;
+replyButton.hidden = !canReply;
+if (!canEdit) for (const id of ["tool-text", "tool-sign", "save"]) $(id).hidden = true;
+
+function setTool(next: typeof tool) {
+  tool = next;
+  showNewSign();
+  textButton.setAttribute("aria-pressed", String(tool === "text"));
+  signButton.setAttribute("aria-pressed", String(tool === "sign"));
+  document.documentElement.dataset.tool = tool;
+  if (tool === "text") flash(text.textHint, 4000);
+  else if (tool === "sign") flash(text.signHint, 4000);
+}
+textButton.addEventListener("click", () => setTool(tool === "text" ? "none" : "text"));
+signButton.addEventListener("click", () => {
+  if (tool === "sign") return setTool("none");
+  if (signature) setTool("sign");
+  else openPad();
+});
+signButton.addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  openPad();
+});
+// With a remembered signature, Sign places it; this makes a new one.
+const newSignButton = $<HTMLButtonElement>("sign-new");
+newSignButton.textContent = "✎";
+newSignButton.title = text.newSignature;
+newSignButton.setAttribute("aria-label", text.newSignature);
+newSignButton.addEventListener("click", () => openPad());
+const showNewSign = () => (newSignButton.hidden = !signature);
+
+let flashTimer: ReturnType<typeof setTimeout> | undefined;
+function flash(message: string, ms = 3000) {
+  statusLine.textContent = message;
+  statusLine.hidden = false;
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => (statusLine.hidden = true), ms);
+}
+
+// --- the signature pad --------------------------------------------------------------
+type Signature = { kind: "ink"; strokes: Stroke[]; ratio: number } | { kind: "typed"; name: string; font: string; ratio: number };
+const KEY = "tern.signature";
+let signature: Signature | null = (() => {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    if (!s) return null;
+    return (s.kind ? s : { ...s, kind: "ink" }) as Signature;
+  } catch {
+    return null;
+  }
+})();
+
+// Typed signatures: the name in a handwriting font installed on this computer
+// (checked by measuring: an absent font falls back to the generic one).
+const SCRIPT_FONTS = [
+  "Segoe Script", "Lucida Handwriting", "Brush Script MT", "Mistral", "Freestyle Script", "Bradley Hand",
+  "Snell Roundhand", "Apple Chancery", "Z003", "URW Chancery L", "Dancing Script", "Great Vibes", "Caveat",
+  "Sacramento", "Allura", "Satisfy", "Kaushan Script", "Pacifico",
+];
+function installed(font: string): boolean {
+  const c = document.createElement("canvas").getContext("2d")!;
+  const sample = "Signature Wwmlli 12";
+  return ["monospace", "serif"].some((fallback) => {
+    c.font = `40px ${fallback}`;
+    const base = c.measureText(sample).width;
+    c.font = `40px "${font}", ${fallback}`;
+    return c.measureText(sample).width !== base;
+  });
+}
+const scriptFonts = (() => {
+  const found = SCRIPT_FONTS.filter(installed).slice(0, 4);
+  return found.length ? found : ["cursive"];
+})();
+const fontCss = (font: string) => (font === "cursive" ? "cursive" : `"${font}", cursive`);
+
+/** The typed signature drawn on a canvas `width` px wide (transparent, cropped). */
+function typedCanvas(sig: { name: string; font: string }, width: number): HTMLCanvasElement {
+  const probe = document.createElement("canvas").getContext("2d")!;
+  const size = 100;
+  probe.font = `${size}px ${fontCss(sig.font)}`;
+  const m = probe.measureText(sig.name);
+  const textW = Math.max(1, m.width);
+  const ascent = m.actualBoundingBoxAscent || size * 0.8;
+  const descent = m.actualBoundingBoxDescent || size * 0.25;
+  const pad = size * 0.08;
+  const k = width / (textW + 2 * pad);
+  const c = document.createElement("canvas");
+  c.width = Math.ceil(width);
+  c.height = Math.ceil((ascent + descent + 2 * pad) * k);
+  const ctx = c.getContext("2d")!;
+  ctx.scale(k, k);
+  ctx.font = `${size}px ${fontCss(sig.font)}`;
+  ctx.fillStyle = `rgb(${SIGN_COLOR.join(",")})`;
+  ctx.fillText(sig.name, pad, pad + ascent);
+  return c;
+}
+const pad = $("pad");
+const canvas = $<HTMLCanvasElement>("pad-canvas");
+const ctx = canvas.getContext("2d")!;
+$("pad-title").textContent = signature ? text.newSignature : text.padTitle;
+$("pad-keep-label").textContent = text.padKeep;
+$("pad-clear").textContent = text.padClear;
+$("pad-cancel").textContent = text.padCancel;
+$("pad-use").textContent = text.padUse;
+let drawn: { x: number; y: number }[][] = [];
+$("pad-tab-draw").textContent = text.padDraw;
+$("pad-tab-type").textContent = text.padType;
+const nameInput = $<HTMLInputElement>("pad-name");
+nameInput.placeholder = text.padName;
+nameInput.setAttribute("aria-label", text.padName);
+const styles = $("pad-styles");
+let padMode: "draw" | "type" = "draw";
+let chosenFont = scriptFonts[0];
+
+function setPadMode(mode: typeof padMode) {
+  padMode = mode;
+  $("pad-tab-draw").setAttribute("aria-selected", String(mode === "draw"));
+  $("pad-tab-type").setAttribute("aria-selected", String(mode === "type"));
+  canvas.hidden = mode !== "draw";
+  $("pad-type").hidden = mode !== "type";
+  $("pad-clear").hidden = mode !== "draw";
+  if (mode === "type") {
+    renderStyles();
+    nameInput.focus();
+  }
+}
+$("pad-tab-draw").addEventListener("click", () => setPadMode("draw"));
+$("pad-tab-type").addEventListener("click", () => setPadMode("type"));
+
+/** One choice per installed handwriting font, showing the typed name. */
+function renderStyles() {
+  styles.replaceChildren(
+    ...scriptFonts.map((font) => {
+      const b = document.createElement("button");
+      b.className = "style";
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", String(font === chosenFont));
+      b.style.fontFamily = fontCss(font);
+      b.textContent = nameInput.value.trim() || text.padName;
+      b.title = font === "cursive" ? "" : font;
+      b.addEventListener("click", () => {
+        chosenFont = font;
+        renderStyles();
+      });
+      return b;
+    }),
+  );
+}
+nameInput.addEventListener("input", renderStyles);
+showNewSign();
+nameInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") $("pad-use").click();
+});
+
+function openPad() {
+  drawn = [];
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  pad.hidden = false;
+  if (signature?.kind === "typed") {
+    nameInput.value = signature.name;
+    chosenFont = scriptFonts.includes(signature.font) ? signature.font : scriptFonts[0];
+  }
+  setPadMode(signature?.kind === "typed" ? "type" : "draw");
+  if (padMode === "draw") $("pad-use").focus();
+}
+function closePad() {
+  pad.hidden = true;
+}
+canvas.addEventListener("pointerdown", (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  const r = canvas.getBoundingClientRect();
+  const at = (p: PointerEvent) => ({ x: ((p.clientX - r.left) / r.width) * canvas.width, y: ((p.clientY - r.top) / r.height) * canvas.height });
+  const stroke = [at(e)];
+  drawn.push(stroke);
+  ctx.lineWidth = 5;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = `rgb(${SIGN_COLOR.join(",")})`;
+  const move = (m: PointerEvent) => {
+    const p = at(m);
+    const last = stroke[stroke.length - 1];
+    stroke.push(p);
+    ctx.beginPath();
+    ctx.moveTo(last.x, last.y);
+    ctx.lineTo(p.x, p.y);
+    ctx.stroke();
+  };
+  const up = () => {
+    canvas.removeEventListener("pointermove", move);
+    canvas.removeEventListener("pointerup", up);
+  };
+  canvas.addEventListener("pointermove", move);
+  canvas.addEventListener("pointerup", up);
+});
+$("pad-clear").addEventListener("click", () => {
+  drawn = [];
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+});
+$("pad-cancel").addEventListener("click", closePad);
+pad.addEventListener("keydown", (e) => e.key === "Escape" && closePad());
+$("pad-use").addEventListener("click", () => {
+  if (padMode === "type") {
+    const name = nameInput.value.trim();
+    if (!name) return nameInput.focus();
+    const c = typedCanvas({ name, font: chosenFont }, 600);
+    signature = { kind: "typed", name, font: chosenFont, ratio: c.height / c.width };
+    if (($("pad-keep") as HTMLInputElement).checked) localStorage.setItem(KEY, JSON.stringify(signature));
+    else localStorage.removeItem(KEY);
+    closePad();
+    setTool("sign");
+    return;
+  }
+  const pts = drawn.flat();
+  if (!pts.length) return closePad();
+  // Crop to what was drawn, keep the shape: strokes in 0..1 of that box.
+  const minX = Math.min(...pts.map((p) => p.x));
+  const maxX = Math.max(...pts.map((p) => p.x));
+  const minY = Math.min(...pts.map((p) => p.y));
+  const maxY = Math.max(...pts.map((p) => p.y));
+  const w = Math.max(1, maxX - minX);
+  const h = Math.max(1, maxY - minY);
+  const strokes = drawn.map((st) => st.flatMap((p) => [+((p.x - minX) / w).toFixed(4), +((p.y - minY) / h).toFixed(4)]));
+  signature = { kind: "ink", strokes, ratio: h / w };
+  if (($("pad-keep") as HTMLInputElement).checked) localStorage.setItem(KEY, JSON.stringify(signature));
+  else localStorage.removeItem(KEY);
+  closePad();
+  setTool("sign");
+});
+
+// --- saving -------------------------------------------------------------------------
+let sending = false;
+async function send(action: "save" | "reply") {
+  if (!pdf || sending) return;
+  sending = true;
+  try {
+    await sendNow(action);
+  } finally {
+    sending = false;
+  }
+}
+async function sendNow(action: "save" | "reply") {
+  if (!pdf) return;
+  (document.activeElement as HTMLElement | null)?.blur();
+  for (const a of added) store(a);
+  // Typed signatures become bitmaps asynchronously.
+  await new Promise((r) => setTimeout(r, 60));
+  flash(text.working, 60_000);
+  try {
+    const bytes = await pdf.saveDocument();
+    const r = await fetch(`/save/${encodeURIComponent(n)}?action=${action}`, { method: "POST", body: bytes });
+    const ok = r.ok && (await r.json()).ok === true;
+    if (ok) flash(action === "reply" ? text.replied : text.saved, 4000);
+    else if (action === "reply") flash(text.failedSave);
+    else statusLine.hidden = true; // the save dialog was cancelled
+  } catch {
+    flash(text.failedSave);
+  }
+}
+$("save").addEventListener("click", () => void send("save"));
+replyButton.addEventListener("click", () => void send("reply"));
+
+// --- showing the document ---------------------------------------------------------
+// Links in forms and annotations: plain links (the window hands them to the
+// system browser); nothing else in the document is acted on.
+const linkService = {
+  externalLinkEnabled: true,
+  eventBus: null,
+  isInPresentationMode: false,
+  addLinkAttributes(link: HTMLAnchorElement, url: string) {
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer nofollow";
+  },
+  getDestinationHash: () => "#",
+  getAnchorUrl: () => "#",
+  goToDestination: async () => {},
+  executeNamedAction: () => {},
+  executeSetOCGState: async () => {},
+  getAttachmentContent: async () => null,
+};
 
 async function load() {
   const response = await fetch(docUrl);
@@ -47,6 +584,7 @@ async function load() {
     enableXfa: false,
     useSystemFonts: true,
     disableFontFace: false,
+    isOffscreenCanvasSupported: typeof OffscreenCanvas !== "undefined",
   }).promise;
   pagesLabel.textContent = `${pdf.numPages} ${pdf.numPages === 1 ? text.page : text.pages}`;
   await layout();
@@ -59,6 +597,7 @@ function fitScale(width: number): number {
 /** Placeholders for every page (sized), drawn when they scroll into view. */
 async function layout() {
   if (!pdf) return;
+  (document.activeElement as HTMLElement | null)?.blur();
   main.replaceChildren();
   rendered.clear();
   const first = await pdf.getPage(1);
@@ -90,29 +629,73 @@ async function draw(holder: HTMLElement) {
   if (rendered.get(i) === s) return;
   rendered.set(i, s);
   const ratio = window.devicePixelRatio || 1;
+  const cssViewport = page.getViewport({ scale: s });
+  viewports.set(i, cssViewport);
   const viewport = page.getViewport({ scale: s * ratio });
   const canvas = document.createElement("canvas");
   canvas.width = Math.floor(viewport.width);
   canvas.height = Math.floor(viewport.height);
-  canvas.style.width = `${viewport.width / ratio}px`;
-  canvas.style.height = `${viewport.height / ratio}px`;
+  canvas.style.width = `${cssViewport.width}px`;
+  canvas.style.height = `${cssViewport.height}px`;
   holder.style.width = canvas.style.width;
   holder.style.height = canvas.style.height;
-  await page.render({ canvas, viewport }).promise;
-  holder.replaceChildren(canvas);
+  holder.style.setProperty("--scale-factor", String(s));
+  holder.style.setProperty("--user-unit", "1");
+  holder.style.setProperty("--total-scale-factor", String(s));
+  // Form fields are drawn as inputs by the annotation layer, not on the canvas.
+  await page.render({ canvas, viewport, annotationMode: pdfjs.AnnotationMode.ENABLE_FORMS, annotationStorage: pdf.annotationStorage } as never).promise;
+  const forms = document.createElement("div");
+  forms.className = "annotationLayer";
+  const overlay = document.createElement("div");
+  overlay.className = "overlay";
+  overlay.addEventListener("click", (e) => onPageClick(e, i));
+  holder.replaceChildren(canvas, forms, overlay);
+  try {
+    const annotations = await page.getAnnotations({ intent: "display" });
+    const layer = new pdfjs.AnnotationLayer({
+      div: forms,
+      accessibilityManager: null,
+      annotationCanvasMap: null,
+      annotationEditorUIManager: null,
+      page,
+      viewport: cssViewport.clone({ dontFlip: true }),
+      structTreeLayer: null,
+      commentManager: null,
+      linkService,
+      annotationStorage: pdf.annotationStorage,
+    } as never);
+    await layer.render({
+      annotations,
+      viewport: cssViewport.clone({ dontFlip: true }),
+      div: forms,
+      page,
+      linkService,
+      renderForms: true,
+      enableScripting: false,
+      hasJSActions: false,
+      fieldObjects: null,
+      annotationStorage: pdf.annotationStorage,
+    } as never);
+  } catch {
+    // Forms couldn't be shown: the page still is.
+  }
+  for (const a of added) if (a.page === i) place(a);
 }
 
 function zoom(next: number) {
   scale = next;
   void layout();
 }
-document.getElementById("in")!.addEventListener("click", () => zoom(Math.min(4, (scale || currentFit()) * 1.2)));
-document.getElementById("out")!.addEventListener("click", () => zoom(Math.max(0.3, (scale || currentFit()) / 1.2)));
-document.getElementById("fit")!.addEventListener("click", () => zoom(0));
+$("in").addEventListener("click", () => zoom(Math.min(4, (scale || currentFit()) * 1.2)));
+$("out").addEventListener("click", () => zoom(Math.max(0.3, (scale || currentFit()) / 1.2)));
+$("fit").addEventListener("click", () => zoom(0));
 addEventListener("keydown", (e) => {
+  const typing = (e.target as HTMLElement).closest("input, textarea, select, [contenteditable]");
+  if (typing || !pad.hidden) return;
   if (e.key === "+" || e.key === "=") zoom(Math.min(4, (scale || currentFit()) * 1.2));
   else if (e.key === "-") zoom(Math.max(0.3, (scale || currentFit()) / 1.2));
   else if (e.key === "0") zoom(0);
+  else if (e.key === "Escape") setTool("none");
 });
 let resizeTimer: ReturnType<typeof setTimeout> | undefined;
 addEventListener("resize", () => {
@@ -131,24 +714,64 @@ load().catch((e) => {
   message.textContent = name === "PasswordException" ? text.locked : text.failed;
   main.replaceChildren(message);
   main.classList.add("failed");
+  for (const id of ["tool-text", "tool-sign", "save", "reply"]) $(id).hidden = true;
 });
 
 const style = document.createElement("style");
 style.textContent = `
-  :root { color-scheme: light; --bg: #e9ebef; --bar: #ffffff; --fg: #1f2329; --border: #d8dbe0; }
-  :root[data-theme="dark"] { color-scheme: dark; --bg: #16181d; --bar: #1f2228; --fg: #e6e8ec; --border: #2c3038; }
+  :root { color-scheme: light; --bg: #e9ebef; --bar: #ffffff; --fg: #1f2329; --border: #d8dbe0; --accent: #4f46e5; }
+  :root[data-theme="dark"] { color-scheme: dark; --bg: #16181d; --bar: #1f2228; --fg: #e6e8ec; --border: #2c3038; --accent: #818cf8; }
   html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: var(--fg);
     font: 14px system-ui, -apple-system, "Segoe UI", sans-serif; }
   body { display: flex; flex-direction: column; }
   #bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.8rem; background: var(--bar);
-    border-bottom: 1px solid var(--border); }
-  #name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+    border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  #name { flex: 1; min-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   #pages { opacity: 0.7; }
-  #bar button { min-width: 2rem; height: 1.9rem; border: 1px solid var(--border); border-radius: 6px;
-    background: transparent; color: var(--fg); font-size: 1rem; cursor: pointer; }
+  .sep { width: 1px; height: 1.4rem; background: var(--border); }
+  button { min-width: 2rem; height: 1.9rem; padding: 0 0.6rem; border: 1px solid var(--border); border-radius: 6px;
+    background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
+  button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  button.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
+  #status { padding: 0.35rem 0.9rem; background: color-mix(in srgb, var(--accent) 14%, var(--bar)); border-bottom: 1px solid var(--border); }
   #doc { flex: 1; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px 24px; }
-  .page { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.25); flex-shrink: 0; }
+  .page { position: relative; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.25); flex-shrink: 0; }
   .page canvas { display: block; }
+  .page .annotationLayer { position: absolute; inset: 0; }
+  .overlay { position: absolute; inset: 0; pointer-events: none; }
+  :root[data-tool="text"] .overlay, :root[data-tool="sign"] .overlay { pointer-events: auto; cursor: crosshair; }
+  :root[data-tool="text"] .overlay { cursor: text; }
+  .added { position: absolute; pointer-events: auto; }
+  .added.text { min-width: 1ch; padding: 0; outline: 1px dashed color-mix(in srgb, var(--accent) 70%, transparent);
+    color: #000; font-family: Helvetica, Arial, sans-serif; line-height: 1.35; white-space: pre; cursor: text; }
+  .added.text:focus { outline: 2px solid var(--accent); background: rgba(255,255,255,0.6); }
+  .added.sign { cursor: move; outline: 1px dashed transparent; }
+  .added.sign:hover, .added.sign:focus { outline-color: color-mix(in srgb, var(--accent) 70%, transparent); }
+  .added.sign svg { width: 100%; height: 100%; overflow: visible; }
+  .added.sign polyline { fill: none; stroke: rgb(${SIGN_COLOR.join(",")}); stroke-width: var(--sw, 2px); stroke-linecap: round; stroke-linejoin: round;
+    vector-effect: non-scaling-stroke; }
+  .added.sign .remove { position: absolute; top: -0.9rem; right: -0.9rem; display: none; min-width: 1.6rem; height: 1.6rem; padding: 0;
+    border-radius: 50%; background: var(--bar); }
+  .added.sign:hover .remove, .added.sign:focus-within .remove, .added.sign:focus .remove { display: block; }
+  #pad { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: rgba(0,0,0,0.5); }
+  #pad[hidden] { display: none; }
+  .pad-box { display: grid; gap: 0.6rem; width: min(560px, 92vw); padding: 1rem; border-radius: 12px; background: var(--bar); }
+  .pad-box p { margin: 0; font-weight: 600; }
+  #pad-canvas { width: 100%; aspect-ratio: 3 / 1; border: 1px dashed var(--border); border-radius: 8px; background: #fff;
+    touch-action: none; cursor: crosshair; }
+  .pad-tabs { display: flex; gap: 0.3rem; }
+  .pad-tabs button[aria-selected="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  #pad-type { display: grid; gap: 0.5rem; }
+  #pad-type[hidden], #pad-canvas[hidden], #pad-clear[hidden] { display: none; }
+  #pad-name { height: 2rem; padding: 0 0.6rem; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--fg); font: inherit; }
+  #pad-styles { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
+  #pad-styles .style { height: 4.2rem; padding: 0 0.8rem; overflow: hidden; background: #fff; color: rgb(${SIGN_COLOR.join(",")});
+    font-size: 2rem; white-space: nowrap; text-overflow: ellipsis; }
+  #pad-styles .style[aria-checked="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .added.sign img { display: block; width: 100%; height: 100%; }
+  .pad-keep { display: flex; align-items: center; gap: 0.4rem; opacity: 0.85; }
+  .pad-actions { display: flex; gap: 0.5rem; }
+  .pad-actions .sep { flex: 1; background: none; }
   #doc.failed { justify-content: center; }
   #doc.failed p { max-width: 28rem; margin: 0; line-height: 1.5; text-align: center; opacity: 0.85; }
 `;

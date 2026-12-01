@@ -38,6 +38,7 @@
     type Address,
     type ComposeContext,
     type ComposeKind,
+    type NewDraft,
     type Draft,
     type EmailView,
     type Mailbox,
@@ -890,6 +891,11 @@
     } catch (e) {
       showToast(toCommandError(e).message);
     }
+  }
+
+  /** A draft Rust made (e.g. a reply with a signed PDF attached). */
+  export function openNewDraft(nd: NewDraft) {
+    void openDraft(nd.account, nd.draft, nd.context, "reply");
   }
 
   /** A blank new message (e.g. "New message" in the tray menu). */

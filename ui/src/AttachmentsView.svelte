@@ -179,7 +179,7 @@
     }
     notice = null;
     try {
-      await viewPdf(r.account, r.blobId, r.name, r.size, theme.dark, lang.value);
+      await viewPdf(r.account, r.blobId, r.name, r.size, theme.dark, lang.value, { emailId: r.emailId, threadId: r.threadId });
     } catch (e) {
       notice = toCommandError(e).message;
     }

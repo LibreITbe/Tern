@@ -403,6 +403,15 @@ Under the reply buttons, in a fixed order of importance:
 - **Save** (a dialog chosen by you; Tern never opens files with another program) and **Save to
   Files**.
 - **PDF viewer** inside Tern (pdf.js in an isolated window that can't call the app).
+- **Fill in and sign PDFs** in the viewer: form fields are typed into directly; **Text** puts
+  typed text anywhere on a page (a place and date, a name on a scanned form); **Sign** places
+  your signature, drawn with the mouse, touchpad or finger, or **typed**: your name in a
+  handwriting font of your choice (remembered on this device if you like; ✎ makes a new one;
+  drag to move, × to remove). **Save copy…** writes "name (signed).pdf"; **Reply with signed
+  copy** opens a reply to the message with it attached. Everything is written into the PDF as
+  standard form values and annotations, so every PDF reader shows it. The original stays as it
+  was. This is a visual signature (like a signed scan), not a digital certificate signature.
+  Desktop only for now.
 - **Image gallery** for image attachments, with ←/→, Esc and save.
 
 ### Person card

@@ -30,7 +30,7 @@
   import WelcomeBack from "./WelcomeBack.svelte";
   import { away, startPresence, welcomeDone } from "./away.svelte";
   import MeetingSoon from "./MeetingSoon.svelte";
-  import type { OccurrenceRow } from "./api";
+  import type { NewDraft, OccurrenceRow } from "./api";
   import TodayView from "./TodayView.svelte";
   import TernMark from "./TernMark.svelte";
   import WelcomeTour from "./WelcomeTour.svelte";
@@ -136,6 +136,14 @@
         module = "mail";
         void mail?.newMessage();
       });
+  // "Reply with signed copy" in the PDF viewer: Rust made the reply with the
+  // signed PDF attached; the mail view opens it.
+  const unlistenSigned = extra
+    ? Promise.resolve(() => {})
+    : listen<NewDraft>("tern-open-draft", (e) => {
+        module = "mail";
+        void mail?.openNewDraft(e.payload);
+      });
   // A click or Reply on a new-mail notification (Rust shows the window first).
   const unlistenNotified = extra
     ? Promise.resolve(() => {})
@@ -189,6 +197,7 @@
   onDestroy(() => {
     unlisten.then((f) => f());
     unlistenCompose.then((f) => f());
+    unlistenSigned.then((f) => f());
     unlistenMailto.then((f) => f());
     unlistenNotified.then((f) => f());
     window.removeEventListener("tern-share", onShare);

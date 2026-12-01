@@ -178,6 +178,42 @@ def pdf(title, lines=()):
     return out
 
 
+def pdf_form(title, lines, fields):
+    """A one-page PDF with fillable text fields (AcroForm): fields = [(name, x, y, w)]."""
+    def esc(s):
+        return s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    text = [f"BT /F1 20 Tf 60 770 Td ({esc(title)}) Tj ET", "BT /F1 11 Tf 60 730 Td 16 TL"]
+    text += [f"({esc(line)}) Tj T*" for line in lines]
+    text.append("ET")
+    for (name, x, y, w) in fields:
+        text.append(f"BT /F1 10 Tf {x} {y + 18} Td ({esc(name)}) Tj ET")
+        text.append(f"0.6 g {x} {y - 2} {w} 0.8 re f 0 g")
+    stream = "\n".join(text).encode("latin-1")
+    first_field = 7
+    widgets = []
+    for i, (name, x, y, w) in enumerate(fields):
+        widgets.append(f"<< /Type /Annot /Subtype /Widget /FT /Tx /T ({esc(name)}) /Rect [{x} {y} {x + w} {y + 16}] /F 4 "
+                       f"/P 3 0 R /DA (/Helv 11 Tf 0 g) /MK << >> >>".encode("latin-1"))
+    refs = " ".join(f"{first_field + i} 0 R" for i in range(len(fields)))
+    objs = [
+        f"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{refs}] /DA (/Helv 11 Tf 0 g) /DR << /Font << /Helv 6 0 R >> >> /NeedAppearances true >> >>".encode(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R /Annots [{refs}] >>".encode(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+    ] + widgets
+    out, offsets = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % (i + 1) + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    return out
+
+
 def png_rows(w, h, pixel):
     raw = b"".join(b"\x00" + b"".join(bytes(pixel(x, y)) for x in range(w)) for y in range(h))
 
@@ -466,6 +502,19 @@ renews = TODAY + timedelta(days=40)
 put("renewal", mail("CloudHost <billing@cloudhost.example>", ME, "Your CloudHost Pro subscription", ago(days=20),
                     f"Hi Alice,\n\nThanks for being a CloudHost Pro customer. Your plan renews automatically on {renews:%d %B %Y}.\n"
                     "To cancel, give at least 30 days notice from your account page.\n\nThe CloudHost team\n"), ["inbox"], ["$seen"], ago(days=20))
+
+# A form to fill in, sign and send back (the PDF viewer's Fill & sign).
+m = mail("Northwind Procurement <procurement@northwind.example>", ME, "Please sign: supplier agreement", ago(hours=5),
+         "Hi Alice,\n\nAttached is the supplier agreement. Could you fill in your details, sign it and send it back?\n\nThanks,\nEva\n")
+m.add_attachment(pdf_form("Supplier agreement", [
+    "Between Northwind BV and the supplier named below.",
+    "1. The supplier delivers the services described in the order.",
+    "2. Invoices are paid within 30 days.",
+    "3. This agreement runs for one year and renews automatically.",
+    "", "", "", "", "Signature of the supplier:"],
+    [("Name", 60, 560, 220), ("Company", 320, 560, 220), ("Date", 60, 510, 120)]),
+    maintype="application", subtype="pdf", filename="Supplier agreement.pdf")
+put("sign-form", m, ["inbox"], [], ago(hours=5))
 
 # Several questions and requests for the Reply coach.
 COACH_BODY = ("Hi Alice,\n\nThe Northwind workshop is on. A few things before I book everything:\n\n"

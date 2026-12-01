@@ -679,7 +679,7 @@
   const isPdf = (a: Attachment) => a.mimeType.toLowerCase() === "application/pdf" || !!a.name?.toLowerCase().endsWith(".pdf");
   async function openPdf(a: Attachment) {
     try {
-      await viewPdf(account, a.blobId, a.name, a.size, theme.dark, lang.value);
+      await viewPdf(account, a.blobId, a.name, a.size, theme.dark, lang.value, open ? { emailId: open.id, threadId: open.threadId } : undefined);
     } catch (err) {
       notice = toCommandError(err).message;
     }

@@ -9,6 +9,13 @@
 //! and scripts are the built `pdf.html` (from the embedded frontend; in dev from
 //! the Vite server); the PDF goes only to its own window, only while it is open.
 //! The page gets a strict CSP (`'self'` only). Bytes stay in memory.
+//!
+//! Filling in and signing: the viewer fills form fields and adds typed text and
+//! a drawn signature as standard PDF annotations (pdf.js writes them with
+//! `saveDocument`). The result comes back as `POST /save/<n>?action=save|reply`,
+//! accepted only from window `pdf-<n>` and only for a PDF: Rust then asks where
+//! to save it, or starts a reply to the message it came from with the signed
+//! copy attached (event `tern-open-draft` to the main window). Still no commands.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -31,6 +38,16 @@ const MAX_PDF: u64 = 50 * 1024 * 1024;
 pub struct PdfDocs {
     next: AtomicU64,
     docs: Mutex<HashMap<String, Vec<u8>>>,
+    meta: Mutex<HashMap<String, DocMeta>>,
+}
+
+/// Where a viewed PDF came from (for saving and replying with a signed copy).
+#[derive(Debug, Clone)]
+struct DocMeta {
+    account: String,
+    name: String,
+    /// The message it's attached to (None: no reply possible).
+    email: Option<(String, String)>,
 }
 
 /// `%PDF-` within the first bytes (some files start with a little junk).
@@ -127,6 +144,28 @@ pub fn protocol<R: Runtime>(
         let Some(own) = label.strip_prefix(PREFIX) else {
             return responder.respond(not_found());
         };
+        if let Some(n) = path.strip_prefix("/save/") {
+            let ok = n == own && request.method() == tauri::http::Method::POST;
+            let action = request.uri().query().unwrap_or_default().to_owned();
+            let body = request.body().clone();
+            let reply = |done: bool| {
+                respond(
+                    StatusCode::OK,
+                    "application/json",
+                    format!("{{\"ok\":{done}}}").into_bytes(),
+                    false,
+                )
+            };
+            if !ok || body.len() as u64 > MAX_PDF || !looks_like_pdf(&body) {
+                return responder.respond(reply(false));
+            }
+            let done = if action == "action=reply" {
+                reply_with(&app, n, body).await
+            } else {
+                save_copy(&app, &label, n, body).await
+            };
+            return responder.respond(reply(done));
+        }
         if let Some(n) = path.strip_prefix("/doc/") {
             let doc = (n == own)
                 .then(|| app.state::<PdfDocs>().docs.lock().ok()?.get(n).cloned())
@@ -145,6 +184,89 @@ pub fn protocol<R: Runtime>(
         };
         responder.respond(response);
     });
+}
+
+fn meta_of<R: Runtime>(app: &AppHandle<R>, n: &str) -> Option<DocMeta> {
+    app.state::<PdfDocs>().meta.lock().ok()?.get(n).cloned()
+}
+
+/// "contract.pdf" → "contract (signed).pdf".
+fn signed_name(name: &str) -> String {
+    let stem = name
+        .strip_suffix(".pdf")
+        .or_else(|| name.strip_suffix(".PDF"))
+        .unwrap_or(name);
+    format!("{stem} (signed).pdf")
+}
+
+/// Ask where to save the filled-in copy (parented to the viewer window).
+async fn save_copy<R: Runtime>(app: &AppHandle<R>, label: &str, n: &str, bytes: Vec<u8>) -> bool {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(meta) = meta_of(app, n) else {
+        return false;
+    };
+    let file_name = crate::mail::safe_file_name(Some(&signed_name(&meta.name)));
+    let dialog_app = app.clone();
+    let parent = app.get_webview_window(label);
+    let Ok(Some(target)) = tokio::task::spawn_blocking(move || {
+        let mut dialog = dialog_app.dialog().file().set_file_name(file_name);
+        let path = dialog_app.path();
+        if let Ok(dir) = path.download_dir().or_else(|_| path.home_dir()) {
+            dialog = dialog.set_directory(dir);
+        }
+        crate::windows::parented(dialog, parent).blocking_save_file()
+    })
+    .await
+    else {
+        return false;
+    };
+    let Some(path) = crate::picked::Picked::from_dialog(target) else {
+        return false;
+    };
+    tokio::task::spawn_blocking(move || path.write(bytes))
+        .await
+        .is_ok_and(|r| r.is_ok())
+}
+
+/// A reply to the message the PDF came from, with the signed copy attached;
+/// the main window opens it.
+async fn reply_with<R: Runtime>(app: &AppHandle<R>, n: &str, bytes: Vec<u8>) -> bool {
+    use tauri::Emitter;
+    let Some(meta) = meta_of(app, n) else {
+        return false;
+    };
+    let Some((email_id, thread_id)) = meta.email.clone() else {
+        return false;
+    };
+    let svc = app.state::<AccountService>();
+    let Ok(mut nd) = crate::compose::new_draft(
+        &svc,
+        &meta.account,
+        Some(tern_core::ComposeKind::Reply),
+        Some(email_id),
+        Some(thread_id),
+    )
+    .await
+    else {
+        return false;
+    };
+    let Ok(attachment) = crate::compose::add_attachment_bytes(
+        &svc,
+        &nd.account,
+        &nd.draft.id,
+        &signed_name(&meta.name),
+        bytes,
+    )
+    .await
+    else {
+        return false;
+    };
+    nd.draft.attachments.push(attachment);
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
+    app.emit_to("main", "tern-open-draft", &nd).is_ok()
 }
 
 async fn bytes(svc: &AccountService, account: &str, blob_id: &str) -> Option<Vec<u8>> {
@@ -170,6 +292,11 @@ pub struct PdfRequest {
     /// The viewer follows the app's theme and language (it can't ask: no commands).
     dark: bool,
     lang: Option<String>,
+    /// The message the PDF is attached to: "Reply with signed copy".
+    #[serde(default)]
+    email_id: Option<String>,
+    #[serde(default)]
+    thread_id: Option<String>,
 }
 
 /// Open a PDF attachment in a viewer window.
@@ -186,6 +313,8 @@ pub async fn view_pdf(
         size,
         dark,
         lang,
+        email_id,
+        thread_id,
     } = request;
     if size > MAX_PDF {
         return Err(CommandError::new(
@@ -210,6 +339,8 @@ pub async fn view_pdf(
     if let Ok(mut d) = docs.docs.lock() {
         d.insert(n.clone(), data);
     }
+    let email = email_id.zip(thread_id);
+    let can_reply = email.is_some();
     let name: String = name
         .unwrap_or_else(|| "PDF".into())
         .chars()
@@ -222,6 +353,9 @@ pub async fn view_pdf(
         .append_pair("n", &n)
         .append_pair("name", &name)
         .append_pair("dark", if dark { "1" } else { "0" })
+        .append_pair("reply", if can_reply { "1" } else { "0" })
+        // Android's webview doesn't hand POST bodies to custom schemes: no saving there.
+        .append_pair("edit", if cfg!(desktop) { "1" } else { "0" })
         .append_pair(
             "lang",
             if lang.as_deref() == Some("nl") {
@@ -230,6 +364,16 @@ pub async fn view_pdf(
                 "en"
             },
         );
+    if let Ok(mut m) = docs.meta.lock() {
+        m.insert(
+            n.clone(),
+            DocMeta {
+                account: account.clone(),
+                name: name.clone(),
+                email,
+            },
+        );
+    }
     let fragment = encoder.query().unwrap_or_default().to_owned();
     let page = page_url(&fragment);
     let label = format!("{PREFIX}{n}");
@@ -253,6 +397,9 @@ pub async fn view_pdf(
             && let Ok(mut d) = handle.state::<PdfDocs>().docs.lock()
         {
             d.remove(&n);
+            if let Ok(mut m) = handle.state::<PdfDocs>().meta.lock() {
+                m.remove(&n);
+            }
         }
     });
     Ok(())
@@ -274,6 +421,13 @@ mod tests {
         assert!(!is_viewer_page(
             &Url::parse("https://evil.example/pdf.html").unwrap()
         ));
+    }
+
+    #[test]
+    fn signed_copy_names() {
+        assert_eq!(signed_name("contract.pdf"), "contract (signed).pdf");
+        assert_eq!(signed_name("Form.PDF"), "Form (signed).pdf");
+        assert_eq!(signed_name("scan"), "scan (signed).pdf");
     }
 
     #[test]
