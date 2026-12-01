@@ -52,6 +52,7 @@
     context = null,
     kind = null,
     intro = "",
+    collision = null,
     online = true,
     canArchive = false,
     onClose,
@@ -65,6 +66,8 @@
     kind?: ComposeKind | null;
     /** Text to start a new message with, above the signature (escaped HTML, e.g. a mailto: link's body). */
     intro?: string;
+    /** Team inbox: someone else is already writing a reply to this conversation. */
+    collision?: { who: string; at: number } | null;
     online?: boolean;
     /** A reply whose conversation can be archived: offers "Send and archive". */
     canArchive?: boolean;
@@ -654,6 +657,18 @@
     <ProposeTimes onInsert={(html) => void rich?.insertAtCaret(html)} onClose={() => (proposing = false)} />
   {/if}
 
+  {#if collision}
+    <div class="collision" role="alert">
+      <Icon name="contacts" size={17} />
+      <span>
+        {t("{name} started replying to this {n} minutes ago. Check with them before you send.", {
+          name: collision.who,
+          n: Math.max(1, Math.round((Date.now() / 1000 - collision.at) / 60)),
+        })}
+      </span>
+    </div>
+  {/if}
+
   {#if warnings}
     <div class="send-check" role="alert">
       <Icon
@@ -835,6 +850,21 @@
   }
   .fields label:focus-within {
     border-bottom-color: var(--accent);
+  }
+  .collision {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0 1rem 0.5rem;
+    padding: 0.5rem 0.8rem;
+    border: 1px solid color-mix(in srgb, #d97706 50%, var(--border));
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, #d97706 12%, var(--surface));
+    font-size: 0.9em;
+  }
+  .collision :global(svg) {
+    flex: none;
+    color: #d97706;
   }
   .send-check {
     display: flex;

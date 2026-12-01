@@ -544,6 +544,22 @@ Sidebar › **Attachments**: every attachment across all your mail.
   leaving the view; click the thumbnail or the eye button.
 - Open the conversation it came from.
 
+### Bills & renewals
+Sidebar › **Bills & renewals** (and a card on Today, and the Due calendar): Tern reads your
+invoices and contracts, including their PDF, Word and other attachments, on this device.
+- **Bills to pay:** the amount ("te betalen", "amount due" beats a plain total; sub-totals and VAT
+  count less), the due date (or the invoice date plus "within 30 days"), the IBAN and the Belgian
+  structured reference (both checked with their checksums, so a misread number isn't offered),
+  the invoice number. Copy buttons for IBAN, amount and reference; **Paid** marks the
+  conversation on the server (every device sees it); "check the invoice" when Tern isn't sure.
+  Dutch, English, French, German.
+- **Renewals:** contracts and subscriptions that renew or end ("wordt stilzwijgend verlengd tot",
+  "renews automatically on"), with the notice period ("opzegtermijn van drie maanden", "at least
+  30 days notice") and so the **last day to cancel**; **Add task** puts it in your tasks.
+- Not a bill or contract? Hide it (this device).
+- Today shows bills due within a week and renewals to act on within 30 days; the Due calendar
+  shows both on their day.
+
 ### Orders & trips
 Sidebar › **Orders & trips**: every booking, order and parcel found in your mail (flights,
 trains, hotels, restaurants, events, rental cars, parcels with tracking links).
@@ -1078,6 +1094,10 @@ For shared folders, e.g. a common `info@` or support mailbox:
 - **Team notes:** internal notes inside the conversation ("I called them, waiting for the
   contract"), visible to the whole team. They are never sent to the customer and never show up
   as the newest message.
+- **Who's replying:** starting a reply in a shared folder tells your colleagues ("✎ Bob is
+  replying" in the list, a line in the conversation); someone who starts a reply too gets a
+  warning in the composer. The mark goes away when you send or close the reply (and is ignored
+  after 30 minutes, if Tern was closed meanwhile).
 
 ---
 

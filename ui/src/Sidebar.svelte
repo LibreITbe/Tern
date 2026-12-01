@@ -17,6 +17,7 @@
     | { kind: "notes" }
     /** Orders, parcels and bookings from smart cards (OrdersView). */
     | { kind: "orders" }
+    | { kind: "bills" }
     /** The inbox one conversation at a time (TriageView). */
     | { kind: "triage" };
 
@@ -230,6 +231,7 @@
     }
     if (conversationNotes().length) go("notes", "Notes", "note", { kind: "notes" }, conversationNotes().length);
     go("orders", "Orders & trips", "archive", { kind: "orders" });
+    go("bills", "Bills & renewals", "file", { kind: "bills" });
     go("attachments", "Attachments", "paperclip", { kind: "attachments" });
     go("triage", "Triage", "sparkle", { kind: "triage" });
     go("newsletters", "Newsletters", "book", { kind: "newsletters" });

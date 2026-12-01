@@ -12,9 +12,11 @@
 mod alerts;
 mod asks;
 mod batch;
+mod bills;
 mod birthdays;
 mod catchup;
 mod dates;
+mod daytext;
 mod digest;
 mod duration;
 mod expand;
@@ -27,6 +29,7 @@ mod natural;
 mod promises;
 mod quick;
 mod radar;
+mod renewals;
 mod task;
 
 pub use alerts::{DueAlert, due_alerts};
@@ -35,6 +38,7 @@ pub use batch::{
     is_quiet, last_slot, local_hm_date, parse_slot, their_morning, utc_offset_minutes, week_starts,
     year_start_local,
 };
+pub use bills::{Bill, first_date, parse_bill, valid_iban};
 pub use birthdays::{BirthdayDay, birthday_days, birthday_days_in};
 pub use catchup::{Bucket, Verdict, classify};
 pub use dates::{DateMention, find_dates, local_date};
@@ -59,6 +63,7 @@ pub use natural::{natural_search, natural_search_now};
 pub use promises::{Promise, find_promises};
 pub use quick::{QuickEvent, parse_quick_event, parse_quick_event_now};
 pub use radar::{RadarKind, radar_urgency};
+pub use renewals::{Renewal, parse_renewal};
 pub use task::{Task, card_for_new_task, is_task, task_from_json, task_patch};
 
 /// An event's recurrence rules: `recurrenceRules` (RFC 8984), or the single

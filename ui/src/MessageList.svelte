@@ -15,7 +15,7 @@
   import { t, tn } from "./i18n.svelte";
   import { cubicInOut, cubicOut } from "svelte/easing";
   import { reducedMotion } from "./focus.svelte";
-  import { assigneeOf, labelDef, labelName, shownLabels } from "./labels.svelte";
+  import { assigneeOf, labelDef, labelName, replyingBy, shownLabels } from "./labels.svelte";
   import { spaceFor } from "./spacematch";
   import InboxZero from "./InboxZero.svelte";
   import { rowIsVip } from "./vip.svelte";
@@ -74,6 +74,8 @@
     );
   }
   startNotes();
+  /** Own login addresses: "is replying" marks of mine aren't shown. */
+  const mine = $derived(accounts.list.filter((a) => !a.sharedFrom).map((a) => a.username.toLowerCase()));
 
   // --- Selecting several rows -------------------------------------------------------
   /** Where a Shift range starts (the last row clicked or moved to). */
@@ -394,6 +396,10 @@
             {#if assigneeOf(e.labels)}
               {@const who = assigneeOf(e.labels)!}
               <span class="assigned" title={t("Assigned to {name}", { name: who })}><Icon name="user" size={11} />{who.split("@")[0]}</span>
+            {/if}
+            {#if replyingBy(e.labels, mine)}
+              {@const r = replyingBy(e.labels, mine)!}
+              <span class="replying" title={t("{name} is writing a reply", { name: r.who })}><Icon name="compose" size={11} />{t("{name} is replying", { name: r.who.split("@")[0] })}</span>
             {/if}
             {#if spaceFor(outgoing ? e.to : e.from)}
               {@const sp = spaceFor(outgoing ? e.to : e.from)!}
@@ -814,6 +820,19 @@
     border-radius: 999px;
     background: color-mix(in srgb, var(--accent) 14%, transparent);
     color: var(--fg);
+    white-space: nowrap;
+  }
+  .replying {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0 0.4rem;
+    border-radius: 999px;
+    background: color-mix(in srgb, #d97706 18%, transparent);
+    color: color-mix(in srgb, #d97706 75%, var(--fg));
+    font-size: 0.78em;
+    font-weight: 600;
     white-space: nowrap;
   }
   .follow-up {

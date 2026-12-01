@@ -2088,3 +2088,52 @@ fn searching_inside_attachments() {
     assert!(s.attachment_hits(A, &["e1".into()], &q).unwrap().is_empty());
     assert_eq!(s.attachment_text_stats().unwrap(), (0, 0));
 }
+
+#[test]
+fn bills_and_contracts_are_found_by_subject_or_attachment_name() {
+    let mut s = store();
+    s.replace_mailboxes(
+        A,
+        &[
+            mailbox("inbox", "Inbox", Some("inbox")),
+            mailbox("sent", "Sent", Some("sent")),
+        ],
+        "m1",
+    )
+    .unwrap();
+    let mut by_subject = email("e1", "t1", 300, &["inbox"]);
+    by_subject.subject = "Your Invoice 2026-118".into();
+    let by_name = email("e2", "t2", 200, &["inbox"]);
+    let mut sent = email("e3", "t3", 100, &["sent"]);
+    sent.subject = "Invoice for you".into();
+    let other = email("e4", "t4", 50, &["inbox"]);
+    s.apply_email_changes(A, &[by_subject, by_name, sent, other], &[], Some("e1"))
+        .unwrap();
+    s.put_body(A, &full("e2")).unwrap();
+    s.put_attachment_text(
+        A,
+        "e2",
+        "b2",
+        Some("Factuur-778.pdf"),
+        Some("Te betalen: € 50,00"),
+        "ok",
+    )
+    .unwrap();
+
+    let found = s
+        .money_candidates(A, 0, &["invoice", "factuur"], 10)
+        .unwrap();
+    let ids: Vec<_> = found.iter().map(|m| (m.id.as_str(), m.has_body)).collect();
+    assert_eq!(ids, [("e1", false), ("e2", true)]);
+    assert!(
+        s.email_full_text(A, "e2")
+            .unwrap()
+            .contains("Te betalen: € 50,00")
+    );
+    assert!(
+        s.money_candidates(A, 250, &["invoice", "factuur"], 10)
+            .unwrap()
+            .len()
+            == 1
+    );
+}

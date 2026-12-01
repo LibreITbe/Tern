@@ -260,31 +260,39 @@ pub async fn hits(
     let q = tern_core::parse_search(query);
     let (k, ids) = (key.clone(), email_ids.clone());
     let unread = with_db(svc.db(), move |s| s.attachments_unread(&k, &ids)).await?;
-    if !unread.is_empty()
-        && let Some(engine) = svc.engine(account)
-    {
-        let fetch: Vec<String> = unread.into_iter().take(ON_DEMAND).collect();
-        if let Ok(emails) = engine.server().emails_full(&fetch).await {
-            keep_bodies(svc, &key, &emails).await;
-            for e in &emails {
-                for (a, cid) in &e.attachments {
-                    if cid.is_some() && a.mime_type.starts_with("image/") {
-                        continue;
-                    }
-                    let item = tern_store::AttachmentToRead {
-                        email_id: e.id.clone(),
-                        blob_id: a.blob_id.clone(),
-                        name: a.name.clone(),
-                        mime_type: a.mime_type.clone(),
-                        size: a.size,
-                    };
-                    let _ = index_one(svc, &key, &item, true).await;
-                }
-            }
-        }
-    }
+    let fetch: Vec<String> = unread.into_iter().take(ON_DEMAND).collect();
+    fetch_and_read(svc, account, &key, &fetch).await;
     let k = key.clone();
     Ok(with_db(svc.db(), move |s| s.attachment_hits(&k, &email_ids, &q)).await?)
+}
+
+/// Fetch these emails (online), keep their bodies and read their attachments.
+pub async fn fetch_and_read(svc: &AccountService, account: &str, key: &str, ids: &[String]) {
+    if ids.is_empty() {
+        return;
+    }
+    let Some(engine) = svc.engine(account) else {
+        return;
+    };
+    let Ok(emails) = engine.server().emails_full(ids).await else {
+        return;
+    };
+    keep_bodies(svc, key, &emails).await;
+    for e in &emails {
+        for (a, cid) in &e.attachments {
+            if cid.is_some() && a.mime_type.starts_with("image/") {
+                continue;
+            }
+            let item = tern_store::AttachmentToRead {
+                email_id: e.id.clone(),
+                blob_id: a.blob_id.clone(),
+                name: a.name.clone(),
+                mime_type: a.mime_type.clone(),
+                size: a.size,
+            };
+            let _ = index_one(svc, key, &item, true).await;
+        }
+    }
 }
 
 /// Bodies fetched for reading their attachments are kept like opened ones.

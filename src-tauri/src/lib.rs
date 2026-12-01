@@ -9,6 +9,7 @@ mod app_passwords;
 mod attach_index;
 mod cleanup;
 mod desktop_integration;
+mod money;
 mod shortcut;
 mod system_accent;
 mod titlebar;
@@ -2007,6 +2008,18 @@ async fn attachment_hits(
     attach_index::hits(&svc, &account, email_ids, &query).await
 }
 
+/// Bills to pay and contracts that renew, from the cache (works offline).
+#[tauri::command]
+async fn money(svc: State<'_, AccountService>) -> CmdResult<money::Money> {
+    money::money(&svc).await
+}
+
+/// Like `money`, after fetching and reading candidates not on this device yet.
+#[tauri::command]
+async fn money_refresh(svc: State<'_, AccountService>) -> CmdResult<money::Money> {
+    money::refresh(&svc).await
+}
+
 /// A sent message again as a new draft to `to` only (a bounce's recipients).
 #[tauri::command]
 async fn resend_draft(
@@ -2558,6 +2571,8 @@ pub fn run() {
             edit_server_draft,
             resend_draft,
             attachment_hits,
+            money,
+            money_refresh,
             check_addresses,
             cancel_send,
             scheduled_send,

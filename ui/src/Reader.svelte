@@ -20,7 +20,7 @@
 </script>
 
 <script lang="ts">
-  import { REPLY_LATER, assigneeOf, isMuted, isReplyLater, labelDef, labelName, shownLabels } from "./labels.svelte";
+  import { REPLY_LATER, assigneeOf, isMuted, isReplyLater, labelDef, labelName, replyingBy, shownLabels } from "./labels.svelte";
   import { spaceFor } from "./spacematch";
   import ThreadDigest from "./ThreadDigest.svelte";
   import ThreadMap from "./ThreadMap.svelte";
@@ -218,6 +218,8 @@
   const teamNotes = $derived(emails.filter((e) => e.teamNote));
   // Team inbox: in shared accounts, or wherever a conversation is assigned.
   const assignee = $derived(assigneeOf(labels));
+  /** Own login addresses ("is replying" marks of mine aren't shown). */
+  const ownLogins = $derived(accounts.list.filter((a) => !a.sharedFrom).map((a) => a.username.toLowerCase()));
   const myAddress = $derived.by(() => {
     const a = accounts.list.find((x) => x.key === account);
     const parent = a?.sharedFrom ? accounts.list.find((x) => x.key === a.sharedFrom) : a;
@@ -918,6 +920,13 @@
         me={myAddress}
         onAssign={(to) => onAction({ kind: "assign", to })}
       />
+    {/if}
+    {#if replyingBy(labels, ownLogins)}
+      {@const r = replyingBy(labels, ownLogins)!}
+      <div class="replying-line" role="status">
+        <Icon name="compose" size={15} />
+        {t("{name} started replying {n} minutes ago.", { name: r.who, n: Math.max(1, Math.round((Date.now() / 1000 - r.at) / 60)) })}
+      </div>
     {/if}
     {#each teamNotes as n (n.id)}
       <div class="team-note" role="note">
@@ -1643,6 +1652,19 @@
   }
   .check.failed {
     color: var(--danger);
+  }
+  .replying-line {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 1.1rem 0.6rem;
+    padding: 0.4rem 0.8rem;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, #d97706 12%, var(--surface));
+    font-size: 0.87em;
+  }
+  .replying-line :global(svg) {
+    color: #d97706;
   }
   .banner.danger {
     border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--border));

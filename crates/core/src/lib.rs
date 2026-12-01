@@ -70,9 +70,9 @@ pub use invoices::{
     is_pdf,
 };
 pub use labels::{
-    ASSIGNED_PREFIX, LabelDef, MUTED, REPLY_LATER, TEAM_NOTE, assigned_keyword, assignee,
-    default_labels, is_cached_keyword, is_label_keyword, keyword_for, normalize_labels,
-    resolve_label,
+    ASSIGNED_PREFIX, LabelDef, MUTED, PAID, REPLY_LATER, REPLYING_PREFIX, TEAM_NOTE,
+    assigned_keyword, assignee, default_labels, is_cached_keyword, is_label_keyword, keyword_for,
+    normalize_labels, resolve_label,
 };
 pub use later::{
     FOLLOW_UP, FOLLOW_UP_PREFIX, SNOOZE_PREFIX, follow_up_due, follow_up_keyword, format_utc,

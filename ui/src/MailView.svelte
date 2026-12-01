@@ -70,7 +70,7 @@
   import BulkActions from "./BulkActions.svelte";
   import type { DraggedMail, DropKind } from "./maildrag.svelte";
   import PersonCard from "./PersonCard.svelte";
-  import { ASSIGNED_PREFIX, MUTED, REPLY_LATER, isMuted, isReplyLater } from "./labels.svelte";
+  import { ASSIGNED_PREFIX, MUTED, REPLY_LATER, REPLYING_PREFIX, isMuted, isReplyLater, replyingBy } from "./labels.svelte";
   import { isVip, lastDelivery, nextDelivery, rowIsVip, toggleVip } from "./vip.svelte";
   import { displayName } from "./format";
   import Reader, { type ReaderAction } from "./Reader.svelte";
@@ -81,6 +81,7 @@
   import CleanupView from "./CleanupView.svelte";
   import NotesView from "./NotesView.svelte";
   import OrdersView from "./OrdersView.svelte";
+  import BillsView from "./BillsView.svelte";
   import NewsletterView from "./NewsletterView.svelte";
   import TriageView from "./TriageView.svelte";
   import type { AttachmentRow, EventHint } from "./api";
@@ -210,7 +211,7 @@
   /** Naming the current search to keep it (Save search). */
   let savingSearch = $state<string | null>(null);
   /** Places that fill the list and reader columns with their own page. */
-  const wideView = $derived(place?.kind === "attachments" || place?.kind === "cleanup" || place?.kind === "newsletters" || place?.kind === "notes" || place?.kind === "orders" || place?.kind === "triage");
+  const wideView = $derived(place?.kind === "attachments" || place?.kind === "cleanup" || place?.kind === "newsletters" || place?.kind === "notes" || place?.kind === "orders" || place?.kind === "bills" || place?.kind === "triage");
   let compose = $state<{
 
     account: string;
@@ -221,7 +222,25 @@
     intro?: string;
     /** A reply's conversation, for "Send and archive". */
     archive?: { account: string; threadId: string; mailboxId: string };
+    /** Team inbox: someone else already writing a reply here. */
+    collision?: { who: string; at: number } | null;
   } | null>(null);
+
+  // --- Team inbox: "Bob is replying" -----------------------------------------------
+  // Starting a reply in a shared folder puts `$tern-replying:<unix>:<me>` on the
+  // conversation (a queued keyword, so colleagues see it); closing the composer
+  // (sent or not) takes it off. Marks older than 30 minutes are ignored.
+  const myAddresses = $derived(accounts.list.filter((a) => !a.sharedFrom).map((a) => a.username.toLowerCase()));
+  let replyMark: { account: string; threadId: string; mailboxId: string; keyword: string; draftId: string } | null = null;
+  function dropReplyMark() {
+    const m = replyMark;
+    replyMark = null;
+    if (m) void emailAction(m.account, { type: "label", threadIds: [m.threadId], mailboxId: m.mailboxId, keyword: m.keyword, value: false }).catch(() => {});
+  }
+  $effect(() => {
+    const id = compose?.draft.id ?? null;
+    if (replyMark && replyMark.draftId !== id) dropReplyMark();
+  });
 
   // Phone layout: folders in a drawer; a message or the composer covers the list and
   // Android's back gesture closes it (compact.svelte.ts).
@@ -252,6 +271,8 @@
             ? t("Notes")
             : place?.kind === "orders"
               ? t("Orders & trips")
+              : place?.kind === "bills"
+                ? t("Bills & renewals")
               : place?.kind === "triage"
                 ? t("Triage")
                 : "",
@@ -495,7 +516,7 @@
   let threadToken = 0;
 
   async function fetchPage(position: number, limit: number): Promise<{ items: Row[]; total: number | null }> {
-    if (!place || place.kind === "attachments" || place.kind === "cleanup" || place.kind === "newsletters" || place.kind === "notes" || place.kind === "orders" || place.kind === "triage") return { items: [], total: 0 };
+    if (!place || place.kind === "attachments" || place.kind === "cleanup" || place.kind === "newsletters" || place.kind === "notes" || place.kind === "orders" || place.kind === "bills" || place.kind === "triage") return { items: [], total: 0 };
     if (search) {
       if (search.scope === "all" || place.kind === "unified") {
         const r = await searchAll(search.query, position, limit);
@@ -837,8 +858,22 @@
         !["archive", "drafts", "scheduled", "trash", "sent"].includes(box.role ?? "")
           ? { account, threadId, mailboxId: box.id }
           : undefined;
+      // Someone else already replying here (team inbox)?
+      const collision = threadId && openRow?.threadId === threadId ? replyingBy(openRow.labels, myAddresses) : null;
       await openDraft(nd.account, nd.draft, nd.context, kind);
-      if (compose && compose.draft.id === nd.draft.id) compose.archive = archive;
+      if (compose && compose.draft.id === nd.draft.id) {
+        compose.archive = archive;
+        compose.collision = collision;
+      }
+      // Tell colleagues: a reply in a shared folder.
+      const sharedFrom = accounts.list.find((a) => a.key === account)?.sharedFrom;
+      const me = accounts.list.find((a) => a.key === sharedFrom)?.username.toLowerCase();
+      if ((kind === "reply" || kind === "replyAll") && threadId && sharedFrom && me && box && compose?.draft.id === nd.draft.id) {
+        dropReplyMark();
+        const keyword = `${REPLYING_PREFIX}${Math.floor(Date.now() / 1000)}:${me}`;
+        replyMark = { account, threadId, mailboxId: box.id, keyword, draftId: nd.draft.id };
+        void emailAction(account, { type: "label", threadIds: [threadId], mailboxId: box.id, keyword, value: true }).catch(() => {});
+      }
     } catch (e) {
       showToast(toCommandError(e).message);
     }
@@ -1688,6 +1723,8 @@
       onOpen={(r) => openAttachment({ account: r.account, threadId: r.threadId, emailId: r.emailId, mailboxIds: r.mailboxIds } as AttachmentRow)}
       {onEventFrom}
     />
+  {:else if place?.kind === "bills" && !compose}
+    <BillsView onOpen={(to) => void openNotified(to)} onToast={(m, err = true) => showToast(m, err)} />
   {:else if place?.kind === "notes" && !compose}
     <NotesView onOpen={(row) => void openMessage(row)} />
   {:else if place?.kind === "cleanup" && !compose}
@@ -1890,6 +1927,7 @@
           context={compose.context}
           kind={compose.kind}
           intro={compose.intro}
+          collision={compose.collision ?? null}
           canArchive={!!compose.archive}
           online={accounts.statuses[compose.account]?.state === "online"}
           onClose={closeCompose}

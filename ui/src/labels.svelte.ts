@@ -43,6 +43,29 @@ export function shownLabels(keywords: string[] | undefined): string[] {
 
 export const isReplyLater = (keywords: string[] | undefined) => (keywords ?? []).includes(REPLY_LATER);
 
+/** Bills to pay: the conversation's bill is paid (Rust `tern_core::PAID`). */
+export const PAID = "$tern-paid";
+/** Team inbox: someone is writing a reply, `$tern-replying:<unix>:<address>`. */
+export const REPLYING_PREFIX = "$tern-replying:";
+
+/** A "someone is replying" mark is ignored after this long (seconds): a crash
+ * or a closed laptop leaves it behind. */
+export const REPLYING_FRESH = 30 * 60;
+
+/** Someone else writing a reply in this conversation (fresh marks only), not
+ * one of `mine` (own login addresses, lower case). */
+export function replyingBy(keywords: string[] | undefined, mine: string[]): { who: string; at: number } | null {
+  const now = Date.now() / 1000;
+  for (const k of keywords ?? []) {
+    if (!k.startsWith(REPLYING_PREFIX)) continue;
+    const [stamp, ...rest] = k.slice(REPLYING_PREFIX.length).split(":");
+    const who = rest.join(":");
+    const at = Number(stamp);
+    if (who && Number.isFinite(at) && now - at < REPLYING_FRESH && !mine.includes(who)) return { who, at };
+  }
+  return null;
+}
+
 /** A muted conversation (RFC 8621 keyword): new mail in it is archived on arrival. */
 export const MUTED = "$muted";
 export const isMuted = (keywords: string[] | undefined) => (keywords ?? []).includes(MUTED);

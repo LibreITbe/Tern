@@ -23,6 +23,5 @@ export default {
   "Reply from {name} due: {subject}": "Antwoord van {name} verwacht: {subject}",
   "Reply due: {subject}": "Antwoord verwacht: {subject}",
   "Task: {title}": "Taak: {title}",
-  "Promises, follow-up reminders and tasks from your mail (read-only)": "Beloftes, opvolgherinneringen en taken uit je mail (alleen lezen)",
   "Due": "Deadlines",
 };

@@ -1127,6 +1127,54 @@ export interface AttachmentHit {
 export const attachmentHits = (account: string, emailIds: string[], query: string): Promise<AttachmentHit[]> =>
   invoke<AttachmentHit[]>("attachment_hits", { account, emailIds, query });
 
+/** Bills to pay and contracts that renew (read on this device; Rust `money.rs`). */
+export interface Bill {
+  /** Cents. */
+  amount: number | null;
+  currency: string;
+  /** "YYYY-MM-DD". */
+  due: string | null;
+  iban: string | null;
+  /** Belgian structured reference, +++123/4567/89012+++. */
+  reference: string | null;
+  invoiceNumber: string | null;
+  /** Amount and due date both found. */
+  sure: boolean;
+}
+export interface BillRow extends Bill {
+  account: string;
+  emailId: string;
+  threadId: string;
+  subject: string;
+  from: Address | null;
+  receivedAt: number;
+  paid: boolean;
+}
+export interface RenewalRow {
+  account: string;
+  emailId: string;
+  threadId: string;
+  subject: string;
+  from: Address | null;
+  receivedAt: number;
+  /** "YYYY-MM-DD": when it renews or ends. */
+  date: string;
+  automatic: boolean;
+  noticeDays: number | null;
+  /** The last day to cancel. */
+  cancelBy: string | null;
+  phrase: string;
+}
+export interface Money {
+  bills: BillRow[];
+  renewals: RenewalRow[];
+  /** Candidates not read yet (not on this device). */
+  unread: number;
+}
+export const money = (): Promise<Money> => invoke<Money>("money");
+/** Fetches and reads candidates not on this device yet first (online). */
+export const moneyRefresh = (): Promise<Money> => invoke<Money>("money_refresh");
+
 /** A sent message again as a new draft, to `to` only. */
 export const resendDraft = (account: string, emailId: string, threadId: string, to: Address[]): Promise<Draft> =>
   invoke<Draft>("resend_draft", { account, emailId, threadId, to });

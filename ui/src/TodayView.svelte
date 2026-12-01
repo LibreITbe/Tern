@@ -6,6 +6,7 @@
   import { listOccurrences, listTasks, listUnified, nudges, onAppEvent, saveTask, type Address, type FrequentSender, type OccurrenceRow, type Row, type TaskRow } from "./api";
   import InboxRadar from "./InboxRadar.svelte";
   import KeepInTouch from "./KeepInTouch.svelte";
+  import MoneyCard from "./MoneyCard.svelte";
   import PromiseKeeper from "./PromiseKeeper.svelte";
   import { accountOf } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
@@ -20,6 +21,7 @@
   let {
     onOpen,
     onPlace,
+    onBills,
     onMeeting,
     onOpenMail,
     onNudge,
@@ -32,6 +34,8 @@
   }: {
     onOpen: (row: Row) => void;
     onPlace: (view: "unread" | "flagged") => void;
+    /** Mail › Bills & renewals. */
+    onBills: () => void;
     onMeeting?: (row: OccurrenceRow) => void;
     /** Open a message by id (a promise's mail). */
     onOpenMail: (to: { account: string; emailId: string; threadId: string }) => void;
@@ -49,6 +53,7 @@
   } = $props();
   let promiseCount = $state(0);
   let touchCount = $state(0);
+  let moneyCount = $state(0);
   let radarCount = $state(0);
 
 
@@ -116,7 +121,7 @@
   const hour = $derived(now.getHours());
   const greeting = $derived(hour < 12 ? t("Good morning") : hour < 18 ? t("Good afternoon") : t("Good evening"));
   const upcoming = $derived(meetings.filter((m) => m.allDay || m.endUtc * 1000 > now.getTime()));
-  const nothing = $derived(loaded && !radarCount && !promiseCount && !touchCount && !upcoming.length && !tasks.length && !people.length && !followUps.length && !flagged.length && !shownWaiting.length && !shownFrequent.length);
+  const nothing = $derived(loaded && !radarCount && !promiseCount && !touchCount && !moneyCount && !upcoming.length && !tasks.length && !people.length && !followUps.length && !flagged.length && !shownWaiting.length && !shownFrequent.length);
 
   async function complete(task: TaskRow) {
     tasks = tasks.filter((x) => x !== task);
@@ -193,6 +198,7 @@
     <div class="grid">
       <PromiseKeeper bind:count={promiseCount} onOpen={onOpenMail} {onNudge} />
       <KeepInTouch bind:count={touchCount} {onWrite} {onOpenSpace} />
+      <MoneyCard bind:count={moneyCount} onOpen={onOpenMail} onAll={onBills} />
       {#if upcoming.length}
         <article class="card">
           <h2><Icon name="calendar" size={16} />{t("Meetings")}</h2>

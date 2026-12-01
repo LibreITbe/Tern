@@ -392,6 +392,7 @@
             onMeeting={openMeeting}
             onOpen={(row) => ((module = "mail"), void mail?.openMessage(row))}
             onPlace={(view) => ((module = "mail"), mail?.goTo({ kind: "unified", view }))}
+            onBills={() => ((module = "mail"), mail?.goTo({ kind: "bills" }))}
             onOpenMail={openMail}
             onNudge={(to, html) => ((module = "mail"), void mail?.replyWith(to, html))}
             onWrite={(to, account, html) => writeWith([to], account, "", html)}

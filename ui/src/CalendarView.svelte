@@ -23,6 +23,7 @@
     allPromises,
     followUpsDue,
     listTasks,
+    money,
     onAppEvent,
     respondEvent,
     toCommandError,
@@ -161,10 +162,11 @@
   async function loadDue(req: number) {
     dueLoaded = Date.now();
     const [from, until] = range;
-    const [follow, promises, tasks] = await Promise.all([
+    const [follow, promises, tasks, bills] = await Promise.all([
       followUpsDue(unix(from), unix(until)).catch(() => []),
       allPromises().catch(() => []),
       listTasks().catch(() => []),
+      money().catch(() => null),
     ]);
     if (req !== token) return;
     const first = ymd(from);
@@ -186,6 +188,30 @@
         date: ymd(new Date(f.at * 1000)),
         title: who ? t("Reply from {name} due: {subject}", { name: who, subject: short(f.subject) }) : t("Reply due: {subject}", { subject: short(f.subject) }),
         target: { account: f.account, emailId: f.emailId, threadId: f.threadId, role: "sent" },
+      });
+    }
+    const hiddenMoney: string[] = JSON.parse(localStorage.getItem("tern.moneyHidden") ?? "[]");
+    for (const b of bills?.bills ?? []) {
+      if (b.paid || !b.due || hiddenMoney.includes(`${b.account}|${b.emailId}`)) continue;
+      const who = b.from ? displayName(b.from) : short(b.subject);
+      const amount = b.amount !== null ? new Intl.NumberFormat(undefined, { style: "currency", currency: b.currency }).format(b.amount / 100) : "";
+      items.push({
+        key: `bill:${b.account}:${b.emailId}`,
+        account: b.account,
+        date: b.due,
+        title: amount ? t("Pay {name}: {amount}", { name: who, amount }) : t("Pay {name}", { name: who }),
+        target: { account: b.account, emailId: b.emailId, threadId: b.threadId },
+      });
+    }
+    for (const r of bills?.renewals ?? []) {
+      if (hiddenMoney.includes(`${r.account}|${r.emailId}`)) continue;
+      const what = r.from ? displayName(r.from) : short(r.subject);
+      items.push({
+        key: `renewal:${r.account}:${r.emailId}`,
+        account: r.account,
+        date: r.cancelBy ?? r.date,
+        title: r.cancelBy ? t("Last day to cancel: {name}", { name: what }) : t("{name} ends", { name: what }),
+        target: { account: r.account, emailId: r.emailId, threadId: r.threadId },
       });
     }
     for (const task of tasks) {
@@ -1059,7 +1085,7 @@
       {/if}
       {#if dueItems.length || hidden.includes(DUE)}
         <div class="cal-row">
-          <label class="cal" style:--c={colorOf("", DUE)} title={t("Promises, follow-up reminders and tasks from your mail (read-only)")}>
+          <label class="cal" style:--c={colorOf("", DUE)} title={t("Promises, bills, renewals, follow-up reminders and tasks from your mail (read-only)")}>
             <input type="checkbox" checked={!hidden.includes(DUE)} onchange={() => (hidden = hidden.includes(DUE) ? hidden.filter((x) => x !== DUE) : [...hidden, DUE])} />
             <span class="sw"></span>
             <span class="name">{t("Due")}</span>

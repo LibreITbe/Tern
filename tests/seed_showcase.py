@@ -452,6 +452,21 @@ put("eva-dates", mail("Eva Smit <eva.smit@northwind.example>", ME, "Proposal: ne
                       "I'll bring Frank from finance.\n\nBest regards,\n\nEva Smit\nHead of Procurement | Northwind\nT +31 20 555 0142\nM +31 6 4123 8890\nnorthwind.example\n"),
     ["inbox"], [], ago(hours=2))
 
+# Bills to pay (read from the PDF) and a subscription that renews.
+due = TODAY + timedelta(days=5)
+m = mail("Webhosting Pro <billing@webhostingpro.example>", ME, "Factuur 2026-0142", ago(days=2),
+         "Beste klant,\n\nIn bijlage vind je je factuur voor december.\n\nMet vriendelijke groeten,\nWebhosting Pro\n")
+m.add_attachment(pdf("Factuur 2026-0142", ["Webhosting Pro BV", "Factuurnummer: 2026-0142", f"Factuurdatum: {ago(days=2):%d/%m/%Y}",
+                                           "Hosting Business, december: EUR 49,00", "Domeinnamen (3): EUR 36,00", "Subtotaal: EUR 85,00",
+                                           "BTW 21%: EUR 17,85", "Totaal te betalen: EUR 102,85", f"Te betalen voor {due:%d/%m/%Y}",
+                                           "op rekening BE71 0961 2345 6769", "met mededeling +++090/9337/55493+++"]),
+                 maintype="application", subtype="pdf", filename="Factuur-2026-0142.pdf")
+put("bill", m, ["inbox"], ["$seen"], ago(days=2))
+renews = TODAY + timedelta(days=40)
+put("renewal", mail("CloudHost <billing@cloudhost.example>", ME, "Your CloudHost Pro subscription", ago(days=20),
+                    f"Hi Alice,\n\nThanks for being a CloudHost Pro customer. Your plan renews automatically on {renews:%d %B %Y}.\n"
+                    "To cancel, give at least 30 days notice from your account page.\n\nThe CloudHost team\n"), ["inbox"], ["$seen"], ago(days=20))
+
 # Several questions and requests for the Reply coach.
 COACH_BODY = ("Hi Alice,\n\nThe Northwind workshop is on. A few things before I book everything:\n\n"
               "Can you send me the agenda by Wednesday? Please confirm the room for 12 people at the Utrecht office. "
@@ -804,6 +819,9 @@ for i, (who, subj, body, assignee, note) in enumerate(CUSTOMERS):
     kw = ["$seen"] if i > 2 else []
     if assignee:
         kw.append(f"$assigned:{assignee}")
+    if i == 2:
+        # Bob is writing a reply right now (team inbox collision warning; fresh for 30 minutes).
+        kw.append(f"$tern-replying:{int(time.time())}:bob@tern.test")
     m = mail(who, "Tern Labs Support <support@tern.test>", subj, at, body + "\n", msgid=mid)
     team_items.append((f"c{i}", m, {S["inbox"]: True}, kw, at))
     if note:

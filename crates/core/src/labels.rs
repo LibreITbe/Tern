@@ -60,7 +60,15 @@ pub fn is_cached_keyword(keyword: &str) -> bool {
         || keyword.eq_ignore_ascii_case(MUTED)
         || keyword.eq_ignore_ascii_case(TEAM_NOTE)
         || keyword.to_ascii_lowercase().starts_with(ASSIGNED_PREFIX)
+        || keyword.eq_ignore_ascii_case(PAID)
+        || keyword.to_ascii_lowercase().starts_with(REPLYING_PREFIX)
 }
+
+/// Bills to pay: a bill (its conversation) marked as paid; any device sees it.
+pub const PAID: &str = "$tern-paid";
+/// Team inbox: someone is writing a reply, `$tern-replying:<unix>:<address>`
+/// (set when they start, removed when they send or stop; stale after 30 min).
+pub const REPLYING_PREFIX: &str = "$tern-replying:";
 
 /// Team inbox: a conversation assigned to someone carries
 /// `$assigned:<address>` (Stalwart v1.2 verified: accepted on shared folders,
