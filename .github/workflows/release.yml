@@ -102,8 +102,8 @@ jobs:
       - name: Install Linux system dependencies
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+          sudo apt-get -o Acquire::Retries=5 update
+          sudo apt-get -o Acquire::Retries=5 install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
             libayatana-appindicator3-dev librsvg2-dev patchelf file
 
       - uses: dtolnay/rust-toolchain@stable
@@ -189,8 +189,14 @@ jobs:
           path: packaging/flatpak/deb
       - name: Install flatpak-builder
         run: |
-          sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder
+          # Ubuntu's mirrors sometimes answer 503 for a while: retry, then try the
+          # whole install again after a pause.
+          APT="-o Acquire::Retries=5 -o Acquire::http::Timeout=30"
+          for attempt in 1 2 3; do
+            sudo apt-get $APT update && sudo apt-get $APT install -y flatpak flatpak-builder && break
+            [ $attempt = 3 ] && exit 1
+            echo "::warning::apt attempt $attempt failed; retrying in 120 s"; sleep 120
+          done
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
       - name: Build the Flatpak from the .deb
         working-directory: packaging/flatpak
