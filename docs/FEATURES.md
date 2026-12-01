@@ -407,10 +407,12 @@ Under the reply buttons, in a fixed order of importance:
   typed text anywhere on a page (a place and date, a name on a scanned form); **Sign** places
   your signature, drawn with the mouse, touchpad or finger, or **typed**: your name in a
   handwriting font of your choice (remembered on this device if you like; ✎ makes a new one;
-  drag to move, × to remove). **Save copy…** writes "name (signed).pdf"; **Reply with signed
-  copy** opens a reply to the message with it attached. Everything is written into the PDF as
-  standard form values and annotations, so every PDF reader shows it. The original stays as it
-  was. This is a visual signature (like a signed scan), not a digital certificate signature.
+  drag to move, × to remove); **Date** puts today's date where you click. **Save copy…** writes
+  "name (signed).pdf"; **Reply with signed copy** opens a reply to the message with it attached
+  and closes the PDF window. **Lock** (on by default, remembered) flattens the copy: fields,
+  text and signature become part of the pages, so it can't be changed in any PDF reader any
+  more; if a PDF can't be locked, Tern says so and the copy stays editable. The original
+  stays as it was. This is a visual signature (like a signed scan), not a digital certificate signature.
   Desktop only for now.
 - **Image gallery** for image attachments, with ←/→, Esc and save.
 

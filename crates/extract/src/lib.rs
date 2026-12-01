@@ -6,6 +6,8 @@
 //! PDF parsing can panic on broken files and release builds abort on panic, so
 //! the app runs [`pdf_text`] in a helper process (desktop) with a time limit.
 
+#[cfg(feature = "pdf")]
+mod flatten;
 mod office;
 mod zip;
 
@@ -76,6 +78,13 @@ pub fn extract(kind: Kind, bytes: &[u8]) -> Option<String> {
 pub fn pdf_text(bytes: &[u8]) -> Option<String> {
     let text = pdf_extract::extract_text_from_mem(bytes).ok()?;
     Some(tidy(&text)).filter(|t| !t.is_empty())
+}
+
+/// A filled-in PDF with its fields and annotations drawn into the pages (can't
+/// be edited any more). May panic on broken files: run it in a helper process.
+#[cfg(feature = "pdf")]
+pub fn flatten_pdf(bytes: &[u8]) -> Option<Vec<u8>> {
+    flatten::flatten(bytes)
 }
 
 /// Spaces collapsed, at most one empty line in a row, capped at [`MAX_TEXT`].

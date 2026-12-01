@@ -4,8 +4,10 @@
 fn main() {
     // Reading a PDF's text for search runs in a helper process (see attach_index.rs).
     #[cfg(not(target_os = "android"))]
-    if std::env::args().nth(1).as_deref() == Some(tern_app::PDF_HELPER_ARG) {
-        tern_app::pdf_helper();
+    if let Some(arg) = std::env::args().nth(1)
+        && (arg == tern_app::PDF_HELPER_ARG || arg == tern_app::PDF_FLATTEN_ARG)
+    {
+        tern_app::pdf_helper(&arg);
     }
     tern_app::run();
 }

@@ -34,11 +34,20 @@ const text = {
     ? "Deze PDF is beveiligd met een wachtwoord. Bewaar het in Tern en open het met een ander programma."
     : "This PDF is protected with a password. Save it from Tern and open it with another program.",
   textTool: nl ? "Tekst" : "Text",
+  dateTool: nl ? "Datum" : "Date",
+  dateHint: nl ? "Klik op de pagina waar de datum van vandaag moet komen." : "Click on the page where today's date should go.",
+  lock: nl ? "Vergrendelen" : "Lock",
+  lockTitle: nl
+    ? "Velden, tekst en handtekening worden deel van de pagina: de kopie kan niet meer aangepast worden."
+    : "Fields, text and signature become part of the page: the copy can't be changed any more.",
+  notLocked: nl
+    ? "Deze pdf kon niet vergrendeld worden: de kopie is nog aanpasbaar."
+    : "This PDF couldn't be locked: the copy can still be edited.",
   textHint: nl ? "Klik op de pagina waar de tekst moet komen." : "Click on the page where the text should go.",
   signTool: nl ? "Ondertekenen" : "Sign",
   signHint: nl ? "Klik op de pagina waar je handtekening moet komen. Sleep om te verplaatsen." : "Click on the page where your signature should go. Drag to move it.",
   save: nl ? "Kopie bewaren…" : "Save copy…",
-  reply: nl ? "Antwoorden met ondertekende kopie" : "Reply with signed copy",
+  reply: nl ? "Ondertekend antwoorden" : "Reply with signed copy",
   saved: nl ? "Bewaard." : "Saved.",
   replied: nl ? "Je antwoord met de ondertekende kopie staat klaar in Tern." : "Your reply with the signed copy is ready in Tern.",
   failedSave: nl ? "Bewaren lukte niet." : "Couldn't save.",
@@ -82,7 +91,7 @@ type Added =
   | { id: number; kind: "sign"; page: number; x: number; y: number; w: number; h: number; sig: Signature };
 const added: Added[] = [];
 let nextId = 1;
-let tool: "none" | "text" | "sign" = "none";
+let tool: "none" | "text" | "date" | "sign" = "none";
 const SIGN_COLOR = [16, 38, 110];
 const storageKey = (a: Added) => `pdfjs_internal_editor_tern${a.id}`;
 
@@ -271,11 +280,16 @@ function onPageClick(e: MouseEvent, pageNo: number) {
   if (!vp) return;
   const box = (e.currentTarget as HTMLElement).getBoundingClientRect();
   const [px, py] = vp.convertToPdfPoint(e.clientX - box.left, e.clientY - box.top);
-  if (tool === "text") {
-    const a: Added = { id: nextId++, kind: "text", page: pageNo, x: px, y: py + 6, text: "", size: 11 };
+  if (tool === "text" || tool === "date") {
+    // Today's date as it's usually written ("1/12/2026", "01/12/2026"); still editable.
+    const today = tool === "date" ? new Date().toLocaleDateString(nl ? "nl-BE" : "en-GB") : "";
+    const a: Added = { id: nextId++, kind: "text", page: pageNo, x: px, y: py + 6, text: today, size: 11 };
     added.push(a);
     place(a);
-    main.querySelector<HTMLElement>(`[data-added="${a.id}"]`)?.focus();
+    if (tool === "date") {
+      store(a);
+      setTool("none");
+    } else main.querySelector<HTMLElement>(`[data-added="${a.id}"]`)?.focus();
   } else if (signature) {
     const w = signature.kind === "typed" ? 170 : 150;
     const h = w * signature.ratio;
@@ -289,6 +303,16 @@ function onPageClick(e: MouseEvent, pageNo: number) {
 
 // --- tools -----------------------------------------------------------------------
 const textButton = $<HTMLButtonElement>("tool-text");
+const dateButton = $<HTMLButtonElement>("tool-date");
+dateButton.textContent = `📅  ${text.dateTool}`;
+dateButton.title = text.dateHint;
+dateButton.addEventListener("click", () => setTool(tool === "date" ? "none" : "date"));
+// Lock the copy (flatten it): remembered on this device, on by default.
+const lockBox = $<HTMLInputElement>("lock");
+lockBox.checked = localStorage.getItem("tern.pdfLock") !== "0";
+lockBox.addEventListener("change", () => localStorage.setItem("tern.pdfLock", lockBox.checked ? "1" : "0"));
+$("lock-text").textContent = text.lock;
+$("lock-label").title = text.lockTitle;
 const signButton = $<HTMLButtonElement>("tool-sign");
 textButton.textContent = `T  ${text.textTool}`;
 signButton.textContent = `✍  ${text.signTool}`;
@@ -296,15 +320,17 @@ $("save").textContent = text.save;
 const replyButton = $<HTMLButtonElement>("reply");
 replyButton.textContent = text.reply;
 replyButton.hidden = !canReply;
-if (!canEdit) for (const id of ["tool-text", "tool-sign", "save"]) $(id).hidden = true;
+if (!canEdit) for (const id of ["tool-text", "tool-date", "tool-sign", "lock-label", "save"]) $(id).hidden = true;
 
 function setTool(next: typeof tool) {
   tool = next;
   showNewSign();
   textButton.setAttribute("aria-pressed", String(tool === "text"));
+  dateButton.setAttribute("aria-pressed", String(tool === "date"));
   signButton.setAttribute("aria-pressed", String(tool === "sign"));
   document.documentElement.dataset.tool = tool;
   if (tool === "text") flash(text.textHint, 4000);
+  else if (tool === "date") flash(text.dateHint, 4000);
   else if (tool === "sign") flash(text.signHint, 4000);
 }
 textButton.addEventListener("click", () => setTool(tool === "text" ? "none" : "text"));
@@ -543,9 +569,12 @@ async function sendNow(action: "save" | "reply") {
   flash(text.working, 60_000);
   try {
     const bytes = await pdf.saveDocument();
-    const r = await fetch(`/save/${encodeURIComponent(n)}?action=${action}`, { method: "POST", body: bytes });
-    const ok = r.ok && (await r.json()).ok === true;
-    if (ok) flash(action === "reply" ? text.replied : text.saved, 4000);
+    const lock = lockBox.checked ? "&lock=1" : "";
+    const r = await fetch(`/save/${encodeURIComponent(n)}?action=${action}${lock}`, { method: "POST", body: bytes });
+    const answer = r.ok ? ((await r.json()) as { ok?: boolean; locked?: boolean }) : {};
+    const ok = answer.ok === true;
+    if (ok && lockBox.checked && !answer.locked) flash(text.notLocked, 8000);
+    else if (ok) flash(action === "reply" ? text.replied : text.saved, 4000);
     else if (action === "reply") flash(text.failedSave);
     else statusLine.hidden = true; // the save dialog was cancelled
   } catch {
@@ -723,7 +752,7 @@ load().catch((e) => {
   message.textContent = name === "PasswordException" ? text.locked : text.failed;
   main.replaceChildren(message);
   main.classList.add("failed");
-  for (const id of ["tool-text", "tool-sign", "save", "reply"]) $(id).hidden = true;
+  for (const id of ["tool-text", "tool-date", "tool-sign", "lock-label", "save", "reply"]) $(id).hidden = true;
 });
 
 const style = document.createElement("style");
@@ -733,12 +762,14 @@ style.textContent = `
   html, body { height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: var(--fg);
     font: 14px system-ui, -apple-system, "Segoe UI", sans-serif; }
   body { display: flex; flex-direction: column; }
-  #bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.8rem; background: var(--bar);
-    border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-  #name { flex: 1; min-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  #bar { display: flex; align-items: center; gap: 0.4rem; padding: 0.45rem 0.8rem; background: var(--bar);
+    border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+  #bar > * { flex: none; }
+  #name { flex: 1 1 auto; min-width: 3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+  @media (max-width: 1100px) { #pages, #bar .sep { display: none; } }
   #pages { opacity: 0.7; }
   .sep { width: 1px; height: 1.4rem; background: var(--border); }
-  button { min-width: 2rem; height: 1.9rem; padding: 0 0.6rem; border: 1px solid var(--border); border-radius: 6px;
+  button { min-width: 2rem; height: 1.9rem; padding: 0 0.5rem; white-space: nowrap; border: 1px solid var(--border); border-radius: 6px;
     background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
   button[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
   button.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
@@ -748,7 +779,7 @@ style.textContent = `
   .page canvas { display: block; }
   .page .annotationLayer { position: absolute; inset: 0; }
   .overlay { position: absolute; inset: 0; pointer-events: none; }
-  :root[data-tool="text"] .overlay, :root[data-tool="sign"] .overlay { pointer-events: auto; cursor: crosshair; }
+  :root[data-tool="text"] .overlay, :root[data-tool="date"] .overlay, :root[data-tool="sign"] .overlay { pointer-events: auto; cursor: crosshair; }
   :root[data-tool="text"] .overlay { cursor: text; }
   .added { position: absolute; pointer-events: auto; }
   .added.text { min-width: 1ch; padding: 0; outline: 1px dashed color-mix(in srgb, var(--accent) 70%, transparent);
@@ -768,6 +799,8 @@ style.textContent = `
   .pad-box p { margin: 0; font-weight: 600; }
   #pad-canvas { width: 100%; aspect-ratio: 3 / 1; border: 1px dashed var(--border); border-radius: 8px; background: #fff;
     touch-action: none; cursor: crosshair; }
+  .lock { display: inline-flex; align-items: center; gap: 0.3rem; opacity: 0.9; cursor: pointer; }
+  .lock[hidden] { display: none; }
   .pad-tabs { display: flex; gap: 0.3rem; }
   .pad-tabs button[aria-selected="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
   #pad-type { display: grid; gap: 0.5rem; }

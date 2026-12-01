@@ -2225,7 +2225,7 @@ fn open_external(url: &Url) {
 }
 
 #[cfg(not(target_os = "android"))]
-pub use attach_index::{PDF_HELPER_ARG, pdf_helper};
+pub use attach_index::{PDF_FLATTEN_ARG, PDF_HELPER_ARG, pdf_helper};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

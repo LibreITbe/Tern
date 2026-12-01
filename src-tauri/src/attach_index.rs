@@ -32,41 +32,57 @@ const BYTES_PER_RUN: u64 = 200 * 1024 * 1024;
 /// A PDF that takes longer than this is given up.
 #[cfg(not(target_os = "android"))]
 const PDF_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
-/// The helper's argument.
+/// The helper's arguments: read a PDF's text, or flatten a filled-in PDF.
 #[cfg(not(target_os = "android"))]
 pub const PDF_HELPER_ARG: &str = "--tern-pdf-text";
+#[cfg(not(target_os = "android"))]
+pub const PDF_FLATTEN_ARG: &str = "--tern-pdf-flatten";
+/// Flattened PDFs up to this size (the viewer takes PDFs up to 50 MB).
+#[cfg(not(target_os = "android"))]
+const MAX_FLAT: u64 = 120 * 1024 * 1024;
 
 #[derive(Default)]
 pub struct IndexRun {
     busy: Mutex<HashSet<String>>,
 }
 
-/// The helper process: PDF bytes on stdin, its text on stdout.
+/// The helper process (`arg` = what to do): PDF bytes on stdin, the result
+/// (text, or the flattened PDF) on stdout.
 #[cfg(not(target_os = "android"))]
-pub fn pdf_helper() {
+pub fn pdf_helper(arg: &str) {
     use std::io::{Read, Write};
     let mut bytes = Vec::new();
+    let limit = 60 * 1024 * 1024;
     if std::io::stdin()
-        .take(tern_extract::MAX_BYTES + 1)
+        .take(limit + 1)
         .read_to_end(&mut bytes)
         .is_err()
-        || bytes.len() as u64 > tern_extract::MAX_BYTES
+        || bytes.len() as u64 > limit
     {
         std::process::exit(2);
     }
-    let text = tern_extract::pdf_text(&bytes).unwrap_or_default();
-    let _ = std::io::stdout().write_all(text.as_bytes());
+    let out = if arg == PDF_FLATTEN_ARG {
+        match tern_extract::flatten_pdf(&bytes) {
+            Some(pdf) => pdf,
+            None => std::process::exit(3),
+        }
+    } else {
+        tern_extract::pdf_text(&bytes)
+            .unwrap_or_default()
+            .into_bytes()
+    };
+    let _ = std::io::stdout().write_all(&out);
     std::process::exit(0);
 }
 
-/// A PDF's text through the helper process (None: no text, broken, too slow).
+/// Run the helper with `arg` on `bytes` (None: it failed, crashed or was too slow).
 #[cfg(not(target_os = "android"))]
-fn pdf_via_helper(bytes: Vec<u8>) -> Option<String> {
+pub(crate) fn run_helper(arg: &str, bytes: Vec<u8>, max_out: u64) -> Option<Vec<u8>> {
     use std::io::{Read, Write};
     use std::process::{Command, Stdio};
     let exe = std::env::current_exe().ok()?;
     let mut cmd = Command::new(exe);
-    cmd.arg(PDF_HELPER_ARG)
+    cmd.arg(arg)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -83,10 +99,7 @@ fn pdf_via_helper(bytes: Vec<u8>) -> Option<String> {
     let mut stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut out = Vec::new();
-        let _ = stdout
-            .by_ref()
-            .take((tern_extract::MAX_TEXT * 4 + 1) as u64)
-            .read_to_end(&mut out);
+        let _ = stdout.by_ref().take(max_out + 1).read_to_end(&mut out);
         out
     });
     let started = std::time::Instant::now();
@@ -104,11 +117,22 @@ fn pdf_via_helper(bytes: Vec<u8>) -> Option<String> {
     };
     let _ = writer.join();
     let out = reader.join().ok()?;
-    if !ok {
-        return None;
-    }
+    (ok && out.len() as u64 <= max_out).then_some(out)
+}
+
+/// A PDF's text through the helper process (None: no text, broken, too slow).
+#[cfg(not(target_os = "android"))]
+fn pdf_via_helper(bytes: Vec<u8>) -> Option<String> {
+    let out = run_helper(PDF_HELPER_ARG, bytes, (tern_extract::MAX_TEXT * 4) as u64)?;
     let text = tern_extract::tidy(&String::from_utf8_lossy(&out));
     (!text.is_empty()).then_some(text)
+}
+
+/// A filled-in PDF flattened in the helper process (None: it couldn't be).
+#[cfg(not(target_os = "android"))]
+pub(crate) fn flatten_via_helper(bytes: Vec<u8>) -> Option<Vec<u8>> {
+    let out = run_helper(PDF_FLATTEN_ARG, bytes, MAX_FLAT)?;
+    crate::pdf::looks_like_pdf(&out).then_some(out)
 }
 
 /// The text of one attachment (blocking; run it off the async runtime).

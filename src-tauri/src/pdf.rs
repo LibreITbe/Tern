@@ -146,25 +146,54 @@ pub fn protocol<R: Runtime>(
         };
         if let Some(n) = path.strip_prefix("/save/") {
             let ok = n == own && request.method() == tauri::http::Method::POST;
-            let action = request.uri().query().unwrap_or_default().to_owned();
-            let body = request.body().clone();
-            let reply = |done: bool| {
+            let query = request.uri().query().unwrap_or_default().to_owned();
+            let reply = query.split('&').any(|p| p == "action=reply");
+            let lock = query.split('&').any(|p| p == "lock=1");
+            #[cfg_attr(mobile, allow(unused_mut))]
+            let mut body = request.body().clone();
+            let answer = |done: bool, locked: bool| {
                 respond(
                     StatusCode::OK,
                     "application/json",
-                    format!("{{\"ok\":{done}}}").into_bytes(),
+                    format!("{{\"ok\":{done},\"locked\":{locked}}}").into_bytes(),
                     false,
                 )
             };
             if !ok || body.len() as u64 > MAX_PDF || !looks_like_pdf(&body) {
-                return responder.respond(reply(false));
+                return responder.respond(answer(false, false));
             }
-            let done = if action == "action=reply" {
+            // Locking = flattening (fields and signatures become part of the
+            // pages), in the helper process; if it can't, the copy stays editable.
+            #[cfg_attr(mobile, allow(unused_mut))]
+            let mut locked = false;
+            #[cfg(desktop)]
+            if lock {
+                let input = body.clone();
+                if let Ok(Some(flat)) = tokio::task::spawn_blocking(move || {
+                    crate::attach_index::flatten_via_helper(input)
+                })
+                .await
+                {
+                    body = flat;
+                    locked = true;
+                }
+            }
+            #[cfg(mobile)]
+            let _ = lock;
+            let done = if reply {
                 reply_with(&app, n, body).await
             } else {
                 save_copy(&app, &label, n, body).await
             };
-            return responder.respond(reply(done));
+            responder.respond(answer(done, locked));
+            // The reply opens in the main window: this window has done its job.
+            if done
+                && reply
+                && let Some(window) = app.get_webview_window(&label)
+            {
+                let _ = window.close();
+            }
+            return;
         }
         if let Some(n) = path.strip_prefix("/doc/") {
             let doc = (n == own)
@@ -381,7 +410,7 @@ pub async fn view_pdf(
         // Only the viewer page; links in the PDF go to the system opener.
         .on_navigation(is_viewer_page)
         .title(format!("{name} – Tern"))
-        .inner_size(900.0, 1000.0)
+        .inner_size(1040.0, 1000.0)
         .min_inner_size(400.0, 300.0)
         .build()
         .map_err(|e| {

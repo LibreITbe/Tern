@@ -6615,6 +6615,7 @@ name = "tern-extract"
 version = "0.1.16"
 dependencies = [
  "flate2",
+ "lopdf",
  "pdf-extract",
  "quick-xml",
 ]
