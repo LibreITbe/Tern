@@ -38,8 +38,10 @@
 
   const command = $derived(status?.launch.command ?? "tern");
   const args = $derived(status?.launch.args ?? ["--mcp"]);
-  const claude = $derived(JSON.stringify({ mcpServers: { tern: { command, args } } }, null, 2));
-  const vscode = $derived(JSON.stringify({ servers: { tern: { type: "stdio", command, args } } }, null, 2));
+  // Compact but valid JSON: the server on one line, easy to paste into an existing file.
+  const server = $derived(`"tern": { "command": ${JSON.stringify(command)}, "args": ${JSON.stringify(args)} }`);
+  const claude = $derived(`{\n  "mcpServers": {\n    ${server}\n  }\n}`);
+  const vscode = $derived(`{\n  "servers": {\n    ${server.replace("{ ", '{ "type": "stdio", ')}\n  }\n}`);
 
   async function copy(which: string, text: string) {
     await navigator.clipboard.writeText(text).catch(() => {});
