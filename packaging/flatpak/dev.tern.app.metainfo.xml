@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.12" date="2026-12-01">
+      <description>
+        <p>Inbox radar: everything that needs you on one round screen, closer to the centre the more urgent it is. The Thread map draws a long conversation as a map of who answered whom, with its questions, promises, dates and document versions. And the Reply coach lists what the message you answer asks of you and ticks it off as you write, so nothing is forgotten.</p>
+      </description>
+    </release>
     <release version="0.1.11" date="2026-11-30">
       <description>
         <p>Spaces get tabs: their own Flock, a Pulse of the relationship and their Documents with versions stacked, plus promises found in your mail, "since you were last here", a handover pack and space chips in mail and the composer. Today keeps your promises and reminds you to keep in touch; long conversations show where they stand; a week in review; and Welcome back sorts what came in while you were away.</p>
