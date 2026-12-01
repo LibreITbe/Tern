@@ -516,12 +516,15 @@
     font-weight: normal;
     text-align: left;
     justify-content: flex-start;
+    overflow: hidden;
   }
   .mail:hover {
     background: var(--hover);
   }
   .mail-body {
     display: grid;
+    /* A long sender name must shorten, not push the time over the next item. */
+    grid-template-columns: minmax(0, 1fr);
     flex: 1;
     min-width: 0;
   }
