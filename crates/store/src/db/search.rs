@@ -28,6 +28,28 @@ pub fn fts_word_parts(q: &SearchQuery) -> Option<String> {
     ))
 }
 
+/// Only the plain words of a query (no from:/to:/subject:), as prefixes: what
+/// can match inside an attachment.
+pub(crate) fn fts_text_terms(q: &SearchQuery) -> Option<String> {
+    let only = SearchQuery {
+        text: q.text.clone(),
+        ..Default::default()
+    };
+    fts_expr(&only, true)
+}
+
+/// The column parts of a query (from:/to:/subject:), which must match the email
+/// itself even when its words matched in an attachment.
+fn fts_column_terms(q: &SearchQuery) -> Option<String> {
+    let only = SearchQuery {
+        from: q.from.clone(),
+        to: q.to.clone(),
+        subject: q.subject.clone(),
+        ..Default::default()
+    };
+    fts_expr(&only, true)
+}
+
 fn fts_expr(q: &SearchQuery, prefix: bool) -> Option<String> {
     let mut parts = Vec::new();
     let mut add = |column: Option<&str>, term: &str| {
@@ -68,7 +90,8 @@ impl Store {
         offset: u32,
         limit: u32,
     ) -> Result<(Vec<EmailSummary>, u32)> {
-        self.search_with(account, q, fts_match(q), mailbox, offset, limit)
+        let inside = fts_text_terms(q).map(|t| (t, fts_column_terms(q)));
+        self.search_with(account, q, (fts_match(q), inside), mailbox, offset, limit)
     }
 
     /// Conversations in the cache whose text matches only as part of a word
@@ -82,7 +105,7 @@ impl Store {
         limit: u32,
     ) -> Result<(Vec<EmailSummary>, u32)> {
         match fts_word_parts(q) {
-            Some(m) => self.search_with(account, q, Some(m), mailbox, offset, limit),
+            Some(m) => self.search_with(account, q, (Some(m), None), mailbox, offset, limit),
             None => Ok((Vec::new(), 0)),
         }
     }
@@ -91,7 +114,9 @@ impl Store {
         &self,
         account: &str,
         q: &SearchQuery,
-        fts: Option<String>,
+        // The MATCH for the email itself, and for matching inside attachments
+        // too: (plain words, column parts).
+        (fts, inside): (Option<String>, Option<(String, Option<String>)>),
         mailbox: Option<&str>,
         offset: u32,
         limit: u32,
@@ -102,13 +127,32 @@ impl Store {
             args.push(v);
             format!("?{}", args.len())
         };
-        let from = match fts {
-            Some(m) => {
+        let from = match (fts, inside) {
+            (Some(m), Some((words, columns))) => {
+                let pm = arg(Box::new(m), &mut args);
+                let pw = arg(Box::new(words), &mut args);
+                let also = match columns {
+                    Some(c) => {
+                        let pc = arg(Box::new(c), &mut args);
+                        format!(
+                            " AND e.rowid IN (SELECT rowid FROM email_fts WHERE email_fts MATCH {pc})"
+                        )
+                    }
+                    None => String::new(),
+                };
+                conditions.push(format!(
+                    "(e.rowid IN (SELECT rowid FROM email_fts WHERE email_fts MATCH {pm})
+                      OR (e.id IN (SELECT email_id FROM attachment_fts
+                                   WHERE attachment_fts MATCH {pw} AND account = ?1){also}))"
+                ));
+                "email e"
+            }
+            (Some(m), None) => {
                 let p = arg(Box::new(m), &mut args);
                 conditions.push(format!("email_fts MATCH {p}"));
                 "email_fts JOIN email e ON e.rowid = email_fts.rowid"
             }
-            None => "email e",
+            (None, _) => "email e",
         };
         if let Some(seen) = q.seen {
             conditions.push(format!("e.seen = {}", seen as i32));

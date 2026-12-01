@@ -1995,3 +1995,96 @@ fn offline_candidates_cover_whole_recent_conversations() {
     assert_eq!(count, 1);
     assert!(bytes > 0);
 }
+
+#[test]
+fn searching_inside_attachments() {
+    let mut s = store();
+    s.replace_mailboxes(A, &[mailbox("inbox", "Inbox", Some("inbox"))], "m1")
+        .unwrap();
+    let mut e1 = email("e1", "t1", 100, &["inbox"]);
+    e1.subject = "Contract".into();
+    e1.has_attachment = true;
+    let e2 = email("e2", "t2", 200, &["inbox"]);
+    s.apply_email_changes(A, &[e1, e2], &[], Some("e1"))
+        .unwrap();
+    let mut body = full("e1");
+    let pdf = tern_core::Attachment {
+        blob_id: "b1".into(),
+        name: Some("agreement.pdf".into()),
+        mime_type: "application/pdf".into(),
+        size: 1200,
+    };
+    body.attachments = vec![(pdf, None)];
+    s.put_body(A, &body).unwrap();
+
+    // Not read yet: offered once, then remembered.
+    let todo = s.attachments_to_read(A, 10).unwrap();
+    assert_eq!(todo.len(), 1);
+    assert_eq!(
+        (
+            todo[0].blob_id.as_str(),
+            todo[0].name.as_deref(),
+            todo[0].size
+        ),
+        ("b1", Some("agreement.pdf"), 1200)
+    );
+    assert_eq!(s.attachments_unread(A, &["e1".into()]).unwrap(), ["e1"]);
+    s.put_attachment_text(
+        A,
+        "e1",
+        "b1",
+        Some("agreement.pdf"),
+        Some("Article 7: the notice period is three months."),
+        "ok",
+    )
+    .unwrap();
+    assert!(s.attachments_to_read(A, 10).unwrap().is_empty());
+    assert!(s.attachments_unread(A, &["e1".into()]).unwrap().is_empty());
+
+    // The offline search finds the email by words inside its attachment.
+    let q = tern_core::parse_search("notice period");
+    let (rows, total) = s.search(A, &q, None, 0, 10).unwrap();
+    assert_eq!((total, rows[0].id.as_str()), (1, "e1"));
+    // Column parts must still match the email itself.
+    let (_, total) = s
+        .search(
+            A,
+            &tern_core::parse_search("subject:contract notice"),
+            None,
+            0,
+            10,
+        )
+        .unwrap();
+    assert_eq!(total, 1);
+    let (_, total) = s
+        .search(
+            A,
+            &tern_core::parse_search("subject:invoice notice"),
+            None,
+            0,
+            10,
+        )
+        .unwrap();
+    assert_eq!(total, 0);
+
+    // Where it matched.
+    let hits = s
+        .attachment_hits(A, &["e1".into(), "e2".into()], &q)
+        .unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].name.as_deref(), Some("agreement.pdf"));
+    assert!(
+        hits[0]
+            .snippet
+            .contains("\u{2}notice\u{3} \u{2}period\u{3}"),
+        "{}",
+        hits[0].snippet
+    );
+
+    // Gone from the cache: forgotten.
+    s.apply_email_changes(A, &[], &["e1".into()], Some("e2"))
+        .unwrap();
+    s.prune_attachment_text(A).unwrap();
+    assert!(s.attachment_hits(A, &["e1".into()], &q).unwrap().is_empty());
+    assert_eq!(s.attachment_text_stats().unwrap(), (0, 0));
+}

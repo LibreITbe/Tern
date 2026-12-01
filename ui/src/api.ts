@@ -1115,6 +1115,18 @@ export interface Bounce {
   originalThreadId: string | null;
 }
 
+/** Where a search matched inside an attachment; the matched words are
+ * between \u0002 and \u0003 in `snippet`. */
+export interface AttachmentHit {
+  emailId: string;
+  blobId: string;
+  name: string | null;
+  snippet: string;
+}
+/** Search results: which attachments hold the words (reads unread ones first, online). */
+export const attachmentHits = (account: string, emailIds: string[], query: string): Promise<AttachmentHit[]> =>
+  invoke<AttachmentHit[]>("attachment_hits", { account, emailIds, query });
+
 /** A sent message again as a new draft, to `to` only. */
 export const resendDraft = (account: string, emailId: string, threadId: string, to: Address[]): Promise<Draft> =>
   invoke<Draft>("resend_draft", { account, emailId, threadId, to });

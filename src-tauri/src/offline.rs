@@ -51,7 +51,7 @@ fn now() -> i64 {
 }
 
 /// May we download now? (The setting, and on phones the network.)
-async fn allowed(svc: &AccountService) -> Option<u32> {
+pub(crate) async fn allowed(svc: &AccountService) -> Option<u32> {
     let s = crate::settings::get(svc).await.ok()?;
     if s.offline_days == 0 {
         return None;
@@ -85,6 +85,10 @@ pub fn start(app: &AppHandle, key: &str) {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&key);
+        // Then read the attachments of what is cached, for searching inside them
+        // (downloading only when mail kept offline may download now).
+        let download = allowed(&app.state::<AccountService>()).await.is_some();
+        crate::attach_index::start(&app, &key, download);
         if fetched > 0 {
             eprintln!("offline: {fetched} emails of {key} kept for offline reading");
         }

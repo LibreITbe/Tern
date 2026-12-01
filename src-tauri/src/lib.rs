@@ -6,6 +6,7 @@ mod accounts;
 #[cfg(target_os = "android")]
 mod android;
 mod app_passwords;
+mod attach_index;
 mod cleanup;
 mod desktop_integration;
 mod shortcut;
@@ -1994,6 +1995,18 @@ async fn edit_server_draft(
     compose::edit_server_draft(&svc, &account, &email_id, &thread_id).await
 }
 
+/// Where a search matched inside attachments of these emails (search results);
+/// reads the attachments of emails not read yet first (online).
+#[tauri::command]
+async fn attachment_hits(
+    svc: State<'_, AccountService>,
+    account: String,
+    email_ids: Vec<String>,
+    query: String,
+) -> CmdResult<Vec<tern_store::AttachmentHit>> {
+    attach_index::hits(&svc, &account, email_ids, &query).await
+}
+
 /// A sent message again as a new draft to `to` only (a bounce's recipients).
 #[tauri::command]
 async fn resend_draft(
@@ -2199,6 +2212,9 @@ fn open_external(url: &Url) {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[cfg(not(target_os = "android"))]
+pub use attach_index::{PDF_HELPER_ARG, pdf_helper};
+
 pub fn run() {
     // Linux: the window's Wayland app id / X11 WM_CLASS is the program name. Make it
     // "Tern" so the desktop shell finds Tern.desktop (the bundler names it after the
@@ -2292,6 +2308,7 @@ pub fn run() {
             app.manage(notes::NotesSync::default());
             app.manage(invoices::InvoiceRun::default());
             app.manage(offline::OfflineRun::default());
+            app.manage(attach_index::IndexRun::default());
             browser::init(app.handle());
             app.manage(AccountService::new(db, Arc::new(KeyringStore), events));
             run_reminders(app.handle().clone());
@@ -2540,6 +2557,7 @@ pub fn run() {
             send_draft,
             edit_server_draft,
             resend_draft,
+            attachment_hits,
             check_addresses,
             cancel_send,
             scheduled_send,

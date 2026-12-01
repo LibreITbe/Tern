@@ -538,7 +538,10 @@ Settings › Notifications › **Delivery times** (e.g. 09:00, 13:00, 17:00).
 Sidebar › **Attachments**: every attachment across all your mail.
 - Thumbnails for images.
 - Type chips (documents, images, spreadsheets, …).
-- Search by name, sender or subject, or with `from:`, `before:` and `after:`.
+- Search by name, sender or subject, or with `from:`, `before:` and `after:`; words also match
+  the text **inside** attachments Tern has read (see Search).
+- **View** PDFs (Tern's PDF window) and images (full size, ←/→ through the list, Esc) without
+  leaving the view; click the thumbnail or the eye button.
 - Open the conversation it came from.
 
 ### Orders & trips
@@ -583,6 +586,15 @@ See [Filters, rules and out of office](#9-filters-rules-and-out-of-office).
   - plus the text of every message you've opened.
   - Accents are ignored, and the last word matches as a prefix.
 - Results found online are cached, so they're findable offline later.
+- **Inside attachments:** words in PDFs, Word, Excel, PowerPoint, OpenDocument and text files
+  count too ("the contract with the notice period", "the PDF with the IBAN"). Results show
+  where: "📎 contract.pdf …the **notice period** is three months…". Stalwart already finds
+  mail by words in PDF, Word and OpenDocument files; Tern reads those attachments to quote the
+  sentence. Offline it searches its own index: Tern reads the attachments of the mail it keeps
+  offline (and of messages you open or find) on your device and keeps only their text, never
+  the files. Excel is only found this way (the server doesn't read it). PDFs are read in a
+  separate helper process with a time limit, so a broken file can't take Tern down; Tern for
+  Android reads Office and text files, not PDFs. Encrypted mail's attachments are never read.
 - **Search everything** (Ctrl+K): besides messages and people, also calendar events, tasks,
   files and your private notes. Each opens where it lives.
 

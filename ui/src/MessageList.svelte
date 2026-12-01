@@ -6,7 +6,7 @@
 </script>
 
 <script lang="ts">
-  import type { Row } from "./api";
+  import type { AttachmentHit, Row } from "./api";
   import { accounts } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
   import { displayName, shortDate } from "./format";
@@ -38,6 +38,7 @@
     emptyInbox = false,
     checked = [],
     onCheck,
+    found,
   }: {
     items: Row[];
     total: number | null;
@@ -63,7 +64,15 @@
     /** Selected rows (`account/id`): Ctrl+click, Shift+click, Shift+arrows, Ctrl+A. */
     checked?: string[];
     onCheck?: (keys: string[]) => void;
+    /** Search results: where the words were found inside attachments (`account|id`). */
+    found?: Record<string, AttachmentHit[]>;
   } = $props();
+  /** A snippet in pieces: the matched words (between \u0002 and \u0003) marked. */
+  function snippetParts(snippet: string): { text: string; hit: boolean }[] {
+    return snippet.split(/(\u0002[^\u0003]*\u0003)/).filter(Boolean).map((p) =>
+      p.startsWith("\u0002") ? { text: p.slice(1, -1), hit: true } : { text: p, hit: false },
+    );
+  }
   startNotes();
 
   // --- Selecting several rows -------------------------------------------------------
@@ -401,6 +410,14 @@
           {#if lines > 0 && e.preview}
             <span class="preview" style:-webkit-line-clamp={lines}>{e.preview}</span>
           {/if}
+          {#if found?.[`${e.account}|${e.id}`]?.length}
+            {@const h = found[`${e.account}|${e.id}`][0]}
+            <span class="found" title={t("Found inside {name}", { name: h.name ?? t("an attachment") })}>
+              <Icon name="paperclip" size={12} />
+              <strong>{h.name ?? t("Attachment")}</strong>
+              <span class="snip">{#each snippetParts(h.snippet) as p, i (i)}{#if p.hit}<mark>{p.text}</mark>{:else}{p.text}{/if}{/each}</span>
+            </span>
+          {/if}
         </span>
       </button>
       {#if quickActions}
@@ -697,6 +714,40 @@
   .unread time {
     color: var(--accent);
     font-weight: 600;
+  }
+  .found {
+    display: flex;
+    align-items: baseline;
+    gap: 0.3rem;
+    min-width: 0;
+    margin-top: 0.15rem;
+    color: var(--muted);
+    font-size: 0.84em;
+  }
+  .found :global(svg) {
+    flex: none;
+    align-self: center;
+  }
+  .found strong {
+    flex: none;
+    max-width: 40%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .found .snip {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .found mark {
+    padding: 0 0.1rem;
+    border-radius: 3px;
+    background: color-mix(in srgb, #f59e0b 35%, transparent);
+    color: var(--fg);
   }
   .preview {
     display: -webkit-box;

@@ -383,6 +383,24 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (account, fingerprint)
     );
     "#,
+    // Searching inside attachments (db/attachtext.rs): which attachments of
+    // cached bodies were read (also unreadable or too big ones, so they aren't
+    // tried again), and the text of those that had some.
+    r#"
+    CREATE TABLE attachment_text (
+        account TEXT NOT NULL,
+        email_id TEXT NOT NULL,
+        blob_id TEXT NOT NULL,
+        name TEXT,
+        status TEXT NOT NULL,         -- 'ok' | 'none' (no text / not readable) | 'failed'
+        indexed_at INTEGER NOT NULL,
+        PRIMARY KEY (account, email_id, blob_id)
+    );
+    CREATE VIRTUAL TABLE attachment_fts USING fts5(
+        name, text, account UNINDEXED, email_id UNINDEXED, blob_id UNINDEXED,
+        tokenize = 'unicode61 remove_diacritics 2'
+    );
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -596,6 +614,8 @@ impl Store {
             "attachment",
             "attachment_email",
             "attachment_scan",
+            "attachment_text",
+            "attachment_fts",
         ] {
             tx.execute(&format!("DELETE FROM {table} WHERE account = ?1"), [key])?;
         }
@@ -1242,6 +1262,7 @@ fn upsert_mailboxes(
 }
 
 mod attachments;
+mod attachtext;
 mod avatars;
 mod calendar;
 mod contacts;
@@ -1261,6 +1282,7 @@ mod spaces;
 mod split;
 mod stats;
 mod unified;
+pub use attachtext::{AttachmentHit, AttachmentToRead};
 pub use avatars::{CachedAvatar, GRAVATAR_MAX_AGE_SECS};
 pub use contacts::{PendingContact, Suggestion};
 pub use flock::{Flock, FlockLink, FlockPerson};

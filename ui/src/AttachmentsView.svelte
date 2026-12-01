@@ -8,15 +8,18 @@
     saveAttachment,
     saveAttachmentToFiles,
     toCommandError,
+    viewPdf,
     type AttachmentKind,
     type AttachmentRow,
   } from "./api";
+  import ImageViewer from "./ImageViewer.svelte";
+  import { theme } from "./prefs.svelte";
   import { accountLabel, accountOf, accounts } from "./accounts.svelte";
   import Avatar from "./Avatar.svelte";
   import FolderPicker from "./FolderPicker.svelte";
   import { displayName, fileSize, longDate, shortDate } from "./format";
   import Icon from "./Icon.svelte";
-  import { t } from "./i18n.svelte";
+  import { lang, t } from "./i18n.svelte";
 
   let { onOpenConversation }: { onOpenConversation: (row: AttachmentRow) => void } = $props();
 
@@ -163,6 +166,25 @@
 
   // --- actions ----------------------------------------------------------------
 
+  // Looking at a PDF or an image without leaving the view (like in a message).
+  const isPdf = (r: AttachmentRow) => r.kind === "pdf" || r.mediaType.toLowerCase() === "application/pdf";
+  const isPicture = (r: AttachmentRow) => r.kind === "image" && /^image\/(png|jpe?g|gif|webp|bmp)$/i.test(r.mediaType);
+  const pictures = $derived(items.filter(isPicture));
+  /** Index into `pictures` of the image being viewed. */
+  let viewing = $state<number | null>(null);
+  async function preview(r: AttachmentRow) {
+    if (isPicture(r)) {
+      viewing = pictures.indexOf(r);
+      return;
+    }
+    notice = null;
+    try {
+      await viewPdf(r.account, r.blobId, r.name, r.size, theme.dark, lang.value);
+    } catch (e) {
+      notice = toCommandError(e).message;
+    }
+  }
+
   async function save(r: AttachmentRow) {
     notice = null;
     try {
@@ -293,7 +315,8 @@
               onfocus={() => (focused = i)}
               ondblclick={() => onOpenConversation(r)}
             >
-              <div class="thumb" use:lazyThumb={r}>
+              <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+              <div class="thumb" class:viewable={isPdf(r) || isPicture(r)} use:lazyThumb={r} onclick={() => (isPdf(r) || isPicture(r)) && void preview(r)}>
                 {#if thumb}
                   <img src={thumb} alt="" />
                 {:else}
@@ -315,6 +338,11 @@
                 {/if}
               </div>
               <div class="actions">
+                {#if isPdf(r) || isPicture(r)}
+                  <button class="ghost" tabindex={tab} title={t("View")} aria-label={t("View {name}", { name: r.name ?? t("attachment") })} onclick={() => void preview(r)}>
+                    <Icon name="eye" size={16} />
+                  </button>
+                {/if}
                 <button class="ghost" tabindex={tab} title={t("Save…")} aria-label={t("Save {name}…", { name: r.name ?? t("attachment") })} onclick={() => save(r)}>
                   <Icon name="download" size={16} />
                 </button>
@@ -348,7 +376,14 @@
   />
 {/if}
 
+{#if viewing !== null && pictures[viewing]}
+  <ImageViewer items={pictures} index={viewing} onClose={() => (viewing = null)} onSave={(i) => void save(i as AttachmentRow)} />
+{/if}
+
 <style>
+  .thumb.viewable {
+    cursor: zoom-in;
+  }
   .attachments-view {
     grid-column: span 2;
     display: flex;

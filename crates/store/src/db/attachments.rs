@@ -30,8 +30,18 @@ fn where_clause(filter: &AttachmentFilter) -> (String, Vec<Value>) {
         sql.push_str(&format!(" AND a.account IN ({marks})"));
         args.extend(filter.accounts.iter().cloned().map(Value::Text));
     }
+    // Words also match the attachment's own text (searching inside attachments).
+    for term in &filter.text {
+        sql.push_str(
+            " AND (instr(a.search, ?) > 0
+                   OR (a.account || '|' || a.email_id || '|' || json_extract(a.data, '$.blobId')) IN
+                      (SELECT account || '|' || email_id || '|' || blob_id FROM attachment_fts
+                       WHERE attachment_fts MATCH ?))",
+        );
+        args.push(Value::Text(term.to_lowercase()));
+        args.push(Value::Text(format!("\"{}\"*", term.replace('"', "\"\""))));
+    }
     for (column, terms) in [
-        ("search", &filter.text),
         ("sender_search", &filter.from),
         ("subject_search", &filter.subject),
     ] {
@@ -416,5 +426,29 @@ mod tests {
             names(&s, &AttachmentFilter::default()),
             ["Invoice.PDF", "photo.png", "notes.docx"]
         );
+    }
+
+    #[test]
+    fn words_inside_the_file_match_too() {
+        let mut s = seeded();
+        s.put_attachment_text(
+            "acc",
+            "b2",
+            "b-b2-1",
+            Some("budget.xlsx"),
+            Some("IBAN BE71 0961 2345 6769"),
+            "ok",
+        )
+        .unwrap();
+        assert_eq!(
+            names(&s, &AttachmentFilter::from_search("iban")),
+            ["budget.xlsx"]
+        );
+        // Still also by name, sender and subject.
+        assert_eq!(
+            names(&s, &AttachmentFilter::from_search("notes")),
+            ["notes.docx"]
+        );
+        assert!(names(&s, &AttachmentFilter::from_search("swift")).is_empty());
     }
 }

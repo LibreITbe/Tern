@@ -18,6 +18,7 @@ tern-sync = { path = "crates/sync" }
 tern-calendar = { path = "crates/calendar" }
 tern-pgp = { path = "crates/pgp" }
 tern-smime = { path = "crates/smime" }
+tern-extract = { path = "crates/extract", default-features = false }
 
 [workspace.lints.rust]
 # Denied everywhere; the only exception is the Windows WebView2 COM call in

@@ -12,6 +12,8 @@
     CALENDARS_CAPABILITY,
     cancelSend,
     editServerDraft,
+    attachmentHits,
+    type AttachmentHit,
     resendDraft,
     type SendResult,
     type MergeResult,
@@ -585,6 +587,43 @@
     thread = null;
     void loadPage(0);
   }
+
+  // Searching inside attachments: which attachment of a result holds the words
+  // (`account|emailId` → hits), asked per result once per query.
+  let found = $state<Record<string, AttachmentHit[]>>({});
+  let foundFor = "";
+  let foundAsked = new Set<string>();
+  $effect(() => {
+    const s = search;
+    const list = items;
+    if (!s) {
+      found = {};
+      foundFor = "";
+      return;
+    }
+    const q = s.query;
+    if (q !== foundFor) {
+      found = {};
+      foundFor = q;
+      foundAsked = new Set();
+    }
+    const perAccount = new Map<string, string[]>();
+    for (const r of list.slice(0, 60)) {
+      if (!r.hasAttachment || foundAsked.has(`${r.account}|${r.id}`)) continue;
+      foundAsked.add(`${r.account}|${r.id}`);
+      perAccount.set(r.account, [...(perAccount.get(r.account) ?? []), r.id]);
+    }
+    for (const [account, ids] of perAccount) {
+      void attachmentHits(account, ids, q)
+        .then((hits) => {
+          if (foundFor !== q || !hits.length) return;
+          const next = { ...found };
+          for (const h of hits) next[`${account}|${h.emailId}`] = [...(next[`${account}|${h.emailId}`] ?? []), h];
+          found = next;
+        })
+        .catch(() => {});
+    }
+  });
 
   function clearSearch() {
     understood = null;
@@ -1808,6 +1847,7 @@
         onLoadMore={() => loadPage(items.length)}
         {checked}
         onCheck={(keys) => (checked = keys)}
+        found={search ? found : undefined}
       />
       {/if}
     </div>

@@ -23,6 +23,7 @@ tern-jmap.workspace = true
 tern-auth.workspace = true
 tern-store.workspace = true
 tern-render.workspace = true
+tern-extract.workspace = true
 tern-sync.workspace = true
 tern-pgp.workspace = true
 tern-smime.workspace = true
@@ -56,6 +57,8 @@ rustls-platform-verifier = "0.7"
 # through rustls; Android reads /system/etc/security/cacerts itself).
 [target.'cfg(not(target_os = "android"))'.dependencies]
 rustls-native-certs = "0.8"
+# PDF text for searching inside attachments (run in a helper process; none on Android).
+tern-extract = { workspace = true, features = ["pdf"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "2.0"
