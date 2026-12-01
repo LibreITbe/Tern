@@ -1,0 +1,2 @@
+# Binary test data: never convert line endings (a PDF with CRLF has wrong byte offsets).
+*.pdf binary
