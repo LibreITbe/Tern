@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.14" date="2026-12-01">
+      <description>
+        <p>Search inside attachments: words in PDFs, Word, Excel and other files are found, offline too, and results show the sentence where they matched. Bills to pay are read from your invoices (amount, due date, IBAN, payment reference) with copy buttons and Paid, contracts show the last day to cancel, and the team inbox shows who is already replying. PDFs and images open right from the Attachments view.</p>
+      </description>
+    </release>
     <release version="0.1.13" date="2026-12-01">
       <description>
         <p>Bounced mail explained in plain words, with the typo fixed and Send again in one click. Checks before sending for mistyped addresses, a big Reply all and outside people in an internal conversation. Clean up shows your biggest messages to free storage, and the calendar shows what's due: promises, follow-up reminders and tasks.</p>
