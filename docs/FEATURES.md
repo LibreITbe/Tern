@@ -138,6 +138,23 @@ Settings › Accounts › **Sign-in and security** (Stalwart accounts):
 
 The first module in the rail: your day on one page, read from the local cache (works offline).
 
+- **Inbox radar** (at the top, when anything needs you): everything waiting on you on one round
+  screen. The closer to the centre (rings "Now", "Soon", "Later"), the sooner it needs you; each
+  kind has its own sector:
+  - **Questions** to you that nobody answered (last 21 days);
+  - **For you:** mail to you alone, waiting for your answer, from people you've written to or
+    have as a contact (so shops and services don't flood it);
+  - **Invitations** in the next two weeks you haven't answered (sooner = closer);
+  - **Your promises** due within a week or overdue, and **Promised to you** that are overdue
+    (not when the promiser wrote again, or you ticked it as kept);
+  - **No reply:** your mail that came back with nobody answering (follow-up reminders).
+  Older questions and waiting mail drift inward; VIPs get a gold ring and come closer; "Reply
+  later" mail is faded and further out. People show with their photo or initials, urgent ones
+  with a soft halo; the centre counts what's in "Now". Hover a dot for who, what and why
+  ("Asked you: "Can you take the release notes?""), click to open the conversation, the
+  promise's mail or the meeting page. Beside it the same items as a list, most urgent first
+  (the keyboard way in), with × to take one off the radar (until something new arrives).
+
 - **Meetings** today, with a **Join** button for video calls from 10 minutes before.
 - **Tasks** due today or overdue.
 - **Unread mail from people** (not newsletters or notifications).

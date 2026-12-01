@@ -570,10 +570,15 @@ pub struct CatchUp {
     pub meetings: Vec<OccurrenceRow>,
 }
 
-pub async fn catch_up(svc: &AccountService, since: i64) -> Result<CatchUp, CommandError> {
-    let accounts = own_accounts(svc).await?;
-    let own = own_set(svc, &accounts).await?;
-    let acc = accounts.clone();
+/// Every inbox conversation with mail since `since`, classified (Welcome back's
+/// verdicts). Own accounts only; `own` = their addresses.
+async fn classify_inbox(
+    svc: &AccountService,
+    accounts: &[String],
+    own: &std::collections::HashSet<String>,
+    since: i64,
+) -> Result<Vec<CatchItem>, CommandError> {
+    let acc = accounts.to_vec();
     let items = with_db(svc.db(), move |s| {
         let mut out = Vec::new();
         for (account, thread, email) in s.inbox_threads_since(&acc, since, 600)? {
@@ -583,19 +588,17 @@ pub async fn catch_up(svc: &AccountService, since: i64) -> Result<CatchUp, Comma
         Ok(out)
     })
     .await?;
-    let (mut needs, mut solved, mut fyi) = (Vec::new(), Vec::new(), Vec::new());
-    let own2 = own;
-    let classified = tokio::task::spawn_blocking(move || {
+    let own = own.clone();
+    Ok(tokio::task::spawn_blocking(move || {
         let mut out = Vec::new();
         for (account, email, texts) in items {
-            let category = email.category;
-            let messages = digest_messages(texts, &own2);
-            let category = match category {
+            let messages = digest_messages(texts, &own);
+            let category = match email.category {
                 tern_core::MailCategory::People => "people",
                 tern_core::MailCategory::Newsletters => "newsletters",
                 tern_core::MailCategory::Notifications => "notifications",
             };
-            if let Some(v) = tern_calendar::classify(&messages, &own2, since, category) {
+            if let Some(v) = tern_calendar::classify(&messages, &own, since, category) {
                 out.push(CatchItem {
                     row: UnifiedRow { account, email },
                     verdict: v,
@@ -604,7 +607,14 @@ pub async fn catch_up(svc: &AccountService, since: i64) -> Result<CatchUp, Comma
         }
         out
     })
-    .await?;
+    .await?)
+}
+
+pub async fn catch_up(svc: &AccountService, since: i64) -> Result<CatchUp, CommandError> {
+    let accounts = own_accounts(svc).await?;
+    let own = own_set(svc, &accounts).await?;
+    let (mut needs, mut solved, mut fyi) = (Vec::new(), Vec::new(), Vec::new());
+    let classified = classify_inbox(svc, &accounts, &own, since).await?;
     for item in classified {
         match item.verdict.bucket {
             tern_calendar::Bucket::Needs => needs.push(item),
@@ -670,4 +680,226 @@ pub async fn catch_up(svc: &AccountService, since: i64) -> Result<CatchUp, Comma
         fyi,
         meetings,
     })
+}
+
+/// One thing on the inbox radar (`tern_calendar::RadarKind`).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Blip {
+    pub kind: tern_calendar::RadarKind,
+    /// 0.05..=1, 1 = the centre (`tern_calendar::radar_urgency`).
+    pub urgency: f32,
+    pub vip: bool,
+    /// Marked Reply later.
+    pub parked: bool,
+    /// When it started (unix seconds): the message, the promise's mail.
+    pub at: i64,
+    /// A promise's date, an invitation's start, a follow-up's return.
+    pub due: Option<i64>,
+    /// The question or the promise.
+    pub detail: Option<String>,
+    pub who: Option<tern_core::Address>,
+    pub subject: String,
+    /// What to open: a conversation, a promise's mail, or a meeting.
+    pub row: Option<UnifiedRow>,
+    pub promise: Option<SpacePromise>,
+    pub meeting: Option<OccurrenceRow>,
+}
+
+/// The inbox radar: everything that needs you, scored. From the cache (own
+/// accounts): open questions and mail to you alone (from people you know) of
+/// the last 21 days, sent
+/// mail that came back unanswered, your promises due within a week (or up to two
+/// weeks overdue), promises to you that are overdue, and invitations in the next
+/// two weeks you haven't answered. Most urgent first, at most 40.
+pub async fn radar(svc: &AccountService) -> Result<Vec<Blip>, CommandError> {
+    use tern_calendar::{RadarKind, radar_urgency};
+    let prefs = crate::settings::get(svc).await.unwrap_or_default();
+    let vips: std::collections::HashSet<String> =
+        prefs.vips.iter().map(|v| v.to_lowercase()).collect();
+    let is_vip =
+        |a: Option<&tern_core::Address>| a.is_some_and(|a| vips.contains(&a.email.to_lowercase()));
+    let accounts = own_accounts(svc).await?;
+    let own = own_set(svc, &accounts).await?;
+    let now = now();
+    let mut out = Vec::new();
+
+    // Conversations: questions, mail to you alone, follow-ups that came back.
+    let classified = classify_inbox(svc, &accounts, &own, now - 21 * DAY).await?;
+    // Mail to you alone counts from people you know (written to, or contacts):
+    // otherwise every shop and service that writes "Dear Alice" would be on it.
+    let senders: Vec<String> = classified
+        .iter()
+        .filter_map(|i| i.row.email.from.first().map(|a| a.email.to_lowercase()))
+        .collect();
+    let known: std::collections::HashSet<String> =
+        with_db(svc.db(), move |s| s.gravatar_eligible(&senders))
+            .await?
+            .into_iter()
+            .collect();
+    for item in classified {
+        let email = &item.row.email;
+        let parked = email.labels.iter().any(|l| l == tern_core::REPLY_LATER);
+        let kind = match (item.verdict.bucket, item.verdict.reason) {
+            (tern_calendar::Bucket::Needs, "question") => RadarKind::Question,
+            (tern_calendar::Bucket::Needs, _) => RadarKind::ForYou,
+            _ => continue,
+        };
+        let who = email.from.first().cloned();
+        let vip = is_vip(who.as_ref());
+        if kind == RadarKind::ForYou
+            && !vip
+            && !who
+                .as_ref()
+                .is_some_and(|a| known.contains(&a.email.to_lowercase()))
+        {
+            continue;
+        }
+        out.push(Blip {
+            kind,
+            urgency: radar_urgency(kind, now, email.received_at, None, vip, parked),
+            vip,
+            parked,
+            at: email.received_at,
+            due: None,
+            detail: item.verdict.detail.clone(),
+            who,
+            subject: email.subject.clone(),
+            row: Some(item.row),
+            promise: None,
+            meeting: None,
+        });
+    }
+    let acc = accounts.clone();
+    let came_back = with_db(svc.db(), move |s| {
+        s.inbox_threads_since(&acc, now - 60 * DAY, 600)
+    })
+    .await?
+    .into_iter()
+    .filter(|(_, _, e)| e.follow_up);
+    for (account, _, email) in came_back {
+        let who = email.to.first().cloned();
+        let vip = is_vip(who.as_ref());
+        let due = email.follow_up_at;
+        out.push(Blip {
+            kind: RadarKind::NoReply,
+            urgency: radar_urgency(RadarKind::NoReply, now, email.received_at, due, vip, false),
+            vip,
+            parked: false,
+            at: email.received_at,
+            due,
+            detail: None,
+            who,
+            subject: email.subject.clone(),
+            row: Some(UnifiedRow { account, email }),
+            promise: None,
+            meeting: None,
+        });
+    }
+
+    // Promises: yours due soon or overdue, theirs overdue; not when the promiser
+    // wrote again since (probably kept).
+    for p in find(svc, None, now - 60 * DAY, 80).await? {
+        if p.followed.is_some() {
+            continue;
+        }
+        let Some(due) = p.due else { continue };
+        let kind = if p.mine {
+            if due > now + 7 * DAY || due < now - 14 * DAY {
+                continue;
+            }
+            RadarKind::MyPromise
+        } else {
+            if due > now || due < now - 30 * DAY {
+                continue;
+            }
+            RadarKind::TheirPromise
+        };
+        let who = p.from.clone();
+        let vip = !p.mine && is_vip(who.as_ref());
+        out.push(Blip {
+            kind,
+            urgency: radar_urgency(kind, now, p.at, Some(due), vip, false),
+            vip,
+            parked: false,
+            at: p.at,
+            due: Some(due),
+            detail: Some(p.text.clone()),
+            who,
+            subject: p.subject.clone(),
+            row: None,
+            promise: Some(p),
+            meeting: None,
+        });
+    }
+
+    // Invitations you haven't answered, in the next two weeks.
+    for k in &accounts {
+        let own_k = own_addresses(svc, k).await?;
+        let k2 = k.clone();
+        let events = with_db(svc.db(), move |s| s.events(&k2)).await?;
+        let rows = tokio::task::spawn_blocking(move || {
+            let mut rows = Vec::new();
+            for e in &events {
+                let view = event_from_json(e);
+                let status = my_status(&view, &own_k);
+                if status != Some(tern_calendar::ParticipationStatus::NeedsAction) {
+                    continue;
+                }
+                let organizer = view.organizer.clone().map(|email| {
+                    let name = view
+                        .participants
+                        .iter()
+                        .find(|p| p.email.eq_ignore_ascii_case(&email))
+                        .map(|p| p.name.trim().to_owned())
+                        .filter(|n| !n.is_empty());
+                    tern_core::Address { name, email }
+                });
+                let calendar_id = view.calendar_ids.first().cloned().unwrap_or_default();
+                if let Some(occurrence) = tern_calendar::occurrences(e, now, now + 14 * DAY)
+                    .into_iter()
+                    .find(|o| o.status != "cancelled")
+                {
+                    let updated = e["updated"].as_str().map(tern_core::parse_utc);
+                    rows.push((
+                        OccurrenceRow {
+                            account: String::new(),
+                            calendar_id,
+                            occurrence,
+                            my_status: status,
+                        },
+                        organizer,
+                        updated,
+                    ));
+                }
+            }
+            rows
+        })
+        .await?;
+        for (mut row, organizer, updated) in rows {
+            row.account = k.clone();
+            let who = organizer;
+            let vip = is_vip(who.as_ref());
+            let start = row.occurrence.start_utc;
+            let at = updated.unwrap_or(now);
+            out.push(Blip {
+                kind: RadarKind::Invite,
+                urgency: radar_urgency(RadarKind::Invite, now, at, Some(start), vip, false),
+                vip,
+                parked: false,
+                at,
+                due: Some(start),
+                detail: None,
+                who,
+                subject: row.occurrence.title.clone(),
+                row: None,
+                promise: None,
+                meeting: Some(row),
+            });
+        }
+    }
+
+    out.sort_by(|a, b| b.urgency.total_cmp(&a.urgency));
+    out.truncate(40);
+    Ok(out)
 }

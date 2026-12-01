@@ -4,6 +4,7 @@
   // Everything comes from the cache, so it opens at once and works offline.
   import { onDestroy } from "svelte";
   import { listOccurrences, listTasks, listUnified, nudges, onAppEvent, saveTask, type Address, type FrequentSender, type OccurrenceRow, type Row, type TaskRow } from "./api";
+  import InboxRadar from "./InboxRadar.svelte";
   import KeepInTouch from "./KeepInTouch.svelte";
   import PromiseKeeper from "./PromiseKeeper.svelte";
   import { accountOf } from "./accounts.svelte";
@@ -48,6 +49,7 @@
   } = $props();
   let promiseCount = $state(0);
   let touchCount = $state(0);
+  let radarCount = $state(0);
 
 
   let now = $state(new Date());
@@ -114,7 +116,7 @@
   const hour = $derived(now.getHours());
   const greeting = $derived(hour < 12 ? t("Good morning") : hour < 18 ? t("Good afternoon") : t("Good evening"));
   const upcoming = $derived(meetings.filter((m) => m.allDay || m.endUtc * 1000 > now.getTime()));
-  const nothing = $derived(loaded && !promiseCount && !touchCount && !upcoming.length && !tasks.length && !people.length && !followUps.length && !flagged.length && !shownWaiting.length && !shownFrequent.length);
+  const nothing = $derived(loaded && !radarCount && !promiseCount && !touchCount && !upcoming.length && !tasks.length && !people.length && !followUps.length && !flagged.length && !shownWaiting.length && !shownFrequent.length);
 
   async function complete(task: TaskRow) {
     tasks = tasks.filter((x) => x !== task);
@@ -185,6 +187,8 @@
         <Icon name="right" size={16} />
       </button>
     {/if}
+
+    <InboxRadar bind:count={radarCount} {onOpen} onOpenMail={onOpenMail} {onMeeting} />
 
     <div class="grid">
       <PromiseKeeper bind:count={promiseCount} onOpen={onOpenMail} {onNudge} />

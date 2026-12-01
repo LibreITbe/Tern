@@ -25,6 +25,7 @@ mod model;
 mod natural;
 mod promises;
 mod quick;
+mod radar;
 mod task;
 
 pub use alerts::{DueAlert, due_alerts};
@@ -55,6 +56,7 @@ pub use model::{
 pub use natural::{natural_search, natural_search_now};
 pub use promises::{Promise, find_promises};
 pub use quick::{QuickEvent, parse_quick_event, parse_quick_event_now};
+pub use radar::{RadarKind, radar_urgency};
 pub use task::{Task, card_for_new_task, is_task, task_from_json, task_patch};
 
 /// An event's recurrence rules: `recurrenceRules` (RFC 8984), or the single

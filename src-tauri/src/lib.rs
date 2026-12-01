@@ -408,6 +408,12 @@ async fn week_review(
     spaces::week_review(&svc, weeks_back).await
 }
 
+/// The inbox radar: what needs you, scored by urgency (cache only).
+#[tauri::command]
+async fn radar(svc: State<'_, AccountService>) -> CmdResult<Vec<spaces::Blip>> {
+    spaces::radar(&svc).await
+}
+
 /// Welcome back: the inboxes since `since`, sorted into needs you / solved / FYI.
 #[tauri::command]
 async fn catch_up(svc: State<'_, AccountService>, since: i64) -> CmdResult<spaces::CatchUp> {
@@ -2282,6 +2288,7 @@ pub fn run() {
             thread_digest,
             week_review,
             catch_up,
+            radar,
             space_handover,
             space_suggestions,
             system_accent,

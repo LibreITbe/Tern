@@ -367,6 +367,27 @@ export interface CatchUp {
   fyi: CatchItem[];
   meetings: OccurrenceRow[];
 }
+/** The inbox radar (`spaces::radar`): one thing that needs you, scored. */
+export type RadarKind = "question" | "forYou" | "noReply" | "myPromise" | "theirPromise" | "invite";
+export interface Blip {
+  kind: RadarKind;
+  /** 0.05..1, 1 = the centre (now). */
+  urgency: number;
+  vip: boolean;
+  /** Marked Reply later. */
+  parked: boolean;
+  at: number;
+  /** A promise's date, an invitation's start, a follow-up's return. */
+  due: number | null;
+  /** The question or the promise. */
+  detail: string | null;
+  who: Address | null;
+  subject: string;
+  row: Row | null;
+  promise: SpacePromise | null;
+  meeting: OccurrenceRow | null;
+}
+export const radar = (): Promise<Blip[]> => invoke<Blip[]>("radar");
 export const catchUp = (since: number): Promise<CatchUp> => invoke<CatchUp>("catch_up", { since });
 export const weekReview = (weeksBack: number): Promise<WeekReview> => invoke<WeekReview>("week_review", { weeksBack });
 export const spacePromises = (space: Space): Promise<SpacePromise[]> => invoke<SpacePromise[]>("space_promises", { space });
