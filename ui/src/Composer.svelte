@@ -341,6 +341,11 @@
         const stored = await saveDraft(account, $state.snapshot(draft) as Draft);
         draft.updatedAt = stored.updatedAt;
         draft.serverEmailId = stored.serverEmailId;
+        // Uploaded attachments: keep the blob ids the sync recorded.
+        for (const a of draft.attachments) {
+          const s = stored.attachments.find((x) => x.id === a.id);
+          if (s?.blobId && !a.blobId) a.blobId = s.blobId;
+        }
         status = "saved";
         message = null;
       } catch (e) {

@@ -78,6 +78,10 @@ impl<S: MailServer + 'static> SyncEngine<S> {
                         .await
                 }
                 Err(SyncError::Jmap(e)) => Err(e),
+                // A draft that can't be built (e.g. an attachment whose bytes
+                // are gone) is reported once; it must not stop the account's
+                // sync, which would keep it offline until the draft goes.
+                Err(SyncError::Internal(reason)) => Err(JmapError::Rejected(reason)),
                 Err(e) => return Err(e),
             };
             let (account, id) = (self.account.clone(), draft.id.clone());

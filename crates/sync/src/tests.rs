@@ -1194,6 +1194,30 @@ async fn attachments_are_uploaded_once() {
 }
 
 #[tokio::test]
+async fn a_draft_missing_an_attachment_does_not_stop_the_sync() {
+    // Seen in the app: the editor wrote the draft back without the blob id the
+    // sync had recorded (and the bytes were gone), so every sync failed and
+    // the account stayed offline until it was removed.
+    let (fake, db, engine) = setup();
+    initial(&fake, &engine).await;
+    let mut d = new_draft("d1", 1);
+    d.attachments.push(DraftAttachment {
+        id: "a1".into(),
+        name: "signed.pdf".into(),
+        mime_type: "application/pdf".into(),
+        size: 4,
+        blob_id: None,
+    });
+    save_local(&db, &d);
+    quiet_pull(&fake);
+    engine.sync_all().await.expect("the sync goes on");
+    assert!(
+        db.lock().unwrap().dirty_drafts(ACC).unwrap().is_empty(),
+        "reported once, not retried until the draft changes"
+    );
+}
+
+#[tokio::test]
 async fn encrypted_drafts_stay_local_and_lose_their_server_copy() {
     let (fake, db, engine) = setup();
     initial(&fake, &engine).await;

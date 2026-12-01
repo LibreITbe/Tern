@@ -330,15 +330,33 @@ pub async fn save_draft(
             "attachments are larger than 25 MB in total",
         ));
     }
-    // The server copy id is owned by the sync; never let the UI overwrite it.
+    // The server copy id and uploaded attachments' blob ids are owned by the
+    // sync; never let the UI overwrite them. (The sync drops an attachment's
+    // local bytes once it is uploaded, so an editor still holding it without
+    // its blob id would otherwise leave it with neither.)
     let (k2, id) = (k.clone(), draft.id.clone());
-    draft.server_email_id = with_db(svc.db(), move |s| s.draft(&k2, &id))
-        .await?
-        .and_then(|d| d.server_email_id);
+    let stored = with_db(svc.db(), move |s| s.draft(&k2, &id)).await?;
+    keep_synced_fields(&mut draft, stored.as_ref());
     let stored = draft.clone();
     with_db(svc.db(), move |s| s.save_draft(&k, &stored)).await?;
     svc.kick(account).await;
     Ok(draft)
+}
+
+/// Carry over what only the sync writes from the stored copy of a draft.
+fn keep_synced_fields(draft: &mut Draft, stored: Option<&Draft>) {
+    draft.server_email_id = stored.and_then(|d| d.server_email_id.clone());
+    let Some(stored) = stored else { return };
+    for a in draft.attachments.iter_mut().filter(|a| a.blob_id.is_none()) {
+        if let Some(blob) = stored
+            .attachments
+            .iter()
+            .find(|s| s.id == a.id)
+            .and_then(|s| s.blob_id.clone())
+        {
+            a.blob_id = Some(blob);
+        }
+    }
 }
 
 /// Move a draft to another account (the user picked a sending address of a
@@ -1117,6 +1135,36 @@ pub fn image_data_url(data: &[u8]) -> Result<String, CommandError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saving_keeps_blob_ids_the_sync_recorded() {
+        let draft = |blob: Option<&str>, server: Option<&str>| -> Draft {
+            serde_json::from_value(serde_json::json!({
+                "id": "d1", "identityId": null, "to": [], "cc": [], "bcc": [],
+                "subject": "", "html": "", "inReplyTo": [], "references": [],
+                "attachments": [
+                    {"id": "a1", "name": "signed.pdf", "mimeType": "application/pdf",
+                     "size": 4, "blobId": blob},
+                    {"id": "a2", "name": "new.txt", "mimeType": "text/plain",
+                     "size": 1, "blobId": null}
+                ],
+                "serverEmailId": server, "updatedAt": 1
+            }))
+            .unwrap()
+        };
+        let stored = draft(Some("blob-1"), Some("srv1"));
+        let mut from_editor = draft(None, None);
+        keep_synced_fields(&mut from_editor, Some(&stored));
+        assert_eq!(
+            from_editor.attachments[0].blob_id.as_deref(),
+            Some("blob-1")
+        );
+        assert_eq!(from_editor.attachments[1].blob_id, None);
+        assert_eq!(from_editor.server_email_id.as_deref(), Some("srv1"));
+        let mut first = draft(None, Some("x"));
+        keep_synced_fields(&mut first, None);
+        assert_eq!(first.server_email_id, None);
+    }
 
     fn a(email: &str) -> Address {
         Address {
