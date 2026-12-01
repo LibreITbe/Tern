@@ -149,6 +149,13 @@ pub struct Settings {
     /// Quick compose from anywhere: a system-wide shortcut ("Ctrl+Alt+M") that
     /// opens a new message; empty = off. Per device.
     pub compose_shortcut: String,
+    /// AI assistants on this computer (Claude Desktop, Copilot in VS Code…) may
+    /// use Tern's mail, calendar and contacts through MCP. Per device, off.
+    pub ai_access: bool,
+    /// … and may save drafts (never send). Per device, off.
+    pub ai_drafts: bool,
+    /// Accounts they may see (account keys); empty = all. Per device.
+    pub ai_accounts: Vec<String>,
     /// Windows 11: the desktop shows through the window (Mica) in Glass and Aurora
     /// with the integrated title bar. Per device.
     pub mica: bool,
@@ -256,6 +263,9 @@ impl Default for Settings {
             world_clocks: Vec::new(),
             video_server: DEFAULT_VIDEO_SERVER.into(),
             compose_shortcut: String::new(),
+            ai_access: false,
+            ai_drafts: false,
+            ai_accounts: Vec::new(),
             mica: true,
             notify_new_mail: true,
             close_to_tray: false,
@@ -376,6 +386,9 @@ impl Settings {
         self.world_clocks = clocks;
         self.video_server = video_server(&self.video_server);
         self.compose_shortcut = self.compose_shortcut.trim().chars().take(64).collect();
+        self.ai_accounts.retain(|a| !a.trim().is_empty());
+        self.ai_accounts.sort();
+        self.ai_accounts.dedup();
         self.quiet_from = time(&self.quiet_from, "22:00");
         self.quiet_to = time(&self.quiet_to, "07:00");
         self.invoices = self.invoices.normalized();

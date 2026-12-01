@@ -33,6 +33,7 @@
   import DeliverySettings from "./DeliverySettings.svelte";
   import DefaultMailApp from "./DefaultMailApp.svelte";
   import QuickCompose from "./QuickCompose.svelte";
+  import AiAccess from "./AiAccess.svelte";
   import VideoCallSettings from "./VideoCallSettings.svelte";
   import WorldClock from "./WorldClock.svelte";
   import MaskedAddresses from "./MaskedAddresses.svelte";
@@ -821,6 +822,7 @@
         <h3>{t("System")}</h3>
         <DefaultMailApp />
         <QuickCompose />
+        <AiAccess />
         <UpdatePanel />
         <DesktopIntegration />
         <h4>{t("Closing the window")}</h4>

@@ -14,6 +14,7 @@
   import Login from "./Login.svelte";
   import MailView from "./MailView.svelte";
   import TransferPanel from "./TransferPanel.svelte";
+  import AiAsk from "./AiAsk.svelte";
   import CommandPalette from "./CommandPalette.svelte";
   import { focusMode } from "./focus.svelte";
   import StandaloneComposer from "./StandaloneComposer.svelte";
@@ -489,6 +490,7 @@
 {#if view.name === "main" && !extra}
   <TransferPanel />
   <UpdateBanner />
+  <AiAsk />
   {#if hasCalendar && module !== "meeting"}<MeetingSoon onOpen={openMeeting} />{/if}
 {/if}
 

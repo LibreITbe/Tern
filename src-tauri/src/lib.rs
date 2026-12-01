@@ -38,6 +38,7 @@ mod invoices;
 mod logo;
 mod mail;
 mod mailto;
+mod mcp;
 mod meetings;
 mod notes;
 mod notices;
@@ -794,6 +795,7 @@ async fn save_settings(
     if before.compose_shortcut != saved.compose_shortcut {
         shortcut::apply(&app, &saved.compose_shortcut);
     }
+    mcp::apply(&app, &saved);
     settings_sync::local_changed(&app, &before, &saved).await;
     // More days (or Wi-Fi only switched off): fetch what is now wanted.
     if saved.offline_days > before.offline_days
@@ -802,6 +804,25 @@ async fn save_settings(
         offline::start_all(&app).await;
     }
     Ok(saved)
+}
+
+/// AI assistants (Settings › System): listening, allowed and connected apps,
+/// the activity log and how an app starts Tern's bridge.
+#[tauri::command]
+async fn ai_status(app: AppHandle) -> mcp::Status {
+    mcp::status(&app).await
+}
+
+/// The user's answer to "<app> wants to use Tern".
+#[tauri::command]
+fn ai_answer(app: AppHandle, id: u64, allow: bool) {
+    mcp::answer(&app, id, allow);
+}
+
+/// Take an app off the allowed list (it is asked again next time).
+#[tauri::command]
+async fn ai_forget(app: AppHandle, client: String) {
+    mcp::forget_client(&app, &client).await;
 }
 
 /// Mail kept offline (Settings › Reading): emails with contents and bytes stored.
@@ -2226,6 +2247,8 @@ fn open_external(url: &Url) {
 
 #[cfg(not(target_os = "android"))]
 pub use attach_index::{PDF_FLATTEN_ARG, PDF_HELPER_ARG, pdf_helper};
+#[cfg(not(target_os = "android"))]
+pub use mcp::{MCP_ARG, bridge as mcp_bridge};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -2351,6 +2374,8 @@ pub fn run() {
             notify::setup(app.handle(), &prefs);
             app.manage(shortcut::ShortcutStatus::default());
             shortcut::apply(app.handle(), &prefs.compose_shortcut);
+            app.manage(mcp::Mcp::default());
+            mcp::apply(app.handle(), &prefs);
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -2619,10 +2644,19 @@ pub fn run() {
             updates::update_status,
             updates::check_for_update,
             updates::restart_to_update,
-            updates::open_releases_page
+            updates::open_releases_page,
+            ai_status,
+            ai_answer,
+            ai_forget
         ]))
-        .run(tauri::generate_context!())
-        .expect("error while running Tern");
+        .build(tauri::generate_context!())
+        .expect("error while running Tern")
+        .run(|app, event| {
+            // AI access: no endpoint file pointing at a port Tern no longer holds.
+            if let tauri::RunEvent::Exit = event {
+                mcp::shutdown(app);
+            }
+        });
 }
 
 #[cfg(test)]

@@ -1312,6 +1312,9 @@ export interface Settings {
   videoServer: string;
   /** Quick compose from anywhere ("Ctrl+Alt+M"); "" = off. Per device. */
   composeShortcut: string;
+  aiAccess: boolean;
+  aiDrafts: boolean;
+  aiAccounts: string[];
   /** Windows 11: Mica (the desktop shows through) in Glass and Aurora. Per device. */
   mica: boolean;
   /** Inbox tabs: All / People / Newsletters / Notifications. */
@@ -2179,3 +2182,33 @@ export const listOrders = (): Promise<OrderRow[]> => invoke<OrderRow[]>("list_or
 /** Team inbox: add an internal note to a conversation (a message in its folder). */
 export const addTeamNote = (account: string, threadId: string, mailboxId: string, text: string): Promise<void> =>
   invoke<void>("add_team_note", { account, threadId, mailboxId, text });
+
+// --- AI assistants (MCP; src-tauri/src/mcp) ---
+
+export interface AiLogEntry {
+  at: number;
+  client: string;
+  tool: string;
+  detail: string;
+  ok: boolean;
+}
+
+export interface AiStatus {
+  running: boolean;
+  clients: string[];
+  connected: string[];
+  log: AiLogEntry[];
+  launch: { command: string; args: string[] };
+  asking: [number, string][];
+}
+
+/** `tern-ai` events: an app asks to connect, a question was settled, a draft was saved, or anything changed. */
+export type AiEvent =
+  | { kind: "ask"; id: number; client: string }
+  | { kind: "asked"; id: number }
+  | { kind: "draft"; client: string; subject: string }
+  | { kind: "status" };
+
+export const aiStatus = (): Promise<AiStatus> => invoke<AiStatus>("ai_status");
+export const aiAnswer = (id: number, allow: boolean): Promise<void> => invoke("ai_answer", { id, allow });
+export const aiForget = (client: string): Promise<void> => invoke("ai_forget", { client });

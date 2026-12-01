@@ -9,5 +9,10 @@ fn main() {
     {
         tern_app::pdf_helper(&arg);
     }
+    // An AI app talking to Tern (MCP; see mcp/bridge.rs).
+    #[cfg(not(target_os = "android"))]
+    if std::env::args().nth(1).as_deref() == Some(tern_app::MCP_ARG) {
+        tern_app::mcp_bridge();
+    }
     tern_app::run();
 }

@@ -117,6 +117,27 @@ impl Store {
         Ok(out)
     }
 
+    /// The text read from an email's attachments: (blob id, text), each cut
+    /// to `max_chars` characters.
+    pub fn attachment_texts(
+        &self,
+        account: &str,
+        email_id: &str,
+        max_chars: usize,
+    ) -> Result<Vec<(String, String)>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT blob_id, text FROM attachment_fts WHERE account = ?1 AND email_id = ?2",
+        )?;
+        let rows = stmt.query_map(params![account, email_id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        rows.map(|r| {
+            let (blob, text) = r?;
+            Ok((blob, text.chars().take(max_chars).collect()))
+        })
+        .collect()
+    }
+
     /// Where the words of `q` occur in the attachments of these emails.
     pub fn attachment_hits(
         &self,

@@ -1310,6 +1310,22 @@ background picture, quick compose shortcut. You can switch sync off or pick the 
 - **Tray icon** and close to tray.
 - **System accent colour.**
 - **Native context menu** in messages limited to copy/edit actions.
+- **AI assistants (MCP)**, off by default (Settings › System, desktop only): AI apps on this
+  computer (Claude Desktop, GitHub Copilot in VS Code, local models through an MCP-capable chat
+  app) can use Tern through the Model Context Protocol:
+  - tools: search mail, the inbox, read a conversation (with text Tern read from PDF and Office
+    attachments), the agenda and open tasks, contacts; and, only if allowed, **save a draft**
+    (a reply threads under the original; the user checks and sends it). Nothing is ever sent,
+    moved or deleted;
+  - the app starts `tern --mcp`, which talks to the running Tern on this computer only
+    (127.0.0.1, a random port and a secret in a file only the user can read). No account,
+    cloud service or key is needed;
+  - Tern asks the first time an app connects ("Claude Desktop wants to use Tern"); allowed apps
+    can be removed again. You choose which accounts they may see. Encrypted messages are never
+    handed over. An activity list shows what each app did (never the contents);
+  - Settings shows the setup to copy for Claude Desktop and VS Code, and the command for other
+    apps. What an app reads goes to the AI it uses (a cloud AI's company, or nowhere with a
+    local model).
 
 ---
 

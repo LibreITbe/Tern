@@ -57,6 +57,9 @@ const defaults: Settings = {
   briefing: "",
   invoices: { enabled: false, folder: "Invoices", forwardTo: "" },
   composeShortcut: "",
+  aiAccess: false,
+  aiDrafts: false,
+  aiAccounts: [],
   deliveryTimes: [],
   mica: true,
   // Rust decides the real default per platform (loaded before the UI mounts).
