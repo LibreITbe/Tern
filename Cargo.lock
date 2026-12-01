@@ -6534,7 +6534,7 @@ dependencies = [
 
 [[package]]
 name = "tern"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "futures-util",
  "jni 0.22.4",
@@ -6572,7 +6572,7 @@ dependencies = [
 
 [[package]]
 name = "tern-auth"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "android-native-keyring-store",
  "base64 0.23.1",
@@ -6591,7 +6591,7 @@ dependencies = [
 
 [[package]]
 name = "tern-calendar"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "chrono",
  "chrono-tz",
@@ -6602,7 +6602,7 @@ dependencies = [
 
 [[package]]
 name = "tern-core"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "serde",
  "serde_json",
@@ -6612,7 +6612,7 @@ dependencies = [
 
 [[package]]
 name = "tern-extract"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "flate2",
  "pdf-extract",
@@ -6621,7 +6621,7 @@ dependencies = [
 
 [[package]]
 name = "tern-integration-tests"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "base64 0.23.1",
  "jmap-client",
@@ -6641,7 +6641,7 @@ dependencies = [
 
 [[package]]
 name = "tern-jmap"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "futures-util",
  "jmap-client",
@@ -6656,7 +6656,7 @@ dependencies = [
 
 [[package]]
 name = "tern-pgp"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "base64 0.23.1",
  "pgp",
@@ -6669,7 +6669,7 @@ dependencies = [
 
 [[package]]
 name = "tern-render"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "ammonia",
  "base64 0.23.1",
@@ -6677,7 +6677,7 @@ dependencies = [
 
 [[package]]
 name = "tern-smime"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "aes 0.8.4",
  "base64 0.23.1",
@@ -6700,7 +6700,7 @@ dependencies = [
 
 [[package]]
 name = "tern-store"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6711,7 +6711,7 @@ dependencies = [
 
 [[package]]
 name = "tern-sync"
-version = "0.1.15"
+version = "0.1.16"
 dependencies = [
  "futures-util",
  "serde_json",

@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.16" date="2026-12-01">
+      <description>
+        <p>Fix: checkboxes and radio buttons in PDF forms now show their tick when you click them.</p>
+      </description>
+    </release>
     <release version="0.1.15" date="2026-12-01">
       <description>
         <p>Fill in and sign PDFs right in Tern: type into form fields, add text anywhere, and sign with a drawn or typed signature, then reply with the signed copy in one click. Also everything from 0.1.14: search inside attachments, bills to pay and renewals read from your invoices and contracts, and who is replying in the team inbox.</p>
