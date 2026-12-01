@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.18" date="2026-12-01">
+      <description>
+        <p>Fixes an account going offline after adding an attachment to a draft (for example with "Reply with signed copy"): attachments now keep their uploaded copy, and a draft that can't be saved no longer stops the account from syncing.</p>
+      </description>
+    </release>
     <release version="0.1.17" date="2026-12-01">
       <description>
         <p>Signing PDFs got better: lock the signed copy so it can't be changed, a Date button, fill in your details in one click, resize your signature, move and undo, and the PDF window closes after replying with the signed copy.</p>
