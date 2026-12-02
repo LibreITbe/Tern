@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.21" date="2026-12-02">
+      <description>
+        <p>Android: pull down to refresh, select messages with a long press, reply straight from a new-mail notification, a home-screen widget with your unread mail, shortcuts on the app icon, colours from your wallpaper and a short vibration on swipes and long presses. The phone's list header is calmer and the search field slides away while scrolling. Tablets keep clear of the system bars.</p>
+      </description>
+    </release>
     <release version="0.1.20" date="2026-12-02">
       <description>
         <p>Phone layout: every page now stands on the bottom bar with rounded top corners, so lists scroll into the bar instead of being cut off. The Aurora look no longer draws a second box inside the search, quick add, command palette and find fields. The AI assistant setup in Settings is now shorter and easier to paste into an existing config file.</p>
