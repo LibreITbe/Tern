@@ -112,6 +112,7 @@ export default {
   "These are in different accounts: moving works per account.": "Deze staan in verschillende accounts: verplaatsen gaat per account.",
   "Tip: drag them onto a folder. Ctrl+click adds or removes one, Shift+click selects a range, Esc clears.": "Tip: sleep ze naar een map. Ctrl+klik voegt er een toe of haalt er een weg, Shift+klik selecteert een reeks, Esc wist de selectie.",
   "Clear selection": "Selectie wissen",
+  "{n} selected": "{n} geselecteerd",
   "{n} conversation will be deleted for good. This can't be undone.": "{n} gesprek wordt definitief verwijderd. Dit kan niet ongedaan worden gemaakt.",
   "{n} conversations will be deleted for good. This can't be undone.": "{n} gesprekken worden definitief verwijderd. Dit kan niet ongedaan worden gemaakt.",
   "{n} conversation archived.": "{n} gesprek gearchiveerd.",

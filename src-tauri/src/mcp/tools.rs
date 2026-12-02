@@ -448,21 +448,6 @@ fn addresses(v: &Value) -> Result<Option<Vec<Address>>, String> {
     Ok(Some(out))
 }
 
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
-/// Plain text → paragraphs, the way the composer writes them.
-fn text_to_html(text: &str) -> String {
-    text.trim()
-        .split("\n\n")
-        .map(|p| format!("<p>{}</p>", escape(p.trim()).replace('\n', "<br>")))
-        .collect()
-}
-
 async fn draft<R: Runtime>(
     app: &AppHandle<R>,
     svc: &AccountService,
@@ -496,19 +481,7 @@ async fn draft<R: Runtime>(
     }
     let mut seen = HashSet::new();
     nd.draft.to.retain(|a| seen.insert(a.email.to_lowercase()));
-    let signature = crate::compose::identities(svc, &nd.account)
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .find(|i| Some(&i.id) == nd.draft.identity_id.as_ref())
-        .map(|i| i.html_signature)
-        .filter(|s| !s.trim().is_empty());
-    nd.draft.html = text_to_html(body);
-    if let Some(sig) = signature {
-        nd.draft.html.push_str(&format!(
-            "<p><br></p><div class=\"tern-signature\">{sig}</div>"
-        ));
-    }
+    nd.draft.html = crate::compose::text_with_signature(svc, &nd, body).await;
     nd.draft.attachments.clear();
     let saved = crate::compose::save_draft(svc, &nd.account, nd.draft)
         .await
@@ -531,6 +504,7 @@ async fn draft<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compose::text_to_html;
 
     #[test]
     fn people_are_named_once() {

@@ -223,6 +223,65 @@ pub struct NewDraft {
     pub account: String,
 }
 
+/// Plain text → paragraphs, the way the composer writes them (HTML-escaped).
+pub(crate) fn text_to_html(text: &str) -> String {
+    let escape = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
+    text.trim()
+        .split("\n\n")
+        .map(|p| format!("<p>{}</p>", escape(p.trim()).replace('\n', "<br>")))
+        .collect()
+}
+
+/// A body written as plain text (an AI assistant's draft, a reply typed in a
+/// notification), followed by the sender identity's signature like the composer adds it.
+pub(crate) async fn text_with_signature(svc: &AccountService, nd: &NewDraft, text: &str) -> String {
+    let signature = identities(svc, &nd.account)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .find(|i| Some(&i.id) == nd.draft.identity_id.as_ref())
+        .map(|i| i.html_signature)
+        .filter(|s| !s.trim().is_empty());
+    let mut html = text_to_html(text);
+    if let Some(sig) = signature {
+        html.push_str(&format!(
+            "<p><br></p><div class=\"tern-signature\">{sig}</div>"
+        ));
+    }
+    html
+}
+
+/// Android: a reply typed in a new-mail notification. Built like the composer's
+/// reply (recipients, subject, threading), with the text and the signature, then
+/// sent (held for undo send like any message). When sending fails the reply stays
+/// in Drafts; the error says so.
+pub async fn quick_reply(
+    svc: &AccountService,
+    account: &str,
+    email_id: &str,
+    thread_id: &str,
+    text: &str,
+) -> Result<(), CommandError> {
+    let mut nd = new_draft(
+        svc,
+        account,
+        Some(ComposeKind::Reply),
+        Some(email_id.to_owned()),
+        Some(thread_id.to_owned()),
+    )
+    .await?;
+    nd.draft.html = text_with_signature(svc, &nd, text).await;
+    nd.draft.attachments.clear();
+    let saved = save_draft(svc, &nd.account, nd.draft).await?;
+    send_draft(svc, &nd.account, &saved.id, None).await?;
+    Ok(())
+}
+
 /// A fresh draft (not saved until the user changes something).
 pub async fn new_draft(
     svc: &AccountService,

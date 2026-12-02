@@ -923,14 +923,14 @@ kbd {
   }
 }
 
-/* Phone layout (compact.svelte.ts): Android draws Tern edge to edge, under the
-   status bar and the gesture bar; keep the app between them. */
-:root[data-compact] {
+/* Android (phone layout and tablets, compact.svelte.ts): Android draws Tern edge
+   to edge, under the status bar and the gesture bar; keep the app between them. */
+:root:is([data-compact], [data-android]) {
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --app-h: calc(100dvh - var(--safe-top) - var(--safe-bottom));
 }
-:root[data-compact] main.full {
+:root:is([data-compact], [data-android]) main.full {
   height: 100dvh;
   padding-top: var(--safe-top);
   padding-bottom: var(--safe-bottom);
@@ -1023,4 +1023,49 @@ kbd {
 :root[data-compact] ::-webkit-scrollbar {
   width: 0;
   height: 0;
+}
+
+/* Pull down to refresh (pullrefresh.ts, phone layout): a round knob that follows
+   the finger above the list and spins while refreshing. */
+.pull-indicator {
+  position: relative;
+  height: 0;
+  z-index: 5;
+}
+.pull-indicator > span {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: 2.1rem;
+  height: 2.1rem;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 3px solid rgb(255 255 255 / 0.3);
+  border-top-color: #fff;
+  background-color: var(--accent);
+  box-shadow: 0 6px 16px -4px color-mix(in srgb, var(--accent) 60%, rgb(0 0 0 / 0.4));
+  opacity: 0;
+  translate: -50% -44px;
+  pointer-events: none;
+}
+.pull-indicator > span.ready {
+  border-color: #fff;
+  border-top-color: rgb(255 255 255 / 0.3);
+}
+.pull-indicator > span.settling {
+  transition:
+    translate 0.2s var(--ease),
+    rotate 0.2s var(--ease),
+    opacity 0.2s var(--ease);
+}
+.pull-indicator > span.spinning {
+  animation: pull-spin 0.8s linear infinite;
+}
+@keyframes pull-spin {
+  from {
+    rotate: 0deg;
+  }
+  to {
+    rotate: 360deg;
+  }
 }

@@ -38,7 +38,7 @@
   import { tour } from "./tour.svelte";
   import UpdateBanner from "./UpdateBanner.svelte";
   import { attachShared, takeAndroidShare, takeMailto } from "./updates.svelte";
-  import { takeNotificationTap, takeShare } from "./android.svelte";
+  import { takeModule, takeNotificationTap, takeShare } from "./android.svelte";
 
   type View = { name: "loading" } | { name: "login"; notice: string | null } | { name: "main" };
   type Module = "today" | "mail" | "spaces" | "calendar" | "contacts" | "files" | "stats" | "meeting" | "review" | "welcome";
@@ -173,6 +173,18 @@
     if (id !== null) void notificationTapped(id).catch(() => {});
   }
   if (!extra) window.addEventListener("tern-notification-tap", openTappedNotification);
+  // Android: a launcher shortcut (long-press the icon) chose a module.
+  function openShortcutModule() {
+    if (extra || view.name !== "main") return;
+    const m = takeModule();
+    if (m === "today" || m === "mail") module = m;
+    else if (m === "calendar" && hasCalendar) module = "calendar";
+    else if (m === "contacts" && hasContacts) module = "contacts";
+  }
+  if (!extra) window.addEventListener("tern-module", openShortcutModule);
+  $effect(() => {
+    if (view.name === "main" && accounts.list.length) openShortcutModule();
+  });
   $effect(() => {
     if (view.name === "main" && mail && accounts.list.length) openTappedNotification();
   });
@@ -203,6 +215,7 @@
     unlistenNotified.then((f) => f());
     window.removeEventListener("tern-share", onShare);
     window.removeEventListener("tern-notification-tap", openTappedNotification);
+    window.removeEventListener("tern-module", openShortcutModule);
   });
 
   function onKeydown(e: KeyboardEvent) {

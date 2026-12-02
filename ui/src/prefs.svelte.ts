@@ -1,4 +1,5 @@
 // App-wide preferences, loaded once and applied to the document.
+import { androidAccent } from "./android.svelte";
 import { getSettings, saveSettings, type Settings, systemAccent } from "./api";
 import { setLanguage } from "./i18n.svelte";
 
@@ -89,7 +90,10 @@ export function resolvedAccent(s: Settings): string {
   if (s.accent !== "auto") return s.accent;
   if (!systemAsked) {
     systemAsked = true;
-    void systemAccent()
+    // Android: Material You's colour from the wallpaper (asked from the bridge).
+    const phone = androidAccent();
+    if (phone) system.accent = phone;
+    else void systemAccent()
       .then((c) => {
         system.accent = c;
         if (prefs.value.accent === "auto") apply(prefs.value);

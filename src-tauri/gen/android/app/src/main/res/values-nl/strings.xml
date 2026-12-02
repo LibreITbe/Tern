@@ -2,4 +2,14 @@
     <string name="connection_channel">Verbinding</string>
     <string name="connection_title">Tern is verbonden</string>
     <string name="connection_text">Nieuwe mail wordt meteen gemeld.</string>
+    <string name="shortcut_compose">Nieuw bericht</string>
+    <string name="shortcut_today">Vandaag</string>
+    <string name="shortcut_calendar">Agenda</string>
+    <string name="widget_open">Open Tern om je mail te zien</string>
+    <string name="widget_none">Geen ongelezen mail</string>
+    <string name="widget_description">Je ongelezen mail in één oogopslag</string>
+    <plurals name="widget_unread">
+        <item quantity="one">%d ongelezen bericht</item>
+        <item quantity="other">%d ongelezen berichten</item>
+    </plurals>
 </resources>

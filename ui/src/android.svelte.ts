@@ -13,6 +13,9 @@ type Bridge = {
   askBatteryExemption(): void;
   takeShare(): string | null;
   takeNotificationTap(): number;
+  takeModule(): string | null;
+  haptic(kind: string): void;
+  systemAccent(): string;
   canLock(): boolean;
   unlock(title: string, subtitle: string): void;
   setSecure(on: boolean): void;
@@ -78,6 +81,24 @@ export function askBatteryExemption() {
 export function takeNotificationTap(): number | null {
   const id = bridge?.takeNotificationTap() ?? -1;
   return id >= 0 ? id : null;
+}
+
+/** A module chosen from the launcher icon's shortcuts (today, calendar…), once. */
+export function takeModule(): string | null {
+  return bridge?.takeModule() ?? null;
+}
+
+/** A short vibration as feedback (Android only; follows the system's touch
+ * feedback setting): "tick" when a swipe reaches its action, "long" for a long
+ * press, "confirm" when something happened. */
+export function haptic(kind: "tick" | "long" | "confirm") {
+  bridge?.haptic(kind);
+}
+
+/** The phone's wallpaper accent colour (Material You, Android 12+), or null. */
+export function androidAccent(): string | null {
+  const c = bridge?.systemAccent() ?? "";
+  return /^#[0-9a-f]{6}$/i.test(c) ? c : null;
 }
 
 export function takeShare(): unknown | null {

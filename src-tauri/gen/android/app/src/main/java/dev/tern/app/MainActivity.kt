@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Parcelable
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -34,6 +35,10 @@ class MainActivity : TauriActivity() {
    *  The notification plugin reports a tap without saying which notification it was. */
   @Volatile private var pendingTap: Int = -1
 
+  /** A module chosen from the launcher icon's shortcuts (Today, Calendar), waiting
+   *  for the page (Bridge.takeModule). */
+  @Volatile private var pendingModule: String? = null
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
@@ -41,7 +46,19 @@ class MainActivity : TauriActivity() {
     if (savedInstanceState == null) {
       readShare(intent)
       readTap(intent)
+      readModule(intent)
     }
+  }
+
+  /** The launcher icon's shortcuts (res/xml/shortcuts.xml): open a module. */
+  private fun readModule(intent: Intent?): Boolean {
+    intent ?: return false
+    if (intent.action != "dev.tern.app.OPEN") return false
+    val module = intent.getStringExtra("module") ?: return false
+    if (module !in setOf("today", "mail", "calendar", "contacts")) return false
+    pendingModule = module
+    intent.action = null
+    return true
   }
 
   /** Opened by tapping one of Tern's notifications (the plugin's intent extras). */
@@ -69,11 +86,13 @@ class MainActivity : TauriActivity() {
 
   override fun onNewIntent(intent: Intent) {
     // The notification plugin delivers its buttons through this activity, which
-    // brings Tern to the front. Archive and Mark as read are done in Rust without
-    // the page, so if Tern was in the background it goes straight back there.
+    // brings Tern to the front. Archive, Mark as read and a reply typed in the
+    // notification ("send:") are done in Rust without the page, so if Tern was in
+    // the background it goes straight back there.
     val action = intent.getStringExtra("NotificationUserAction")
     val background =
-      !resumed && action != null && (action.startsWith("archive:") || action.startsWith("read:"))
+      !resumed && action != null &&
+        (action.startsWith("archive:") || action.startsWith("read:") || action.startsWith("send:"))
     super.onNewIntent(intent)
     setIntent(intent)
     if (background) {
@@ -84,6 +103,9 @@ class MainActivity : TauriActivity() {
     }
     if (readTap(intent)) {
       web?.evaluateJavascript("window.dispatchEvent(new Event('tern-notification-tap'))", null)
+    }
+    if (readModule(intent)) {
+      web?.evaluateJavascript("window.dispatchEvent(new Event('tern-module'))", null)
     }
   }
 
@@ -242,6 +264,38 @@ class MainActivity : TauriActivity() {
       val share = pendingShare
       pendingShare = null
       return share
+    }
+
+    /** The module chosen from a launcher shortcut, once (null: none). */
+    @JavascriptInterface
+    fun takeModule(): String? {
+      val module = pendingModule
+      pendingModule = null
+      return module
+    }
+
+    /** A short vibration as feedback: "tick" (a swipe reaches its action),
+     *  "long" (long press), "confirm" (an action happened). Follows the
+     *  system's touch-feedback setting; needs no permission. */
+    @JavascriptInterface
+    fun haptic(kind: String) {
+      val constant = when (kind) {
+        "long" -> HapticFeedbackConstants.LONG_PRESS
+        "confirm" ->
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM
+          else HapticFeedbackConstants.VIRTUAL_KEY
+        else -> HapticFeedbackConstants.CLOCK_TICK
+      }
+      runOnUiThread { web?.performHapticFeedback(constant) }
+    }
+
+    /** The phone's accent colour from the wallpaper (Material You, Android 12+),
+     *  as #rrggbb; "" on older versions. */
+    @JavascriptInterface
+    fun systemAccent(): String {
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return ""
+      val color = resources.getColor(android.R.color.system_accent1_600, theme)
+      return String.format("#%06x", color and 0xffffff)
     }
 
     /** The tapped notification's id, once (-1: none). */

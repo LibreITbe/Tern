@@ -33,6 +33,7 @@
     releaseDraft,
     searchAll,
     searchMail,
+    syncNow,
     toCommandError,
     type Action,
     type Address,
@@ -92,6 +93,7 @@
   import { t, tn, dateFormat } from "./i18n.svelte";
   import { focusMode, setFocusMode } from "./focus.svelte";
   import { backLayer, compact, isAndroid } from "./compact.svelte";
+  import { pullRefresh } from "./pullrefresh";
   import { attachShared, type MailtoDraft } from "./updates.svelte";
   import type { ComponentProps } from "svelte";
 
@@ -699,6 +701,52 @@
   // --- Several messages at once (Ctrl/Shift+click, Ctrl+A; MessageList) ---------------
   /** Selected rows (`account/id`). */
   let checked = $state<string[]>([]);
+  // Phone: a long press starts selecting; the back gesture clears the selection.
+  backLayer(() => compact.on && checked.length > 0 && "selection", () => (checked = []));
+  /** Phone: the selection bar's "more" menu. */
+  let selectMenu = $state<{ x: number; y: number } | null>(null);
+  function selectMenuItems(): MenuItem[] {
+    const rows = checkedRows;
+    const shared = rows.some((r) => !!accountOf(r.account)?.sharedFrom);
+    const oneAccount = new Set(rows.map((r) => r.account)).size === 1;
+    const flagged = rows.every((r) => r.flagged);
+    const items: MenuItem[] = [
+      { label: flagged ? t("Unflag") : t("Flag"), icon: "star", onSelect: () => void bulk({ kind: "flag", flagged: !flagged }) },
+      { label: t("Label…"), icon: "tag", onSelect: () => (bulkLabels = { x: selectMenu?.x ?? 0, y: selectMenu?.y ?? 0 }) },
+    ];
+    if (oneAccount && rows.length)
+      items.push({
+        label: t("Move to…"),
+        icon: "move",
+        onSelect: () =>
+          (moveFor = {
+            mailboxes: flattenMailboxes(accounts.mailboxes[rows[0].account] ?? []).filter((n) => n.mailbox.role !== "drafts" && n.mailbox.role !== "scheduled"),
+            run: (to) => void bulk({ kind: "move", to }),
+          }),
+      });
+    if (!shared) items.push({ label: t("Report spam"), icon: "spam", onSelect: () => void bulk({ kind: "spam", spam: true }) });
+    if (rows.length < visibleItems.length) items.push({ label: t("Select all"), icon: "check", onSelect: () => (checked = visibleItems.map(rowKey)) });
+    return items;
+  }
+
+  // Phone: pull down to refresh (instead of the Refresh button), and the search
+  // field slides away while scrolling down the list and comes back scrolling up.
+  async function refreshList() {
+    await syncNow().catch(() => {});
+    for (const a of accounts.list) void refreshMailboxes(a.key);
+    await loadPage(0);
+  }
+  let searchTucked = $state(false);
+  let lastScrollTop = 0;
+  function onListScroll(e: Event) {
+    if (!compact.on) return;
+    const top = (e.currentTarget as HTMLElement).scrollTop;
+    const focused = !!searchInput && document.activeElement === searchInput;
+    if (top < 40 || search || focused) searchTucked = false;
+    else if (top > lastScrollTop + 8) searchTucked = true;
+    else if (top < lastScrollTop - 8) searchTucked = false;
+    if (Math.abs(top - lastScrollTop) > 8 || top < 40) lastScrollTop = top;
+  }
   /** The label picker for the selection. */
   let bulkLabels = $state<{ x: number; y: number } | null>(null);
   const rowKey = (r: Row) => r.account + "/" + r.id;
@@ -1304,7 +1352,7 @@
   let rowMenu = $state<{ x: number; y: number; row: Row; items: MenuItem[] } | null>(null);
   /** Second steps of a menu choice: pick a time, a folder, or confirm. */
   let snoozeFor = $state<{ target: Target; row: Row } | null>(null);
-  let moveFor = $state<{ target: Target; row: Row; mailboxes: MailboxNode[] } | null>(null);
+  let moveFor = $state<{ mailboxes: MailboxNode[]; run: (to: string) => void } | null>(null);
   let confirmFor = $state<{ title: string; message: string; action: string; onSubmit: () => Promise<void> } | null>(null);
   /** "Always … mail from {sender}" being set up. */
   let ruleFor = $state<{ account: string; sender: string; kind: SenderRuleKind } | null>(null);
@@ -1359,9 +1407,8 @@
         icon: "move",
         onSelect: () =>
           (moveFor = {
-            target,
-            row,
             mailboxes: flattenMailboxes(accounts.mailboxes[row.account] ?? []).filter((n) => n.mailbox.id !== box.id),
+            run: (to) => void act(target, row, { kind: "move", to }),
           }),
       });
       if (forever) {
@@ -1739,13 +1786,32 @@
     />
   {:else}
   <section class="list-pane" aria-label={title ? t("{folder} messages", { folder: title }) : t("Messages")}>
-    {#if compact.on && !open && !compose && !drawer}
+    {#if compact.on && !open && !compose && !drawer && !checked.length}
       <button class="fab" aria-label={t("New message")} title={t("New message")} onclick={() => startCompose(null)}>
         <Icon name="compose" size={22} />
       </button>
     {/if}
+    {#if compact.on && checkedRows.length}
+      {@const selShared = checkedRows.some((r) => !!accountOf(r.account)?.sharedFrom)}
+      {@const selUnread = checkedRows.some((r) => !r.seen)}
+      <div class="select-bar" role="toolbar" aria-label={t("Selected conversations")}>
+        <button class="ghost" aria-label={t("Clear selection")} title={t("Clear selection")} onclick={() => (checked = [])}><Icon name="close" size={20} /></button>
+        <span class="select-count" aria-live="polite">{t("{n} selected", { n: checkedRows.length })}</span>
+        {#if !selShared}
+          <button class="ghost" aria-label={t("Archive")} title={t("Archive")} onclick={() => void bulk({ kind: "archive" })}><Icon name="archive" size={19} /></button>
+        {/if}
+        <button class="ghost" aria-label={t("Delete")} title={t("Delete")} onclick={() => void bulk({ kind: "delete" })}><Icon name="trash" size={19} /></button>
+        {#if selUnread}
+          <button class="ghost" aria-label={t("Mark read")} title={t("Mark read")} onclick={() => void bulk({ kind: "read" })}><Icon name="check" size={19} /></button>
+        {:else}
+          <button class="ghost" aria-label={t("Mark unread")} title={t("Mark unread")} onclick={() => void bulk({ kind: "unread" })}><Icon name="mail" size={19} /></button>
+        {/if}
+        <button class="ghost" aria-label={t("More actions")} title={t("More actions")} onclick={(e) => (selectMenu = { x: e.clientX, y: e.clientY })}><Icon name="more" size={19} /></button>
+      </div>
+    {/if}
     <form
       class="search"
+      class:tucked={searchTucked || (compact.on && checkedRows.length > 0)}
       role="search"
       onsubmit={(e) => {
         e.preventDefault();
@@ -1772,7 +1838,7 @@
         <button type="button" class="ghost clear" onclick={clearSearch} aria-label={t("Clear search")}><Icon name="close" size={15} /></button>
       {/if}
     </form>
-    <header class="pane-title">
+    <header class="pane-title" class:hidden-by-selection={compact.on && checkedRows.length > 0}>
       {#if compact.on}
         <button class="ghost drawer-button" aria-label={t("Folders and views")} title={t("Folders and views")} onclick={() => (drawer = true)}>
           <Icon name="menu" size={20} />
@@ -1801,7 +1867,7 @@
       {:else}
         <h1>{title}</h1>
       {/if}
-      {#if hasCalendar && !showAgenda}
+      {#if hasCalendar && !showAgenda && !compact.on}
         <button class="ghost" aria-label={t("Show calendar and tasks")} title={t("Show calendar and tasks")} onclick={() => void updatePrefs({ agendaPanel: true })}>
           <Icon name="calendar" size={17} />
         </button>
@@ -1811,7 +1877,7 @@
           <Icon name="undo" size={16} />
         </button>
       {/if}
-      {#if inboxHere}
+      {#if inboxHere && !compact.on}
         <button class="ghost" aria-label={t("Triage")} title={t("Triage: decide on each conversation, one at a time")} onclick={() => selectPlace({ kind: "triage" })}>
           <Icon name="sparkle" size={16} />
         </button>
@@ -1819,6 +1885,7 @@
           <Icon name="broom" size={16} />
         </button>
       {/if}
+      {#if !compact.on}
       <button
         class="ghost"
         aria-label={t("Refresh")}
@@ -1828,6 +1895,7 @@
         }}
         title={t("Refresh")}><Icon name="refresh" size={16} /></button
       >
+      {/if}
     </header>
     {#if splitHere}
       <InboxTabs value={inboxTab} counts={tabCounts} onChange={chooseTab} onRead={() => selectPlace({ kind: "newsletters" })} />
@@ -1863,7 +1931,7 @@
         {/if}
       </p>
     {/if}
-    <div class="scroll">
+    <div class="scroll" use:pullRefresh={{ enabled: compact.on && !search && !checked.length, onRefresh: refreshList }} onscroll={onListScroll}>
       {#if !search && place?.kind === "mailbox" && currentMailbox && accounts.screener[place.account] === currentMailbox.id}
         <ScreenerView account={place.account} mailboxId={currentMailbox.id} selected={open} onOpen={selectThread} />
       {:else}
@@ -1890,6 +1958,7 @@
         onLoadMore={() => loadPage(items.length)}
         {checked}
         onCheck={(keys) => (checked = keys)}
+        touchSelect={compact.on}
         found={search ? found : undefined}
       />
       {/if}
@@ -2018,6 +2087,9 @@
     onClose={() => (bulkLabels = null)}
   />
 {/if}
+{#if selectMenu}
+  <ContextMenu x={selectMenu.x} y={selectMenu.y} label={t("Selected conversations")} items={selectMenuItems()} onClose={() => (selectMenu = null)} />
+{/if}
 {#if rowMenu}
   <ContextMenu
     x={rowMenu.x}
@@ -2042,7 +2114,7 @@
 {/if}
 
 {#if moveFor}
-  {@const { target, row, mailboxes } = moveFor}
+  {@const { mailboxes, run: moveTo } = moveFor}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="backdrop" onclick={(e) => e.target === e.currentTarget && (moveFor = null)} onkeydown={(e) => e.stopPropagation()}>
     <div class="move-dialog" role="dialog" aria-modal="true" aria-labelledby="move-dialog-title" use:modal={{ onClose: () => (moveFor = null) }}>
@@ -2055,7 +2127,7 @@
               style:padding-left="{0.6 + depth * 1.1}rem"
               onclick={() => {
                 moveFor = null;
-                void act(target, row, { kind: "move", to: m.id });
+                moveTo(m.id);
               }}
             >
               <Icon name={iconForRole[m.role ?? ""] ?? "folder"} size={16} /><span>{mailboxName(m)}</span>
@@ -2554,6 +2626,42 @@
   }
   .search .clear {
     padding: 0.2rem;
+  }
+  /* Phone: the search field slides away while scrolling down (and while selecting). */
+  .layout.compact .search {
+    max-height: 3rem;
+    transition:
+      max-height 0.2s var(--ease),
+      margin 0.2s var(--ease),
+      opacity 0.15s var(--ease),
+      border-color 0.15s;
+  }
+  .layout.compact .search.tucked {
+    max-height: 0;
+    margin-top: 0;
+    margin-bottom: 0;
+    border-width: 0;
+    opacity: 0;
+    overflow: hidden;
+  }
+  .pane-title.hidden-by-selection {
+    display: none;
+  }
+  /* Phone: what to do with the selected conversations, in place of the header. */
+  .select-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.1rem;
+    padding: 0.6rem 0.5rem 0.5rem;
+  }
+  .select-bar .select-count {
+    flex: 1;
+    margin-left: 0.3rem;
+    font-size: 1.1rem;
+    font-weight: 650;
+  }
+  .select-bar button {
+    padding: 0.55rem;
   }
   .pane-title {
     display: flex;

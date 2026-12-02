@@ -8,6 +8,7 @@
 <script lang="ts">
   import type { AttachmentHit, Row } from "./api";
   import { accounts } from "./accounts.svelte";
+  import { haptic } from "./android.svelte";
   import Avatar from "./Avatar.svelte";
   import { displayName, shortDate } from "./format";
   import Icon from "./Icon.svelte";
@@ -38,6 +39,7 @@
     emptyInbox = false,
     checked = [],
     onCheck,
+    touchSelect = false,
     found,
   }: {
     items: Row[];
@@ -64,6 +66,9 @@
     /** Selected rows (`account/id`): Ctrl+click, Shift+click, Shift+arrows, Ctrl+A. */
     checked?: string[];
     onCheck?: (keys: string[]) => void;
+    /** Phone: a long press selects (instead of the menu), and while anything is
+     * selected a tap adds or removes a row. */
+    touchSelect?: boolean;
     /** Search results: where the words were found inside attachments (`account|id`). */
     found?: Record<string, AttachmentHit[]>;
   } = $props();
@@ -99,6 +104,12 @@
   function rowClick(ev: MouseEvent, e: Row) {
     if (swallowClick) {
       swallowClick = false;
+      return;
+    }
+    if (onCheck && touchSelect && checked.length) {
+      const k = key(e);
+      onCheck(checked.includes(k) ? checked.filter((x) => x !== k) : [...checked, k]);
+      haptic("tick");
       return;
     }
     if (onCheck && (ev.ctrlKey || ev.metaKey)) {
@@ -154,6 +165,7 @@
 
   function touchDown(ev: PointerEvent, e: Row) {
     if (ev.pointerType !== "touch" || !onSwipe || !prefs.value.swipeActions) return;
+    if (touchSelect && checked.length) return; // selecting: taps only
     touch = { id: ev.pointerId, key: key(e), x0: ev.clientX, y0: ev.clientY, on: false };
   }
 
@@ -171,7 +183,9 @@
       (ev.currentTarget as HTMLElement).setPointerCapture?.(ev.pointerId);
     }
     ev.preventDefault();
+    const was = swipe?.key === touch.key ? Math.abs(swipe.x) : 0;
     swipe = { key: touch.key, x: Math.max(-SWIPE_AT * 1.6, Math.min(SWIPE_AT * 1.6, dx)) };
+    if (was < SWIPE_AT && Math.abs(swipe.x) >= SWIPE_AT) haptic("tick");
   }
 
   function touchEnd(ev: PointerEvent, e: Row) {
@@ -311,9 +325,17 @@
   }
 
   function rowMenu(ev: MouseEvent, e: Row) {
-    if (!onMenu) return;
     // A long press that turned into a swipe isn't a menu.
     if (touch?.on || swallowClick) return ev.preventDefault();
+    // Phone: a long press selects the row (the menu stays in the "more" button).
+    if (touchSelect && onCheck) {
+      ev.preventDefault();
+      const k = key(e);
+      if (!checked.includes(k)) onCheck([...checked, k]);
+      haptic("long");
+      return;
+    }
+    if (!onMenu) return;
     ev.preventDefault();
     if (ev.clientX === 0 && ev.clientY === 0) {
       const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
@@ -521,6 +543,12 @@
   li:hover > .quick {
     opacity: 1;
     pointer-events: auto;
+  }
+  /* Touch screens (phones): taps leave a sticky hover; swipes and long press do this job. */
+  @media (hover: none) {
+    li:hover > .quick {
+      display: none;
+    }
   }
   li.swiping > .quick {
     display: none;

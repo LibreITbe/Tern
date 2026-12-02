@@ -4,4 +4,14 @@
     <string name="connection_channel">Connection</string>
     <string name="connection_title">Tern is connected</string>
     <string name="connection_text">New mail is announced as it arrives.</string>
+    <string name="shortcut_compose">New message</string>
+    <string name="shortcut_today">Today</string>
+    <string name="shortcut_calendar">Calendar</string>
+    <string name="widget_open">Open Tern to see your mail</string>
+    <string name="widget_none">No unread mail</string>
+    <string name="widget_description">Your unread mail at a glance</string>
+    <plurals name="widget_unread">
+        <item quantity="one">%d unread message</item>
+        <item quantity="other">%d unread messages</item>
+    </plurals>
 </resources>

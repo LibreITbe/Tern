@@ -13,6 +13,8 @@ mod money;
 mod shortcut;
 mod system_accent;
 mod titlebar;
+#[cfg(any(target_os = "android", test))]
+mod widget;
 // Single-instance is registered in release builds only (see `run`); keep the
 // crate linked in debug builds too.
 #[cfg(debug_assertions)]

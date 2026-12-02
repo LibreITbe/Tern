@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press Tern's launcher icon: New message (a mailto: link, handled like any
+     mail link), Today and Calendar (MainActivity.readModule). -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="compose"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_compose"
+        android:shortcutShortLabel="@string/shortcut_compose">
+        <intent
+            android:action="android.intent.action.SENDTO"
+            android:data="mailto:"
+            android:targetPackage="dev.tern.app"
+            android:targetClass="dev.tern.app.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="today"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_today"
+        android:shortcutShortLabel="@string/shortcut_today">
+        <intent
+            android:action="dev.tern.app.OPEN"
+            android:targetPackage="dev.tern.app"
+            android:targetClass="dev.tern.app.MainActivity">
+            <extra android:name="module" android:value="today" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="calendar"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_calendar"
+        android:shortcutShortLabel="@string/shortcut_calendar">
+        <intent
+            android:action="dev.tern.app.OPEN"
+            android:targetPackage="dev.tern.app"
+            android:targetClass="dev.tern.app.MainActivity">
+            <extra android:name="module" android:value="calendar" />
+        </intent>
+    </shortcut>
+</shortcuts>

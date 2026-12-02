@@ -14,6 +14,9 @@ export const compact = $state({ on: query?.matches ?? false });
 
 /** Android (the app runs there only as Tern for Android). */
 export const isAndroid = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
+// Android in any layout (tablets use the wide one): app.css keeps the app clear of
+// the system bars.
+if (isAndroid) document.documentElement.dataset.android = "";
 
 function mark() {
   if (compact.on) document.documentElement.dataset.compact = "";

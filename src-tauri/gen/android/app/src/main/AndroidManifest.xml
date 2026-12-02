@@ -48,7 +48,28 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="mailto" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- Home-screen widget (TernWidget.kt) and its content from Rust (widget.rs). -->
+        <receiver
+            android:name=".TernWidget"
+            android:label="@string/app_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tern_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".TernWidgetData"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="dev.tern.app.WIDGET_DATA" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".ConnectionService"

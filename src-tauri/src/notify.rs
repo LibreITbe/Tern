@@ -335,6 +335,8 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
         let mut showing: Vec<Showing> = Vec::new();
         let mut next_id: i32 = 1;
         let mut last_tooltip = String::new();
+        #[cfg(target_os = "android")]
+        let mut last_widget = String::new();
         // Batched delivery: the delivery time last acted on.
         let mut last_release: Option<i64> = None;
         loop {
@@ -357,6 +359,15 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
                     let _ = tray.set_tooltip(Some(&tip));
                 }
                 last_tooltip = tip;
+            }
+            // Android: the home-screen widget, when its content changed.
+            #[cfg(target_os = "android")]
+            if let Some(data) = crate::widget::current(&svc, LOOK_AT).await {
+                let text = data.to_string();
+                if text != last_widget {
+                    crate::widget::push(&data);
+                    last_widget = text;
+                }
             }
             // A delivery time just passed: announce what waited, for every account.
             let release = tern_calendar::last_slot(&snap.settings.delivery_times, now());
@@ -509,13 +520,23 @@ fn register_actions(app: &AppHandle, lang: Lang, id: i32) -> String {
         Lang::Nl => nl.to_owned(),
     };
     let kind = format!("tern-mail-{}", id.rem_euclid(ACTION_SLOTS));
+    // Android: Reply is typed in the notification itself ("send", sent in the
+    // background, `act`). Desktop: Reply opens the message with a reply started.
+    let reply = if cfg!(mobile) {
+        Action::builder(format!("send:{id}"), say("Reply", "Beantwoorden"))
+            .input(true)
+            .input_placeholder(say("Your reply", "Je antwoord"))
+            .build()
+    } else {
+        Action::builder(format!("reply:{id}"), say("Reply", "Beantwoorden"))
+            .foreground(true)
+            .build()
+    };
     let mail = ActionType::builder(kind.clone())
         .actions(vec![
             Action::builder(format!("archive:{id}"), say("Archive", "Archiveren")).build(),
             Action::builder(format!("read:{id}"), say("Mark as read", "Gelezen")).build(),
-            Action::builder(format!("reply:{id}"), say("Reply", "Beantwoorden"))
-                .foreground(true)
-                .build(),
+            reply,
         ])
         .build();
     if let Err(e) = app.notification().register_action_types(vec![mail]) {
@@ -527,8 +548,40 @@ fn register_actions(app: &AppHandle, lang: Lang, id: i32) -> String {
 /// Archive / Mark as read: queued like any action (works offline; the session is
 /// woken). A click or Reply: the main window opens the message ("reply" also
 /// starts the reply). Unknown targets (after a restart): just the window.
-pub(crate) async fn act(app: AppHandle, verb: &str, target: Option<Target>) {
+/// Android's "send" carries the reply typed in the notification (`text`): it is sent
+/// in the background and the conversation marked read; if that fails, the reply
+/// stays in Drafts and a notification says so.
+pub(crate) async fn act(app: AppHandle, verb: &str, target: Option<Target>, text: Option<String>) {
     use crate::actions::{Action, perform};
+    if verb == "send" {
+        let text = text.unwrap_or_default();
+        if let Some(t) = &target
+            && let Some((email, thread)) = &t.email
+            && !text.trim().is_empty()
+        {
+            let svc = app.state::<AccountService>();
+            match crate::compose::quick_reply(&svc, &t.account, email, thread, &text).await {
+                Ok(()) => {
+                    if let Some(mailbox) = &t.mailbox {
+                        let read = Action::MarkRead {
+                            thread_ids: vec![thread.clone()],
+                            mailbox_id: mailbox.clone(),
+                            seen: true,
+                        };
+                        let _ = perform(&svc, &t.account, read, None).await;
+                    }
+                }
+                Err(e) => {
+                    eprintln!("notification reply: {}", e.message);
+                    reply_failed(&app).await;
+                }
+            }
+            app.state::<Wake>().poke(Some(t.account.clone()));
+            return;
+        }
+        // Nothing typed, or the message is unknown (after a restart): open it instead.
+        return Box::pin(act(app, "reply", target, None)).await;
+    }
     if let Some(t) = &target
         && let (Some((_, thread)), Some(mailbox)) = (&t.email, &t.mailbox)
     {
@@ -586,8 +639,9 @@ fn listen_actions(app: &AppHandle) {
             None if action == "tap" && clicked.is_none() && cfg!(mobile) => return,
             None => (action.clone(), clicked.and_then(target)),
         };
+        let text = performed.input_value().map(str::to_owned);
         let handle = handle.clone();
-        tauri::async_runtime::spawn(async move { act(handle, &verb, target).await });
+        tauri::async_runtime::spawn(async move { act(handle, &verb, target, text).await });
     });
     if let Err(e) = result {
         eprintln!("notification clicks: {e}");
@@ -597,8 +651,32 @@ fn listen_actions(app: &AppHandle) {
 /// Android: a tap on notification `id` (MainActivity → page → here).
 #[tauri::command]
 pub async fn notification_tapped(app: AppHandle, id: i32) -> Result<(), ()> {
-    act(app, "tap", target(id)).await;
+    act(app, "tap", target(id), None).await;
     Ok(())
+}
+
+/// A reply typed in a notification couldn't be sent: say where it went.
+async fn reply_failed(app: &AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+    let svc = app.state::<AccountService>();
+    let lang = match crate::settings::get(&svc).await {
+        Ok(s) => Lang::resolve(&s.language),
+        Err(_) => Lang::resolve("system"),
+    };
+    let (title, body) = match lang {
+        Lang::En => (
+            "Your reply wasn't sent",
+            "It's saved in Drafts: open Tern to send it.",
+        ),
+        Lang::Nl => (
+            "Je antwoord is niet verstuurd",
+            "Het staat bij Concepten: open Tern om het te versturen.",
+        ),
+    };
+    let note = styled(app.notification().builder().title(title), body);
+    if let Err(e) = note.show() {
+        eprintln!("reply-failed notification: {e}");
+    }
 }
 
 pub(crate) fn show_main(app: &AppHandle) {
