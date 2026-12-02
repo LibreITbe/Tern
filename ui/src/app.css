@@ -348,8 +348,9 @@
   background-color: var(--layer);
   border-color: var(--layer-edge);
 }
-/* The search pill carries the field's look; the input inside stays clear. */
-:root[data-style="aurora"] .search input:not([type="checkbox"]):not([type="radio"]) {
+/* Pills (search, quick add, palette, find) carry the field's look; the input
+   inside stays clear. */
+:root[data-style="aurora"] :is(.search, .quick-add, .palette > .field, .find) input:not([type="checkbox"]):not([type="radio"]) {
   background-color: transparent;
   border-color: transparent;
 }
