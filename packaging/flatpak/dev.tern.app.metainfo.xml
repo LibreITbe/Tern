@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.20" date="2026-12-02">
+      <description>
+        <p>Phone layout: every page now stands on the bottom bar with rounded top corners, so lists scroll into the bar instead of being cut off. The Aurora look no longer draws a second box inside the search, quick add, command palette and find fields. The AI assistant setup in Settings is now shorter and easier to paste into an existing config file.</p>
+      </description>
+    </release>
     <release version="0.1.19" date="2026-12-01">
       <description>
         <p>AI assistants: let AI apps on your computer, such as Claude Desktop or GitHub Copilot in VS Code, search and read your mail, agenda and contacts through MCP, and optionally save drafts. Off by default; Tern asks before an app may connect and never sends, moves or deletes anything for it.</p>
