@@ -2806,7 +2806,7 @@
   /* One card like the other modules (the look's gap all round). */
   .layout.compact .list-pane,
   .layout.compact .reader-pane {
-    margin: var(--pane-gap);
+    margin: var(--phone-gap) var(--phone-gap) 0;
   }
   .layout.compact > :global(.sidebar) {
     position: fixed;
@@ -2834,8 +2834,9 @@
   }
   :global(:is([data-style="aurora"], [data-style="business"])) .layout.compact > .sheet {
     grid-column: 1 / -1;
-    margin: var(--pane-gap);
-    border-radius: var(--radius);
+    margin: var(--phone-gap) var(--phone-gap) 0;
+    border-radius: var(--radius) var(--radius) 0 0;
+    border-bottom-width: 0;
   }
   /* Phone layout, wide views: their bar above the view. */
   .layout.compact.wide {
