@@ -51,10 +51,14 @@ class OpQueue(private val db: TernDb, private val store: Store) {
     private val mail = db.mail()
 
     /** Applies [op] to the cache and queues it, in one transaction. Returns the queue id. */
-    suspend fun enqueue(account: String, op: EmailOp): Long = db.withTransaction {
+    suspend fun enqueue(account: String, op: EmailOp): Long = enqueueStep(account, op).queueId
+
+    /** [enqueue], also returning the snapshot (for undo). */
+    suspend fun enqueueStep(account: String, op: EmailOp): QueuedStep = db.withTransaction {
         val snap = snapshot(account, op.ids)
         applyLocally(account, op)
-        mail.enqueue(OpRow(account = account, op = TernJson.encodeToString<EmailOp>(op), snapshot = TernJson.encodeToString(snap), createdAt = System.currentTimeMillis()))
+        val id = mail.enqueue(OpRow(account = account, op = TernJson.encodeToString<EmailOp>(op), snapshot = TernJson.encodeToString(snap), createdAt = System.currentTimeMillis()))
+        QueuedStep(id, op, snap)
     }
 
     suspend fun snapshot(account: String, ids: List<String>): Snapshot = Snapshot(
@@ -62,12 +66,26 @@ class OpQueue(private val db: TernDb, private val store: Store) {
     )
 
     suspend fun rollback(account: String, snap: Snapshot) = db.withTransaction {
-        for (e in snap.emails) {
-            mail.upsertEmails(listOf(e.row.toRow(account)))
-            mail.clearMemberships(account, listOf(e.row.id))
-            mail.addMemberships(e.mailboxes.map { EmailMailboxRow(account, e.row.id, it) })
+        // Folder counters move with the change (before: where they are now; after: the snapshot).
+        val affected = (snap.emails.flatMap { mail.memberships(account, it.row.id) } + snap.emails.flatMap { it.mailboxes }).toSet()
+        counted(account, affected) {
+            for (e in snap.emails) {
+                mail.upsertEmails(listOf(e.row.toRow(account)))
+                mail.clearMemberships(account, listOf(e.row.id))
+                mail.addMemberships(e.mailboxes.map { EmailMailboxRow(account, e.row.id, it) })
+            }
         }
-        recount(account)
+    }
+
+    /**
+     * Takes a still-queued op back (`Store::cancel_op`): its emails return to the snapshot and
+     * the op never reaches the server. False when it already left the queue.
+     */
+    suspend fun cancel(account: String, id: Long): Boolean = db.withTransaction {
+        val row = mail.op(id)?.takeIf { it.account == account } ?: return@withTransaction false
+        rollback(account, TernJson.decodeFromString<Snapshot>(row.snapshot))
+        mail.dropOp(id)
+        true
     }
 
     suspend fun applyLocally(account: String, op: EmailOp) {
@@ -126,7 +144,7 @@ class OpQueue(private val db: TernDb, private val store: Store) {
     ).use { c -> if (c.moveToFirst()) Counts(c.getInt(0), c.getInt(1), c.getInt(2)) else Counts(0, 0, 0) }
 
     /** Runs [change] and moves the folder counters by what it changed in the cache. */
-    private suspend fun counted(account: String, affected: Set<String>, change: suspend () -> Unit) {
+    internal suspend fun counted(account: String, affected: Set<String>, change: suspend () -> Unit) {
         val before = affected.associateWith { counts(account, it) }
         change()
         val after = affected.associateWith { counts(account, it) }
@@ -141,6 +159,29 @@ class OpQueue(private val db: TernDb, private val store: Store) {
         })
     }
 
-    /** After a rollback: counters come back with the next mailbox sync. */
-    private suspend fun recount(account: String) = Unit
+}
+
+/** The emails of a snapshot as summaries, with their folders as they were. */
+fun Snapshot.summaries(): List<EmailSummary> = emails.map { e ->
+    TernJson.decodeFromString<EmailSummary>(e.row.summary).copy(mailboxIds = e.mailboxes)
+}
+
+/**
+ * The ops that undo [this] (port of `EmailOp::inverse`, through core's tested version), given
+ * the cached state before it and the folder id a move's target resolved to. Null when it can't
+ * be undone: a permanent delete, a move that left every folder, or a target not known yet.
+ */
+fun EmailOp.inverse(before: Snapshot, target: String?): List<EmailOp>? {
+    val core: dev.tern.core.misc.EmailOp = when (this) {
+        is EmailOp.SetKeyword -> dev.tern.core.misc.EmailOp.SetKeyword(ids, keyword, value)
+        is EmailOp.Move -> dev.tern.core.misc.EmailOp.Move(ids, from ?: return null, dev.tern.core.misc.MailboxTarget.Id(target ?: return null))
+        is EmailOp.Destroy -> return null
+    }
+    return core.inverse(before.summaries(), target)?.map { op ->
+        when (op) {
+            is dev.tern.core.misc.EmailOp.SetKeyword -> EmailOp.SetKeyword(op.emailIds, op.keyword, op.value)
+            is dev.tern.core.misc.EmailOp.Move -> EmailOp.Move(op.emailIds, op.from, Target(id = (op.to as dev.tern.core.misc.MailboxTarget.Id).id))
+            is dev.tern.core.misc.EmailOp.Destroy -> EmailOp.Destroy(op.emailIds)
+        }
+    }
 }
