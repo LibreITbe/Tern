@@ -1,48 +1,69 @@
 package dev.tern.beta.ui
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.*
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.tern.beta.TernApp
+import dev.tern.beta.settings.Prefs
+import dev.tern.beta.store.SettingRow
+import dev.tern.core.model.Attachment
 import dev.tern.core.model.FullEmail
+import dev.tern.core.render.InlineImage
+import dev.tern.core.render.referencedRemoteImages
+import dev.tern.core.render.riskyAttachment
+import dev.tern.core.render.toChunk
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** The conversation reader, laid out like the desktop app's phone reader. */
 @Composable
-fun ReaderScreen(row: Row, mailbox: String?, onBack: () -> Unit, onReply: (FullEmail, String) -> Unit) {
+fun ReaderScreen(row: Row, mailbox: String?, onBack: () -> Unit, onReply: (FullEmail, String) -> Unit, bottomBar: @Composable () -> Unit = {}) {
     val app = TernApp.instance
+    val tk = LocalTokens.current
     val scope = rememberCoroutineScope()
     var emails by remember(row.key) { mutableStateOf<List<FullEmail>?>(null) }
     var error by remember(row.key) { mutableStateOf<String?>(null) }
+    var dialog by remember { mutableStateOf<String?>(null) }
+    var menu by remember { mutableStateOf(false) }
+    val boxes by app.db.mail().mailboxes(row.account).collectAsState(emptyList())
+    val role = boxes.firstOrNull { it.id == mailbox }?.role
 
     LaunchedEffect(row.key) {
         try {
-            val list = app.accounts.withEngine(row.account) { it.loadThread(row.summary.threadId) }
+            // Reading never waits for a running sync (the cache and the server can be read meanwhile).
+            val engine = app.accounts.engine(row.account) ?: throw dev.tern.core.jmap.JmapException.Network("the account isn't connected")
+            val list = engine.loadThread(row.summary.threadId)
             emails = list.sortedByDescending { it.receivedAt }
             if (list.any { !it.seen }) MailData.act(row, "read", mailbox)
         } catch (e: Exception) {
@@ -50,102 +71,304 @@ fun ReaderScreen(row: Row, mailbox: String?, onBack: () -> Unit, onReply: (FullE
         }
     }
 
-    fun act(action: String) {
+    fun act(action: String, leave: Boolean = action in setOf("archive", "trash", "spam", "notspam", "destroy", "unread", "move")) {
         scope.launch { MailData.act(row, action, mailbox) }
-        if (action in setOf("archive", "trash", "spam", "destroy", "unread")) onBack()
+        if (leave) onBack()
     }
+    val flagged = emails?.any { it.flagged } ?: row.summary.flagged
 
-    val tk = LocalTokens.current
     Canvas(Modifier.fillMaxSize()) {
-    Scaffold(
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-                title = {},
-                navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
-                actions = {
-                    IconButton({ act("archive") }) { Icon(Icons.Outlined.Archive, tr("Archive")) }
-                    IconButton({ act("trash") }) { Icon(Icons.Outlined.Delete, tr("Delete")) }
-                    IconButton({ act("unread") }) { Icon(Icons.Outlined.MarkEmailUnread, tr("Mark as unread")) }
-                    val flagged = emails?.any { it.flagged } ?: row.summary.flagged
-                    IconButton({ act(if (flagged) "unflag" else "flag") }) {
-                        Icon(if (flagged) Icons.Filled.Flag else Icons.Outlined.Flag, tr("Flag"))
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            // Toolbar: back, snooze, archive, delete, move | unread, flag, label, more.
+            Row(Modifier.fillMaxWidth().background(tk.paneBg).padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                ToolButton(onBack) { TernIcon("left", tr("Back")) }
+                ToolButton({ dialog = "snooze" }) { TernIcon("snooze", tr("Snooze")) }
+                if (role != "archive") IconButton({ act("archive") }) { TernIcon("archive", tr("Archive")) }
+                IconButton({ if (role == "trash") dialog = "destroy" else act("trash") }) { TernIcon("trash", tr("Delete")) }
+                ToolButton({ dialog = "move" }) { TernIcon("move", tr("Move")) }
+                Box(Modifier.width(1.dp).height(28.dp).background(tk.border))
+                IconButton({ act("unread") }) { TernIcon("mail", tr("Mark as unread")) }
+                IconButton({ act(if (flagged) "unflag" else "flag", leave = false) }) {
+                    TernIcon("star", tr("Flag"), filled = flagged, tint = if (flagged) Color(0xFFF59E0B) else LocalContentColor.current)
+                }
+                ToolButton({ dialog = "label" }) { TernIcon("tag", tr("Label")) }
+                Spacer(Modifier.weight(1f))
+                Box {
+                    ToolButton({ menu = true }) { TernIcon("more", tr("More")) }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem(text = { Text(tr("Reply later")) }, leadingIcon = { TernIcon("clock", null) }, onClick = { menu = false; act("later", leave = false) })
+                        if (role == "junk") DropdownMenuItem(text = { Text(tr("Not spam")) }, leadingIcon = { TernIcon("inbox", null) }, onClick = { menu = false; act("notspam") })
+                        else DropdownMenuItem(text = { Text(tr("Spam")) }, leadingIcon = { TernIcon("spam", null) }, onClick = { menu = false; act("spam") })
                     }
-                },
-            )
-        },
-        bottomBar = {
+                }
+            }
+            HorizontalDivider(color = tk.border)
+            Box(Modifier.weight(1f).fillMaxWidth().background(tk.paneBg)) {
+                val list = emails
+                when {
+                    error != null -> Text(translateMessage(error!!), color = tk.danger, modifier = Modifier.align(Alignment.Center).padding(24.dp))
+                    list == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    else -> LazyColumn(Modifier.fillMaxSize()) {
+                        item {
+                            Text(row.summary.subject.ifBlank { tr("(no subject)") }, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.3).sp, lineHeight = 28.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp))
+                        }
+                        items(list, key = { it.id }) { e -> Message(row.account, e, expandedAtStart = e == list.first() || !e.seen) }
+                        item { Spacer(Modifier.height(24.dp)) }
+                    }
+                }
+            }
+            // Reply bar.
             val newest = emails?.firstOrNull()
             if (newest != null) {
-                Surface(color = tk.paneBg) {
-                    Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        TextButton({ onReply(newest, "reply") }) { Icon(Icons.AutoMirrored.Filled.Reply, null); Spacer(Modifier.width(6.dp)); Text(tr("Reply")) }
-                        TextButton({ onReply(newest, "replyAll") }) { Icon(Icons.AutoMirrored.Filled.ReplyAll, null); Spacer(Modifier.width(6.dp)); Text(tr("Reply all")) }
-                        TextButton({ onReply(newest, "forward") }) { Icon(Icons.AutoMirrored.Filled.Forward, null); Spacer(Modifier.width(6.dp)); Text(tr("Forward")) }
-                    }
+                HorizontalDivider(color = tk.border)
+                Row(Modifier.fillMaxWidth().background(tk.paneBg).padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    ReplyButton("reply", tr("Reply")) { onReply(newest, "reply") }
+                    ReplyButton("replyAll", tr("Reply all")) { onReply(newest, "replyAll") }
+                    ReplyButton("forward", tr("Forward")) { onReply(newest, "forward") }
                 }
             }
-        },
-    ) { pad ->
-        val list = emails
-        when {
-            error != null -> Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { Text(translateMessage(error!!), color = MaterialTheme.colorScheme.error) }
-            list == null -> Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            else -> LazyColumn(Modifier.padding(pad).fillMaxSize().background(tk.paneBg)) {
-                item {
-                    Text(row.summary.subject.ifBlank { tr("(no subject)") }, fontSize = tk.titleSize * 0.85f, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(16.dp))
-                }
-                items(list, key = { it.id }) { e -> MessageCard(row.account, e, expandedAtStart = e == list.first() || !e.seen) }
-            }
+            bottomBar()
         }
     }
+
+    when (dialog) {
+        "snooze" -> WhenDialog(tr("Snooze until"), onPick = { t ->
+            dialog = null
+            scope.launch { MailData.snooze(row, mailbox, t) }
+            onBack()
+        }, onDismiss = { dialog = null })
+        "move" -> FolderDialog(row.account, exclude = mailbox, onPick = { id ->
+            dialog = null
+            scope.launch { MailData.act(row, "move", mailbox, target = id) }
+            onBack()
+        }, onDismiss = { dialog = null })
+        "label" -> LabelDialog(row, onDismiss = { dialog = null })
+        "destroy" -> AlertDialog(
+            onDismissRequest = { dialog = null },
+            title = { Text(tr("Delete forever?")) },
+            text = { Text(tr("This conversation is deleted for good. It can't be undone.")) },
+            confirmButton = { TextButton({ dialog = null; act("destroy") }) { Text(tr("Delete forever"), color = tk.danger) } },
+            dismissButton = { TextButton({ dialog = null }) { Text(tr("Cancel")) } },
+        )
     }
 }
 
 @Composable
-private fun MessageCard(account: String, e: FullEmail, expandedAtStart: Boolean) {
+private fun ReplyButton(icon: String, label: String, onClick: () -> Unit) {
+    TextButton(onClick, colors = ButtonDefaults.textButtonColors(contentColor = LocalTokens.current.fg)) {
+        TernIcon(icon, null, size = 20.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(label, fontSize = 16.sp)
+    }
+}
+
+/** Move to a folder of the same account. */
+@Composable
+fun FolderDialog(account: String, exclude: String?, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val boxes by TernApp.instance.db.mail().mailboxes(account).collectAsState(emptyList())
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Move to")) },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(folderTree(boxes).filter { it.first.id != exclude && it.first.role !in setOf("drafts", "scheduled") }) { (m, depth) ->
+                    Row(Modifier.fillMaxWidth().clickable { onPick(m.id) }.padding(start = (depth * 18).dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        TernIcon(ICON_FOR_ROLE[m.role] ?: "folder", null, size = 20.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Text(folderName(m))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text(tr("Cancel")) } },
+    )
+}
+
+/** Labels on the whole conversation (the desktop's LabelMenu). */
+@Composable
+fun LabelDialog(row: Row, onDismiss: () -> Unit) {
+    val prefs by Prefs.value.collectAsState()
+    val scope = rememberCoroutineScope()
+    var on by remember { mutableStateOf(row.summary.labels.toSet()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Labels")) },
+        text = {
+            Column {
+                prefs.labels.forEach { l ->
+                    val k = l.keyword.lowercase()
+                    Row(Modifier.fillMaxWidth().clickable {
+                        val now = k !in on
+                        on = if (now) on + k else on - k
+                        scope.launch { MailData.act(row, if (now) "label" else "unlabel", null, target = l.keyword) }
+                    }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(k in on, null)
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.size(12.dp).clip(RoundedCornerShape(50)).background(parseColor(l.color)))
+                        Spacer(Modifier.width(10.dp))
+                        Text(l.name)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text(tr("Done")) } },
+    )
+}
+
+@Composable
+private fun Message(account: String, e: FullEmail, expandedAtStart: Boolean) {
+    val tk = LocalTokens.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     var expanded by remember(e.id) { mutableStateOf(expandedAtStart) }
+    var darkBody by remember(e.id) { mutableStateOf(Prefs.current.darkMessages) }
     val who = e.from.firstOrNull()
+    val code = remember(e.id) { dev.tern.core.mail.oneTimeCode(e.subject, e.preview) }
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(who?.name, who?.email ?: "", 36)
+        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
+            Avatar(who?.name, who?.email ?: "", 44)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(who?.display ?: tr("(no sender)"), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(who?.display ?: tr("(no sender)"), fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false))
+                    if (expanded && who != null) {
+                        Spacer(Modifier.width(10.dp))
+                        TernIcon("userPlus", tr("Add to contacts"), size = 20.dp, tint = tk.muted)
+                        Spacer(Modifier.width(12.dp))
+                        TernIcon("filter", tr("Rules for this sender"), size = 20.dp, tint = tk.muted)
+                    }
+                }
                 Text(
-                    if (expanded) tr("to {who}", "who" to (e.to + e.cc).joinToString(", ") { it.display }) else e.preview,
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    if (expanded) tr("to {who}", "who" to (e.to + e.cc).joinToString(", ") { a -> a.name?.let { "$it <${a.email}>" } ?: a.email })
+                    else e.preview.replace(Regex("\\s+"), " "),
+                    fontSize = 15.sp, color = tk.muted, maxLines = if (expanded) 3 else 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                Instant.ofEpochSecond(e.sentAt ?: e.receivedAt).atZone(ZoneId.systemDefault())
-                    .format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withLocale(I18n.locale)),
-                style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Spacer(Modifier.width(8.dp))
+            Column(horizontalAlignment = Alignment.End) {
+                Text(shortDate(e.sentAt ?: e.receivedAt), fontSize = 14.sp, color = tk.muted)
+            }
+            if (expanded && tk.dark) {
+                Spacer(Modifier.width(6.dp))
+                Box(Modifier.size(28.dp).clip(RoundedCornerShape(50)).clickable { darkBody = !darkBody }, contentAlignment = Alignment.Center) {
+                    TernIcon(if (darkBody) "sun" else "moon", tr("Light or dark message"), size = 20.dp, tint = tk.muted)
+                }
+            }
         }
-        if (expanded) MailBody(account, e)
-        HorizontalDivider()
+        if (expanded) {
+            if (code != null) CodeBar(code) {
+                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("code", code))
+            }
+            MailBody(account, e, darkBody)
+            AttachmentList(account, e)
+        }
+        HorizontalDivider(color = tk.border)
     }
+}
+
+@Composable
+private fun CodeBar(code: String, onCopy: () -> Unit) {
+    val tk = LocalTokens.current
+    var copied by remember { mutableStateOf(false) }
+    Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(tk.surface2).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TernIcon("key", null, tint = tk.accent)
+        Spacer(Modifier.width(10.dp))
+        Text(tr("Code"), color = tk.muted)
+        Spacer(Modifier.width(10.dp))
+        Text(code, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+        Spacer(Modifier.weight(1f))
+        Box(Modifier.clip(RoundedCornerShape(10.dp)).background(primaryBrush()).clickable { onCopy(); copied = true }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+            Text(if (copied) tr("Copied") else tr("Copy code"), color = Color.White, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun AttachmentList(account: String, e: FullEmail) {
+    val tk = LocalTokens.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val shown = e.attachments.filter { it.cid == null || it.disposition == "attachment" }
+    var saving by remember { mutableStateOf<Attachment?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val a = saving ?: return@rememberLauncherForActivityResult
+        if (uri != null) scope.launch {
+            message = runCatching { Attachments.saveTo(ctx, account, a, uri); tr("Saved.") }.getOrElse { translateMessage(it.message ?: "error") }
+        }
+    }
+    if (shown.isEmpty()) return
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        shown.forEach { a ->
+            val risky = riskyAttachment(a.name, a.mimeType) != null
+            Row(
+                Modifier.clip(RoundedCornerShape(12.dp)).background(if (risky) tk.danger.copy(alpha = 0.12f) else tk.surface2)
+                    .border(1.dp, if (risky) tk.danger else tk.border, RoundedCornerShape(12.dp))
+                    .clickable {
+                        scope.launch {
+                            if (risky) { saving = a; save.launch(Attachments.safeName(a.name)); return@launch }
+                            val ok = runCatching { Attachments.openWith(ctx, account, a) }.getOrElse { message = translateMessage(it.message ?: "error"); return@launch }
+                            if (!ok) message = tr("No app on this phone can open this file. Save it instead.")
+                        }
+                    }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TernIcon("file", null, size = 20.dp, tint = if (risky) tk.danger else tk.muted)
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.widthIn(max = 200.dp)) {
+                    Text(a.name ?: tr("attachment"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(dev.tern.beta.compose.humanSize(a.size), fontSize = 12.sp, color = tk.muted)
+                }
+                IconButton({ saving = a; save.launch(Attachments.safeName(a.name)) }) { TernIcon("download", tr("Save"), size = 20.dp) }
+            }
+        }
+    }
+    message?.let { Text(it, color = tk.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun MailBody(account: String, e: FullEmail) {
-    val dark = isSystemInDarkTheme()
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var doc by remember(e.id, dark) { mutableStateOf<RenderedBody?>(null) }
-    LaunchedEffect(e.id, dark) {
-        val images = mutableMapOf<String, dev.tern.core.render.InlineImage>()
+fun MailBody(account: String, e: FullEmail, darkBody: Boolean = true) {
+    val tk = LocalTokens.current
+    val dark = tk.dark && darkBody
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val saved = TernApp.instance.db.settings()
+    val sender = e.from.firstOrNull()?.email?.lowercase() ?: ""
+    var allowed by remember(e.id) { mutableStateOf(false) }
+    var doc by remember(e.id, dark, allowed) { mutableStateOf<RenderedBody?>(null) }
+    LaunchedEffect(e.id) {
+        allowed = saved.get("remote:sender:$sender") == "1" || saved.get("remote:message:${e.id}") == "1"
+    }
+    LaunchedEffect(e.id, dark, allowed) {
+        val images = mutableMapOf<String, InlineImage>()
         val engine = TernApp.instance.accounts.engine(account)
         for ((key, a) in BodyRender.wantedImages(e)) {
             if (a.size > 5_000_000) continue
             val bytes = runCatching { engine?.blob(a.blobId, a.name ?: "image", a.mimeType) }.getOrNull() ?: continue
-            images[key] = dev.tern.core.render.InlineImage(a.mimeType, bytes)
+            images[key] = InlineImage(a.mimeType, bytes)
         }
-        doc = BodyRender.render(e, images, emptyMap(), dark)
+        val remote = if (allowed) RemoteImages.fetch(referencedRemoteImages(e.body.map { it.toChunk() })) else emptyMap()
+        doc = BodyRender.render(e, images, remote, dark)
     }
     val d = doc ?: return Box(Modifier.fillMaxWidth().height(80.dp))
+    if (d.linkWarnings > 0) Notice("shieldAlert", tr("Some links lead somewhere else than they say. Check before you click."), tk.danger)
+    if (d.remoteBlocked > 0 && !allowed) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(tk.surface2).padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            TernIcon("eye", null, size = 18.dp, tint = tk.muted)
+            Spacer(Modifier.width(8.dp))
+            Text(tr("Remote images are hidden."), fontSize = 14.sp, color = tk.muted, modifier = Modifier.weight(1f))
+            TextButton({ scope.launch { saved.put(SettingRow("remote:message:${e.id}", "1")); allowed = true } }) { Text(tr("Show")) }
+            TextButton({ scope.launch { saved.put(SettingRow("remote:sender:$sender", "1")); allowed = true } }) { Text(tr("Always")) }
+        }
+    }
+    if (d.trackers.isNotEmpty()) Text(tr("Trackers blocked: {list}", "list" to d.trackers.joinToString(", ")), fontSize = 13.sp, color = tk.muted, modifier = Modifier.padding(horizontal = 16.dp))
     AndroidView(
         modifier = Modifier.fillMaxWidth(),
         factory = { ctx ->
@@ -156,6 +379,7 @@ fun MailBody(account: String, e: FullEmail) {
                 settings.blockNetworkLoads = true
                 settings.loadWithOverviewMode = true
                 settings.useWideViewPort = false
+                setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 isVerticalScrollBarEnabled = false
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -170,4 +394,20 @@ fun MailBody(account: String, e: FullEmail) {
         },
         update = { w -> w.loadDataWithBaseURL(null, d.html, "text/html", "utf-8", null) },
     )
+}
+
+@Composable
+private fun Notice(icon: String, text: String, color: Color) {
+    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.12f)).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        TernIcon(icon, null, size = 20.dp, tint = color)
+        Spacer(Modifier.width(10.dp))
+        Text(text, fontSize = 14.sp)
+    }
+}
+
+/** A toolbar button sized like the desktop phone toolbar (nine fit on a phone). */
+@Composable
+private fun ToolButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(Modifier.size(width = 42.dp, height = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick), contentAlignment = Alignment.Center) { content() }
 }

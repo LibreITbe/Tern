@@ -78,11 +78,25 @@ object MailData {
             "spam" -> EmailOp.Move(inBox.map { it.id }, mailboxOfRow, Target(role = "junk"))
             "move" -> EmailOp.Move(inBox.map { it.id }, mailboxOfRow, Target(id = target))
             "label" -> EmailOp.SetKeyword(summaries.map { it.id }, target ?: return, true)
+            "later" -> EmailOp.SetKeyword(summaries.map { it.id }, "\$replylater", true)
+            "notspam" -> EmailOp.Move(inBox.map { it.id }, mailboxOfRow, Target(role = "inbox"))
             "unlabel" -> EmailOp.SetKeyword(summaries.map { it.id }, target ?: return, false)
             else -> return
         }
         if (op.ids.isEmpty()) return
         q.enqueue(account, op)
+        app.accounts.wake(account)
+    }
+
+    /** Snooze (port of the desktop's): `$snoozed-<time>` on the conversation, then into Snoozed. */
+    suspend fun snooze(row: Row, mailboxOfRow: String?, until: Long) {
+        val account = row.account
+        val thread = mail.threadEmails(account, row.summary.threadId).map { app.accounts.store.summaryOf(it) }
+        val inBox = if (mailboxOfRow == null) thread else thread.filter { mailboxOfRow in it.mailboxIds }
+        val q = app.accounts.engine(account)?.queue ?: return
+        val ids = inBox.ifEmpty { thread }.map { it.id }
+        q.enqueue(account, EmailOp.SetKeyword(ids, dev.tern.core.mail.snoozeKeyword(until), true))
+        q.enqueue(account, EmailOp.Move(ids, mailboxOfRow, Target(role = "snoozed")))
         app.accounts.wake(account)
     }
 }
