@@ -3039,6 +3039,19 @@
   .layout.compact .reader-pane {
     margin: var(--phone-gap) var(--phone-gap) 0;
   }
+  /* Reading or writing on the phone: edge to edge, no card (the message gets the
+     whole width, and a white mail in a dark theme has no frame around it). */
+  :global(:root) .layout.compact.pane-off-reading .reader-pane {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  :global(:root:is([data-style="aurora"], [data-style="business"])) .layout.compact.pane-off-reading > .sheet {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
   .layout.compact > :global(.sidebar) {
     position: fixed;
     z-index: 40;

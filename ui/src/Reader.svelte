@@ -1917,7 +1917,7 @@
     margin-left: auto;
   }
   :global(:root[data-compact]) .scroll {
-    padding: 0 1rem 1rem;
+    padding: 0 1rem; /* the mail body runs down to the reply bar */
   }
   :global(:root[data-compact]) h2 {
     margin: 0.9rem 0 0.4rem;
