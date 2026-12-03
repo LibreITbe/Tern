@@ -17,8 +17,11 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -236,7 +239,6 @@ private fun sectionOf(c: Contact): String {
     return if (ch.isLetter()) ch.uppercase() else "#"
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ContactList(
     state: ContactsState, scope: Scope, dupes: Int, loading: Boolean,
@@ -248,9 +250,15 @@ private fun ContactList(
     val co = rememberCoroutineScope()
     var query by rememberSaveable { mutableStateOf("") }
     val rows = remember(state.people, state.groups, scope, query) { filtered(state, scope, query) }
-    val sections = remember(rows) { rows.groupBy { sectionOf(it.contact) } }
+    // First row of each letter (for the jump strip).
+    val letters = remember(rows) {
+        val m = LinkedHashMap<String, Int>()
+        rows.forEachIndexed { i, r -> m.getOrPut(sectionOf(r.contact)) { i } }
+        m
+    }
     val listState = rememberLazyListState()
     val newAccount = scope.account ?: state.contactAccounts.firstOrNull()?.key
+    BackHandler(drawer.isOpen) { co.launch { drawer.close() } }
 
     val title = when {
         scope.group != null -> state.groups.firstOrNull { it.account == scope.account && it.contact.id == scope.group }?.contact?.displayName ?: tr("Contacts")
@@ -260,87 +268,67 @@ private fun ContactList(
 
     ModalNavigationDrawer(
         drawerState = drawer,
+        scrimColor = Color.Black.copy(alpha = 0.35f),
         drawerContent = {
-            ModalDrawerSheet(Modifier.width(300.dp), drawerContainerColor = tk.ink ?: tk.surface) {
-                BooksDrawer(state, scope, dupes, onScope = { onScope(it); co.launch { drawer.close() } },
-                    onNew = { co.launch { drawer.close() }; newAccount?.let(onNew) },
-                    onNewGroup = { co.launch { drawer.close() }; onNewGroup() },
-                    onDupes = { co.launch { drawer.close() }; onDupes() },
-                    onImport = { co.launch { drawer.close() }; onImport() },
-                    onExport = { co.launch { drawer.close() }; onExport() })
+            SideColumn {
+                val side = LocalTokens.current
+                // `aside.books` on a phone: min(86vw, 21rem), the surface, square, a soft shadow.
+                ModalDrawerSheet(
+                    Modifier.width(21.rem), drawerContainerColor = side.surface, drawerContentColor = side.fg,
+                    drawerShape = RectangleShape, drawerTonalElevation = 0.dp, windowInsets = WindowInsets(0),
+                ) {
+                    BooksDrawer(state, scope, dupes, onScope = { onScope(it); co.launch { drawer.close() } },
+                        onNew = { co.launch { drawer.close() }; newAccount?.let(onNew) },
+                        onNewGroup = { co.launch { drawer.close() }; onNewGroup() },
+                        onDupes = { co.launch { drawer.close() }; onDupes() },
+                        onImport = { co.launch { drawer.close() }; onImport() },
+                        onExport = { co.launch { drawer.close() }; onExport() })
+                }
             }
         },
     ) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0),
-            topBar = {
-                PhoneHead(title, "menu", tr("Address books"), { co.launch { drawer.open() } })
-            },
-            floatingActionButton = {
-                if (newAccount != null) PrimaryFab(tr("New contact"), TernIcons.get("userPlus")) { onNew(newAccount) }
-            },
-        ) { pad ->
-            Column(Modifier.padding(pad).fillMaxSize().background(tk.paneBg)) {
-                Input(
-                    query, { query = it }, pill = true, placeholder = tr("Search contacts"),
-                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 4.dp),
-                    leading = { TernIcon("search", null, size = 16.dp, tint = tk.faint) },
-                    trailing = if (query.isNotEmpty()) ({ TernIcon("close", tr("Clear"), Modifier.clickable { query = "" }, size = 16.dp, tint = tk.faint) }) else null,
-                )
-                Text(
-                    if (loading) tr("Loading…") else tn("{n} contact", "{n} contacts", rows.size),
-                    color = tk.faint, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
-                )
-                if (dupes > 0 && scope == Scope() && query.isEmpty()) {
-                    Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(tk.radius))
-                            .background(tk.accentSoft).clickable(onClick = onDupes).padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+        // `.list-pane`, edge to edge on a phone: the pane colour below the status bar.
+        Column(Modifier.fillMaxSize().statusBarsPadding().background(tk.paneBg)) {
+            PhoneHead(title, "menu", tr("Address books"), { co.launch { drawer.open() } })
+            Input(
+                query, { query = it }, pill = true, placeholder = tr("Search contacts"),
+                modifier = Modifier.padding(start = 0.75.rem, end = 0.75.rem, top = 0.75.rem, bottom = 0.3.rem),
+                leading = { TernIcon("search", null, size = 16.dp, tint = tk.faint) },
+                trailing = if (query.isNotEmpty()) ({ TernIcon("close", tr("Clear"), Modifier.clickable { query = "" }, size = 16.dp, tint = tk.faint) }) else null,
+            )
+            Text(
+                if (loading) tr("Loading…") else tn("{n} contact", "{n} contacts", rows.size),
+                color = tk.faint, fontSize = 0.8.remSp, lineHeight = 1.15.remSp,
+                modifier = Modifier.padding(start = 1.1.rem, end = 1.1.rem, top = 0.2.rem, bottom = 0.4.rem),
+            )
+            if (state.contactAccounts.isEmpty() && !loading) {
+                Empty(tr("None of your accounts' servers offer contacts."))
+                return@Column
+            }
+            if (rows.isEmpty() && !loading) {
+                Empty(if (query.isNotBlank()) tr("No contacts match.") else tr("No contacts yet."))
+                return@Column
+            }
+            val strip = letters.size > 1 && query.isEmpty()
+            Box(Modifier.weight(1f)) {
+                LazyColumn(
+                    state = listState, modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 0.5.rem, end = if (strip) 22.dp else 0.5.rem, bottom = 0.6.rem),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    items(rows, key = { it.key }) { item -> ContactRow(state, item) { onOpen(item) } }
+                }
+                // Jump to a letter (Tern Beta's own addition; quiet, at the edge).
+                if (strip) {
+                    Column(
+                        Modifier.align(Alignment.CenterEnd).padding(end = 2.dp).width(20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        TernIcon("copy", null, size = 16.dp, tint = tk.accent)
-                        Spacer(Modifier.width(10.dp))
-                        Text(tn("{n} possible duplicate", "{n} possible duplicates", dupes), color = tk.accent, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        TernIcon("right", null, size = 14.dp, tint = tk.accent)
-                    }
-                }
-                if (state.contactAccounts.isEmpty() && !loading) {
-                    Empty(tr("None of your accounts' servers offer contacts."))
-                    return@Column
-                }
-                if (rows.isEmpty() && !loading) {
-                    Empty(if (query.isNotBlank()) tr("No contacts match.") else tr("No contacts yet."))
-                    return@Column
-                }
-                Box(Modifier.weight(1f)) {
-                    LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 6.dp, end = 26.dp, bottom = 96.dp)) {
-                        for ((letter, list) in sections) {
-                            stickyHeader(key = "h-$letter") {
-                                Text(
-                                    letter, color = tk.accent, fontWeight = FontWeight.Bold, fontSize = 13.sp,
-                                    modifier = Modifier.fillMaxWidth().background(tk.paneBg).padding(start = 14.dp, top = 8.dp, bottom = 2.dp),
-                                )
-                            }
-                            items(list, key = { it.key }) { item -> ContactRow(state, item) { onOpen(item) } }
-                        }
-                    }
-                    // Alphabet strip: jump to a letter.
-                    if (sections.size > 1 && query.isEmpty()) {
-                        val letters = sections.keys.toList()
-                        Column(
-                            Modifier.align(Alignment.CenterEnd).padding(end = 2.dp).width(22.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            for (l in letters) {
-                                Text(
-                                    l, fontSize = 11.sp, color = tk.muted, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
-                                    modifier = Modifier.fillMaxWidth().clickable {
-                                        var index = 0
-                                        for ((k, v) in sections) { if (k == l) break; index += 1 + v.size }
-                                        co.launch { listState.scrollToItem(index) }
-                                    }.padding(vertical = 1.dp),
-                                )
-                            }
+                        for ((l, index) in letters) {
+                            Text(
+                                l, fontSize = 10.sp, lineHeight = 13.sp, color = tk.faint, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().clickable { co.launch { listState.scrollToItem(index) } }.padding(vertical = 1.dp),
+                            )
                         }
                     }
                 }
@@ -349,111 +337,146 @@ private fun ContactList(
     }
 }
 
+/** The empty list (`.empty`: icon 40, faint, 3rem padding). */
 @Composable
 private fun Empty(text: String) {
     val tk = LocalTokens.current
-    Column(Modifier.fillMaxWidth().padding(top = 64.dp, start = 24.dp, end = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 3.rem, horizontal = 1.rem), horizontalAlignment = Alignment.CenterHorizontally) {
         TernIcon("contacts", null, size = 40.dp, tint = tk.faint)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(0.5.rem))
         Text(text, color = tk.faint, textAlign = TextAlign.Center)
     }
 }
 
 internal fun primaryAddress(c: Contact) = c.emails.firstOrNull()?.value ?: ""
 
+/** A list row (`.row`): avatar 34, name (600) over the address (muted, 0.86em); the account's colour as a 3px edge. */
 @Composable
-internal fun ContactRow(state: ContactsState, item: ContactItem, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+internal fun ContactRow(state: ContactsState, item: ContactItem, avatar: Int = 34, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val tk = LocalTokens.current
     val c = item.contact
     val accColor = state.color(item.account)
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radiusSm)).clickable(onClick = onClick)
             .drawBehind { if (state.several) drawRect(accColor, Offset.Zero, Size(3.dp.toPx(), size.height)) }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 0.7.rem + 1.dp, vertical = 0.45.rem + 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ContactAvatar(item.account, c, 38)
-        Spacer(Modifier.width(12.dp))
+        ContactAvatar(item.account, c, avatar)
+        Spacer(Modifier.width(0.7.rem))
         Column(Modifier.weight(1f)) {
             Text(c.displayName.ifBlank { tr("(no name)") }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val sub = primaryAddress(c).takeIf { it.isNotEmpty() && it != c.displayName } ?: c.organization.takeIf { it.isNotEmpty() }
-            if (sub != null) Text(sub, color = tk.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sub != null) Text(sub, color = tk.muted, fontSize = 0.86.remSp, lineHeight = 1.25.remSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (c.id.startsWith("local-")) Text("●", color = Color(0xFFF59E0B), fontSize = 10.sp, modifier = Modifier.padding(start = 6.dp))
-        trailing?.invoke()
+        if (c.id.startsWith("local-")) Text("●", color = Color(0xFFF59E0B), fontSize = 0.7.remSp, modifier = Modifier.padding(start = 0.7.rem))
+        if (trailing != null) { Spacer(Modifier.width(0.7.rem)); trailing() }
     }
 }
 
 internal fun bookName(b: AddressBook) = if (b.isDefault && b.name.startsWith("Stalwart")) tr("Personal") else b.name
 
-/** The drawer (ContactsView `aside.books`). */
+/** The drawer (ContactsView `aside.books`): title, New contact, the books and groups, import/export at the bottom. */
 @Composable
 private fun BooksDrawer(
     state: ContactsState, scope: Scope, dupes: Int, onScope: (Scope) -> Unit, onNew: () -> Unit, onNewGroup: () -> Unit,
     onDupes: () -> Unit, onImport: () -> Unit, onExport: () -> Unit,
 ) {
     val tk = LocalTokens.current
-    LazyColumn(Modifier.fillMaxHeight().statusBarsPadding()) {
-        item {
-            Text(tr("Contacts"), fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 18.dp, top = 18.dp, bottom = 12.dp))
-            if (state.contactAccounts.isNotEmpty()) {
-                TButton(tr("New contact"), onNew, icon = "plus", modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).fillMaxWidth())
-            }
-            BookItem("contacts", tr("All contacts"), scope == Scope()) { onScope(Scope()) }
-            if (dupes > 0) BookItem("copy", tr("Duplicates"), false, dupes.toString(), onDupes)
+    Column(Modifier.fillMaxHeight().statusBarsPadding().navigationBarsPadding().padding(bottom = 0.6.rem)) {
+        Text(tr("Contacts"), fontSize = 1.1.remSp, lineHeight = 1.5.remSp, fontWeight = FontWeight.Bold, color = tk.fg,
+            modifier = Modifier.padding(start = 1.1.rem, end = 1.1.rem, top = 1.1.rem, bottom = 0.8.rem))
+        // `.new`: the primary button with the look's radius and an accent glow.
+        val shape = RoundedCornerShape(tk.radius)
+        Row(
+            Modifier.padding(start = 0.75.rem, end = 0.75.rem, bottom = 0.8.rem).fillMaxWidth()
+                .shadow(7.dp, shape, ambientColor = tk.accent.copy(alpha = 0.3f), spotColor = tk.accent.copy(alpha = 0.3f))
+                .alpha(if (state.contactAccounts.isEmpty()) 0.55f else 1f)
+                .clip(shape).background(primaryBrush()).clickable(enabled = state.contactAccounts.isNotEmpty(), onClick = onNew)
+                .padding(horizontal = 1.rem, vertical = 0.65.rem + 1.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TernIcon("plus", null, size = 17.dp, tint = Color.White)
+            Spacer(Modifier.width(0.4.rem))
+            Text(tr("New contact"), color = Color.White, fontWeight = FontWeight.SemiBold)
         }
-        for (a in state.contactAccounts) {
-            if (state.several) {
-                item(key = "acc-${a.key}") {
-                    Row(Modifier.padding(start = 18.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Dot(state.color(a.key))
-                        Spacer(Modifier.width(8.dp))
-                        FactsHead(state.label(a.key))
+        LazyColumn(Modifier.weight(1f).padding(horizontal = 0.6.rem), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            item { BookItem("contacts", tr("All contacts"), scope.account == null && scope.group == null) { onScope(Scope()) } }
+            if (dupes > 0) item { BookItem("copy", tr("Duplicates"), false, dupes.toString(), onDupes) }
+            for (a in state.contactAccounts) {
+                if (state.several) {
+                    item(key = "acc-${a.key}") {
+                        Row(Modifier.padding(start = 0.2.rem, end = 0.2.rem, top = 0.6.rem, bottom = 0.1.rem), verticalAlignment = Alignment.CenterVertically) {
+                            Dot(state.color(a.key))
+                            Spacer(Modifier.width(0.45.rem))
+                            FactsHead(state.label(a.key), color = tk.muted, size = 0.75, spacing = 0.03)
+                        }
+                    }
+                }
+                items(state.books[a.key].orEmpty(), key = { "${a.key}/${it.id}" }) { b ->
+                    BookItem("book", bookName(b), scope.account == a.key && scope.book == b.id && scope.group == null) { onScope(Scope(a.key, b.id)) }
+                }
+            }
+            if (state.contactAccounts.isNotEmpty()) {
+                item {
+                    // `.section-head`: "Groups" + a ghost plus.
+                    Row(Modifier.fillMaxWidth().padding(start = 0.7.rem, end = 0.2.rem, top = 0.9.rem, bottom = 0.1.rem), verticalAlignment = Alignment.CenterVertically) {
+                        FactsHead(tr("Groups"), Modifier.weight(1f), color = tk.muted, size = 0.75, spacing = 0.03)
+                        Box(Modifier.clip(RoundedCornerShape(tk.radiusSm)).clickable(onClick = onNewGroup).padding(0.2.rem + 1.dp)) {
+                            TernIcon("plus", tr("New group"), size = 15.dp, tint = tk.muted)
+                        }
+                    }
+                    if (state.groups.isEmpty()) Text(tr("No groups yet."), color = tk.muted, fontSize = 0.82.remSp,
+                        modifier = Modifier.padding(horizontal = 0.7.rem, vertical = 0.2.rem))
+                }
+                items(state.groups, key = { "g-${it.key}" }) { g ->
+                    BookItem("contacts", g.contact.displayName, scope.account == g.account && scope.group == g.contact.id, g.contact.members.size.toString()) {
+                        onScope(Scope(g.account, null, g.contact.id))
                     }
                 }
             }
-            items(state.books[a.key].orEmpty(), key = { "${a.key}/${it.id}" }) { b ->
-                BookItem("book", bookName(b), scope.account == a.key && scope.book == b.id && scope.group == null) { onScope(Scope(a.key, b.id)) }
-            }
         }
-        if (state.contactAccounts.isNotEmpty()) {
-            item {
-                Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FactsHead(tr("Groups"), Modifier.weight(1f))
-                    IconButton(onNewGroup) { TernIcon("plus", tr("New group"), size = 16.dp, tint = tk.muted) }
-                }
-                if (state.groups.isEmpty()) Text(tr("No groups yet."), color = tk.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 18.dp))
-            }
-            items(state.groups, key = { "g-${it.key}" }) { g ->
-                BookItem("contacts", g.contact.displayName, scope.account == g.account && scope.group == g.contact.id, g.contact.members.size.toString()) {
-                    onScope(Scope(g.account, null, g.contact.id))
-                }
-            }
-            item {
-                HorizontalDivider(Modifier.padding(vertical = 10.dp), color = tk.border)
-                BookItem("upload", tr("Import contacts…"), false, onClick = onImport)
-                BookItem("download", if (scope.group != null) tr("Export group…") else tr("Export contacts…"), false, onClick = onExport)
-                Spacer(Modifier.height(24.dp))
-            }
+        if (state.contactAccounts.isEmpty()) {
+            Text(tr("None of your accounts' servers offer contacts."), color = tk.muted, fontSize = 0.88.remSp,
+                modifier = Modifier.padding(horizontal = 1.1.rem, vertical = 0.5.rem))
         } else {
-            item { Text(tr("None of your accounts' servers offer contacts."), color = tk.muted, fontSize = 13.sp, modifier = Modifier.padding(18.dp)) }
+            // `.transfer`: small ghost buttons at the bottom.
+            Column(Modifier.fillMaxWidth().padding(start = 0.6.rem, end = 0.6.rem, top = 0.6.rem), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                TransferButton("upload", tr("Import contacts…"), onImport)
+                TransferButton("download", if (scope.group != null) tr("Export group…") else tr("Export contacts…"), onExport)
+            }
         }
     }
 }
 
 @Composable
+private fun TransferButton(icon: String, label: String, onClick: () -> Unit) {
+    val tk = LocalTokens.current
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radiusSm)).clickable(onClick = onClick).padding(horizontal = 0.7.rem + 1.dp, vertical = 0.3.rem + 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TernIcon(icon, null, size = 15.dp, tint = tk.muted)
+        Spacer(Modifier.width(0.5.rem))
+        Text(label, color = tk.muted, fontSize = 0.88.remSp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A book / group in the drawer (`.book`): icon 17 (muted, accent when chosen), the name, a faint count. */
+@Composable
 private fun BookItem(icon: String, label: String, selected: Boolean, badge: String? = null, onClick: () -> Unit) {
     val tk = LocalTokens.current
     Row(
-        Modifier.padding(horizontal = 10.dp, vertical = 1.dp).fillMaxWidth().clip(RoundedCornerShape(tk.radius))
-            .background(if (selected) tk.navSelectedBg else Color.Transparent).clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radiusSm))
+            .background(if (selected) tk.accentSoft else Color.Transparent).clickable(onClick = onClick)
+            .padding(horizontal = 0.7.rem + 1.dp, vertical = 0.45.rem + 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TernIcon(icon, null, size = 18.dp, tint = if (selected) tk.navSelectedFg else tk.muted)
-        Spacer(Modifier.width(12.dp))
-        Text(label, color = if (selected) tk.navSelectedFg else tk.fg, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        TernIcon(icon, null, size = 17.dp, tint = if (selected) tk.accent else tk.muted)
+        Spacer(Modifier.width(0.65.rem))
+        Text(label, color = tk.fg, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (badge != null) Text(badge, color = tk.faint, fontSize = 12.sp)
+        if (badge != null) Text(badge, color = tk.faint, fontSize = 0.8.remSp)
     }
 }

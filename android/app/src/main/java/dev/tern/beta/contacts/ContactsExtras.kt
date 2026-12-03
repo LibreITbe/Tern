@@ -11,7 +11,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -53,51 +56,59 @@ internal fun DuplicatesScreen(state: ContactsState, groups: List<DupeGroup>, onB
     var error by remember { mutableStateOf<String?>(null) }
     fun kept(g: DupeGroup) = keep[g.key] ?: g.contacts.maxByOrNull { score(it) }!!.id
 
-    Column(Modifier.fillMaxSize()) {
+    DetailPane {
         BackToList(onBack)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // `.dupes`: 1.2rem × 1.4rem, parts 0.9rem apart.
+        LazyColumn(
+            Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 1.4.rem, vertical = 1.2.rem),
+            verticalArrangement = Arrangement.spacedBy(0.9.rem),
+        ) {
             item {
                 Text(tr("Duplicates"), fontSize = tk.titleSize, fontWeight = FontWeight.Bold)
                 Text(
                     tr("Contacts that are probably the same person. Merging keeps one card and adds every address, number and detail of the others to it."),
-                    color = tk.muted, modifier = Modifier.padding(top = 6.dp),
+                    color = tk.muted, modifier = Modifier.padding(top = 0.9.rem),
                 )
-                error?.let { Text(it, color = tk.danger, modifier = Modifier.padding(top = 6.dp)) }
+                error?.let { Text(it, color = tk.danger, modifier = Modifier.padding(top = 0.9.rem)) }
             }
             if (groups.isEmpty()) item { Text(tr("No duplicates found."), color = tk.muted) }
             items(groups, key = { it.key }) { g ->
+                // `.group`: a bordered box; `.card`s inside (one column on a phone).
                 val shape = RoundedCornerShape(tk.radius)
-                Column(Modifier.fillMaxWidth().clip(shape).background(tk.surface).border(1.dp, tk.border, shape).padding(14.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().border(1.dp, tk.border, shape).padding(horizontal = 0.9.rem, vertical = 0.8.rem),
+                    verticalArrangement = Arrangement.spacedBy(0.6.rem),
+                ) {
                     Row {
                         Text(reasonText(g.reason), fontWeight = FontWeight.Bold)
                         if (state.several) Text(" · ${state.label(g.account)}", color = tk.muted)
                     }
-                    Spacer(Modifier.height(8.dp))
-                    for (c in g.contacts) {
-                        val isKept = kept(g) == c.id
-                        val cs = RoundedCornerShape(10.dp)
-                        Row(
-                            Modifier.padding(vertical = 3.dp).fillMaxWidth().clip(cs)
-                                .background(if (isKept) tk.accentSoft else tk.surface)
-                                .border(1.dp, if (isKept) tk.accent else tk.border, cs)
-                                .clickable { keep[g.key] = c.id }.padding(10.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            RadioButton(isKept, null, Modifier.padding(end = 6.dp))
-                            ContactAvatar(g.account, c, 32)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(c.displayName, fontWeight = FontWeight.SemiBold)
-                                for (e in c.emails) Text(e.value, fontSize = 13.sp, color = tk.muted)
-                                for (p in c.phones) Text(p.value, fontSize = 13.sp, color = tk.muted)
-                                val org = listOf(c.title, c.organization).filter { it.isNotBlank() }.joinToString(" · ")
-                                if (org.isNotEmpty()) Text(org, fontSize = 13.sp, color = tk.muted)
+                    Column(verticalArrangement = Arrangement.spacedBy(0.5.rem)) {
+                        for (c in g.contacts) {
+                            val isKept = kept(g) == c.id
+                            val cs = RoundedCornerShape(tk.radiusSm)
+                            Box(
+                                Modifier.fillMaxWidth().clip(cs)
+                                    .background(if (isKept) tk.accent.copy(alpha = 0.08f) else Color.Transparent)
+                                    .border(1.dp, if (isKept) tk.accent else tk.border, cs)
+                                    .selectable(isKept, role = Role.RadioButton) { keep[g.key] = c.id }
+                                    .padding(horizontal = 0.7.rem, vertical = 0.6.rem),
+                            ) {
+                                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.2.rem)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 0.2.rem, end = if (isKept) 3.rem else 0.dp)) {
+                                        ContactAvatar(g.account, c, 32)
+                                        Spacer(Modifier.width(0.5.rem))
+                                        Text(c.displayName, fontWeight = FontWeight.Bold, fontSize = 0.9.remSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    val lines = c.emails.map { it.value } + c.phones.map { it.value } +
+                                        listOf(listOf(c.title, c.organization).filter { it.isNotBlank() }.joinToString(" · ")).filter { it.isNotEmpty() }
+                                    for (l in lines) Text(l, fontSize = 0.9.remSp, color = tk.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                if (isKept) Text(tr("Kept"), color = tk.accent, fontSize = 0.72.remSp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.TopEnd))
                             }
-                            if (isKept) Text(tr("Kept"), color = tk.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(0.5.rem), verticalArrangement = Arrangement.spacedBy(0.5.rem)) {
                         TButton(
                             if (busy == g.key) tr("Merging…") else tn("Merge {n} contact", "Merge {n} contacts", g.contacts.size),
                             {
@@ -115,7 +126,7 @@ internal fun DuplicatesScreen(state: ContactsState, groups: List<DupeGroup>, onB
                                     }
                                 }
                             },
-                            icon = "contacts", enabled = busy == null,
+                            icon = "contacts", iconSize = 15.dp, enabled = busy == null,
                         )
                         TButton(tr("Not the same person"), { onDismiss(g.key) }, Btn.SECONDARY, enabled = busy == null)
                     }
@@ -178,11 +189,12 @@ internal fun ImportDialog(state: ContactsState, onClose: () -> Unit, onDone: (St
     Dialog(onDismissRequest = { if (!busy) onClose() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val shape = RoundedCornerShape(tk.radius)
         Column(
-            Modifier.padding(16.dp).fillMaxWidth().heightIn(max = 640.dp).clip(shape).background(tk.surface).border(1.dp, tk.border, shape)
-                .padding(20.dp).verticalScroll(rememberScrollState()),
+            // `.dialog`: min(34rem, 100vw − 2rem), 1.4rem × 1.6rem inside, h2 1.15rem.
+            Modifier.padding(1.rem).widthIn(max = 34.rem).fillMaxWidth().heightIn(max = 640.dp).clip(shape).background(tk.surface).border(1.dp, tk.border, shape)
+                .padding(horizontal = 1.6.rem, vertical = 1.4.rem).verticalScroll(rememberScrollState()),
         ) {
-            Text(tr("Import contacts"), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
+            Text(tr("Import contacts"), fontSize = 1.15.remSp, lineHeight = 1.5.remSp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(0.8.rem))
             val p = preview
             val s = summary
             when {
@@ -199,7 +211,7 @@ internal fun ImportDialog(state: ContactsState, onClose: () -> Unit, onDone: (St
                 }
                 p == null -> {
                     if (state.several) {
-                        Text(tr("Account"), color = tk.muted, fontSize = 13.sp)
+                        FieldLabel(tr("Account"))
                         Spacer(Modifier.height(4.dp))
                         Select(account, state.contactAccounts.map { it.key to state.label(it.key) }, { account = it })
                         Spacer(Modifier.height(10.dp))
@@ -217,7 +229,7 @@ internal fun ImportDialog(state: ContactsState, onClose: () -> Unit, onDone: (St
                     val books = state.books[p.account].orEmpty().filter { it.mayWrite }
                     if (books.size > 1) {
                         Spacer(Modifier.height(10.dp))
-                        Text(tr("Address book"), color = tk.muted, fontSize = 13.sp)
+                        FieldLabel(tr("Address book"))
                         Spacer(Modifier.height(4.dp))
                         Select(book, books.map { it.id to bookName(it) }, { book = it })
                     }
@@ -226,7 +238,7 @@ internal fun ImportDialog(state: ContactsState, onClose: () -> Unit, onDone: (St
                         Spacer(Modifier.height(10.dp))
                         Text(tn("{n} of them is already in your contacts (same email address).", "{n} of them are already in your contacts (same email address).", dups.size))
                         Spacer(Modifier.height(8.dp))
-                        Text(tr("For all of them"), color = tk.muted, fontSize = 13.sp)
+                        FieldLabel(tr("For all of them"))
                         Spacer(Modifier.height(4.dp))
                         Select(all, importActions(), { all = it; actions.clear() })
                         for (d in dups) {

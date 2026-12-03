@@ -25,10 +25,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.Sort
-import androidx.compose.material.icons.outlined.GridView
-import androidx.compose.material.icons.outlined.ViewList
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -39,6 +35,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.text.BasicTextField
+import dev.tern.beta.contacts.BackToList
+import dev.tern.beta.contacts.Dot
+import dev.tern.beta.contacts.SideColumn
+import dev.tern.beta.contacts.radiusSm
+import dev.tern.beta.contacts.well
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -194,35 +200,46 @@ fun FilesModule(nav: Nav) {
         return
     }
 
+    var storage by remember(account) { mutableStateOf(Files.cachedStorage(account)) }
+    LaunchedEffect(account, online) { storage = Files.storage(account) }
+    fun onSort(s: SortBy) {
+        if (s == sort) { desc = !desc; FilesPrefs.descending = desc } else { sort = s; desc = false; FilesPrefs.sort = s; FilesPrefs.descending = false }
+    }
+
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().background(t.paneBg).statusBarsPadding()) {
-            // The bar: breadcrumbs, then New folder / Upload (wraps on phones, as on the desktop).
-            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (several) TButton(null, { drawer = true }, kind = Kind.GHOST, icon = "menu", contentDescription = tr("Accounts"))
-                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        // `.main`, edge to edge on a phone: the pane colour below the status bar.
+        Column(Modifier.fillMaxSize().statusBarsPadding().background(t.paneBg)) {
+            // `.bar`: crumbs, then New folder / Upload on the right (wrapping when the path is long).
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = 0.9.rem, vertical = 0.7.rem),
+                horizontalArrangement = Arrangement.spacedBy(0.5.rem),
+                verticalArrangement = Arrangement.spacedBy(0.5.rem),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    if (several) TButton(null, { drawer = true }, kind = Kind.GHOST, icon = "menu", contentDescription = tr("Accounts"),
+                        modifier = Modifier.offset(x = (-0.4).rem))
+                    FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(0.1.rem)) {
                         Crumb(if (several) fileAccounts.firstOrNull { it.key == account }?.let(::accountLabel) ?: tr("Files") else tr("Files"), "cloud") { open(null) }
                         for (p in path) {
                             Text("/", color = t.faint)
                             Crumb(p.name, null) { open(p.id) }
                         }
                     }
-                    ViewMenu(grid, sort, desc,
-                        onGrid = { grid = it; FilesPrefs.grid = it },
-                        onSort = { s -> if (s == sort) { desc = !desc; FilesPrefs.descending = desc } else { sort = s; desc = false; FilesPrefs.sort = s; FilesPrefs.descending = false } },
-                    )
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    busy?.let { Text(it, color = t.muted, fontSize = 13.sp) }
-                    Spacer(Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(0.5.rem), verticalAlignment = Alignment.CenterVertically) {
+                    busy?.let { Text(it, color = t.muted, fontSize = 0.88.remSp) }
+                    ViewMenu(grid, sort, desc, onGrid = { grid = it; FilesPrefs.grid = it }, onSort = ::onSort)
                     TButton(tr("New folder"), { newFolder = "" }, kind = Kind.SECONDARY, icon = "folderPlus", enabled = online)
                     TButton(tr("Upload"), { upload.launch(arrayOf("*/*")) }, icon = "upload", enabled = online)
                 }
             }
             HorizontalDivider(color = t.border)
             if (!online) StatusLine("offline", tr("Offline: showing the saved list. Changes and downloads need a connection."))
-            error?.let { Text(it, color = t.danger, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) }
-            notice?.let { Text(it, color = t.ok, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) }
+            error?.let { Text(it, color = t.danger, modifier = Modifier.padding(start = 0.9.rem, end = 0.9.rem, top = 0.5.rem)) }
+            notice?.let { Text(it, color = t.ok, modifier = Modifier.padding(start = 0.9.rem, end = 0.9.rem, top = 0.5.rem)) }
 
             PullToRefreshBox(
                 isRefreshing = refreshing,
@@ -234,48 +251,77 @@ fun FilesModule(nav: Nav) {
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
                 val creating = newFolder
-                if (items.isEmpty() && creating == null && nodes != null) {
-                    Empty("cloud", if (folder != null) tr("This folder is empty.") else tr("No files yet."),
-                        if (online) tr("Use Upload to add files.") else null, Modifier.fillMaxSize().verticalScroll(rememberScrollState()))
-                } else if (grid) {
-                    LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (creating != null) item { NewFolderField(creating, { newFolder = it }, { newFolder = null }) { name ->
-                            newFolder = null
-                            run(tr("Creating…")) { Files.createFolder(account, folder, name) }
-                        } }
+                val wide = LocalConfiguration.current.screenWidthDp >= 600
+                // `.table`: 0.4rem 0.5rem 1rem.
+                if (grid) {
+                    LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 0.5.rem, end = 0.5.rem, top = 0.4.rem, bottom = 1.rem),
+                        horizontalArrangement = Arrangement.spacedBy(0.5.rem), verticalArrangement = Arrangement.spacedBy(0.5.rem)) {
+                        item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) { Head(wide, sort, desc, ::onSort) }
+                        if (creating != null) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                            NewFolderField(creating, { newFolder = it }, { newFolder = null }) { name ->
+                                newFolder = null
+                                run(tr("Creating…")) { Files.createFolder(account, folder, name) }
+                            }
+                        }
+                        if (items.isEmpty() && creating == null && nodes != null) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                            Empty("cloud", if (folder != null) tr("This folder is empty.") else tr("No files yet."), if (online) tr("Use Upload to add files.") else null, Modifier.fillMaxWidth())
+                        }
                         items(items, key = { it.id }) { n -> Card(n) { if (n.isFolder) open(n.id) else selectedId = n.id } }
                     }
                 } else {
-                    val wide = LocalConfiguration.current.screenWidthDp >= 600
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 24.dp)) {
-                        item { Head(wide, sort, desc) { s -> if (s == sort) { desc = !desc; FilesPrefs.descending = desc } else { sort = s; desc = false; FilesPrefs.sort = s; FilesPrefs.descending = false } } }
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 0.5.rem, end = 0.5.rem, top = 0.4.rem, bottom = 1.rem)) {
+                        item { Head(wide, sort, desc, ::onSort) }
                         if (creating != null) item { NewFolderField(creating, { newFolder = it }, { newFolder = null }) { name ->
                             newFolder = null
                             run(tr("Creating…")) { Files.createFolder(account, folder, name) }
                         } }
+                        if (items.isEmpty() && creating == null && nodes != null) item {
+                            Empty("cloud", if (folder != null) tr("This folder is empty.") else tr("No files yet."), if (online) tr("Use Upload to add files.") else null, Modifier.fillMaxWidth())
+                        }
                         items(items, key = { it.id }) { n -> Line(n, wide) { if (n.isFolder) open(n.id) else selectedId = n.id } }
                     }
                 }
             }
+            // `.quota`: "1.7 MB of 250 MB used" above a hairline.
+            val q = storage
+            if (q != null && !several) {
+                HorizontalDivider(color = t.border)
+                Text(
+                    tr("{usage} used", "usage" to tr("{used} of {limit}", "used" to fileSize(q.used), "limit" to fileSize(q.limit))),
+                    color = t.faint, fontSize = 0.8.remSp, lineHeight = 1.15.remSp,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 1.rem, vertical = 0.5.rem),
+                )
+            }
         }
 
         if (drawer) {
+            // `aside.accounts` as a drawer: min(86vw, 21rem), the surface (Business: light on ink).
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).clickable { drawer = false })
-            Column(
-                Modifier.fillMaxHeight().width(280.dp).background(t.ink ?: t.surface).statusBarsPadding().padding(horizontal = 10.dp),
-            ) {
-                Text(tr("Files"), color = t.fg, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 12.dp))
-                for (a in fileAccounts) {
-                    val sel = a.key == account
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(t.radius * 0.6f)).background(if (sel) t.accentSoft else Color.Transparent)
-                            .clickable { open(null, a.key); drawer = false }.padding(horizontal = 12.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(9.dp).clip(CircleShape).background(parseColor(a.color.ifBlank { "#4f46e5" })))
-                        Spacer(Modifier.width(10.dp))
-                        Text(accountLabel(a), color = t.fg, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            SideColumn {
+                val side = LocalTokens.current
+                Column(
+                    Modifier.fillMaxHeight().fillMaxWidth(0.86f).widthIn(max = 21.rem).shadow(20.dp, RectangleShape).background(side.surface)
+                        .statusBarsPadding().padding(horizontal = 0.6.rem),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(tr("Files"), color = side.fg, fontWeight = FontWeight.Bold, fontSize = 1.1.remSp, lineHeight = 1.5.remSp,
+                        modifier = Modifier.padding(start = 0.5.rem, end = 0.5.rem, top = 1.1.rem, bottom = 0.8.rem))
+                    for (a in fileAccounts) {
+                        val sel = a.key == account
+                        var use by remember(a.key) { mutableStateOf(Files.cachedStorage(a.key)) }
+                        LaunchedEffect(a.key) { use = Files.storage(a.key) }
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(side.radiusSm)).background(if (sel) side.accentSoft else Color.Transparent)
+                                .clickable { open(null, a.key); drawer = false }.padding(horizontal = 0.7.rem + 1.dp, vertical = 0.5.rem + 1.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Dot(parseColor(a.color.ifBlank { "#4f46e5" }))
+                            Spacer(Modifier.width(0.6.rem))
+                            Column(Modifier.weight(1f)) {
+                                Text(accountLabel(a), color = side.fg, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                use?.let { Text(tr("{used} of {limit}", "used" to fileSize(it.used), "limit" to fileSize(it.limit)), color = side.faint, fontSize = 0.8.remSp) }
+                            }
+                        }
                     }
                 }
             }
@@ -283,24 +329,26 @@ fun FilesModule(nav: Nav) {
     }
 }
 
+/** A path part (`.crumb`): 0.3rem 0.5rem, 600, the cloud icon on the first. */
 @Composable
 private fun Crumb(label: String, icon: String?, onClick: () -> Unit) {
     val t = LocalTokens.current
     Row(
-        Modifier.clip(RoundedCornerShape(t.radius * 0.6f)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
+        Modifier.clip(RoundedCornerShape(t.radiusSm)).clickable(onClick = onClick).padding(horizontal = 0.5.rem + 1.dp, vertical = 0.3.rem + 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) { TernIcon(icon, null, size = 16.dp, tint = t.fg); Spacer(Modifier.width(6.dp)) }
+        if (icon != null) { TernIcon(icon, null, size = 16.dp, tint = t.fg); Spacer(Modifier.width(0.4.rem)) }
         Text(label, color = t.fg, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
+/** View choices (Tern Beta's own: sort and list/grid), behind a ghost "…" in the bar. */
 @Composable
 private fun ViewMenu(grid: Boolean, sort: SortBy, desc: Boolean, onGrid: (Boolean) -> Unit, onSort: (SortBy) -> Unit) {
     val t = LocalTokens.current
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton({ open = true }) { Icon(Icons.AutoMirrored.Outlined.Sort, tr("Sort"), tint = t.muted) }
+        TButton(null, { open = true }, kind = Kind.GHOST, icon = "more", contentDescription = tr("Sort"))
         DropdownMenu(open, { open = false }, containerColor = t.surface) {
             for ((s, label) in listOf(SortBy.NAME to tr("Name"), SortBy.SIZE to tr("Size"), SortBy.MODIFIED to tr("Modified"))) {
                 DropdownMenuItem(
@@ -308,104 +356,125 @@ private fun ViewMenu(grid: Boolean, sort: SortBy, desc: Boolean, onGrid: (Boolea
                     onClick = { onSort(s); open = false },
                 )
             }
+            HorizontalDivider(color = t.border)
+            DropdownMenuItem(
+                text = { Text(if (grid) tr("Show as list") else tr("Show as grid"), color = t.fg) },
+                onClick = { onGrid(!grid); open = false },
+            )
         }
-    }
-    IconButton({ onGrid(!grid) }) {
-        Icon(if (grid) Icons.Outlined.ViewList else Icons.Outlined.GridView, if (grid) tr("Show as list") else tr("Show as grid"), tint = t.muted)
     }
 }
 
+/** `.status`: a quiet boxed line (offline). */
 @Composable
 private fun StatusLine(icon: String, text: String) {
     val t = LocalTokens.current
+    val shape = RoundedCornerShape(t.radiusSm)
     Row(
-        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(t.radius * 0.6f))
-            .background(t.surface2).border(1.dp, t.border, RoundedCornerShape(t.radius * 0.6f)).padding(horizontal = 10.dp, vertical = 7.dp),
+        Modifier.padding(start = 0.9.rem, end = 0.9.rem, top = 0.5.rem).fillMaxWidth().clip(shape)
+            .background(t.surface2).border(1.dp, t.border, shape).padding(horizontal = 0.75.rem, vertical = 0.45.rem),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TernIcon(icon, null, size = 14.dp, tint = t.muted)
-        Spacer(Modifier.width(6.dp))
-        Text(text, color = t.muted, fontSize = 13.sp)
+        Spacer(Modifier.width(0.4.rem))
+        Text(text, color = t.muted, fontSize = 0.85.remSp, lineHeight = 1.2.remSp)
     }
 }
 
+/** `.empty`: icon 44 (faint), the text (muted), a tip (faint, 0.85em). */
 @Composable
 private fun Empty(icon: String, text: String, tip: String?, modifier: Modifier) {
     val t = LocalTokens.current
-    Column(modifier.padding(top = 64.dp, start = 16.dp, end = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.padding(vertical = 4.rem, horizontal = 1.rem), horizontalAlignment = Alignment.CenterHorizontally) {
         TernIcon(icon, null, size = 44.dp, tint = t.faint)
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(0.2.rem))
         Text(text, color = t.muted, textAlign = TextAlign.Center)
-        if (tip != null) Text(tip, color = t.faint, fontSize = 13.sp, textAlign = TextAlign.Center)
+        if (tip != null) Text(tip, color = t.faint, fontSize = 0.85.remSp, textAlign = TextAlign.Center)
     }
 }
 
+/** The table head (`.row.head`): faint, 0.78em, 600, uppercase; tap a column to sort by it. */
 @Composable
 private fun Head(wide: Boolean, sort: SortBy, desc: Boolean, onSort: (SortBy) -> Unit) {
     val t = LocalTokens.current
     @Composable
     fun H(s: SortBy, label: String, m: Modifier) {
-        val arrow = if (s == sort) (if (desc) " ↓" else " ↑") else ""
-        Text((label + arrow).uppercase(), m.clickable { onSort(s) }.padding(vertical = 6.dp), color = t.faint, fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp, maxLines = 1)
+        val arrow = if (s == sort && (s != SortBy.NAME || desc)) (if (desc) " ↓" else " ↑") else ""
+        Text((label + arrow).uppercase(), m.clickable { onSort(s) }, color = t.faint, fontSize = 0.78.remSp, lineHeight = 1.45.remSp,
+            fontWeight = FontWeight.SemiBold, letterSpacing = (0.78 * 14 * 0.03).sp, maxLines = 1)
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 0.6.rem, vertical = 0.45.rem), verticalAlignment = Alignment.CenterVertically) {
         H(SortBy.NAME, tr("Name"), Modifier.weight(1f))
-        H(SortBy.SIZE, tr("Size"), Modifier.width(80.dp))
-        if (wide) H(SortBy.MODIFIED, tr("Modified"), Modifier.width(112.dp))
+        Spacer(Modifier.width(0.8.rem))
+        H(SortBy.SIZE, tr("Size"), Modifier.width(5.rem))
+        if (wide) { Spacer(Modifier.width(0.8.rem)); H(SortBy.MODIFIED, tr("Modified"), Modifier.width(7.rem)) }
     }
 }
 
+/** A row (`.row.item`): icon 18 (folders in the accent), the name, the size (muted, 0.88em) in a 5rem column. */
 @Composable
 private fun Line(n: FileNode, wide: Boolean, onClick: () -> Unit) {
     val t = LocalTokens.current
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(t.radius * 0.6f)).clickable(onClick = onClick).padding(horizontal = 10.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(t.radiusSm)).clickable(onClick = onClick).padding(horizontal = 0.6.rem, vertical = 0.45.rem),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TernIcon(if (n.isFolder) "folder" else "file", null, size = 18.dp, tint = if (n.isFolder) t.accent else t.muted)
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(0.6.rem))
         Text(n.name, Modifier.weight(1f), color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(if (n.isFolder) "" else fileSize(n.size), Modifier.width(80.dp), color = t.muted, fontSize = 13.sp, maxLines = 1)
-        if (wide) Text(if (n.modified > 0) shortDate(n.modified) else "", Modifier.width(112.dp), color = t.muted, fontSize = 13.sp, maxLines = 1)
+        Spacer(Modifier.width(0.8.rem))
+        Text(if (n.isFolder) "" else fileSize(n.size), Modifier.width(5.rem), color = t.muted, fontSize = 0.88.remSp, maxLines = 1)
+        if (wide) {
+            Spacer(Modifier.width(0.8.rem))
+            Text(if (n.modified > 0) shortDate(n.modified) else "", Modifier.width(7.rem), color = t.muted, fontSize = 0.88.remSp, maxLines = 1)
+        }
     }
 }
 
+/** A grid card (Tern Beta's grid view). */
 @Composable
 private fun Card(n: FileNode, onClick: () -> Unit) {
     val t = LocalTokens.current
+    val shape = RoundedCornerShape(t.radiusSm)
     Column(
-        Modifier.clip(RoundedCornerShape(t.radius * 0.7f)).background(t.surface.copy(alpha = 0.6f))
-            .border(1.dp, t.border, RoundedCornerShape(t.radius * 0.7f)).clickable(onClick = onClick).padding(10.dp),
+        Modifier.clip(shape).background(t.surface).border(1.dp, t.border, shape).clickable(onClick = onClick).padding(0.7.rem),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         TernIcon(if (n.isFolder) "folder" else "file", null, size = 40.dp, tint = if (n.isFolder) t.accent else t.muted)
-        Spacer(Modifier.height(6.dp))
-        Text(n.name, color = t.fg, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, lineHeight = 16.sp)
-        Text(if (n.isFolder) " " else fileSize(n.size), color = t.faint, fontSize = 11.sp, maxLines = 1)
+        Spacer(Modifier.height(0.4.rem))
+        Text(n.name, color = t.fg, fontSize = 0.88.remSp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, lineHeight = 1.15.remSp)
+        Text(if (n.isFolder) " " else fileSize(n.size), color = t.faint, fontSize = 0.78.remSp, maxLines = 1)
     }
 }
 
+/** The new folder row: folder icon + an input (`.name input`: 0.2rem 0.45rem), confirm / cancel. */
 @Composable
 private fun NewFolderField(value: String, onChange: (String) -> Unit, onCancel: () -> Unit, onDone: (String) -> Unit) {
     val t = LocalTokens.current
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    val shape = RoundedCornerShape(t.radiusSm)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 0.6.rem, vertical = 0.3.rem), verticalAlignment = Alignment.CenterVertically) {
         TernIcon("folder", null, size = 18.dp, tint = t.accent)
-        Spacer(Modifier.width(10.dp))
-        OutlinedTextField(
-            value, onChange, Modifier.weight(1f).focusRequester(focus),
-            placeholder = { Text(tr("Folder name")) }, singleLine = true,
+        Spacer(Modifier.width(0.6.rem))
+        BasicTextField(
+            value, onChange, Modifier.weight(1f).focusRequester(focus), singleLine = true,
+            textStyle = TextStyle(color = t.fg, fontSize = 1.remSp, lineHeight = 1.45.remSp), cursorBrush = SolidColor(t.accent),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { if (value.isNotBlank()) onDone(value) else onCancel() }),
+            decorationBox = { inner ->
+                Box(Modifier.clip(shape).background(t.surface).border(1.dp, t.accent, shape).padding(horizontal = 0.45.rem, vertical = 0.2.rem)) {
+                    if (value.isEmpty()) Text(tr("Folder name"), color = t.faint)
+                    inner()
+                }
+            },
         )
         TButton(null, { if (value.isNotBlank()) onDone(value) else onCancel() }, kind = Kind.GHOST, icon = "check", contentDescription = tr("Create"))
         TButton(null, onCancel, kind = Kind.GHOST, icon = "close", contentDescription = tr("Cancel"))
     }
 }
 
-/** A file's (or folder's) details, covering the list on phones ("Back to the list"). */
+/** A file's (or folder's) details, covering the list on phones (`.details` with "Back to the list"). */
 @Composable
 private fun Details(
     account: String,
@@ -461,32 +530,29 @@ private fun Details(
         }
     }
 
-    Column(Modifier.fillMaxSize().background(t.paneBg).statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-            TButton(tr("Back to the list"), onBack, kind = Kind.GHOST, icon = "left")
-        }
-        HorizontalDivider(color = t.border)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp)) {
-            // Preview box.
+    Column(Modifier.fillMaxSize().statusBarsPadding().background(t.well())) {
+        BackToList(onBack)
+        // `.info`: 1.1rem.
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(1.1.rem)) {
+            // `.preview`: 9–22rem, surface, border, radius-sm.
+            val shape = RoundedCornerShape(t.radiusSm)
             Box(
-                Modifier.fillMaxWidth().heightIn(min = 144.dp, max = 420.dp).clip(RoundedCornerShape(t.radius * 0.6f))
-                    .background(t.surface).border(1.dp, t.border, RoundedCornerShape(t.radius * 0.6f)),
+                Modifier.fillMaxWidth().heightIn(min = 9.rem, max = 22.rem).clip(shape).background(t.surface).border(1.dp, t.border, shape),
                 contentAlignment = Alignment.Center,
             ) {
                 val p = preview
                 val img = image
                 when {
-                    node.isFolder -> TernIcon("folder", null, size = 64.dp, tint = t.accent)
-                    loading -> Text(tr("Loading preview…"), color = t.muted, modifier = Modifier.padding(24.dp))
-                    img != null -> Image(img, tr("Preview of {name}", "name" to node.name), Modifier.fillMaxWidth().heightIn(max = 420.dp), contentScale = ContentScale.Fit)
+                    node.isFolder -> TernIcon("folder", null, size = 64.dp, tint = t.faint)
+                    loading -> Text(tr("Loading preview…"), color = t.muted, fontSize = 0.88.remSp, modifier = Modifier.padding(1.5.rem))
+                    img != null -> Image(img, tr("Preview of {name}", "name" to node.name), Modifier.fillMaxWidth().heightIn(max = 22.rem), contentScale = ContentScale.Fit)
                     p is FilePreview.Text -> SelectionContainer {
-                        Text(p.text, Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).padding(10.dp),
-                            color = t.fg, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                        Text(p.text, Modifier.fillMaxWidth().heightIn(max = 22.rem).verticalScroll(rememberScrollState()).padding(0.7.rem),
+                            color = t.fg, fontFamily = FontFamily.Monospace, fontSize = 0.8.remSp, lineHeight = 1.15.remSp)
                     }
                     else -> TernIcon("file", null, size = 64.dp, tint = t.faint)
                 }
             }
-            Spacer(Modifier.height(14.dp))
             val r = renaming
             if (r != null) {
                 val focus = remember { FocusRequester() }
@@ -496,22 +562,31 @@ private fun Details(
                     val name = r.text.trim()
                     if (name.isNotEmpty() && name != node.name) run(tr("Renaming…")) { Files.rename(account, node.id, name) }
                 }
-                OutlinedTextField(
-                    r, { renaming = it }, Modifier.fillMaxWidth().focusRequester(focus), label = { Text(tr("New name")) }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { commit() }),
-                    trailingIcon = { IconButton(::commit) { TernIcon("check", tr("Rename"), size = 20.dp) } },
-                )
+                Row(Modifier.padding(top = 0.9.rem, bottom = 0.4.rem), verticalAlignment = Alignment.CenterVertically) {
+                    BasicTextField(
+                        r, { renaming = it }, Modifier.weight(1f).focusRequester(focus), singleLine = true,
+                        textStyle = TextStyle(color = t.fg, fontSize = 1.remSp, lineHeight = 1.45.remSp), cursorBrush = SolidColor(t.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { commit() }),
+                        decorationBox = { inner ->
+                            Box(Modifier.clip(shape).background(t.surface).border(1.dp, t.accent, shape).padding(horizontal = 0.7.rem, vertical = 0.5.rem)) { inner() }
+                        },
+                    )
+                    Spacer(Modifier.width(0.4.rem))
+                    TButton(null, ::commit, kind = Kind.GHOST, icon = "check", contentDescription = tr("Rename"))
+                }
             } else {
-                Text(node.name, color = t.fg, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+                // `h3`: 1.05rem, 0.9rem above, 0.4rem below.
+                Text(node.name, color = t.fg, fontWeight = FontWeight.Bold, fontSize = 1.05.remSp, lineHeight = 1.4.remSp,
+                    modifier = Modifier.padding(top = 0.9.rem, bottom = 0.4.rem))
             }
-            Spacer(Modifier.height(8.dp))
             Fact(tr("Kind"), kindOf(node))
             if (!node.isFolder) Fact(tr("Size"), fileSize(node.size))
             if (node.modified > 0) Fact(tr("Modified"), shortDate(node.modified))
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(0.9.rem))
 
+            // `.actions`: wrapping, 0.4rem apart.
             @OptIn(ExperimentalLayoutApi::class)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(0.4.rem), verticalArrangement = Arrangement.spacedBy(0.4.rem)) {
                 if (node.isFolder) {
                     TButton(tr("Open"), { onOpenFolder(node.id) })
                 } else {
@@ -534,7 +609,7 @@ private fun Details(
                     val dot = node.name.lastIndexOf('.')
                     renaming = TextFieldValue(node.name, TextRange(0, if (dot > 0 && !node.isFolder) dot else node.name.length))
                 }, kind = Kind.SECONDARY, enabled = online)
-                TButton(tr("Move…"), { moving = true }, kind = Kind.SECONDARY, icon = "move", enabled = online)
+                TButton(tr("Move…"), { moving = true }, kind = Kind.SECONDARY, enabled = online)
                 if (confirmDelete) {
                     TButton(if (node.isFolder) tr("Delete folder and contents?") else tr("Delete for good?"), {
                         confirmDelete = false
@@ -545,11 +620,11 @@ private fun Details(
                     TButton(null, { confirmDelete = true }, kind = Kind.GHOST, icon = "trash", enabled = online, contentDescription = tr("Delete"))
                 }
             }
-            if (confirmDelete) Text(tr("Files have no trash: this can't be undone."), color = t.danger, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
-            if (!online) Text(tr("Connect to change files"), color = t.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
-            busy?.let { Text(it, color = t.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp)) }
-            error?.let { Text(it, color = t.danger, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp)) }
-            notice?.let { Text(it, color = t.ok, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp)) }
+            if (confirmDelete) Text(tr("Files have no trash: this can't be undone."), color = t.danger, fontSize = 0.85.remSp, modifier = Modifier.padding(top = 0.6.rem))
+            if (!online) Text(tr("Connect to change files"), color = t.muted, fontSize = 0.88.remSp, modifier = Modifier.padding(top = 0.6.rem))
+            busy?.let { Text(it, color = t.muted, fontSize = 0.88.remSp, modifier = Modifier.padding(top = 0.6.rem)) }
+            error?.let { Text(it, color = t.danger, modifier = Modifier.padding(top = 0.6.rem)) }
+            notice?.let { Text(it, color = t.ok, modifier = Modifier.padding(top = 0.6.rem)) }
         }
     }
 
@@ -571,12 +646,14 @@ private fun Details(
     }
 }
 
+/** A `dl` line: the term (muted) in its own column, then the value; 0.88em. */
 @Composable
 private fun Fact(label: String, value: String) {
     val t = LocalTokens.current
-    Row(Modifier.padding(vertical = 2.dp)) {
-        Text(label, Modifier.width(96.dp), color = t.muted, fontSize = 14.sp)
-        Text(value, color = t.fg, fontSize = 14.sp)
+    Row(Modifier.padding(vertical = 0.125.rem)) {
+        Text(label, Modifier.widthIn(min = 4.5.rem), color = t.muted, fontSize = 0.88.remSp)
+        Spacer(Modifier.width(0.8.rem))
+        Text(value, color = t.fg, fontSize = 0.88.remSp)
     }
 }
 
