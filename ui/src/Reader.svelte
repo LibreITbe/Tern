@@ -83,7 +83,7 @@
   import { printMessages, saveEml } from "./transfer.svelte";
   import type { SenderRuleKind } from "./SenderRuleDialog.svelte";
   import { dateFormat, t, tn, lang } from "./i18n.svelte";
-  import { isAndroid } from "./compact.svelte";
+  import { compact, isAndroid } from "./compact.svelte";
 
   /** A translated sentence split around one placeholder (shown emphasized between the parts). */
   function around(text: string, placeholder: string): [string, string] {
@@ -105,6 +105,8 @@
     onPopOut,
     onSenderRule,
     onOpenSpace,
+    onBack,
+    backLabel,
   }: {
     /** The account the conversation belongs to. */
     account: string;
@@ -127,7 +129,13 @@
     onSenderRule?: (kind: SenderRuleKind, sender: string) => void;
     /** The conversation's space chip opens the space; no chip when absent. */
     onOpenSpace?: (id: string) => void;
+    /** Phone: back to the list, as the toolbar's first button. */
+    onBack?: () => void;
+    backLabel?: string;
   } = $props();
+  /** Phone layout: no card around the message, reply buttons in a bar at the bottom,
+      fewer toolbar buttons (the rest go to the "…" menu). */
+  const phone = $derived(compact.on);
   /** Thread Map: shown on conversations of 3+ messages when switched on (remembered). */
   let mapOn = $state(localStorage.getItem("tern.threadMap") === "1");
   let mapBig = $state(false);
@@ -686,6 +694,15 @@
   }
 
   const moreItems = $derived<MenuItem[]>([
+    ...(phone && onLabels && !inDrafts && !inScheduled
+      ? [
+          isReplyLater(labels)
+            ? { label: t("Remove from Reply later"), icon: "clock", onSelect: () => onAction({ kind: "label", keyword: REPLY_LATER, value: false }) }
+            : { label: t("Reply later"), icon: "clock", onSelect: () => onAction({ kind: "label", keyword: REPLY_LATER, value: true }) },
+        ]
+      : []),
+    ...(phone && notesHere && emails[0] ? [{ label: t("Note"), icon: "note", onSelect: () => (noteEditing = true) }] : []),
+    ...(phone && shown.length >= 3 ? [{ label: t("Thread map"), icon: "branches", onSelect: toggleMap }] : []),
     // Android's webview can't print.
     ...(open && !isAndroid ? [{ label: t("Print…"), icon: "print", onSelect: () => void print(open) }] : []),
     ...(shown.length > 1 && !isAndroid
@@ -810,6 +827,9 @@
 
 <article class="reader" bind:this={readerEl}>
   <div class="toolbar" role="toolbar" aria-label={t("Conversation actions")}>
+    {#if onBack}
+      <button class="ghost back" title={backLabel} aria-label={backLabel ?? t("Back to the list")} onclick={onBack}><Icon name="left" /></button>
+    {/if}
     {#if inDrafts && open}
       <button class="small" onclick={() => onAction({ kind: "editDraft", emailId: open!.id })}>
         <Icon name="drafts" size={16} />{t("Edit draft")}
@@ -877,6 +897,7 @@
     >
     {#if onLabels && !inDrafts && !inScheduled}
       {@const later = isReplyLater(labels)}
+      {#if !phone}
       <button
         class="ghost"
         class:flagged={later}
@@ -885,6 +906,7 @@
         aria-label={t("Reply later")}
         onclick={() => onAction({ kind: "label", keyword: REPLY_LATER, value: !later })}><Icon name="clock" /></button
       >
+      {/if}
       <button
         class="ghost"
         title={t("Labels (l)")}
@@ -895,10 +917,10 @@
         }}><Icon name="tag" /></button
       >
     {/if}
-    {#if notesHere && emails[0]}
+    {#if notesHere && emails[0] && !phone}
       <button class="ghost" title={t("Note")} aria-label={t("Note")} onclick={() => (noteEditing = true)}><Icon name="note" /></button>
     {/if}
-    {#if shown.length >= 3}
+    {#if shown.length >= 3 && !phone}
       <button class="ghost" class:on={mapOn} title={t("Thread map")} aria-label={t("Thread map")} aria-pressed={mapOn} onclick={toggleMap}><Icon name="branches" /></button>
     {/if}
     {#if onPopOut}
@@ -1044,8 +1066,18 @@
               {recipientsLine(open)}
             </div>
           </div>
-          <time title={longDate(open.sentAt ?? open.receivedAt)}>{longDate(open.sentAt ?? open.receivedAt)}</time>
+          <time title={longDate(open.sentAt ?? open.receivedAt)}>{phone ? shortDate(open.sentAt ?? open.receivedAt) : longDate(open.sentAt ?? open.receivedAt)}</time>
+          {#if phone && canDarken}
+            <button
+              class="ghost body-theme"
+              aria-pressed={!darkBody}
+              title={darkBody ? t("Show this message on a light background") : t("Show this message in dark colours")}
+              aria-label={darkBody ? t("Show this message on a light background") : t("Show this message in dark colours")}
+              onclick={() => (lightOverride[open!.id] = darkBody)}><Icon name={darkBody ? "sun" : "moon"} size={16} /></button
+            >
+          {/if}
         </header>
+        {#if !phone}
         <div class="reply-bar">
           <button class="secondary pill" onclick={() => onAction({ kind: "compose", compose: "reply", emailId: open!.id })} title={t("Reply (r)")}>
             <Icon name="reply" size={16} />{t("Reply")}
@@ -1066,6 +1098,7 @@
             >
           {/if}
         </div>
+        {/if}
 
         <!-- 1. Warnings -->
         {#if open.senderCheck?.verdict === "failed" && !showCheck}
@@ -1404,6 +1437,20 @@
     {/each}
     </div>
   </div>
+  {#if phone && open}
+    <!-- Phone: the answers sit at the bottom, where the thumb is. -->
+    <div class="phone-replies" role="group" aria-label={t("Reply")}>
+      <button class="ghost" onclick={() => onAction({ kind: "compose", compose: "reply", emailId: open!.id })}>
+        <Icon name="reply" /><span>{t("Reply")}</span>
+      </button>
+      <button class="ghost" onclick={() => onAction({ kind: "compose", compose: "replyAll", emailId: open!.id })}>
+        <Icon name="replyAll" /><span>{t("Reply all")}</span>
+      </button>
+      <button class="ghost" onclick={() => onAction({ kind: "compose", compose: "forward", emailId: open!.id })}>
+        <Icon name="forward" /><span>{t("Forward")}</span>
+      </button>
+    </div>
+  {/if}
 </article>
 
 {#if ruleMenu}
@@ -1837,6 +1884,67 @@
     border-radius: 999px;
     padding: 0.4rem 0.95rem;
   }
+  /* Phone: the message is the page, not a card on it; the reply buttons are a
+     bar at the bottom. */
+  :global(:root[data-compact]) .toolbar {
+    flex-wrap: nowrap;
+    gap: 0;
+    padding: 0.3rem 0.4rem;
+  }
+  :global(:root[data-compact]) .toolbar .sep {
+    margin: 0 0.15rem;
+  }
+  :global(:root[data-compact]) .toolbar > :global(:last-child) {
+    margin-left: auto;
+  }
+  :global(:root[data-compact]) .scroll {
+    padding: 0 1rem 1rem;
+  }
+  :global(:root[data-compact]) h2 {
+    margin: 0.9rem 0 0.4rem;
+    font-size: 1.25rem;
+  }
+  :global(:root[data-compact]) .message {
+    margin: 0 -1rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  :global(:root[data-compact]) header {
+    flex-wrap: nowrap;
+    align-items: center;
+    padding: 0.5rem 1rem 0.6rem;
+  }
+  :global(:root[data-compact]) header time {
+    order: 0;
+    flex-basis: auto;
+    align-self: flex-start;
+    margin-top: 0.15rem;
+    white-space: nowrap;
+    text-align: right;
+  }
+  :global(:root[data-compact]) header .body-theme {
+    align-self: flex-start;
+    margin: -0.25rem -0.4rem 0 0;
+  }
+  .phone-replies {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    border-top: 1px solid var(--border);
+    padding: 0.2rem 0.4rem;
+  }
+  .phone-replies button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.15rem;
+    padding: 0.45rem 0.2rem;
+    font-size: 0.78rem;
+    font-weight: 500;
+  }
+
   /* Narrow reader (e.g. next to the side panel): tighter tree, simpler rows. */
   @container (max-width: 30rem) {
     .thread {

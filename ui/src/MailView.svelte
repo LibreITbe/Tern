@@ -1986,7 +1986,7 @@
     ></div>
   {/if}
   <section class="reader-pane">
-    {#if paneOff && open && !compose}
+    {#if paneOff && open && !compose && !compact.on}
       <div class="back-bar">
         <button class="ghost" onclick={backToList} title={t("Back to the list") + " (Esc)"}>
           <Icon name="left" size={16} /><span>{title ? t("Back to {folder}", { folder: title }) : t("Back to the list")}</span>
@@ -2030,6 +2030,8 @@
           onRemoteAllowed={() => open && loadThread(open.account, open.threadId, false)}
           onAction={onReaderAction}
           onPopOut={isAndroid ? undefined : popOutOpen}
+          onBack={compact.on ? backToList : undefined}
+          backLabel={title ? t("Back to {folder}", { folder: title }) : t("Back to the list")}
           labels={openRow?.labels ?? []}
           onPerson={(who) => (personFor = who)}
           onLabels={(x, y) => open && (labelMenu = { x, y, target: { account: open.account, threadId: open.threadId, emailId: open.emailId }, row: openRow, active: openRow?.labels ?? [] })}

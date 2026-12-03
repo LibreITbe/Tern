@@ -9,6 +9,7 @@
   import type { AttachmentHit, Row } from "./api";
   import { accounts } from "./accounts.svelte";
   import { haptic } from "./android.svelte";
+  import { compact as phone } from "./compact.svelte";
   import Avatar from "./Avatar.svelte";
   import { displayName, shortDate } from "./format";
   import Icon from "./Icon.svelte";
@@ -265,7 +266,9 @@
   let hasMore = $derived(total === null ? false : items.length < total);
   let sentinel = $state<HTMLElement | null>(null);
   const compact = $derived(prefs.value.density === "compact");
-  const lines = $derived(prefs.value.previewLines);
+  // Phones show two preview lines unless previews are off (more of the message
+  // per row, like other phone mail apps; the setting stays per device).
+  const lines = $derived(phone.on && prefs.value.previewLines > 0 ? 2 : prefs.value.previewLines);
 
   // Load the next page when the end of the list scrolls into view.
   $effect(() => {
@@ -496,6 +499,13 @@
   }
   .list > li {
     position: relative;
+  }
+  /* Phone: rows use the width (the sheet already keeps a margin). */
+  :global(:root[data-compact]) .list {
+    padding: 0.2rem 0.15rem 0.6rem;
+  }
+  :global(:root[data-compact]) .row {
+    padding-inline: 0.6rem;
   }
   .drag-ghost {
     position: fixed;
