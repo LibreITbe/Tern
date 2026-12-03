@@ -123,6 +123,36 @@ object Files {
 
     suspend fun nodes(account: String): List<FileNode> = app.db.objects().list(account, FILE_KIND).filter { !it.deleted }.mapNotNull { it.toNode() }
 
+    /** The account's storage limit (`Quota/get`, the account-scope `octets` quota). */
+    data class Storage(val used: Long, val limit: Long)
+    private val storage = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Storage?>>()
+
+    /** Last known storage (memory), without asking the server. */
+    fun cachedStorage(account: String): Storage? = storage[account]?.second
+
+    /**
+     * Asks the server at most every 5 minutes per account (the desktop's `get_quota`); only
+     * a set limit is shown (without one the desktop estimates the use, Tern Beta shows nothing).
+     */
+    suspend fun storage(account: String): Storage? {
+        val now = System.currentTimeMillis()
+        storage[account]?.let { (at, s) -> if (now - at < 5 * 60_000) return s }
+        val c = app.accounts.engine(account)?.client ?: return cachedStorage(account)
+        if (app.accounts.status.value[account]?.state != dev.tern.beta.sync.ConnState.ONLINE) return cachedStorage(account)
+        if (c.session?.has(Cap.QUOTA) != true) return null
+        val s = runCatching {
+            val r = c.call("Quota/get", jsonOf("accountId" to c.accountId, "ids" to null), listOf(Cap.QUOTA))
+            r.a("list").orEmpty().mapNotNull { it.obj() }
+                .filter { it.s("resourceType") == "octets" && (it.s("scope") ?: "account") == "account" }
+                .firstNotNullOfOrNull { q -> q.l("hardLimit")?.takeIf { it > 0 }?.let { Storage(q.l("used") ?: 0, it) } }
+        }.getOrElse { e ->
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            return cachedStorage(account)
+        }
+        storage[account] = now to s
+        return s
+    }
+
     /** Every folder (hidden ones and their contents left out), sorted by path. */
     fun folders(nodes: List<FileNode>): List<FolderChoice> {
         val byId = nodes.associateBy { it.id }

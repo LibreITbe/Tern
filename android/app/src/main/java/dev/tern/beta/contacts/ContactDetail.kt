@@ -8,10 +8,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.border
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Call
-import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +21,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tern.beta.ui.*
+import dev.tern.core.contact.Contact
 import dev.tern.core.contact.parseBirthday
 import dev.tern.core.jmap.str
 import dev.tern.core.model.Address
@@ -61,6 +60,31 @@ internal fun birthdayText(b: String): String? {
     return d.format(DateTimeFormatter.ofPattern(pattern, I18n.locale))
 }
 
+/** The card header (`.card-head`): avatar 84, then name (h1 1.5rem), title · organization, account, sync note. */
+@Composable
+private fun CardHead(state: ContactsState, acc: String, c: Contact, sub: String?, nameSlot: (@Composable () -> Unit)? = null) {
+    val tk = LocalTokens.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        ContactAvatar(acc, c, 84)
+        Spacer(Modifier.width(1.2.rem))
+        Column(Modifier.weight(1f)) {
+            if (nameSlot != null) nameSlot()
+            else Text(c.displayName.ifBlank { tr("(no name)") }, fontSize = 1.5.remSp, lineHeight = 1.9.remSp, fontWeight = FontWeight.Bold, letterSpacing = (-0.21).sp)
+            if (!sub.isNullOrEmpty()) Text(sub, color = tk.muted)
+            if (state.several) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 0.3.rem)) {
+                    Dot(state.color(acc)); Spacer(Modifier.width(0.4.rem))
+                    Text(state.label(acc), color = tk.muted, fontSize = 0.85.remSp)
+                }
+            }
+            if (c.id.startsWith("local-")) {
+                Text(tr("Saved on this device; it reaches the server when you're online."), color = Color(0xFFD97706), fontSize = 0.82.remSp,
+                    lineHeight = 1.15.remSp, modifier = Modifier.padding(top = 0.3.rem))
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ContactDetail(state: ContactsState, item: ContactItem, nav: Nav, onBack: () -> Unit, onEdit: () -> Unit, onGroup: (ContactItem) -> Unit) {
@@ -73,31 +97,14 @@ internal fun ContactDetail(state: ContactsState, item: ContactItem, nav: Nav, on
     fun write(email: String) = nav.compose(acc, listOf(Address(c.displayName.ifBlank { null }, email)))
     fun open(intent: Intent) = runCatching { context.startActivity(intent) }.onFailure { nav.toast(tr("No app on this phone can open that.")) }
 
-    Column(Modifier.fillMaxSize()) {
+    DetailPane {
         BackToList(onBack)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 32.dp)) {
+        LazyColumn(Modifier.fillMaxSize()) {
             item {
                 CardBox {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ContactAvatar(acc, c, 72)
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(c.displayName.ifBlank { tr("(no name)") }, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.2).sp)
-                            val org = listOf(c.title, c.organization).filter { it.isNotBlank() }.joinToString(" · ")
-                            if (org.isNotEmpty()) Text(org, color = tk.muted)
-                            if (state.several) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                                    Dot(state.color(acc)); Spacer(Modifier.width(6.dp))
-                                    Text(state.label(acc), color = tk.muted, fontSize = 13.sp)
-                                }
-                            }
-                            if (c.id.startsWith("local-")) {
-                                Text(tr("Saved on this device; it reaches the server when you're online."), color = Color(0xFFD97706), fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CardHead(state, acc, c, listOf(c.title, c.organization).filter { it.isNotBlank() }.joinToString(" · "))
+                    // `.card-actions`: 1.2rem above, 0.4rem below, 0.5rem apart.
+                    FlowRow(Modifier.padding(top = 1.2.rem, bottom = 0.4.rem), horizontalArrangement = Arrangement.spacedBy(0.5.rem), verticalArrangement = Arrangement.spacedBy(0.5.rem)) {
                         c.emails.firstOrNull()?.let { e -> TButton(tr("Write"), { write(e.value) }, icon = "compose") }
                         c.phones.firstOrNull()?.let { p ->
                             TButton(tr("Call"), { open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(p.value)))) }, Btn.SECONDARY)
@@ -106,17 +113,13 @@ internal fun ContactDetail(state: ContactsState, item: ContactItem, nav: Nav, on
                         if (c.emails.isNotEmpty()) {
                             TButton(tr("All mail"), { nav.openPlace(Place.Search("from:${c.emails.first().value}", null)) }, Btn.SECONDARY, icon = "search")
                         }
-                        if (!confirmDelete) {
-                            TButton("", { confirmDelete = true }, Btn.GHOST, icon = "trash")
-                        }
-                    }
-                    if (confirmDelete) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (confirmDelete) {
                             TButton(tr("Delete {name}?", "name" to c.displayName), {
                                 co.launch { ContactsData.delete(acc, c.id); onBack() }
                             }, Btn.DANGER)
                             TButton(tr("Cancel"), { confirmDelete = false }, Btn.SECONDARY)
+                        } else {
+                            TButton("", { confirmDelete = true }, Btn.GHOST, icon = "trash", iconSize = 18.dp, contentDescription = tr("Delete contact"))
                         }
                     }
 
@@ -130,13 +133,10 @@ internal fun ContactDetail(state: ContactsState, item: ContactItem, nav: Nav, on
                     if (c.phones.isNotEmpty()) {
                         Section(tr("Phone")) {
                             for (p in c.phones) Fact(labelText(PHONE_LABELS, p.label)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable {
+                                // Tapping a number dials it (the desktop only shows it).
+                                Text(p.value, color = tk.accent, fontWeight = FontWeight.Medium, modifier = Modifier.clickable {
                                     open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(p.value))))
-                                }) {
-                                    Text(p.value, color = tk.accent, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f, fill = false))
-                                    Spacer(Modifier.width(8.dp))
-                                    Icon(Icons.Outlined.Call, tr("Call"), Modifier.size(16.dp), tint = tk.muted)
-                                }
+                                })
                             }
                         }
                     }
@@ -144,11 +144,8 @@ internal fun ContactDetail(state: ContactsState, item: ContactItem, nav: Nav, on
                     if (places.isNotEmpty()) {
                         Section(tr("Address")) {
                             for (a in places) {
-                                Row(Modifier.fillMaxWidth().clickable { open(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(a)))) }.padding(vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Text(a, color = tk.accent, modifier = Modifier.weight(1f))
-                                    Icon(Icons.Outlined.Place, tr("Show on the map"), Modifier.size(16.dp), tint = tk.muted)
-                                }
+                                Text(a, color = tk.accent, fontWeight = FontWeight.Medium, modifier = Modifier.fillMaxWidth()
+                                    .clickable { open(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(a)))) }.padding(vertical = 0.3.rem))
                             }
                         }
                     }
@@ -163,24 +160,27 @@ internal fun ContactDetail(state: ContactsState, item: ContactItem, nav: Nav, on
     }
 }
 
+/** `.facts`: 1.2rem above, the h3, 0.4rem, the content. */
 @Composable
 internal fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Spacer(Modifier.height(18.dp))
+    Spacer(Modifier.height(1.2.rem))
     FactsHead(title)
-    Spacer(Modifier.height(6.dp))
+    Spacer(Modifier.height(0.4.rem))
     Column(content = content)
 }
 
+/** `.fact`: a 5rem label column (muted, 0.88em), 0.8rem gap, the value; 0.3rem above and below. */
 @Composable
 private fun Fact(label: String, value: @Composable () -> Unit) {
     val tk = LocalTokens.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = tk.muted, fontSize = 13.sp, modifier = Modifier.width(80.dp))
+    Row(Modifier.fillMaxWidth().padding(vertical = 0.3.rem), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = tk.muted, fontSize = 0.88.remSp, modifier = Modifier.width(5.rem))
+        Spacer(Modifier.width(0.8.rem))
         Box(Modifier.weight(1f)) { value() }
     }
 }
 
-/** The contact's groups as chips, with "Add to group…". */
+/** The contact's groups as chips (`.chip`), with "Add to group…" (a select). */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GroupsOf(state: ContactsState, item: ContactItem, onGroup: (ContactItem) -> Unit) {
@@ -192,29 +192,25 @@ private fun GroupsOf(state: ContactsState, item: ContactItem, onGroup: (ContactI
     val inGroups = groups.filter { uid in it.contact.members }
     val others = groups.filter { uid !in it.contact.members }
     Section(tr("Groups")) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(0.4.rem), verticalArrangement = Arrangement.spacedBy(0.4.rem), itemVerticalAlignment = Alignment.CenterVertically) {
             for (g in inGroups) {
                 Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(tk.accentSoft).padding(start = 10.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                    Modifier.clip(RoundedCornerShape(50)).border(1.dp, tk.border, RoundedCornerShape(50))
+                        .padding(start = 0.7.rem, end = 0.3.rem, top = 0.15.rem, bottom = 0.15.rem),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(g.contact.displayName, color = tk.accent, fontWeight = FontWeight.Medium, fontSize = 14.sp, modifier = Modifier.clickable { onGroup(g) })
-                    IconButton({ co.launch { ContactsData.setMember(g.account, g.contact, uid, false) } }, Modifier.size(28.dp)) {
+                    Text(g.contact.displayName, color = tk.accent, fontWeight = FontWeight.Medium, modifier = Modifier.clickable { onGroup(g) })
+                    Spacer(Modifier.width(0.2.rem))
+                    Box(Modifier.clip(RoundedCornerShape(tk.radiusSm)).clickable { co.launch { ContactsData.setMember(g.account, g.contact, uid, false) } }.padding(0.15.rem + 1.dp)) {
                         TernIcon("close", tr("Remove from {group}", "group" to g.contact.displayName), size = 13.dp, tint = tk.muted)
                     }
                 }
             }
             if (others.isNotEmpty()) {
-                var open by remember { mutableStateOf(false) }
-                Box {
-                    TButton(tr("Add to group…"), { open = true }, Btn.SECONDARY, small = true)
-                    DropdownMenu(open, { open = false }) {
-                        for (g in others) DropdownMenuItem(text = { Text(g.contact.displayName) }, onClick = {
-                            open = false
-                            co.launch { ContactsData.setMember(g.account, g.contact, uid, true) }
-                        })
-                    }
-                }
+                Select<String?>(null, listOf<Pair<String?, String>>(null to tr("Add to group…")) + others.map { it.contact.id to it.contact.displayName }, { id ->
+                    val g = others.firstOrNull { it.contact.id == id } ?: return@Select
+                    co.launch { ContactsData.setMember(g.account, g.contact, uid, true) }
+                })
             }
         }
     }
@@ -240,90 +236,72 @@ internal fun GroupDetail(state: ContactsState, item: ContactItem, nav: Nav, onBa
         }.take(8)
     }
 
-    Column(Modifier.fillMaxSize()) {
+    DetailPane {
         BackToList(onBack)
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 32.dp)) {
+        LazyColumn(Modifier.fillMaxSize()) {
             item {
                 CardBox {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ContactAvatar(acc, g, 64)
-                        Spacer(Modifier.width(16.dp))
-                        Column(Modifier.weight(1f)) {
-                            val r = renaming
-                            if (r != null) {
+                    CardHead(state, acc, g, tn("{n} member", "{n} members", g.members.size), nameSlot = renaming?.let { r ->
+                        {
+                            // `.rename`: the input and small Save / Cancel, wrapping.
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(0.4.rem), verticalArrangement = Arrangement.spacedBy(0.4.rem), itemVerticalAlignment = Alignment.CenterVertically) {
                                 Input(r, { renaming = it })
-                                Spacer(Modifier.height(6.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    TButton(tr("Save"), {
-                                        co.launch { ContactsData.save(acc, g.copy(displayName = r.trim())); renaming = null }
-                                    }, small = true, enabled = r.isNotBlank())
-                                    TButton(tr("Cancel"), { renaming = null }, Btn.SECONDARY, small = true)
-                                }
-                            } else {
-                                Text(g.displayName, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                            }
-                            Text(tn("{n} member", "{n} members", g.members.size), color = tk.muted)
-                            if (state.several) {
-                                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                                    Dot(state.color(acc)); Spacer(Modifier.width(6.dp))
-                                    Text(state.label(acc), color = tk.muted, fontSize = 13.sp)
-                                }
-                            }
-                            if (g.id.startsWith("local-")) {
-                                Text(tr("Saved on this device; it reaches the server when you're online."), color = Color(0xFFD97706), fontSize = 13.sp)
+                                TButton(tr("Save"), {
+                                    co.launch { ContactsData.save(acc, g.copy(displayName = r.trim())); renaming = null }
+                                }, small = true, enabled = r.isNotBlank())
+                                TButton(tr("Cancel"), { renaming = null }, Btn.SECONDARY, small = true)
                             }
                         }
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    })
+                    FlowRow(Modifier.padding(top = 1.2.rem, bottom = 0.4.rem), horizontalArrangement = Arrangement.spacedBy(0.5.rem), verticalArrangement = Arrangement.spacedBy(0.5.rem)) {
                         val to = members.mapNotNull { m -> m.contact.emails.firstOrNull()?.let { Address(m.contact.displayName.ifBlank { null }, it.value) } }
                         if (to.isNotEmpty()) TButton(tr("Write"), { nav.compose(acc, to) }, icon = "compose")
                         TButton(tr("Rename"), { renaming = g.displayName }, Btn.SECONDARY)
                         TButton(tr("Export group…"), onExport, Btn.SECONDARY, icon = "download")
-                        if (!confirmDelete) TButton("", { confirmDelete = true }, Btn.GHOST, icon = "trash")
-                    }
-                    if (confirmDelete) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (confirmDelete) {
                             TButton(tr("Delete the group {name}?", "name" to g.displayName), {
                                 co.launch { ContactsData.delete(acc, g.id); onBack() }
                             }, Btn.DANGER)
                             TButton(tr("Cancel"), { confirmDelete = false }, Btn.SECONDARY)
+                        } else {
+                            TButton("", { confirmDelete = true }, Btn.GHOST, icon = "trash", iconSize = 18.dp, contentDescription = tr("Delete group"))
                         }
                     }
 
                     Section(tr("Add members")) {
-                        Input(memberQuery, { memberQuery = it }, placeholder = tr("Search contacts"), pill = true,
-                            leading = { TernIcon("search", null, size = 16.dp, tint = tk.faint) })
-                        for (h in hits) {
-                            ContactRow(state, h, trailing = { TernIcon("plus", tr("Add"), size = 16.dp, tint = tk.accent) }) {
-                                co.launch { ContactsData.setMember(acc, g, h.contact.uid, true) }
+                        Input(memberQuery, { memberQuery = it }, placeholder = tr("Search contacts"))
+                        if (hits.isNotEmpty()) Spacer(Modifier.height(0.3.rem))
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            for (h in hits) {
+                                ContactRow(state, h, avatar = 26, trailing = { TernIcon("plus", tr("Add"), size = 15.dp, tint = tk.muted) }) {
+                                    co.launch { ContactsData.setMember(acc, g, h.contact.uid, true) }
+                                }
                             }
                         }
                         if (memberQuery.isNotBlank() && hits.isEmpty()) {
-                            Text(tr("No contacts match."), color = tk.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                            Text(tr("No contacts match."), color = tk.muted, fontSize = 0.82.remSp, modifier = Modifier.padding(top = 0.3.rem))
                         }
                     }
                     Section(tr("Members")) {
+                        // `.member`: name (a link), address (muted), a ghost ×.
                         for (m in members) {
-                            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f).clickable { onOpen(m) }) {
-                                    Text(m.contact.displayName, color = tk.accent, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    val sub = primaryAddress(m.contact)
-                                    if (sub.isNotEmpty()) Text(sub, color = tk.muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                IconButton({ co.launch { ContactsData.setMember(acc, g, m.contact.uid, false) } }) {
-                                    TernIcon("close", tr("Remove {name} from the group", "name" to m.contact.displayName), size = 15.dp, tint = tk.muted)
-                                }
+                            Row(Modifier.fillMaxWidth().padding(vertical = 0.15.rem), verticalAlignment = Alignment.CenterVertically) {
+                                Text(m.contact.displayName, color = tk.accent, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false).clickable { onOpen(m) })
+                                Spacer(Modifier.width(0.7.rem))
+                                Text(primaryAddress(m.contact), color = tk.muted, fontSize = 0.86.remSp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Spacer(Modifier.width(0.7.rem))
+                                TButton("", { co.launch { ContactsData.setMember(acc, g, m.contact.uid, false) } }, Btn.GHOST, icon = "close", iconSize = 15.dp,
+                                    contentDescription = tr("Remove {name} from the group", "name" to m.contact.displayName))
                             }
                         }
                         if (members.isEmpty()) {
-                            Text(tr("No members yet: search for contacts above, or use “Add to group” on a contact."), color = tk.muted, fontSize = 13.sp)
+                            Text(tr("No members yet: search for contacts above, or use “Add to group” on a contact."), color = tk.muted, fontSize = 0.82.remSp)
                         }
                         if (unknown > 0) {
                             Text(
                                 tn("{n} more member isn't in this account's contacts.", "{n} more members aren't in this account's contacts.", unknown),
-                                color = tk.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp),
+                                color = tk.muted, fontSize = 0.82.remSp, modifier = Modifier.padding(top = 0.3.rem),
                             )
                         }
                     }

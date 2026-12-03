@@ -13,23 +13,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import dev.tern.beta.contacts.Btn
+import dev.tern.beta.contacts.radiusSm
 import dev.tern.beta.ui.LocalTokens
 import dev.tern.beta.ui.TernIcon
-import dev.tern.beta.ui.primaryBrush
+import dev.tern.beta.ui.rem
+import dev.tern.beta.ui.remSp
 import dev.tern.beta.ui.tr
 
 /** Button kinds of the desktop (`button`, `.secondary`, `.ghost`, `.danger`). */
-internal enum class Kind { PRIMARY, SECONDARY, GHOST, DANGER }
+internal enum class Kind(val btn: Btn) { PRIMARY(Btn.PRIMARY), SECONDARY(Btn.SECONDARY), GHOST(Btn.GHOST), DANGER(Btn.DANGER) }
 
-/** A desktop-style button: primary gradient, secondary surface, ghost, danger. */
+/** A desktop-style button (app.css): the shared Contacts/Files button; [label] null = icon only (18). */
 @Composable
 internal fun TButton(
     label: String?,
@@ -39,32 +40,15 @@ internal fun TButton(
     icon: String? = null,
     enabled: Boolean = true,
     contentDescription: String? = null,
-) {
-    val t = LocalTokens.current
-    val shape = RoundedCornerShape(t.radius * 0.7f)
-    val (bg, fg) = when (kind) {
-        Kind.PRIMARY -> primaryBrush() to Color.White
-        Kind.SECONDARY -> Brush.linearGradient(listOf(t.surface2, t.surface2)) to t.fg
-        Kind.GHOST -> Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)) to t.muted
-        Kind.DANGER -> Brush.linearGradient(listOf(t.danger, t.danger)) to Color.White
-    }
-    Row(
-        modifier.alpha(if (enabled) 1f else 0.5f).clip(shape).background(bg)
-            .let { if (kind == Kind.SECONDARY) it.border(1.dp, t.border, shape) else it }
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = if (label == null) 8.dp else 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (icon != null) TernIcon(icon, contentDescription ?: label, size = if (label == null) 20.dp else 16.dp, tint = fg)
-        if (label != null) Text(label, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
-    }
-}
+) = dev.tern.beta.contacts.TButton(
+    label ?: "", onClick, kind.btn, icon, enabled, modifier = modifier,
+    iconSize = if (label == null) 18.dp else null, contentDescription = contentDescription ?: label,
+)
 
 /**
  * Pick a folder in an account's Files (for "Move to" and "Save to Files"). [onPick] gets
  * the folder id, or null for the top level. [exclude]: folders that can't be chosen (the
- * ones being moved), with everything inside them.
+ * ones being moved), with everything inside them. Looks like FolderPicker.svelte.
  */
 @Composable
 fun FolderPicker(
@@ -84,23 +68,26 @@ fun FolderPicker(
     }
     var chosen by remember { mutableStateOf<String?>(null) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // `.picker`: min(26rem, 92vw), at most min(32rem, 85vh), 1.3rem × 1.4rem, 16px corners.
+        val shape = RoundedCornerShape(16.dp)
         Column(
-            Modifier.padding(16.dp).widthIn(max = 480.dp).fillMaxWidth().heightIn(max = 560.dp)
-                .clip(RoundedCornerShape(t.radius)).background(t.surface).border(1.dp, t.border, RoundedCornerShape(t.radius))
-                .padding(16.dp),
+            Modifier.fillMaxWidth(0.92f).widthIn(max = 26.rem).heightIn(max = 32.rem)
+                .clip(shape).background(t.surface).border(1.dp, t.border, shape)
+                .padding(horizontal = 1.4.rem, vertical = 1.3.rem),
         ) {
-            Text(title, color = t.fg, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(10.dp))
-            LazyColumn(Modifier.weight(1f, fill = false)) {
+            Text(title, color = t.fg, fontWeight = FontWeight.Bold, fontSize = 1.1.remSp, lineHeight = 1.45.remSp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(0.8.rem))
+            // The list: a bordered well, 0.3rem inside.
+            val listShape = RoundedCornerShape(t.radiusSm)
+            LazyColumn(Modifier.weight(1f, fill = false).fillMaxWidth().border(1.dp, t.border, listShape).padding(0.3.rem)) {
                 item { PickRow(tr("Files (top level)"), "cloud", 0, chosen == null, true) { chosen = null } }
                 items(folders, key = { it.id }) { f ->
                     PickRow(f.name, "folder", f.depth + 1, chosen == f.id, f.id !in blocked) { chosen = f.id }
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                TButton(tr("Cancel"), onDismiss, kind = Kind.SECONDARY)
+            Row(Modifier.fillMaxWidth().padding(top = 1.rem), horizontalArrangement = Arrangement.spacedBy(0.5.rem)) {
                 TButton(action, { onPick(chosen) })
+                TButton(tr("Cancel"), onDismiss, kind = Kind.SECONDARY)
             }
         }
     }
@@ -110,14 +97,14 @@ fun FolderPicker(
 private fun PickRow(label: String, icon: String, depth: Int, selected: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val t = LocalTokens.current
     Row(
-        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.45f).clip(RoundedCornerShape(t.radius * 0.6f))
-            .background(if (selected) t.rowSelected else Color.Transparent)
+        Modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.55f).clip(RoundedCornerShape(t.radiusSm))
+            .background(if (selected) t.accentSoft else Color.Transparent)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(start = (10 + depth * 16).dp, end = 10.dp, top = 9.dp, bottom = 9.dp),
+            .padding(start = if (depth == 0) 0.7.rem + 1.dp else (0.7 + depth * 1.1).rem + 1.dp, end = 0.7.rem + 1.dp, top = 0.4.rem + 1.dp, bottom = 0.4.rem + 1.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TernIcon(icon, null, size = 17.dp, tint = if (icon == "folder") t.accent else t.muted)
-        Spacer(Modifier.width(10.dp))
+        TernIcon(icon, null, size = 17.dp, tint = t.fg)
+        Spacer(Modifier.width(0.55.rem))
         Text(label, color = t.fg, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
     }
 }
