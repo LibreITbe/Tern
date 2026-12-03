@@ -34,6 +34,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -57,9 +59,13 @@ import java.time.format.FormatStyle
 fun ReaderScreen(
     row: Row, mailbox: String?, onBack: () -> Unit, onReply: (FullEmail, String) -> Unit,
     bottomBar: @Composable () -> Unit = {}, onSwipe: (older: Boolean) -> Unit = {},
+    nav: Nav? = null,
+    /** Opens the composer on a local draft (account, draft id): "Continue writing". */
+    onOpenDraft: (String, String) -> Unit = { _, _ -> },
 ) {
     val app = TernApp.instance
     val tk = LocalTokens.current
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var emails by remember(row.key) { mutableStateOf<List<FullEmail>?>(null) }
     var error by remember(row.key) { mutableStateOf<String?>(null) }
@@ -67,6 +73,45 @@ fun ReaderScreen(
     var menu by remember { mutableStateOf(false) }
     val boxes by app.db.mail().mailboxes(row.account).collectAsState(emptyList())
     val role = boxes.firstOrNull { it.id == mailbox }?.role
+    // The conversation (Reader.svelte): drafts are left out outside Drafts ("Continue writing").
+    val draftsBox = boxes.firstOrNull { it.role == "drafts" }?.id
+    val inDrafts = role == "drafts"
+    val shown = remember(emails, draftsBox, inDrafts) { emails?.filter { inDrafts || !it.isDraftIn(draftsBox) } }
+    val unsent = remember(emails, draftsBox, inDrafts) { if (inDrafts) emptyList() else emails?.filter { it.isDraftIn(draftsBox) }.orEmpty() }
+    /** Opened / folded by the user; otherwise the newest and unread messages are open. */
+    val openState = remember(row.key) { mutableStateMapOf<String, Boolean>() }
+    val openIds = shown.orEmpty().filter { e -> openState[e.id] ?: (e == shown?.firstOrNull() || !e.seen) }.map { it.id }.toSet()
+    /** The message replies and the "…" menu act on (the last one opened). */
+    var focusId by remember(row.key) { mutableStateOf<String?>(null) }
+    val focused = shown?.firstOrNull { it.id == focusId } ?: shown?.firstOrNull()
+    var person by remember { mutableStateOf<dev.tern.core.model.Address?>(null) }
+    var source by remember { mutableStateOf<FullEmail?>(null) }
+    var noteEditing by remember { mutableStateOf(false) }
+    var mapOpen by remember { mutableStateOf(false) }
+    val own = rememberOwnAddresses()
+    val scroll = rememberScrollState()
+    val itemTops = remember(row.key) { HashMap<String, Int>() }
+    fun jump(id: String) {
+        openState[id] = true
+        focusId = id
+        itemTops[id]?.let { y -> scope.launch { scroll.animateScrollTo(y) } }
+    }
+    // Notes, spam reports: own accounts only (not shared folders).
+    var ownAccount by remember(row.account) { mutableStateOf(false) }
+    LaunchedEffect(row.account) { ownAccount = app.db.accounts().get(row.account)?.sharedFrom == null }
+    val muted = emails?.any { it.has(dev.tern.core.mail.MUTED) } == true
+    val replyLater = emails?.any { it.has(dev.tern.core.mail.REPLY_LATER) } == true
+    var emlMessage by remember { mutableStateOf<String?>(null) }
+    var emlFor by remember { mutableStateOf<FullEmail?>(null) }
+    val saveEml = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("message/rfc822")) { uri ->
+        val e = emlFor ?: return@rememberLauncherForActivityResult
+        val blob = e.blobId ?: return@rememberLauncherForActivityResult
+        if (uri != null) scope.launch {
+            emlMessage = runCatching {
+                Attachments.saveTo(ctx, row.account, Attachment(blob, emlName(e), "message/rfc822", e.size), uri); tr("Saved.")
+            }.getOrElse { translateMessage(it.message ?: "error") }
+        }
+    }
 
     LaunchedEffect(row.key) {
         try {
@@ -104,10 +149,29 @@ fun ReaderScreen(
                 Spacer(Modifier.weight(1f))
                 Box {
                     ToolButton({ menu = true }) { TernIcon("more", tr("More")) }
+                    // Reader.svelte moreItems on the phone.
                     DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem(text = { Text(tr("Reply later")) }, leadingIcon = { TernIcon("clock", null) }, onClick = { menu = false; act("later", leave = false) })
-                        if (role == "junk") DropdownMenuItem(text = { Text(tr("Not spam")) }, leadingIcon = { TernIcon("inbox", null) }, onClick = { menu = false; act("notspam") })
-                        else DropdownMenuItem(text = { Text(tr("Spam")) }, leadingIcon = { TernIcon("spam", null) }, onClick = { menu = false; act("spam") })
+                        val plain = !inDrafts && role != "scheduled"
+                        if (plain) {
+                            if (replyLater) DropdownMenuItem(text = { Text(tr("Remove from Reply later")) }, leadingIcon = { TernIcon("clock", null) }, onClick = {
+                                menu = false; scope.launch { MailData.act(row, "unlabel", null, target = dev.tern.core.mail.REPLY_LATER) }
+                            })
+                            else DropdownMenuItem(text = { Text(tr("Reply later")) }, leadingIcon = { TernIcon("clock", null) }, onClick = { menu = false; act("later", leave = false) })
+                        }
+                        if (ownAccount && emails?.isNotEmpty() == true) DropdownMenuItem(text = { Text(tr("Note")) }, leadingIcon = { TernIcon("note", null) }, onClick = { menu = false; noteEditing = true })
+                        if ((shown?.size ?: 0) >= 3) DropdownMenuItem(text = { Text(tr("Thread map")) }, leadingIcon = { TernIcon("branches", null) }, onClick = { menu = false; mapOpen = true })
+                        if (focused?.blobId != null) {
+                            DropdownMenuItem(text = { Text(tr("Save as .eml…")) }, leadingIcon = { TernIcon("download", null) }, onClick = { menu = false; emlFor = focused; saveEml.launch(emlName(focused)) })
+                            DropdownMenuItem(text = { Text(tr("Show original")) }, leadingIcon = { TernIcon("file", null) }, onClick = { menu = false; source = focused })
+                        }
+                        if (ownAccount && plain && role != "sent") {
+                            if (role == "junk") DropdownMenuItem(text = { Text(tr("Not spam")) }, leadingIcon = { TernIcon("inbox", null) }, onClick = { menu = false; act("notspam") })
+                            else DropdownMenuItem(text = { Text(tr("Report spam")) }, leadingIcon = { TernIcon("spam", null) }, onClick = { menu = false; act("spam") })
+                        }
+                        if (plain && role !in setOf("sent", "trash", "junk")) {
+                            if (muted) DropdownMenuItem(text = { Text(tr("Unmute conversation")) }, leadingIcon = { TernIcon("bell", null) }, onClick = { menu = false; act("unmute", leave = false) })
+                            else DropdownMenuItem(text = { Text(tr("Mute conversation")) }, leadingIcon = { TernIcon("bell", null) }, onClick = { menu = false; act("mute", leave = true) })
+                        }
                     }
                 }
             }
@@ -121,7 +185,7 @@ fun ReaderScreen(
                 onDispose { if (ReaderSwipe.handler === h) ReaderSwipe.handler = null }
             }
             Box(Modifier.weight(1f).fillMaxWidth().background(tk.paneBg)) {
-                val list = emails
+                val list = shown
                 when {
                     error != null -> Text(translateMessage(error!!), color = tk.danger, modifier = Modifier.align(Alignment.Center).padding(24.dp))
                     // The subject at once (from the list row), the conversation when it's loaded.
@@ -131,23 +195,57 @@ fun ReaderScreen(
                     }
                     // A plain scrolling column: a WebView inside a lazy list made the list re-anchor
                     // while the body grew, painting the body over the whole reader for a moment.
-                    else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    else -> Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                         Text(row.summary.subject.ifBlank { tr("(no subject)") }, fontSize = 1.4.remSp, fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.2).sp, lineHeight = 1.75.remSp, modifier = Modifier.padding(start = 1.rem, end = 1.rem, top = 0.9.rem))
-                        for (e in list) key(e.id) { Message(row.account, e, expandedAtStart = e == list.first() || !e.seen) }
+                        if (ownAccount) NoteBox(row.account, row.summary.threadId) { noteEditing = true }
+                        val oldestFirst = remember(list) { list.asReversed().toList() }
+                        if (list.size >= 6) ThreadDigestCard(oldestFirst, own, ::jump)
+                        for (d in unsent) key("draft-" + d.id) {
+                            DraftNote {
+                                scope.launch {
+                                    runCatching { dev.tern.beta.compose.Drafts.fromServer(row.account, d.id) }
+                                        .onSuccess { ed -> onOpenDraft(ed.account, ed.draft.id) }
+                                        .onFailure { nav?.toast(translateMessage(it.message ?: "error")) }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(0.3.rem))
+                        // Newest first; replies hook into a line down to the message they answer.
+                        val layout = remember(list) { conversationLayout(oldestFirst) }
+                        for (e in list) key(e.id) {
+                            val isOpen = e.id in openIds
+                            ThreadItem(layout, e.id, isOpen, Modifier.onGloballyPositioned { itemTops[e.id] = it.positionInParent().y.toInt() }) {
+                                if (isOpen) Message(
+                                    row.account, e, expandedAtStart = true,
+                                    onCollapse = { openState[e.id] = false; if (focusId == e.id) focusId = null },
+                                    onPerson = { person = it },
+                                )
+                                else CollapsedRow(e) { openState[e.id] = true; focusId = e.id }
+                            }
+                        }
                         Spacer(Modifier.height(24.dp))
                     }
                 }
             }
-            // Reply bar.
-            val newest = emails?.firstOrNull()
-            if (newest != null) {
+            // Reply bar: answers the message opened last (the newest until another is opened).
+            val target = focused
+            if (target != null) {
                 HorizontalDivider(color = tk.border)
+                if (target != shown?.firstOrNull()) Text(
+                    tr("Replying to {name}", "name" to (target.from.firstOrNull()?.display ?: "")) + " · " + shortDate(target.receivedAt),
+                    fontSize = 0.78.remSp, color = tk.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth().background(tk.paneBg).padding(start = 1.rem, end = 1.rem, top = 0.35.rem),
+                )
                 Row(Modifier.fillMaxWidth().background(tk.paneBg).padding(horizontal = 0.4.rem, vertical = 0.1.rem)) {
-                    ReplyButton("reply", tr("Reply")) { onReply(newest, "reply") }
-                    ReplyButton("replyAll", tr("Reply all")) { onReply(newest, "replyAll") }
-                    ReplyButton("forward", tr("Forward")) { onReply(newest, "forward") }
+                    ReplyButton("reply", tr("Reply")) { onReply(target, "reply") }
+                    ReplyButton("replyAll", tr("Reply all")) { onReply(target, "replyAll") }
+                    ReplyButton("forward", tr("Forward")) { onReply(target, "forward") }
                 }
+            }
+            emlMessage?.let { m ->
+                LaunchedEffect(m) { kotlinx.coroutines.delay(4000); emlMessage = null }
+                Text(m, fontSize = 0.8.remSp, color = tk.muted, modifier = Modifier.fillMaxWidth().background(tk.paneBg).padding(horizontal = 1.rem, vertical = 0.3.rem))
             }
             bottomBar()
         }
@@ -172,6 +270,22 @@ fun ReaderScreen(
             confirmButton = { TextButton({ dialog = null; act("destroy") }) { Text(tr("Delete forever"), color = tk.danger) } },
             dismissButton = { TextButton({ dialog = null }) { Text(tr("Cancel")) } },
         )
+    }
+    person?.let { p -> PersonCard(p, nav, onOpen = { r -> nav?.openMail(r.account, r.summary.id, r.summary.threadId) }, onDismiss = { person = null }) }
+    source?.let { e -> SourceDialog(row.account, e, onDismiss = { source = null }) }
+    if (mapOpen) shown?.let { s ->
+        ThreadMapDialog(s.asReversed(), own, openIds, onOpen = { id -> mapOpen = false; jump(id) }, onDismiss = { mapOpen = false })
+    }
+    if (noteEditing) {
+        var initial by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(Unit) { initial = dev.tern.beta.today.Notes.get(row.account, row.summary.threadId)?.text ?: "" }
+        initial?.let { text ->
+            dev.tern.beta.today.NoteDialog(text, onDismiss = { noteEditing = false }) { value ->
+                noteEditing = false
+                val newestId = emails?.firstOrNull()?.id ?: row.summary.id
+                scope.launch { dev.tern.beta.today.Notes.set(row.account, row.summary.threadId, value, row.summary.subject, newestId) }
+            }
+        }
     }
 }
 
@@ -239,7 +353,13 @@ fun LabelDialog(row: Row, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun Message(account: String, e: FullEmail, expandedAtStart: Boolean) {
+private fun Message(
+    account: String, e: FullEmail, expandedAtStart: Boolean,
+    /** The conversation folds the message into a collapsed row (else the header toggles in place). */
+    onCollapse: (() -> Unit)? = null,
+    /** The sender's picture or name was tapped (PersonCard). */
+    onPerson: ((dev.tern.core.model.Address) -> Unit)? = null,
+) {
     val tk = LocalTokens.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -260,13 +380,14 @@ private fun Message(account: String, e: FullEmail, expandedAtStart: Boolean) {
     val spam = remember(e.id) { dev.tern.core.mail.spamInfo(e.spamStatus, e.spamScore, e.spamResult) }
     var showCheck by remember(e.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(start = 1.1.rem, end = 1.1.rem, top = 1.rem, bottom = 0.8.rem), verticalAlignment = Alignment.Top) {
-            Avatar(who?.name, who?.email ?: "", 40)
+        Row(Modifier.fillMaxWidth().clickable { if (onCollapse != null) onCollapse() else expanded = !expanded }.padding(start = 1.1.rem, end = 1.1.rem, top = 1.rem, bottom = 0.8.rem), verticalAlignment = Alignment.Top) {
+            val aboutSender = if (who != null && onPerson != null) Modifier.clickable { onPerson(who) } else Modifier
+            Box(Modifier.clip(RoundedCornerShape(50)).then(aboutSender)) { Avatar(who?.name, who?.email ?: "", 40) }
             Spacer(Modifier.width(0.75.rem))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(who?.display ?: tr("(no sender)"), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false))
+                        modifier = Modifier.weight(1f, fill = false).then(aboutSender))
                     if (expanded && check != null) {
                         Spacer(Modifier.width(0.3.rem))
                         CheckBadge(check.verdict) { showCheck = !showCheck }
@@ -345,7 +466,11 @@ private fun AttachmentList(account: String, e: FullEmail) {
             message = runCatching { Attachments.saveTo(ctx, account, a, uri); tr("Saved.") }.getOrElse { translateMessage(it.message ?: "error") }
         }
     }
+    val filesHere = rememberFilesHere(account)
+    var toFiles by remember { mutableStateOf<Attachment?>(null) }
     if (shown.isEmpty()) return
+    ImageGallery(account, remember(shown) { galleryImages(shown) }) { a -> saving = a; save.launch(Attachments.safeName(a.name)) }
+    toFiles?.let { a -> SaveToFilesDialog(account, a) { m -> toFiles = null; if (m != null) message = m } }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.forEach { a ->
             val risky = riskyAttachment(a.name, a.mimeType) != null
@@ -367,6 +492,8 @@ private fun AttachmentList(account: String, e: FullEmail) {
                     Text(a.name ?: tr("attachment"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(dev.tern.beta.compose.humanSize(a.size), fontSize = 12.sp, color = tk.muted)
                 }
+                if (filesHere && !dev.tern.beta.crypto.CryptoOpen.isPseudo(a.blobId))
+                    IconButton({ toFiles = a }) { TernIcon("cloud", tr("Save to Files"), size = 20.dp) }
                 IconButton({ saving = a; save.launch(Attachments.safeName(a.name)) }) { TernIcon("download", tr("Save"), size = 20.dp) }
             }
         }

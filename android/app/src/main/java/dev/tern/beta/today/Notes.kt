@@ -20,41 +20,126 @@ import dev.tern.core.misc.NotesFile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import dev.tern.core.jmap.TernJson
+import dev.tern.core.jmap.ensureFileFolder
+import dev.tern.core.jmap.putFile
+import dev.tern.core.jmap.supportsFiles
+import dev.tern.core.misc.FileNode
+import dev.tern.core.misc.NOTES_FILE
+import dev.tern.core.misc.NotesLocal
+import dev.tern.core.settings.SETTINGS_FOLDER
 
 /** A conversation note with its account and thread. */
 data class ConversationNote(val account: String, val threadId: String, val note: Note)
 
 /**
- * Conversation notes (port of `notes.rs`), kept on this device for now: the `setting`
- * row `notes:<account>` holds the account's [NotesFile] JSON (`.tern/notes.json` in Files
- * is the desktop's; syncing it comes later). Meeting notes (`event:` keys) are left out.
+ * Conversation notes (port of `notes.rs`): the `setting` row `notes:<account>` holds this
+ * device's [NotesLocal] (the account's [NotesFile] + sync state). Accounts with Files share
+ * them with the desktop app through `.tern/notes.json`: merged per conversation, newest edit
+ * wins; local edits upload after 3 s. Accounts without Files keep notes on the device.
+ * Meeting notes (`event:` keys) are left out of the lists.
  */
 object Notes {
     private val app get() = TernApp.instance
     private fun key(account: String) = "notes:$account"
+    private const val DEBOUNCE_MS = 3_000L
+    private const val RETRY_MS = 5 * 60_000L
+    private const val MAX_FILE = 4 * 1024 * 1024
 
     /** Bumped on every change (the reader and the Notes view refresh on it). */
     private val _changed = MutableStateFlow(0)
     val changed: StateFlow<Int> = _changed
+    private val mutex = Mutex()
+    private val uploads = java.util.concurrent.ConcurrentHashMap<String, Job>()
 
-    suspend fun file(account: String): NotesFile =
-        app.db.settings().get(key(account))?.let { NotesFile.parse(it.toByteArray()) } ?: NotesFile()
+    private suspend fun local(account: String): NotesLocal {
+        val raw = app.db.settings().get(key(account)) ?: return NotesLocal()
+        runCatching { TernJson.decodeFromString(NotesLocal.serializer(), raw) }.getOrNull()?.let { return it }
+        // Kept before notes were synced: the bare file.
+        return NotesLocal(file = NotesFile.parse(raw.toByteArray()) ?: NotesFile(), dirty = true)
+    }
+
+    private suspend fun saveLocal(account: String, l: NotesLocal) =
+        app.db.settings().put(dev.tern.beta.store.SettingRow(key(account), TernJson.encodeToString(NotesLocal.serializer(), l)))
+
+    suspend fun file(account: String): NotesFile = local(account).file
 
     suspend fun get(account: String, threadId: String): Note? = file(account).entries[threadId]?.takeIf { it.text.isNotEmpty() }
 
-    /** Saves (or with "" deletes) a conversation's note. */
+    /** Saves (or with "" deletes) a conversation's note; uploads after a pause. */
     suspend fun set(account: String, threadId: String, text: String, subject: String, emailId: String) {
-        val f = file(account)
-        f.set(threadId, text, subject, emailId, System.currentTimeMillis())
-        f.prune(System.currentTimeMillis())
-        app.db.settings().put(dev.tern.beta.store.SettingRow(key(account), f.toBytes().toString(Charsets.UTF_8)))
+        mutex.withLock {
+            val l = local(account)
+            l.file.set(threadId, text, subject, emailId, System.currentTimeMillis())
+            l.file.prune(System.currentTimeMillis())
+            saveLocal(account, l.copy(dirty = true))
+        }
         _changed.value++
+        uploads.remove(account)?.cancel()
+        uploads[account] = app.scope.launch { delay(DEBOUNCE_MS); runCatching { check(account) } }
     }
 
     /** Every non-empty conversation note, newest first. */
     suspend fun all(): List<ConversationNote> = app.db.accounts().list().flatMap { a ->
         file(a.key).entries.filter { (k, n) -> n.text.isNotEmpty() && !k.startsWith("event:") }.map { (k, n) -> ConversationNote(a.key, k, n) }
     }.sortedByDescending { it.note.updated }
+
+    /** Every own account (after syncs, and now and then). */
+    suspend fun checkAll() {
+        for (a in app.db.accounts().list()) if (a.sharedFrom == null) runCatching { check(a.key) }
+            .onFailure { dev.tern.beta.sync.SyncEngine.log("notes sync: ${it.message}") }
+    }
+
+    /**
+     * The account is online or its files changed (or a local edit waited): merge in the
+     * server's notes when its file changed, and send ours when dirty (port of `notes::check`).
+     */
+    suspend fun check(account: String) {
+        val acc = app.db.accounts().get(account) ?: return
+        if (acc.sharedFrom != null) return
+        val engine = app.accounts.engine(account) ?: return // offline: a dirty copy waits
+        val client = engine.client
+        if (!client.supportsFiles()) return
+        // The tree must be cached first (else a file we haven't read would be replaced).
+        if (app.db.mail().state(account, "FileNode") == null) return
+        var changedHere = false
+        mutex.withLock {
+            val nodes = app.db.objects().list(account, "file").mapNotNull { r -> r.data?.let { runCatching { FileNode.fromJson(TernJson.parseToJsonElement(it)) }.getOrNull() } }
+            val folder = nodes.firstOrNull { it.parentId == null && it.isFolder && it.name == SETTINGS_FOLDER }
+            val file = folder?.let { f -> nodes.firstOrNull { it.parentId == f.id && !it.isFolder && it.name == NOTES_FILE } }
+            var l = local(account)
+            val blob = file?.blobId
+            if (blob != null && blob != l.seenBlob) {
+                val bytes = client.download(blob, NOTES_FILE, "application/json")
+                if (bytes.size > MAX_FILE) return
+                NotesFile.parse(bytes)?.let { remote ->
+                    changedHere = l.file.merge(remote)
+                    // Ours has more than the server's when we changed something it lacks.
+                    if (remote.copy().merge(l.file)) l = l.copy(dirty = true)
+                }
+                l = l.copy(seenBlob = blob)
+            } else if (file == null && l.file.entries.isNotEmpty()) l = l.copy(dirty = true)
+            if (l.dirty) {
+                l.file.prune(System.currentTimeMillis())
+                try {
+                    val parent = folder?.id ?: client.ensureFileFolder(null, SETTINGS_FOLDER)
+                    client.putFile(parent, NOTES_FILE, file?.id, l.file.toBytes(), "application/json")
+                    // The new blob comes back with the next tree sync; the old one counts as seen.
+                    l = l.copy(dirty = false)
+                    app.accounts.wake(account)
+                } catch (e: Exception) {
+                    dev.tern.beta.sync.SyncEngine.log("notes sync: upload failed: ${e.message}")
+                    app.scope.launch { delay(RETRY_MS); runCatching { check(account) } }
+                }
+            }
+            saveLocal(account, l)
+        }
+        if (changedHere) _changed.value++
+    }
 }
 
 /** Mail › Notes: every conversation note, searchable. */
@@ -68,7 +153,7 @@ fun NotesScreen(nav: Nav) {
     val changed by Notes.changed.collectAsState()
     LaunchedEffect(changed) { notes = Notes.all() }
 
-    ViewScaffold(tr("Notes"), nav, subtitle = tr("Your private notes on conversations. Only you see them; they're kept on this device.")) {
+    ViewScaffold(tr("Notes"), nav, subtitle = tr("Your private notes on conversations. Only you see them; they're kept in your Files.")) {
         item {
             Field(
                 query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 10.dp), singleLine = true,
@@ -126,7 +211,7 @@ fun NoteDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit)
             Column {
                 Field(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 140.dp), placeholder = { Text(tr("A note for yourself about this conversation…")) })
                 Spacer(Modifier.height(6.dp))
-                Text(tr("Only you see this. It's kept on this device."), fontSize = 12.sp, color = LocalTokens.current.muted)
+                Text(tr("Only you see this. It's kept in your Files, so your other devices have it too."), fontSize = 12.sp, color = LocalTokens.current.muted)
             }
         },
         confirmButton = { TextButton({ onSave(text) }) { Text(tr("Save")) } },
