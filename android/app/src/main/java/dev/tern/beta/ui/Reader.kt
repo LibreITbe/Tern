@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -248,6 +249,10 @@ private fun Message(account: String, e: FullEmail, expandedAtStart: Boolean) {
     val shown = opened?.email ?: e
     val who = e.from.firstOrNull()
     val code = remember(e.id) { dev.tern.core.mail.oneTimeCode(e.subject, e.preview) }
+    // Sender checks: Stalwart's verdict in the topmost Authentication-Results (only that one is trusted).
+    val check = remember(e.id) { dev.tern.core.mail.senderCheck(e.authResults, who?.email) }
+    val spam = remember(e.id) { dev.tern.core.mail.spamInfo(e.spamStatus, e.spamScore, e.spamResult) }
+    var showCheck by remember(e.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(start = 1.1.rem, end = 1.1.rem, top = 1.rem, bottom = 0.8.rem), verticalAlignment = Alignment.Top) {
             Avatar(who?.name, who?.email ?: "", 40)
@@ -256,6 +261,10 @@ private fun Message(account: String, e: FullEmail, expandedAtStart: Boolean) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(who?.display ?: tr("(no sender)"), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false))
+                    if (expanded && check != null) {
+                        Spacer(Modifier.width(0.3.rem))
+                        CheckBadge(check.verdict) { showCheck = !showCheck }
+                    }
                     if (expanded && who != null) {
                         Spacer(Modifier.width(0.6.rem))
                         TernIcon("userPlus", tr("Add to contacts"), size = 15.dp, tint = tk.muted)
@@ -281,6 +290,9 @@ private fun Message(account: String, e: FullEmail, expandedAtStart: Boolean) {
             }
         }
         if (expanded) {
+            // 1. Warnings: a forged-looking sender, then the details when asked.
+            if (check?.verdict == dev.tern.core.mail.SenderVerdict.FAILED && !showCheck) ForgedBanner(check.fromDomain) { showCheck = true }
+            if (showCheck && check != null) CheckDetails(check, spam)
             if (code != null) CodeBar(code) {
                 (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("code", code))
             }
@@ -455,4 +467,109 @@ private fun ToolButton(onClick: () -> Unit, content: @Composable () -> Unit) {
  */
 object ReaderSwipe {
     @Volatile var handler: ((older: Boolean) -> Unit)? = null
+}
+
+private val RESULT_LABEL = mapOf(
+    "pass" to "pass", "fail" to "failed", "softfail" to "soft fail", "none" to "none",
+    "neutral" to "neutral", "temperror" to "temporary error", "permerror" to "error",
+)
+
+/** Reader.svelte `.check`: a shield by the sender's name ("Verified" in green when it is). */
+@Composable
+private fun CheckBadge(v: dev.tern.core.mail.SenderVerdict, onClick: () -> Unit) {
+    val tk = LocalTokens.current
+    val (icon, color, label) = when (v) {
+        dev.tern.core.mail.SenderVerdict.VERIFIED -> Triple("shieldCheck", tk.ok, "Sender verified (DMARC / DKIM)")
+        dev.tern.core.mail.SenderVerdict.FAILED -> Triple("shieldAlert", tk.danger, "Sender could not be verified: possibly forged")
+        dev.tern.core.mail.SenderVerdict.UNVERIFIED -> Triple("shield", tk.faint, "Sender not verified")
+    }
+    Row(Modifier.clip(RoundedCornerShape(tk.radius * 0.55f)).clickable(onClick = onClick).padding(horizontal = 0.35.rem, vertical = 0.1.rem),
+        verticalAlignment = Alignment.CenterVertically) {
+        TernIcon(icon, tr(label), size = 15.dp, tint = color)
+        if (v == dev.tern.core.mail.SenderVerdict.VERIFIED) {
+            Spacer(Modifier.width(0.2.rem))
+            Text(tr("Verified"), fontSize = 0.78.remSp, fontWeight = FontWeight.SemiBold, color = color)
+        }
+    }
+}
+
+/** `{domain}` in bold inside a translated sentence. */
+private fun boldDomain(sentence: String, domain: String): androidx.compose.ui.text.AnnotatedString {
+    val i = sentence.indexOf("{domain}")
+    return androidx.compose.ui.text.buildAnnotatedString {
+        if (i < 0) { append(sentence); return@buildAnnotatedString }
+        append(sentence.substring(0, i))
+        pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)); append(domain); pop()
+        append(sentence.substring(i + "{domain}".length))
+    }
+}
+
+/** `.banner.danger`: the From domain didn't confirm the message. */
+@Composable
+private fun ForgedBanner(domain: String?, onDetails: () -> Unit) {
+    val tk = LocalTokens.current
+    Row(
+        Modifier.padding(start = 1.1.rem, end = 1.1.rem, bottom = 0.8.rem).fillMaxWidth().clip(RoundedCornerShape(tk.radius * 0.55f))
+            .background(lerp(tk.surface, tk.danger, 0.10f)).border(1.dp, lerp(tk.border, tk.danger, 0.45f), RoundedCornerShape(tk.radius * 0.55f))
+            .padding(horizontal = 0.8.rem, vertical = 0.5.rem),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.5.rem),
+    ) {
+        TernIcon("shieldAlert", null, size = 18.dp, tint = tk.danger)
+        Text(boldDomain(tr("Be careful: this message says it's from {domain}, but that domain didn't confirm it. It may be forged; don't trust its links or requests."),
+            domain ?: tr("this sender")), fontSize = 0.87.remSp, lineHeight = 1.25.remSp, modifier = Modifier.weight(1f))
+        Text(tr("Details"), fontSize = 0.77.remSp, fontWeight = FontWeight.Medium, color = tk.muted,
+            modifier = Modifier.clip(RoundedCornerShape(tk.radius * 0.55f)).clickable(onClick = onDetails).padding(horizontal = 0.6.rem, vertical = 0.25.rem))
+    }
+}
+
+/** `.checks`: what the server found (DMARC, DKIM, SPF) and its spam filter's verdict. */
+@Composable
+private fun CheckDetails(c: dev.tern.core.mail.SenderCheck, spam: dev.tern.core.mail.SpamInfo?) {
+    val tk = LocalTokens.current
+    Column(
+        Modifier.padding(start = 1.1.rem, end = 1.1.rem, bottom = 0.8.rem).fillMaxWidth().clip(RoundedCornerShape(tk.radius * 0.55f))
+            .background(tk.surface2).border(1.dp, tk.border, RoundedCornerShape(tk.radius * 0.55f)).padding(horizontal = 0.9.rem, vertical = 0.7.rem),
+        verticalArrangement = Arrangement.spacedBy(0.45.rem),
+    ) {
+        val d = c.fromDomain
+        Text(
+            when (c.verdict) {
+                dev.tern.core.mail.SenderVerdict.VERIFIED -> boldDomain(tr("{domain} confirmed that it sent this message."), d ?: "")
+                dev.tern.core.mail.SenderVerdict.FAILED -> boldDomain(tr("{domain} did not confirm this message: it may be forged."), d ?: "")
+                else -> boldDomain(tr("Nothing confirms that {domain} sent this message. Many legitimate senders look like this, but be careful with requests for money or passwords."), d ?: tr("the sender"))
+            },
+            fontSize = 0.9.remSp, lineHeight = 1.3.remSp,
+        )
+        for ((name, r, what) in listOf(
+            Triple("DMARC", c.dmarc, "the domain's policy for its From address"),
+            Triple("DKIM", c.dkim, "a cryptographic signature"),
+            Triple("SPF", c.spf, "the sending server is allowed"),
+        )) {
+            Row {
+                Text(name, fontWeight = FontWeight.SemiBold, fontSize = 0.85.remSp, modifier = Modifier.width(4.rem))
+                Column(Modifier.weight(1f)) {
+                    val color = when {
+                        r?.result == "pass" -> tk.ok
+                        r != null && r.result in setOf("fail", "softfail", "permerror") -> tk.danger
+                        else -> tk.fg
+                    }
+                    Text((r?.let { RESULT_LABEL[it.result]?.let(::tr) ?: it.result } ?: tr("not checked")) + (r?.domain?.let { " · $it" } ?: ""),
+                        fontSize = 0.85.remSp, color = color, fontWeight = FontWeight.Medium)
+                    Text(tr(what), fontSize = 0.75.remSp, color = tk.muted)
+                }
+            }
+        }
+        if (spam != null) {
+            Text(androidx.compose.ui.text.buildAnnotatedString {
+                pushStyle(androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)); append(tr("Spam filter")); pop()
+                append("  " + (if (spam.spam) tr("Marked as spam") else tr("Not spam")))
+                spam.score?.let { append(" · " + tr("score {score}", "score" to it)) }
+            }, fontSize = 0.85.remSp)
+            for (rule in spam.rules) Row {
+                Text(rule.name, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 0.75.remSp, color = tk.muted, modifier = Modifier.weight(1f))
+                Text(rule.points, fontSize = 0.75.remSp, color = tk.muted)
+            }
+        }
+        Text(tr("As checked by your mail server on arrival."), fontSize = 0.75.remSp, color = tk.muted)
+    }
 }
