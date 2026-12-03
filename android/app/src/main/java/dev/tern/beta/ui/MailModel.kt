@@ -16,7 +16,9 @@ sealed class Place {
     data object Unread : Place()
     data object Flagged : Place()
     data class Keyword(val keyword: String, val title: String) : Place()
-    data class Search(val query: String, val account: String?) : Place()
+    data class Search(val query: String, val account: String?, val title: String? = null) : Place()
+    /** A smart view (orders, bills, newsletters, …) drawn by the Today package. */
+    data class Smart(val id: String, val title: String) : Place()
 }
 
 /** A list row: the summary plus its account. */
@@ -28,14 +30,18 @@ object MailData {
     private val app get() = TernApp.instance
     private val mail get() = app.db.mail()
 
-    fun rows(place: Place, limit: Int, threaded: Boolean = true): Flow<List<Row>> {
+    fun rows(place: Place, limit: Int, threaded: Boolean = true, tab: String? = null): Flow<List<Row>> {
         val f: Flow<List<ListItem>> = when (place) {
-            is Place.Folder -> if (threaded) mail.threadPage(place.account, place.mailboxId, limit, 0) else mail.emailPage(place.account, place.mailboxId, limit, 0)
-            Place.Inboxes -> mail.unifiedInboxes(limit, 0)
+            is Place.Folder -> when {
+                tab != null -> mail.threadPageIn(place.account, place.mailboxId, tab, limit, 0)
+                threaded -> mail.threadPage(place.account, place.mailboxId, limit, 0)
+                else -> mail.emailPage(place.account, place.mailboxId, limit, 0)
+            }
+            Place.Inboxes -> if (tab != null) mail.unifiedInboxesIn(tab, limit, 0) else mail.unifiedInboxes(limit, 0)
             Place.Unread -> mail.unifiedUnread(limit, 0)
             Place.Flagged -> mail.unifiedFlagged(limit, 0)
             is Place.Keyword -> mail.withKeyword(",${place.keyword.lowercase()},", limit, 0)
-            is Place.Search -> kotlinx.coroutines.flow.flowOf(emptyList())
+            is Place.Search, is Place.Smart -> kotlinx.coroutines.flow.flowOf(emptyList())
         }
         return f.map { list -> list.map { Row(it.account, TernJson.decodeFromString(it.summary)) } }
     }

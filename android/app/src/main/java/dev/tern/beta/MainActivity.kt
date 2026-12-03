@@ -14,6 +14,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import dev.tern.beta.compose.ComposeScreen
 import dev.tern.beta.compose.Drafts
 import dev.tern.beta.settings.SettingsScreen
@@ -111,6 +116,8 @@ class MainActivity : ComponentActivity() {
                                             onAddAccount = { push(Screen.AddAccount) },
                                             onSettings = { push(Screen.Settings()) },
                                             onSearch = { push(Screen.Search) },
+                                            // Inside the mail screen, so its drawer covers the bar (as in the Tauri app).
+                                            bottomBar = { ModuleBar(module) { if (it == null) push(Screen.Settings()) else module = it } },
                                         )
                                         Module.TODAY -> Canvas(Modifier.fillMaxSize()) { dev.tern.beta.today.TodayModule(nav) }
                                         Module.CALENDAR -> Canvas(Modifier.fillMaxSize()) { dev.tern.beta.calendar.CalendarModule(nav) }
@@ -118,7 +125,7 @@ class MainActivity : ComponentActivity() {
                                         Module.FILES -> Canvas(Modifier.fillMaxSize()) { dev.tern.beta.files.FilesModule(nav) }
                                     }
                                 }
-                                ModuleBar(module) { if (it == null) push(Screen.Settings()) else module = it }
+                                if (module != Module.MAIL) ModuleBar(module) { if (it == null) push(Screen.Settings()) else module = it }
                             }
                         } else when (top) {
                             is Screen.Read -> ReaderScreen(top.row, top.mailbox, onBack = ::pop, onReply = { e, mode -> push(Screen.Compose(top.row.account, e, mode)) })
@@ -135,18 +142,33 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** The bottom bar: Today / Mail / Calendar / Contacts / Files / Settings (null). */
+/** The bottom bar (desktop phone layout): Today / Mail / Calendar / Contacts / Files / Settings (null). */
 @Composable
 private fun ModuleBar(current: Module, onPick: (Module?) -> Unit) {
     val tk = LocalTokens.current
-    NavigationBar(containerColor = tk.ink ?: tk.paneBg) {
-        val items = listOf(
-            Module.TODAY to Icons.Outlined.WbSunny, Module.MAIL to Icons.Outlined.Mail, Module.CALENDAR to Icons.Outlined.CalendarMonth,
-            Module.CONTACTS to Icons.Outlined.Contacts, Module.FILES to Icons.Outlined.Folder,
-        )
-        for ((m, icon) in items) {
-            NavigationBarItem(selected = current == m, onClick = { onPick(m) }, icon = { Icon(icon, null) }, label = { Text(tr(m.title)) })
+    val items = listOf(
+        Module.TODAY to "sparkle", Module.MAIL to "mail", Module.CALENDAR to "calendar",
+        Module.CONTACTS to "contacts", Module.FILES to "cloud", null to "settings",
+    )
+    Surface(color = tk.ink ?: tk.paneBg) {
+        Column {
+            HorizontalDivider(color = tk.border)
+            Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp)) {
+                for ((m, icon) in items) {
+                    val on = m == current
+                    val fg = if (on) tk.navSelectedFg else if (tk.ink != null) Color.White.copy(alpha = 0.8f) else tk.fg.copy(alpha = 0.85f)
+                    Column(
+                        Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                            .background(if (on) tk.navSelectedBg else Color.Transparent)
+                            .clickable { onPick(m) }.padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        TernIcon(icon, null, size = 24.dp, tint = fg)
+                        Spacer(Modifier.height(4.dp))
+                        Text(tr(m?.title ?: "Settings"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1)
+                    }
+                }
+            }
         }
-        NavigationBarItem(selected = false, onClick = { onPick(null) }, icon = { Icon(Icons.Outlined.Settings, null) }, label = { Text(tr("Settings")) })
     }
 }

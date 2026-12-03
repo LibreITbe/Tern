@@ -87,6 +87,34 @@ interface MailDao {
         GROUP BY e.account, e.threadId ORDER BY receivedAt DESC LIMIT :limit OFFSET :offset""")
     fun withKeyword(keyword: String, limit: Int, offset: Int): Flow<List<ListItem>>
 
+
+    // --- inbox tabs: a conversation's tab is its newest email's (in this mailbox) ---
+    @Query("""
+        SELECT * FROM (SELECT e.account, e.id, e.threadId, e.summary, e.category, MAX(e.receivedAt) AS receivedAt
+        FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id
+        WHERE e.account = :account AND m.mailboxId = :mailbox GROUP BY e.threadId)
+        WHERE category = :category ORDER BY receivedAt DESC LIMIT :limit OFFSET :offset""")
+    fun threadPageIn(account: String, mailbox: String, category: String, limit: Int, offset: Int): Flow<List<ListItem>>
+
+    @Query("""
+        SELECT * FROM (SELECT e.account, e.id, e.threadId, e.summary, e.category, MAX(e.receivedAt) AS receivedAt
+        FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id
+        JOIN mailbox b ON b.account = m.account AND b.id = m.mailboxId AND b.role = 'inbox'
+        GROUP BY e.account, e.threadId)
+        WHERE category = :category ORDER BY receivedAt DESC LIMIT :limit OFFSET :offset""")
+    fun unifiedInboxesIn(category: String, limit: Int, offset: Int): Flow<List<ListItem>>
+
+    /** Conversations per tab (unread = any unread email of the conversation there). */
+    @Query("""
+        SELECT category, COUNT(*) AS total, SUM(unread) AS unread FROM (
+          SELECT (SUM(CASE WHEN e.seen = 0 THEN 1 ELSE 0 END) > 0) AS unread, e.category AS category, MAX(e.receivedAt) AS r
+          FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id
+          JOIN mailbox b ON b.account = m.account AND b.id = m.mailboxId AND b.role = 'inbox'
+          WHERE (:account IS NULL OR e.account = :account)
+          GROUP BY e.account, e.threadId)
+        GROUP BY category""")
+    fun inboxCounts(account: String?): Flow<List<CategoryCount>>
+
     @Query("SELECT COUNT(DISTINCT e.threadId) FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id WHERE e.account = :account AND m.mailboxId = :mailbox")
     suspend fun cachedThreads(account: String, mailbox: String): Int
 
