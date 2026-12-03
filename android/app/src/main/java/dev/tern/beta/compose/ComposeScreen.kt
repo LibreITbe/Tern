@@ -3,49 +3,65 @@ package dev.tern.beta.compose
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.util.Base64
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import dev.tern.beta.calendar.newMeetingUrl
+import dev.tern.beta.crypto.withCrypto
+import dev.tern.beta.settings.Prefs
 import dev.tern.beta.ui.*
 import dev.tern.core.jmap.TernJson
+import dev.tern.core.misc.AddressError
+import dev.tern.core.misc.Draft
 import dev.tern.core.misc.DraftAttachment
-import dev.tern.core.misc.isValidEmail
+import dev.tern.core.misc.parseAddresses
 import dev.tern.core.model.Address
 import dev.tern.core.model.FullEmail
 import dev.tern.core.model.Identity
 import dev.tern.core.render.cleanHtml
-import dev.tern.beta.crypto.withCrypto
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.JsonPrimitive
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import kotlin.coroutines.resume
 
 /** What the composer reports back (for the Undo toast). */
@@ -55,17 +71,54 @@ object ComposeEvents {
 
 private const val EDITOR_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'"
 
-/** The editor document: our own page, its content sanitized (`cleanHtml`) before it goes in. */
-private fun editorPage(html: String, dark: Boolean): String = """<!DOCTYPE html><html><head><meta charset="utf-8">
+/**
+ * The editor document (RichEditor.svelte's `.editor`): our own page, its content sanitized
+ * (`cleanHtml`) before it goes in. White paper, or the theme's surface with "dark messages".
+ */
+private fun editorPage(html: String, dark: Boolean, surface: String, fg: String, muted: String, spell: Boolean): String = """<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="$EDITOR_CSP"><meta name="viewport" content="width=device-width, initial-scale=1">
-<style>html,body{margin:0;min-height:100%}body{padding:12px 16px 80px;font:16px/1.5 sans-serif;outline:none;overflow-wrap:anywhere;
-${if (dark) "background:#14171f;color:#e7e9ee" else "background:#fff;color:#111827"}}
-img{max-width:100%;height:auto}blockquote{margin:0 0 0 .4em;padding-left:.8em;border-left:3px solid #c7cbd4;color:${if (dark) "#a3a9b6" else "#525a67"}}
-.tern-signature{color:${if (dark) "#a3a9b6" else "#525a67"}}a{color:#4f46e5}</style></head>
-<body contenteditable="true" spellcheck="true">$html</body></html>"""
+<style>html,body{margin:0;min-height:100%}body{padding:15.4px 17.5px 80px;font:14px/1.5 system-ui,Roboto,sans-serif;outline:none;overflow-wrap:anywhere;
+${if (dark) "color-scheme:dark;background:$surface;color:$fg" else "background:#fff;color:#1b1f23"}}
+img{max-width:100%;height:auto}table{border-collapse:collapse}
+blockquote{margin:7px 0 7px 2.8px;padding-left:11.2px;border-left:3px solid ${if (dark) "#3a404c" else "#c8d1dc"};color:${if (dark) "#b4bac5" else "#444"}}
+.tern-signature{color:${if (dark) muted else "#555"}}${if (dark) "a{color:#a5b4fc}" else ""}</style></head>
+<body contenteditable="true" spellcheck="$spell">$html</body></html>"""
 
+private fun css(c: Color): String = String.format("#%06x", 0xFFFFFF and android.graphics.Color.argb(255, (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()))
+
+/** `format.ts addressList`. Names with a comma or semicolon are quoted so they parse back. */
+private fun addressText(list: List<Address>): String = list.joinToString(", ") { a ->
+    val n = a.name?.takeIf { it.isNotBlank() && it != a.email }
+    when {
+        n == null -> a.email
+        n.contains(',') || n.contains(';') -> "\"$n\" <${a.email}>"
+        else -> "$n <${a.email}>"
+    }
+}
+
+/** While typing: every part that is already an address (drafts keep what's valid). */
+private fun lenient(text: String): List<Address> =
+    parseAddresses(text).getOrElse { text.split(',', ';').mapNotNull { parseAddresses(it).getOrNull()?.firstOrNull() } }
+
+private fun esc(s: String) = org.jsoup.nodes.Entities.escape(s)
+
+/** Raster images only (magic bytes), like the desktop's inline image check. */
+private fun rasterType(b: ByteArray): String? = when {
+    b.size > 8 && b[0] == 0x89.toByte() && b[1] == 'P'.code.toByte() && b[2] == 'N'.code.toByte() -> "image/png"
+    b.size > 3 && b[0] == 0xFF.toByte() && b[1] == 0xD8.toByte() -> "image/jpeg"
+    b.size > 6 && String(b, 0, 4, Charsets.ISO_8859_1) == "GIF8" -> "image/gif"
+    b.size > 12 && String(b, 0, 4, Charsets.ISO_8859_1) == "RIFF" && String(b, 8, 4, Charsets.ISO_8859_1) == "WEBP" -> "image/webp"
+    else -> null
+}
+
+/**
+ * The composer, laid out like the Tauri app's phone composer (Composer.svelte with
+ * RichEditor `compact`): header with the title and close, a send bar (Send + Send later,
+ * attach, read receipt, Sign/Encrypt, Remind me, video call, discard), the From / To /
+ * Subject rows, the formatting bar and the body.
+ */
 @SuppressLint("SetJavaScriptEnabled")
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId: String? = null, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -78,35 +131,62 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
     var error by remember { mutableStateOf<String?>(null) }
     var showCc by remember { mutableStateOf(false) }
     var attachments by remember { mutableStateOf<List<DraftAttachment>>(emptyList()) }
+    var toText by remember { mutableStateOf(TextFieldValue("")) }
+    var ccText by remember { mutableStateOf(TextFieldValue("")) }
+    var bccText by remember { mutableStateOf(TextFieldValue("")) }
+    /** idle | saving | saved | error (Composer.svelte `statusText`). */
+    var status by remember { mutableStateOf("idle") }
+    /** The draft as last stored, to save only real changes. */
+    var stored by remember { mutableStateOf<Draft?>(null) }
+    var touched by remember { mutableStateOf(false) }
+    var askClose by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         identities = Drafts.allIdentities()
         val e = draftId?.let { Drafts.load(it) } ?: Drafts.create(account, replyTo, mode)
         editing = e
+        stored = e.draft
         attachments = e.draft.attachments
+        toText = TextFieldValue(addressText(e.draft.to))
+        ccText = TextFieldValue(addressText(e.draft.cc))
+        bccText = TextFieldValue(addressText(e.draft.bcc))
         showCc = e.draft.cc.isNotEmpty() || e.draft.bcc.isNotEmpty()
     }
 
-    /** The editor's HTML, cleaned. */
+    /** The editor's HTML. */
     suspend fun body(): String? {
         val w = web ?: return null
         val raw = suspendCancellableCoroutine<String?> { c -> w.evaluateJavascript("document.body.innerHTML") { c.resume(it) } }
-        val html = runCatching { (TernJson.parseToJsonElement(raw ?: "\"\"") as JsonPrimitive).content }.getOrNull() ?: return null
-        return html
+        return runCatching { (TernJson.parseToJsonElement(raw ?: "\"\"") as JsonPrimitive).content }.getOrNull()
     }
 
-    suspend fun persist(): Editing? {
+    fun same(a: Draft?, b: Draft?) = a != null && b != null && a.copy(updatedAt = 0, serverEmailId = null) == b.copy(updatedAt = 0, serverEmailId = null)
+
+    /** Stores the draft when something changed (or always with [force]). */
+    suspend fun persist(force: Boolean = false): Editing? {
         val e = editing ?: return null
         val html = body() ?: e.draft.html
-        val next = e.copy(draft = e.draft.copy(html = html, attachments = attachments))
+        val next = e.copy(draft = e.draft.copy(html = html, attachments = attachments,
+            to = lenient(toText.text), cc = lenient(ccText.text), bcc = lenient(bccText.text)))
         editing = next
-        Drafts.save(next)
+        val changed = !same(next.draft, stored)
+        if (changed || force) {
+            if (changed) { touched = true; status = "saving" }
+            try {
+                Drafts.save(next)
+                stored = next.draft
+                if (changed) status = "saved"
+            } catch (ex: Exception) {
+                status = "error"; throw ex
+            }
+        }
         return next
     }
 
-    // Autosave every few seconds.
+    // Autosave every few seconds (only what changed).
     LaunchedEffect(editing?.draft?.id) {
-        while (true) { delay(4000); persist() }
+        while (true) { delay(4000); runCatching { persist() } }
     }
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris: List<Uri> ->
@@ -125,16 +205,45 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
             persist()
         }
     }
-
-    fun close() {
+    // Inline image: raster only, ≤ 5 MB, inserted as a `data:` URL (turned into a cid part on save/send).
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { u: Uri? ->
+        if (u == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val e = persist()
+            val bytes = runCatching { ctx.contentResolver.openInputStream(u)?.use { it.readBytes() } }.getOrNull() ?: return@launch
+            val type = rasterType(bytes)
+            if (type == null) return@launch
+            if (bytes.size > 5_000_000) {
+                val name = ctx.contentResolver.query(u, null, null, null, null)?.use { c -> c.moveToFirst(); c.getString(c.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) } ?: "image"
+                error = tr("{name} is too large to attach.", "name" to name); return@launch
+            }
+            val url = "data:$type;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP)
+            web?.evaluateJavascript("document.body.focus();document.execCommand('insertImage', false, ${JsonPrimitive(url)})", null)
+        }
+    }
+
+    fun closeSaved() {
+        scope.launch {
+            val e = runCatching { persist(force = true) }.getOrNull()
             onClose()
             // The draft goes to the server's Drafts folder with the next sync.
             e?.let { dev.tern.beta.TernApp.instance.accounts.wake(it.account) }
         }
     }
-    androidx.activity.compose.BackHandler { close() }
+
+    fun discard() {
+        val e = editing ?: return
+        scope.launch { Drafts.discard(e); onClose() }
+    }
+
+    /** Close, or first ask (phone): a second back keeps the draft. A new message nobody touched is dropped. */
+    fun requestClose() {
+        if (askClose) { askClose = false; closeSaved(); return }
+        scope.launch {
+            val e = runCatching { persist() }.getOrNull()
+            if (!touched && draftId == null && e != null) { Drafts.discard(e); onClose() } else askClose = true
+        }
+    }
+    androidx.activity.compose.BackHandler { requestClose() }
 
     var later by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf<dev.tern.beta.crypto.CryptoLocked?>(null) }
@@ -142,14 +251,19 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
 
     fun send(at: Long? = null) {
         val e = editing ?: return
-        val all = e.draft.to + e.draft.cc + e.draft.bcc
-        if (all.isEmpty()) { error = tr("Add at least one recipient."); return }
-        all.firstOrNull { !isValidEmail(it.email) }?.let { error = tr("This address doesn't look right: {address}", "address" to it.email); return }
+        val fields = listOf(toText.text, ccText.text, bccText.text).map { parseAddresses(it) }
+        fields.firstOrNull { it.isFailure }?.let { r ->
+            val bad = (r.exceptionOrNull() as? AddressError)?.input ?: ""
+            error = tr("This address doesn't look right: {address}", "address" to bad); return
+        }
+        val (to, cc, bcc) = fields.map { it.getOrThrow() }
+        if ((to + cc + bcc).isEmpty()) { error = tr("Add at least one recipient."); return }
+        editing = e.copy(draft = e.draft.copy(to = to, cc = cc, bcc = bcc))
         busy = true; error = null
         scope.launch {
             try {
-                val saved = persist() ?: return@launch
-                val hold = dev.tern.beta.settings.Prefs.current.undoSendSecs.toLong()
+                val saved = persist(force = true) ?: return@launch
+                val hold = Prefs.current.undoSendSecs.toLong()
                 val d = saved.draft
                 val sent = if (d.pgpSign || d.pgpEncrypt) {
                     val from = identities.firstOrNull { it.second.id == d.identityId }?.second?.email ?: ""
@@ -173,120 +287,167 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
     }
     if (later) WhenDialog(tr("Send later"), onPick = { t -> later = false; send(t) }, onDismiss = { later = false })
 
-    dev.tern.beta.ui.Canvas(Modifier.fillMaxSize()) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            topBar = {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-                    title = {},
-                    navigationIcon = { IconButton(::close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
-                    actions = {
-                        IconButton({ pick.launch(arrayOf("*/*")) }) { TernIcon("paperclip", tr("Attach")) }
-                        IconButton({ later = true }) { TernIcon("clock", tr("Send later")) }
-                        IconButton({ val e = editing; if (e != null) scope.launch { Drafts.discard(e); onClose() } }) { TernIcon("trash", tr("Discard")) }
-                        Box(
-                            Modifier.padding(end = 12.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(tk.radius))
-                                .background(primaryBrush()).clickable(enabled = !busy) { send() }.padding(horizontal = 16.dp, vertical = 10.dp),
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.AutoMirrored.Filled.Send, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(if (busy) tr("Sending…") else tr("Send"), color = Color.White)
-                            }
-                        }
-                    },
-                )
-            },
-        ) { pad ->
+    fun js(cmd: String) = web?.evaluateJavascript(cmd, null)
+    fun insertHtml(html: String) = js("document.body.focus();document.execCommand('insertHTML', false, ${JsonPrimitive(html)})")
+
+    Canvas(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().background(tk.surface).navigationBarsPadding().imePadding()) {
             val e = editing
-            if (e == null) { Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }; return@Scaffold }
-            Column(Modifier.padding(pad).fillMaxSize().background(tk.paneBg).imePadding()) {
-                error?.let { Text(translateMessage(it), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
-                // From
+            if (e == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }; return@Column }
+
+            if (askClose) CloseAsk(onKeep = { askClose = false; closeSaved() }, onDiscard = { askClose = false; discard() }, onContinue = { askClose = false })
+
+            // Header: title, save status, close.
+            Row(Modifier.fillMaxWidth().padding(start = 1.25.rem, end = 0.8.rem, top = 0.7.rem, bottom = 0.4.rem),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.75.rem)) {
+                Text(
+                    when { mode == "forward" -> tr("Forward"); mode != null -> tr("Reply"); else -> tr("New message") },
+                    fontSize = 1.05.remSp, fontWeight = FontWeight.Bold, color = tk.fg, modifier = Modifier.weight(1f),
+                )
+                val st = when (status) { "saving" -> tr("Saving…"); "saved" -> tr("Saved"); "error" -> tr("Not saved"); else -> "" }
+                if (st.isNotEmpty()) Text(st, color = tk.muted, fontSize = 0.85.remSp)
+                Ghost(::requestClose) { TernIcon("close", tr("Close"), size = 18.dp) }
+            }
+
+            // Send bar: one row that scrolls sideways (phone layout).
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 1.25.rem, end = 1.25.rem, top = 0.3.rem, bottom = 0.6.rem),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.6.rem),
+            ) {
+                SendGroup(busy, onSend = { send() }, onLater = { later = true })
+                Ghost({ pick.launch(arrayOf("*/*")) }, enabled = !busy) { TernIcon("paperclip", tr("Attach files"), size = 18.dp) }
+                SmallCheck(tr("Read receipt"), e.draft.requestReceipt) { v -> editing = e.copy(draft = e.draft.copy(requestReceipt = v)) }
+                RemindButton(e.draft.followUpAt, enabled = !busy) { at -> editing = e.copy(draft = e.draft.copy(followUpAt = at)) }
+                Ghost({
+                    val url = newMeetingUrl(Prefs.current.videoServer)
+                    val parts = tr("Join the video call: {url}", "url" to "\u0000").split("\u0000")
+                    insertHtml("<p>${esc(parts[0])}<a href=\"${esc(url)}\">${esc(url)}</a>${esc(parts.getOrElse(1) { "" })}</p>")
+                }, enabled = !busy) { TernIcon("video", tr("Insert a video call link"), size = 17.dp) }
+                Spacer(Modifier.width(0.6.rem))
+                if (confirmDiscard) {
+                    CssButton(tr("Discard draft?"), { confirmDiscard = false; discard() }, kind = "danger")
+                    CssButton(tr("Keep"), { confirmDiscard = false }, kind = "secondary")
+                } else {
+                    Ghost({ confirmDiscard = true }) { TernIcon("trash", tr("Discard draft"), size = 18.dp) }
+                }
+            }
+
+            // OpenPGP / S/MIME: Sign and Encrypt (only when the sender has a key or certificate).
+            val fromEmail = identities.firstOrNull { it.second.id == e.draft.identityId }?.second?.email ?: identities.firstOrNull { it.first == e.account }?.second?.email ?: ""
+            Box(Modifier.padding(horizontal = 1.25.rem)) {
+                dev.tern.beta.crypto.CryptoToggles(
+                    e.account, fromEmail, (lenient(toText.text) + lenient(ccText.text) + lenient(bccText.text)).map { it.email }, e.draft.withCryptoChoice(),
+                    { c -> editing = e.copy(draft = e.draft.withCrypto(c)) }, fresh = replyTo == null && draftId == null,
+                )
+            }
+            error?.let { Text(translateMessage(it), color = tk.danger, fontSize = 0.88.remSp, modifier = Modifier.padding(start = 1.25.rem, end = 1.25.rem, bottom = 0.4.rem)) }
+
+            // From / To (Cc / Bcc) / Subject.
+            Column(Modifier.fillMaxWidth().padding(start = 1.25.rem, end = 1.25.rem, bottom = 0.3.rem)) {
                 val mine = identities.filter { it.first == e.account }.map { it.second }
-                if (mine.size > 1) {
+                if (mine.isNotEmpty()) {
                     var open by remember { mutableStateOf(false) }
                     val cur = mine.firstOrNull { it.id == e.draft.identityId } ?: mine.first()
                     FieldRow(tr("From")) {
-                        Box {
-                            Text(if (cur.name.isBlank()) cur.email else "${cur.name} <${cur.email}>", Modifier.clickable { open = true }.padding(vertical = 10.dp))
+                        Box(Modifier.weight(1f)) {
+                            Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { open = true }.padding(vertical = 0.55.rem, horizontal = 0.2.rem),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                Text(identityLabel(cur), color = tk.fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                TernIcon("chevron", null, size = 12.dp, tint = hex("#9ca3af"))
+                                Spacer(Modifier.width(0.4.rem))
+                            }
                             DropdownMenu(open, { open = false }) {
                                 mine.forEach { i ->
-                                    DropdownMenuItem(text = { Text(if (i.name.isBlank()) i.email else "${i.name} <${i.email}>") }, onClick = {
+                                    DropdownMenuItem(text = { Text(identityLabel(i)) }, onClick = {
                                         open = false
                                         editing = e.copy(draft = e.draft.copy(identityId = i.id))
                                         // Swap the signature in the editor.
                                         val sig = Drafts.signatureHtml(i)
-                                        web?.evaluateJavascript(
-                                            "(function(){var s=document.querySelector('.tern-signature');var d=document.createElement('div');d.innerHTML=${JsonPrimitive(sig)};var n=d.firstElementChild;if(s){if(n)s.replaceWith(n);else s.remove();}})()", null,
-                                        )
+                                        js("(function(){var s=document.querySelector('.tern-signature');var d=document.createElement('div');d.innerHTML=${JsonPrimitive(sig)};var n=d.firstElementChild;if(s){if(n)s.replaceWith(n);else s.remove();}})()")
                                     })
                                 }
                             }
                         }
                     }
                 }
-                RecipientField(tr("To"), e.draft.to, trailing = {
-                    if (!showCc) TextButton({ showCc = true }) { Text(tr("Cc/Bcc")) }
-                }) { editing = e.copy(draft = e.draft.copy(to = it)) }
+                RecipientRow(tr("To"), toText, { toText = it }, trailing = {
+                    if (!showCc) Box(Modifier.clip(RoundedCornerShape(tk.radius * 0.55f)).clickable { showCc = true }.padding(horizontal = 0.5.rem, vertical = 0.2.rem)) {
+                        Text("Cc / Bcc", color = tk.muted, fontWeight = FontWeight.Medium, fontSize = 0.85.remSp)
+                    }
+                })
                 if (showCc) {
-                    RecipientField(tr("Cc"), e.draft.cc) { editing = e.copy(draft = e.draft.copy(cc = it)) }
-                    RecipientField(tr("Bcc"), e.draft.bcc) { editing = e.copy(draft = e.draft.copy(bcc = it)) }
+                    RecipientRow(tr("Cc"), ccText, { ccText = it })
+                    RecipientRow(tr("Bcc"), bccText, { bccText = it })
                 }
-                FieldRow(tr("Subject")) {
+                FieldRow(tr("Subject"), last = true) {
                     BasicTextField(
                         e.draft.subject, { editing = e.copy(draft = e.draft.copy(subject = it)) },
-                        textStyle = TextStyle(color = tk.fg, fontSize = MaterialTheme.typography.bodyLarge.fontSize),
-                        cursorBrush = SolidColor(tk.accent), singleLine = true, modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        textStyle = TextStyle(color = tk.fg, fontSize = 1.remSp),
+                        cursorBrush = SolidColor(tk.accent), singleLine = true,
+                        modifier = Modifier.weight(1f).padding(vertical = 0.55.rem, horizontal = 0.2.rem),
                     )
                 }
-                if (attachments.isNotEmpty()) {
-                    FlowRow(Modifier.padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        attachments.forEach { a ->
-                            InputChip(
-                                selected = false, onClick = {},
-                                label = { Text("${a.name} · ${humanSize(a.size)}", maxLines = 1) },
-                                trailingIcon = {
-                                    Icon(Icons.Default.Close, tr("Remove"), Modifier.size(16.dp).clickable {
-                                        attachments = attachments - a
-                                        scope.launch { Drafts.removeAttachment(a.id); persist() }
-                                    })
-                                },
-                            )
+            }
+            HorizontalDivider(color = tk.border)
+
+            if (attachments.isNotEmpty()) {
+                FlowRow(Modifier.fillMaxWidth().padding(horizontal = 1.25.rem, vertical = 0.6.rem),
+                    horizontalArrangement = Arrangement.spacedBy(0.5.rem), verticalArrangement = Arrangement.spacedBy(0.5.rem)) {
+                    attachments.forEach { a ->
+                        Row(
+                            Modifier.clip(CircleShape).border(1.dp, tk.border, CircleShape).background(tk.surface2)
+                                .padding(start = 0.6.rem, end = 0.3.rem, top = 0.25.rem, bottom = 0.25.rem),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.35.rem),
+                        ) {
+                            TernIcon("paperclip", null, size = 14.dp, tint = tk.fg)
+                            Text(a.name, color = tk.fg, fontSize = 0.9.remSp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
+                            Text(humanSize(a.size), color = tk.muted, fontSize = (0.9 * 0.85).remSp)
+                            Box(Modifier.clip(RoundedCornerShape(tk.radius * 0.55f)).clickable {
+                                attachments = attachments - a
+                                scope.launch { Drafts.removeAttachment(a.id); persist() }
+                            }.padding(0.15.rem)) { TernIcon("close", tr("Remove {name}", "name" to a.name), size = 13.dp, tint = tk.muted) }
                         }
                     }
                 }
-                // OpenPGP / S/MIME: sign and encrypt (shown when the sender has a key or certificate).
-                val fromEmail = identities.firstOrNull { it.second.id == e.draft.identityId }?.second?.email ?: identities.firstOrNull { it.first == e.account }?.second?.email ?: ""
-                dev.tern.beta.crypto.CryptoToggles(
-                    e.account, fromEmail, (e.draft.to + e.draft.cc + e.draft.bcc).map { it.email }, e.draft.withCryptoChoice(),
-                    { c -> editing = e.copy(draft = e.draft.withCrypto(c)) }, fresh = replyTo == null && draftId == null,
-                )
                 HorizontalDivider(color = tk.border)
-                FormatBar { cmd -> web?.evaluateJavascript(cmd, null) }
-                val dark = tk.dark
-                val initial = remember(e.draft.id) { cleanHtml(e.draft.html, emptyList()) }
-                AndroidView(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    factory = { c ->
-                        WebView(c).apply {
-                            settings.javaScriptEnabled = true // only for evaluateJavascript formatting; the page has no scripts (CSP)
-                            settings.allowFileAccess = false
-                            settings.allowContentAccess = false
-                            settings.blockNetworkLoads = true
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest) = true
-                            }
-                            loadDataWithBaseURL(null, editorPage(initial, dark), "text/html", "utf-8", null)
-                            web = this
-                        }
-                    },
-                )
             }
+
+            FormatBar(::js, onImage = { pickImage.launch("image/*") }, onAttach = { pick.launch(arrayOf("*/*")) }, onError = { error = it })
+
+            val dark = tk.dark && Prefs.current.darkMessages
+            val initial = remember(e.draft.id) { cleanHtml(e.draft.html, emptyList()) }
+            val page = remember(e.draft.id) { editorPage(initial, dark, css(tk.surface), css(tk.fg), css(tk.muted), Prefs.current.spellCheck) }
+            AndroidView(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                factory = { c ->
+                    WebView(c).apply {
+                        settings.javaScriptEnabled = true // only for evaluateJavascript formatting; the page has no scripts (CSP)
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.blockNetworkLoads = true
+                        setBackgroundColor(if (dark) android.graphics.Color.TRANSPARENT else android.graphics.Color.WHITE)
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest) = true
+                            override fun onPageFinished(view: WebView, url: String?) {
+                                // The editor re-serialises the HTML: take its form as the stored one,
+                                // so an untouched draft doesn't count as changed.
+                                scope.launch {
+                                    val b = body() ?: return@launch
+                                    val cur = editing ?: return@launch
+                                    if (same(cur.draft, stored)) { editing = cur.copy(draft = cur.draft.copy(html = b)); stored = editing?.draft }
+                                }
+                            }
+                        }
+                        loadDataWithBaseURL(null, page, "text/html", "utf-8", null)
+                        web = this
+                    }
+                },
+            )
         }
     }
 }
+
+private fun identityLabel(i: Identity) = if (i.name.isNotBlank() && i.name != i.email) "${i.name} <${i.email}>" else i.email
 
 fun humanSize(n: Long): String = when {
     n >= 1_000_000 -> String.format(I18n.locale, "%.1f MB", n / 1_000_000.0)
@@ -294,97 +455,259 @@ fun humanSize(n: Long): String = when {
     else -> "$n B"
 }
 
+/** `button.ghost` (app.css): transparent, muted, padding 0.4rem 0.55rem. */
 @Composable
-private fun FieldRow(label: String, content: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = LocalTokens.current.muted, modifier = Modifier.width(64.dp))
-        content()
-    }
-    HorizontalDivider(color = LocalTokens.current.border)
-}
-
-@Composable
-private fun FormatBar(run: (String) -> Unit) {
-    fun exec(cmd: String, arg: String? = null) = run("document.execCommand('$cmd', false, ${if (arg == null) "null" else JsonPrimitive(arg)})")
-    var linking by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp)) {
-        IconButton({ exec("bold") }) { Icon(Icons.Default.FormatBold, tr("Bold")) }
-        IconButton({ exec("italic") }) { Icon(Icons.Default.FormatItalic, tr("Italic")) }
-        IconButton({ exec("underline") }) { Icon(Icons.Default.FormatUnderlined, tr("Underline")) }
-        IconButton({ exec("insertUnorderedList") }) { Icon(Icons.Default.FormatListBulleted, tr("Bulleted list")) }
-        IconButton({ exec("insertOrderedList") }) { Icon(Icons.Default.FormatListNumbered, tr("Numbered list")) }
-        IconButton({ exec("formatBlock", "blockquote") }) { Icon(Icons.Default.FormatQuote, tr("Quote")) }
-        IconButton({ linking = true }) { Icon(Icons.Default.Link, tr("Link")) }
-        IconButton({ exec("removeFormat") }) { Icon(Icons.Default.FormatClear, tr("Clear formatting")) }
-    }
-    if (linking) {
-        var url by remember { mutableStateOf("https://") }
-        AlertDialog(
-            onDismissRequest = { linking = false },
-            title = { Text(tr("Link")) },
-            text = { OutlinedTextField(url, { url = it.trim() }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri)) },
-            confirmButton = {
-                TextButton({
-                    linking = false
-                    if (Regex("^(https?://|mailto:)\\S+$").matches(url)) exec("createLink", url)
-                }) { Text(tr("Add")) }
-            },
-            dismissButton = { TextButton({ linking = false }) { Text(tr("Cancel")) } },
-        )
-    }
-}
-
-/** Recipients as chips plus a field with suggestions (people written to, contacts). */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun RecipientField(label: String, value: List<Address>, trailing: @Composable () -> Unit = {}, onChange: (List<Address>) -> Unit) {
+private fun Ghost(onClick: () -> Unit, enabled: Boolean = true, content: @Composable RowScope.() -> Unit) {
     val tk = LocalTokens.current
-    var text by remember { mutableStateOf("") }
-    var suggestions by remember { mutableStateOf<List<Address>>(emptyList()) }
-    LaunchedEffect(text) {
-        delay(120)
-        suggestions = if (text.isBlank()) emptyList() else Drafts.suggest(text).filter { s -> value.none { it.email.equals(s.email, true) } }
+    Row(
+        Modifier.alpha(if (enabled) 1f else 0.55f).clip(RoundedCornerShape(tk.radius * 0.55f)).clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 0.55.rem, vertical = 0.4.rem),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.4.rem),
+    ) { CompositionLocalProvider(LocalContentColor provides tk.muted) { content() } }
+}
+
+/** app.css buttons: primary (gradient), secondary, danger, ghost; [small] = `button.small`. */
+@Composable
+private fun CssButton(label: String, onClick: () -> Unit, kind: String = "primary", small: Boolean = false) {
+    val tk = LocalTokens.current
+    val shape = RoundedCornerShape(tk.radius * 0.55f)
+    val m = when (kind) {
+        "secondary" -> Modifier.background(tk.surface, shape).border(1.dp, tk.border, shape)
+        "danger" -> Modifier.background(tk.danger, shape)
+        "ghost" -> Modifier
+        else -> Modifier.background(primaryBrush(), shape)
     }
-    fun commit() {
-        val parts = text.split(',', ';', ' ').map { it.trim() }.filter { it.isNotEmpty() }
-        val added = parts.filter { isValidEmail(it) }.map { Address(null, it) }
-        if (added.isNotEmpty()) { onChange(value + added); text = parts.filterNot { isValidEmail(it) }.joinToString(" ") }
+    val fg = when (kind) { "secondary" -> tk.fg; "ghost" -> tk.muted; else -> Color.White }
+    Box(
+        Modifier.clip(shape).then(m).clickable(onClick = onClick)
+            .padding(horizontal = if (small) 0.6.rem else 1.rem, vertical = if (small) 0.25.rem else 0.5.rem),
+    ) {
+        Text(label, color = fg, fontWeight = if (kind == "secondary" || kind == "ghost") FontWeight.Medium else FontWeight.SemiBold,
+            fontSize = if (small) 0.85.remSp else 1.remSp, maxLines = 1)
+    }
+}
+
+/** Send with its "Send later" half (`.send-group`). */
+@Composable
+private fun SendGroup(busy: Boolean, onSend: () -> Unit, onLater: () -> Unit) {
+    val tk = LocalTokens.current
+    val r = tk.radius * 0.55f
+    Row(Modifier.alpha(if (busy) 0.55f else 1f).clip(RoundedCornerShape(r)).background(primaryBrush()).height(IntrinsicSize.Min)) {
+        Row(
+            Modifier.clickable(enabled = !busy, onClick = onSend).padding(horizontal = 1.rem, vertical = 0.5.rem),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.4.rem),
+        ) {
+            TernIcon("sent", null, size = 16.dp, tint = Color.White)
+            Text(if (busy) tr("Sending…") else tr("Send"), color = Color.White, fontWeight = FontWeight.SemiBold)
+        }
+        Box(Modifier.fillMaxHeight().width(1.dp).background(Color.White.copy(alpha = 0.25f)))
+        Box(Modifier.fillMaxHeight().clickable(enabled = !busy, onClick = onLater).padding(horizontal = 0.55.rem), contentAlignment = Alignment.Center) {
+            TernIcon("clock", tr("Send later"), size = 16.dp, tint = Color.White)
+        }
+    }
+}
+
+/** A label with a small checkbox (`.receipt`: 0.88em, muted). */
+@Composable
+private fun SmallCheck(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    val tk = LocalTokens.current
+    Row(Modifier.clickable { onChange(!value) }.padding(vertical = 0.3.rem), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(0.35.rem)) {
+        Box(
+            Modifier.size(16.dp).clip(RoundedCornerShape(4.dp))
+                .then(if (value) Modifier.background(tk.accent) else Modifier.background(tk.surface).border(1.dp, tk.muted.copy(alpha = 0.6f), RoundedCornerShape(4.dp))),
+            contentAlignment = Alignment.Center,
+        ) { if (value) TernIcon("check", null, size = 12.dp, tint = Color.White) }
+        Text(label, color = tk.muted, fontSize = 0.88.remSp, maxLines = 1)
+    }
+}
+
+/** FollowUpButton.svelte: "Remind me" with its menu; accent when set. */
+@Composable
+private fun RemindButton(value: Long?, enabled: Boolean, onChange: (Long?) -> Unit) {
+    val tk = LocalTokens.current
+    var menu by remember { mutableStateOf(false) }
+    var picking by remember { mutableStateOf(false) }
+    fun inDays(n: Int) = System.currentTimeMillis() / 1000 + n * 86_400L
+    Box {
+        Ghost({ menu = true }, enabled = enabled) {
+            val c = if (value != null) tk.accent else tk.muted
+            TernIcon("bell", null, size = 16.dp, tint = c)
+            val label = value?.let {
+                tr("Remind {date}", "date" to Instant.ofEpochSecond(it).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("EEE d MMM HH:mm", I18n.locale)))
+            } ?: tr("Remind me")
+            Text(label, color = c, fontWeight = FontWeight.Medium, maxLines = 1)
+        }
+        DropdownMenu(menu, { menu = false }) {
+            if (value != null) DropdownMenuItem(text = { Text(tr("No reminder")) }, leadingIcon = { TernIcon("close", null) }, onClick = { menu = false; onChange(null) })
+            DropdownMenuItem(text = { Text(tr("If no reply in 1 day")) }, onClick = { menu = false; onChange(inDays(1)) })
+            DropdownMenuItem(text = { Text(tr("If no reply in 3 days")) }, onClick = { menu = false; onChange(inDays(3)) })
+            DropdownMenuItem(text = { Text(tr("If no reply in a week")) }, onClick = { menu = false; onChange(inDays(7)) })
+            DropdownMenuItem(text = { Text(tr("Pick a date…")) }, leadingIcon = { TernIcon("calendar", null) }, onClick = { menu = false; picking = true })
+        }
+    }
+    if (picking) WhenDialog(tr("Remind me if nobody replies"), onPick = { t -> picking = false; onChange(t) }, onDismiss = { picking = false })
+}
+
+/** Composer.svelte `.close-ask` (phone): keep, discard or continue. */
+@Composable
+private fun CloseAsk(onKeep: () -> Unit, onDiscard: () -> Unit, onContinue: () -> Unit) {
+    val tk = LocalTokens.current
+    val shape = RoundedCornerShape(tk.radius)
+    Column(
+        Modifier.fillMaxWidth().padding(start = 0.9.rem, end = 0.9.rem, top = 0.6.rem).clip(shape).border(1.dp, tk.border, shape)
+            .background(tk.surface2).padding(horizontal = 0.9.rem, vertical = 0.8.rem),
+        verticalArrangement = Arrangement.spacedBy(0.6.rem),
+    ) {
+        Text(tr("Keep this message as a draft?"), color = tk.fg, fontWeight = FontWeight.SemiBold)
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(0.5.rem), verticalArrangement = Arrangement.spacedBy(0.5.rem)) {
+            CssButton(tr("Keep draft"), onKeep)
+            CssButton(tr("Discard"), onDiscard, kind = "danger")
+            CssButton(tr("Continue writing"), onContinue, kind = "secondary")
+        }
+    }
+}
+
+/** A labelled row of `.fields` (label 5.5rem, muted 0.9em; hairline, accent while focused). */
+@Composable
+private fun FieldRow(label: String, last: Boolean = false, content: @Composable RowScope.() -> Unit) {
+    val tk = LocalTokens.current
+    var focused by remember { mutableStateOf(false) }
+    Column(Modifier.onFocusChanged { focused = it.hasFocus }) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.5.rem)) {
+            Text(label, color = tk.muted, fontSize = 0.9.remSp, modifier = Modifier.width(5.5.rem))
+            content()
+        }
+        if (!last || focused) HorizontalDivider(color = if (focused) tk.accent else tk.border)
+    }
+}
+
+/** RecipientInput.svelte: a plain "Name <a@b>, c@d" field that suggests the address being typed. */
+@Composable
+private fun RecipientRow(label: String, value: TextFieldValue, onChange: (TextFieldValue) -> Unit, trailing: @Composable () -> Unit = {}) {
+    val tk = LocalTokens.current
+    var suggestions by remember { mutableStateOf<List<Address>>(emptyList()) }
+    var focused by remember { mutableStateOf(false) }
+    val term = value.text.substringAfterLast(',').substringAfterLast(';').trim()
+    LaunchedEffect(term, focused) {
+        delay(120)
+        val have = lenient(value.text).map { it.email.lowercase() }.toSet()
+        suggestions = if (!focused || term.length < 1 || dev.tern.core.misc.isValidEmail(term)) emptyList()
+        else Drafts.suggest(term).filter { it.email.lowercase() !in have }
+    }
+    fun accept(s: Address) {
+        val cut = maxOf(value.text.lastIndexOf(','), value.text.lastIndexOf(';'))
+        val head = if (cut >= 0) value.text.substring(0, cut + 1) + " " else ""
+        val t = head + addressText(listOf(s)) + ", "
+        onChange(TextFieldValue(t, TextRange(t.length)))
+        suggestions = emptyList()
     }
     Column {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = tk.muted, modifier = Modifier.width(64.dp))
-            FlowRow(Modifier.weight(1f).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.Center) {
-                value.forEach { a ->
-                    InputChip(selected = false, onClick = { onChange(value - a) }, label = { Text(a.name ?: a.email, maxLines = 1) },
-                        trailingIcon = { Icon(Icons.Default.Close, tr("Remove"), Modifier.size(14.dp)) })
-                }
-                BasicTextField(
-                    text, { v -> text = v; if (v.endsWith(",") || v.endsWith(";") || v.endsWith(" ")) commit() },
-                    textStyle = TextStyle(color = tk.fg, fontSize = MaterialTheme.typography.bodyLarge.fontSize),
-                    cursorBrush = SolidColor(tk.accent), singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-                    keyboardActions = KeyboardActions(onNext = { commit() }),
-                    modifier = Modifier.widthIn(min = 120.dp).padding(vertical = 10.dp)
-                        .onFocusLost { commit() },
-                )
-            }
+        FieldRow(label) {
+            BasicTextField(
+                value, onChange,
+                textStyle = TextStyle(color = tk.fg, fontSize = 1.remSp),
+                cursorBrush = SolidColor(tk.accent), singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next, autoCorrectEnabled = false),
+                keyboardActions = KeyboardActions(onNext = { suggestions.firstOrNull()?.let { accept(it) } ?: run { onChange(value) } }),
+                modifier = Modifier.weight(1f).padding(vertical = 0.55.rem, horizontal = 0.2.rem).onFocusChanged { focused = it.isFocused },
+            )
             trailing()
         }
-        suggestions.take(5).forEach { s ->
-            Row(Modifier.fillMaxWidth().clickable { onChange(value + s); text = "" }.padding(horizontal = 24.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(s.name, s.email, 28)
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    s.name?.let { Text(it) }
-                    Text(s.email, color = tk.muted, style = MaterialTheme.typography.bodySmall)
+        if (suggestions.isNotEmpty()) {
+            val shape = RoundedCornerShape(tk.radius)
+            Column(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(shape).border(1.dp, tk.border, shape).background(tk.surface).padding(0.3.rem)) {
+                suggestions.take(6).forEach { s ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radius * 0.55f)).clickable { accept(s) }.padding(horizontal = 0.5.rem, vertical = 0.4.rem),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.6.rem),
+                    ) {
+                        Avatar(s.name, s.email, 26)
+                        Column(Modifier.weight(1f)) {
+                            s.name?.takeIf { it.isNotBlank() }?.let { Text(it, color = tk.fg, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            Text(s.email, color = tk.muted, fontSize = 0.88.remSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
                 }
             }
         }
-        HorizontalDivider(color = tk.border)
     }
 }
 
-private fun Modifier.onFocusLost(block: () -> Unit): Modifier =
-    this.then(Modifier.onFocusChanged { if (!it.isFocused) block() })
+/** RichEditor.svelte's toolbar in `compact` mode: B I U S A | •≡ 1≡ 🔗 🖼 Tx | attach. */
+@Composable
+private fun FormatBar(run: (String) -> Unit, onImage: () -> Unit, onAttach: () -> Unit, onError: (String) -> Unit) {
+    val tk = LocalTokens.current
+    fun exec(cmd: String, arg: String? = null) = run("document.execCommand('$cmd', false, ${if (arg == null) "null" else JsonPrimitive(arg)})")
+    var linkUrl by remember { mutableStateOf<String?>(null) }
+    var colors by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 0.6.rem, vertical = 0.35.rem),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.15.rem),
+    ) {
+        Tool(tr("Bold"), { exec("bold") }) { Text("B", fontWeight = FontWeight.Bold, color = it) }
+        Tool(tr("Italic"), { exec("italic") }) { Text("I", fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium, color = it) }
+        Tool(tr("Underline"), { exec("underline") }) { Text("U", textDecoration = TextDecoration.Underline, fontWeight = FontWeight.Medium, color = it) }
+        Tool(tr("Strikethrough"), { exec("strikeThrough") }) { Text("S", textDecoration = TextDecoration.LineThrough, fontWeight = FontWeight.Medium, color = it) }
+        Box {
+            Tool(tr("Text color"), { colors = true }) { Text("A", fontWeight = FontWeight.SemiBold, color = it) }
+            DropdownMenu(colors, { colors = false }) {
+                Row(Modifier.padding(horizontal = 0.6.rem, vertical = 0.3.rem), horizontalArrangement = Arrangement.spacedBy(0.5.rem)) {
+                    listOf("#111827", "#6b7280", "#dc2626", "#d97706", "#16a34a", "#2563eb", "#7c3aed", "#db2777").forEach { c ->
+                        Box(Modifier.size(26.dp).clip(CircleShape).background(hex(c)).border(1.dp, tk.border, CircleShape).clickable { colors = false; exec("foreColor", c) })
+                    }
+                }
+            }
+        }
+        Sep()
+        Tool(tr("Bulleted list"), { exec("insertUnorderedList") }) { Text("•≡", fontWeight = FontWeight.Medium, color = it) }
+        Tool(tr("Numbered list"), { exec("insertOrderedList") }) { Text("1≡", fontWeight = FontWeight.Medium, color = it) }
+        Tool(tr("Link"), { linkUrl = "https://" }) { Text("🔗") }
+        Tool(tr("Insert image"), onImage) { Text("🖼") }
+        Tool(tr("Clear formatting"), { exec("removeFormat") }) { Text("Tx", fontWeight = FontWeight.Medium, color = it) }
+        Sep()
+        Tool(tr("Attach files"), onAttach) { c -> TernIcon("paperclip", null, size = 16.dp, tint = c) }
+    }
+    linkUrl?.let { url ->
+        fun apply() {
+            val u = url.trim()
+            if (Regex("^(https?:|mailto:)", RegexOption.IGNORE_CASE).containsMatchIn(u)) exec("createLink", u)
+            else if (u.isNotEmpty()) onError(tr("Links must start with https://, http:// or mailto:"))
+            linkUrl = null
+        }
+        HorizontalDivider(color = tk.border)
+        Row(Modifier.fillMaxWidth().background(tk.surface2).padding(horizontal = 0.8.rem, vertical = 0.45.rem),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.5.rem)) {
+            val shape = RoundedCornerShape(tk.radius * 0.55f)
+            BasicTextField(
+                url, { linkUrl = it }, singleLine = true,
+                textStyle = TextStyle(color = tk.fg, fontSize = 1.remSp), cursorBrush = SolidColor(tk.accent),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { apply() }),
+                modifier = Modifier.weight(1f).clip(shape).background(tk.surface).border(1.dp, tk.border, shape).padding(horizontal = 0.5.rem, vertical = 0.3.rem),
+            )
+            CssButton(tr("Add link"), { apply() }, kind = "secondary", small = true)
+            CssButton(tr("Cancel"), { linkUrl = null }, kind = "ghost", small = true)
+        }
+    }
+    HorizontalDivider(color = tk.border)
+}
+
+@Composable
+private fun Tool(desc: String, onClick: () -> Unit, content: @Composable (Color) -> Unit) {
+    val tk = LocalTokens.current
+    Box(
+        Modifier.widthIn(min = 2.rem).clip(RoundedCornerShape(tk.radius * 0.55f)).clickable(onClickLabel = desc, onClick = onClick)
+            .padding(horizontal = 0.45.rem, vertical = 0.3.rem)
+            .semantics { contentDescription = desc },
+        contentAlignment = Alignment.Center,
+    ) { content(tk.muted) }
+}
+
+@Composable
+private fun Sep() {
+    Box(Modifier.padding(horizontal = 0.3.rem).width(1.dp).height(1.3.rem).background(LocalTokens.current.border))
+}
 
 private fun dev.tern.core.misc.Draft.withCryptoChoice() = dev.tern.beta.crypto.CryptoChoice(pgpSign, pgpEncrypt, smime)
