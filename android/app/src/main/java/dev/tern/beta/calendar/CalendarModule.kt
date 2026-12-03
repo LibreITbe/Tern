@@ -167,7 +167,14 @@ fun CalendarModule(nav: Nav) {
                     CalView.AGENDA -> AgendaView(days, occs, onOpen = { selected = it })
                     else -> TimeGrid(days, occs, onOpen = { selected = it }, onDayHeader = { anchor = it; view = CalView.DAY },
                         onEmpty = { day, minutes -> newEvent(day.atStartOfDay().plusMinutes(minutes.toLong())) },
-                        onEmptyAllDay = { day -> newEvent(day.atStartOfDay(), allDay = true) })
+                        onEmptyAllDay = { day -> newEvent(day.atStartOfDay(), allDay = true) },
+                        canDrag = { draggable(snap, it) },
+                        onMove = { o, s, e ->
+                            scope.launch {
+                                runCatching { moveOccurrence(snap, o, s, e) }.onFailure { nav.toast(translateMessage(it.message ?: "error")) }
+                            }
+                        },
+                        onRange = { day, a, b -> newEvent(day.atStartOfDay().plusMinutes(a.toLong()), end = day.atStartOfDay().plusMinutes(b.toLong())) })
                 }
                 if (snap.loaded && snap.calendars.isEmpty()) {
                     Hint(tr("No calendars yet. Calendars appear here once your server has synced them."), Modifier.align(Alignment.Center).padding(24.dp))

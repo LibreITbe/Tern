@@ -222,7 +222,13 @@ private fun layout(list: List<Occ>, d: LocalDate): List<Placed> {
 internal fun TimeGrid(
     days: List<LocalDate>, occs: List<Occ>, onOpen: (Occ) -> Unit, onDayHeader: (LocalDate) -> Unit,
     onEmpty: (LocalDate, Int) -> Unit, onEmptyAllDay: (LocalDate) -> Unit,
+    /** Long press + drag: may this event be moved / resized ([GridDrag]), and where it went. */
+    canDrag: (Occ) -> Boolean = { false }, onMove: (Occ, Long, Long) -> Unit = { _, _, _ -> },
+    /** Long press + drag on an empty slot: a new event over that range (minutes of the day). */
+    onRange: (LocalDate, Int, Int) -> Unit = { d, a, _ -> onEmpty(d, a) },
 ) {
+    val drag = remember { GridDrag() }
+    drag.haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val tk = LocalTokens.current
     val today = LocalDate.now()
     val scroll = rememberScrollState()
@@ -271,33 +277,45 @@ internal fun TimeGrid(
             }
             days.forEach { d ->
                 val placed = remember(occs, d) { layout(onDay(occs, d), d) }
+                // Is a point (px, in a column [w] wide) on an event? Then its own gesture wins.
+                val covers = remember(placed) {
+                    { x: Float, y: Float, w: Float -> placed.any { p -> x >= w * p.col / p.cols && x <= w * (p.col + 1) / p.cols && y >= p.top * hourPx && y <= (p.top + p.height) * hourPx } }
+                }
                 BoxWithConstraints(
                     Modifier.weight(1f).height(HOUR * 24)
                         .pointerInput(d) {
                             detectTapGestures { p ->
+                                if (drag.justEnded()) return@detectTapGestures
                                 // Tap on an empty slot: a new event at that half hour.
                                 val minutes = ((p.y / hourPx) * 60).toInt() / 30 * 30
                                 onEmpty(d, minutes.coerceIn(0, 23 * 60 + 30))
                             }
-                        },
+                        }
+                        .rangeGesture(d, covers, hourPx, drag, onRange),
                 ) {
                     Box(Modifier.width(1.dp).fillMaxHeight().background(tk.border))
                     (0 until 24).forEach { h ->
                         Box(Modifier.offset(y = HOUR * h).fillMaxWidth().height(1.dp).background(line))
                     }
                     val w = maxWidth
+                    drag.range?.takeIf { it.day == d }?.let { r -> RangePreview(r, w, HOUR) }
                     placed.forEach { p ->
                         val c = parseColor(p.o.color)
                         val declined = p.o.myStatus == ParticipationStatus.DECLINED
                         val pending = p.o.myStatus == ParticipationStatus.NEEDS_ACTION
                         val surface = tk.surface.copy(alpha = 1f)
-                        val heightDp = HOUR * p.height - 2.dp
+                        val moving = drag.event?.takeIf { it.key == p.o.key }
+                        val heightDp = HOUR * (p.height + (moving?.resizeHours() ?: 0f)).coerceAtLeast(0.25f) - 2.dp
                         Row(
+                            // The gesture sits at the event's place; while dragging only what's drawn moves.
                             Modifier.offset(x = w * p.col / p.cols + 2.dp, y = HOUR * p.top)
-                                .width(w / p.cols - 4.dp).height(heightDp)
-                                .alpha(if (declined) 0.5f else 1f)
+                                .width(w / p.cols - 4.dp)
+                                .eventDrag(p.o, d, canDrag(p.o), hourPx, with(density) { w.toPx() }, drag, onMove)
+                                .offset(x = moving?.dxDp(density) ?: 0.dp, y = HOUR * (moving?.moveHours() ?: 0f))
+                                .height(heightDp)
+                                .alpha(if (declined) 0.5f else if (moving != null) 0.85f else 1f)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(lerp(surface, c, if (pending) 0.14f else 0.2f))
+                                .background(lerp(surface, c, if (pending) 0.14f else if (moving != null) 0.35f else 0.2f))
                                 .clickable { onOpen(p.o) },
                         ) {
                             Box(Modifier.width(3.dp).fillMaxHeight().background(c))
@@ -305,7 +323,7 @@ internal fun TimeGrid(
                                 Text(title(p.o), fontSize = 10.6.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                                     color = tk.fg, textDecoration = if (declined || p.o.o.status == "cancelled") TextDecoration.LineThrough else null)
                                 if (heightDp > 34.dp) {
-                                    Text(timeLabel(fromUnix(p.o.o.startUtc)) + if (p.o.o.location.isNotBlank()) " · ${p.o.o.location}" else "",
+                                    Text(timeLabel(fromUnix(moving?.let { dropped(p.o, it)?.first } ?: p.o.o.startUtc)) + if (p.o.o.location.isNotBlank()) " · ${p.o.o.location}" else "",
                                         fontSize = 10.6.sp, lineHeight = 14.sp, color = tk.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
