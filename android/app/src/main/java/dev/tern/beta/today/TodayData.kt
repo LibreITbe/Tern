@@ -91,7 +91,7 @@ internal object TodayData {
      * Trash, Junk) is theirs, People tab, not answered / reply later / muted, waiting 2–30
      * days; and senders with ≥ 3 such in 7 days.
      */
-    suspend fun nudges(): Nudges {
+    suspend fun nudges(minDays: Int = 2): Nudges {
         val now = nowSecs()
         val own = Db.ownAddresses()
         val roles = Db.roles()
@@ -107,7 +107,7 @@ internal object TodayData {
             if (newest.from.any { it.email.lowercase() in own }) continue
             open += r
         }
-        val waiting = open.filter { now - it.summary.receivedAt >= 2 * DAY }
+        val waiting = open.filter { now - it.summary.receivedAt >= minDays * DAY }
         val frequent = open.filter { now - it.summary.receivedAt <= 7 * DAY }
             .groupBy { it.summary.from.first().email.lowercase() }
             .filter { it.value.size >= 3 }
