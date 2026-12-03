@@ -90,6 +90,18 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
     @Suppress("UNCHECKED_CAST")
     private suspend fun <T> kotlinx.coroutines.sync.Mutex.locked(block: suspend () -> T): T = withLock { block() } as T
 
+    /** Syncs one account now and waits for it (push messages, background work). */
+    suspend fun syncNow(key: String) {
+        val r = synchronized(sessions) { sessions[key] } ?: return
+        try {
+            if (r.engine.client.session == null) r.engine.client.connect()
+            syncOnce(key, r.engine, r.lock)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            SyncEngine.log("push sync $key: ${e.message}")
+        }
+    }
+
     private fun setStatus(key: String, s: AccountStatus) { _status.update { it + (key to s) } }
 
     private suspend fun runSession(row: AccountRow, engine: SyncEngine, wake: Channel<Unit>, lock: kotlinx.coroutines.sync.Mutex) {
@@ -107,6 +119,8 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
                 }
                 syncOnce(row.key, engine, lock)
                 setStatus(row.key, AccountStatus(ConnState.ONLINE))
+                // Push through the relay (no-op without one or without Firebase).
+                scope.launch { runCatching { dev.tern.beta.push.Push.ensure(engine) }.onFailure { SyncEngine.log("push ${row.key}: ${it.message}") } }
                 backoff = 2_000L
                 coroutineScope {
                     val push = launch { pushLoop(row.key, engine, lock) }
@@ -188,6 +202,7 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
     }
 
     suspend fun removeAccount(key: String) {
+        runCatching { dev.tern.beta.push.Push.forget(key, engine(key)?.client) }
         stop(key)
         secrets.delete(secretName(key))
         db.accounts().delete(key)

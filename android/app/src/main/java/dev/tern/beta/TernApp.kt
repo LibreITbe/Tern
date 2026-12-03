@@ -26,7 +26,14 @@ class TernApp : Application() {
         accounts = Accounts(this, db, SecretStore(this))
         // Preferences first (look, language), before the UI draws.
         kotlinx.coroutines.runBlocking { dev.tern.beta.settings.Prefs.load() }
+        dev.tern.beta.push.Notifier.channels(this)
         scope.launch { accounts.startAll() }
+        // New mail → notifications (the notifier decides what is new and whether to show it).
+        scope.launch {
+            accounts.events.collect { e ->
+                if (e is dev.tern.beta.sync.AppEvent.Synced && e.report.emails) runCatching { dev.tern.beta.push.Notifier.announce(e.account) }
+            }
+        }
         // Morning briefing (a notification at the chosen time), checked every 30 s like the desktop.
         scope.launch {
             while (true) {

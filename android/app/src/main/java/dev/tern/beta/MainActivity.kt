@@ -37,9 +37,28 @@ sealed class Screen {
 }
 
 class MainActivity : ComponentActivity() {
+    /** A message to open (notification tap), consumed by the UI. */
+    private val opening = mutableStateOf<Triple<String, String, String>?>(null)
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        readOpen(intent)
+    }
+
+    private fun readOpen(intent: android.content.Intent?) {
+        val a = intent?.getStringExtra(dev.tern.beta.push.Notifier.EXTRA_ACCOUNT) ?: return
+        val e = intent.getStringExtra(dev.tern.beta.push.Notifier.EXTRA_EMAIL) ?: return
+        val t = intent.getStringExtra(dev.tern.beta.push.Notifier.EXTRA_THREAD) ?: return
+        opening.value = Triple(a, e, t)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        readOpen(intent)
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
         val app = TernApp.instance
         setContent {
             TernTheme {
@@ -84,6 +103,14 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                    }
+
+                    // A tapped notification opens its message.
+                    val open = opening.value
+                    LaunchedEffect(open) {
+                        val (a, e, t) = open ?: return@LaunchedEffect
+                        opening.value = null
+                        nav.openMail(a, e, t)
                     }
 
                     // Undo after sending.

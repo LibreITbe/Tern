@@ -23,6 +23,9 @@ android {
         versionCode = 1
         versionName = "0.1.0-beta1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // The push relay this build uses by default (Settings › Notifications can change it).
+        val relay = (project.findProperty("ternPushRelay") as String?) ?: System.getenv("TERN_PUSH_RELAY") ?: ""
+        buildConfigField("String", "PUSH_RELAY", "\"$relay\"")
     }
     signingConfigs {
         // CI passes the release key through the environment; locally the test key is used.
