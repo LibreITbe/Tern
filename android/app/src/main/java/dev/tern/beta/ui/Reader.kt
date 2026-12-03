@@ -13,12 +13,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -122,14 +124,18 @@ fun ReaderScreen(
                 val list = emails
                 when {
                     error != null -> Text(translateMessage(error!!), color = tk.danger, modifier = Modifier.align(Alignment.Center).padding(24.dp))
-                    list == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                    else -> LazyColumn(Modifier.fillMaxSize()) {
-                        item {
-                            Text(row.summary.subject.ifBlank { tr("(no subject)") }, fontSize = 1.4.remSp, fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.2).sp, lineHeight = 1.75.remSp, modifier = Modifier.padding(start = 1.rem, end = 1.rem, top = 0.9.rem))
-                        }
-                        items(list, key = { it.id }) { e -> Message(row.account, e, expandedAtStart = e == list.first() || !e.seen) }
-                        item { Spacer(Modifier.height(24.dp)) }
+                    // The subject at once (from the list row), the conversation when it's loaded.
+                    list == null -> Column(Modifier.fillMaxSize()) {
+                        Text(row.summary.subject.ifBlank { tr("(no subject)") }, fontSize = 1.4.remSp, fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.2).sp, lineHeight = 1.75.remSp, modifier = Modifier.padding(start = 1.rem, end = 1.rem, top = 0.9.rem))
+                    }
+                    // A plain scrolling column: a WebView inside a lazy list made the list re-anchor
+                    // while the body grew, painting the body over the whole reader for a moment.
+                    else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        Text(row.summary.subject.ifBlank { tr("(no subject)") }, fontSize = 1.4.remSp, fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.2).sp, lineHeight = 1.75.remSp, modifier = Modifier.padding(start = 1.rem, end = 1.rem, top = 0.9.rem))
+                        for (e in list) key(e.id) { Message(row.account, e, expandedAtStart = e == list.first() || !e.seen) }
+                        Spacer(Modifier.height(24.dp))
                     }
                 }
             }
@@ -411,8 +417,11 @@ fun MailBody(account: String, e: FullEmail, darkBody: Boolean = true) {
         }
     }
     if (d.trackers.isNotEmpty()) Text(tr("Trackers blocked: {list}", "list" to d.trackers.joinToString(", ")), fontSize = 13.sp, color = tk.muted, modifier = Modifier.padding(horizontal = 16.dp))
+    // Shown (faded in from Compose, not View visibility) once the page is laid out and painted:
+    // a WebView still settling its height painted over the reader (the "flash" on opening).
+    var ready by remember { mutableStateOf(false) }
     AndroidView(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = if (ready) 1f else 0f; clip = true },
         factory = { ctx ->
             WebView(ctx).apply {
                 settings.javaScriptEnabled = false
@@ -427,7 +436,25 @@ fun MailBody(account: String, e: FullEmail, darkBody: Boolean = true) {
                 settings.displayZoomControls = false
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 isVerticalScrollBarEnabled = false
+                // Taking focus made the reader scroll the body to the top ("bring into view"),
+                // hiding the header for a moment when a message opened.
+                isFocusable = false
+                isFocusableInTouchMode = false
                 webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String?) {
+                        // Reveal once the view's height matches its content (its first frames,
+                        // drawn before that, landed over the reader) and the page is painted.
+                        val token = view.tag
+                        var tries = 0
+                        fun check() {
+                            if (view.tag !== token) return
+                            val content = (view.contentHeight * view.resources.displayMetrics.density).toInt()
+                            if ((content > 0 && kotlin.math.abs(view.height - content) <= 2) || tries++ > 20) {
+                                view.postOnAnimation { view.postOnAnimation { if (view.tag === token) ready = true } }
+                            } else view.postDelayed({ check() }, 30)
+                        }
+                        check()
+                    }
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                         val url = request.url
                         if (url.scheme in setOf("http", "https", "mailto")) {
@@ -438,7 +465,14 @@ fun MailBody(account: String, e: FullEmail, darkBody: Boolean = true) {
                 }
             }
         },
-        update = { w -> w.loadDataWithBaseURL(null, d.html, "text/html", "utf-8", null) },
+        update = { w ->
+            // Only when the document changed (update runs on every recomposition).
+            if (w.tag != d.html) {
+                w.tag = d.html
+                ready = false
+                w.loadDataWithBaseURL(null, d.html, "text/html", "utf-8", null)
+            }
+        },
     )
 }
 
