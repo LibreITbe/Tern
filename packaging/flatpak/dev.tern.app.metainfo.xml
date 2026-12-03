@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.22" date="2026-12-03">
+      <description>
+        <p>Android: swipe an open message left or right for the older or newer one. The phone's reader is wider: no card around the message, the date beside the sender, and Reply, Reply all and Forward in a bar at the bottom. Phone lists show two lines of preview.</p>
+      </description>
+    </release>
     <release version="0.1.21" date="2026-12-02">
       <description>
         <p>Android: pull down to refresh, select messages with a long press, reply straight from a new-mail notification, a home-screen widget with your unread mail, shortcuts on the app icon, colours from your wallpaper and a short vibration on swipes and long presses. The phone's list header is calmer and the search field slides away while scrolling. Tablets keep clear of the system bars.</p>
