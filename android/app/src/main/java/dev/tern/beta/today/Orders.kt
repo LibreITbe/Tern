@@ -104,7 +104,7 @@ private fun cardWhen(s: String?): String? {
     else dt.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(I18n.locale))
 }
 
-private fun kindName(k: CardKind?): Pair<String, String> = when (k) {
+internal fun kindName(k: CardKind?): Pair<String, String> = when (k) {
     CardKind.FLIGHT -> tr("Flight") to "send"
     CardKind.TRAIN -> tr("Train") to "right"
     CardKind.BUS -> tr("Bus") to "right"
@@ -132,7 +132,7 @@ private fun statusName(s: String?): String? = when (s?.lowercase()) {
 
 /** One smart card (the reader's SmartCards look). */
 @Composable
-internal fun SmartCardView(c: SmartCard, onOpen: () -> Unit) {
+internal fun SmartCardView(c: SmartCard, onOpen: (() -> Unit)?, onAddToCalendar: (() -> Unit)? = null) {
     val tk = LocalTokens.current
     val ctx = LocalContext.current
     val (kind, icon) = kindName(c.kind)
@@ -160,7 +160,8 @@ internal fun SmartCardView(c: SmartCard, onOpen: () -> Unit) {
                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 }
             }
-            Ghost(tr("Open message"), "mail", onClick = onOpen)
+            onAddToCalendar?.let { Ghost(tr("Add to calendar"), "calendar", onClick = it) }
+            onOpen?.let { Ghost(tr("Open message"), "mail", onClick = it) }
         }
     }
 }
@@ -191,7 +192,7 @@ fun OrdersScreen(nav: Nav) {
         for ((title, part) in listOf(tr("Coming up") to coming, tr("Recent orders and parcels") to recent, tr("Earlier") to earlier)) {
             if (part.isEmpty()) continue
             item { SectionTitle(title) }
-            for ((e, c) in part) item { SmartCardView(c) { nav.openMail(e.account, e.emailId, e.threadId) } }
+            for ((e, c) in part) item { SmartCardView(c, onOpen = { nav.openMail(e.account, e.emailId, e.threadId) }) }
         }
     }
 }

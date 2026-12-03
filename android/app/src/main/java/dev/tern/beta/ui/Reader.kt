@@ -378,11 +378,12 @@ private fun Message(
     }
     val shown = opened?.email ?: e
     val who = e.from.firstOrNull()
-    val code = remember(e.id) { dev.tern.core.mail.oneTimeCode(e.subject, e.preview) }
     // Sender checks: Stalwart's verdict in the topmost Authentication-Results (only that one is trusted).
     val check = remember(e.id) { dev.tern.core.mail.senderCheck(e.authResults, who?.email) }
     val spam = remember(e.id) { dev.tern.core.mail.spamInfo(e.spamStatus, e.spamScore, e.spamResult) }
     var showCheck by remember(e.id) { mutableStateOf(false) }
+    // The reader's notices (ReaderNotices.kt), worked out from the message as shown.
+    val notices = rememberNotices(account, shown, check?.verdict == dev.tern.core.mail.SenderVerdict.FAILED, active = expanded)
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clickable { if (onCollapse != null) onCollapse() else expanded = !expanded }.padding(start = 1.1.rem, end = 1.1.rem, top = 1.rem, bottom = 0.8.rem), verticalAlignment = Alignment.Top) {
             val aboutSender = if (who != null && onPerson != null) Modifier.clickable { onPerson(who) } else Modifier
@@ -396,12 +397,7 @@ private fun Message(
                         Spacer(Modifier.width(0.3.rem))
                         CheckBadge(check.verdict) { showCheck = !showCheck }
                     }
-                    if (expanded && who != null) {
-                        Spacer(Modifier.width(0.6.rem))
-                        TernIcon("userPlus", tr("Add to contacts"), size = 15.dp, tint = tk.muted)
-                        Spacer(Modifier.width(0.9.rem))
-                        TernIcon("filter", tr("Rules for this sender"), size = 15.dp, tint = tk.muted)
-                    }
+                    if (expanded && who != null) SenderActions(account, who, notices)
                 }
                 Text(
                     if (expanded) tr("to {who}", "who" to (e.to + e.cc).joinToString(", ") { a -> a.name?.let { "$it <${a.email}>" } ?: a.email })
@@ -421,38 +417,24 @@ private fun Message(
             }
         }
         if (expanded) {
-            // 1. Warnings: a forged-looking sender, then the details when asked.
-            if (check?.verdict == dev.tern.core.mail.SenderVerdict.FAILED && !showCheck) ForgedBanner(check.fromDomain) { showCheck = true }
-            if (showCheck && check != null) CheckDetails(check, spam)
-            if (code != null) CodeBar(code) {
-                (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("code", code))
-            }
+            val body = rememberMailBody(account, shown, darkBody)
+            val links = (body.doc?.linkWarnings ?: 0) > 0
+            // 1. Warnings: a forged-looking sender (with misleading links folded in), the crypto badge, the details.
+            if (check?.verdict == dev.tern.core.mail.SenderVerdict.FAILED && !showCheck) ForgedBanner(check.fromDomain, links) { showCheck = true }
+            else if (links) LinkWarningBanner()
             opened?.view?.let { v -> dev.tern.beta.crypto.CryptoBadge(account, v) { reopen++ } }
-            MailBody(account, shown, darkBody)
-            AttachmentList(account, shown)
+            if (showCheck && check != null) CheckDetails(check, spam)
+            // 2. To decide, 3. about the content, 4. quiet lines.
+            DecideNotices(account, shown, notices)
+            RemoteImagesBanner(body)
+            ContentNotices(shown, notices)
+            QuietNotices(account, shown, notices) { TrackersLine(body) }
+            TruncatedNotice(shown)
+            MailBodyView(body)
+            // A bounce's report parts are shown as its notice.
+            AttachmentList(account, if (notices.bounce == null) shown else shown.copy(attachments = shown.attachments.filterNot { isReportPart(it.mimeType) }))
         }
         HorizontalDivider(color = tk.border)
-    }
-}
-
-@Composable
-private fun CodeBar(code: String, onCopy: () -> Unit) {
-    val tk = LocalTokens.current
-    var copied by remember { mutableStateOf(false) }
-    Row(
-        Modifier.padding(start = 1.1.rem, end = 1.1.rem, bottom = 0.7.rem).fillMaxWidth().clip(RoundedCornerShape(tk.radius * 0.55f))
-            .background(tk.accent.copy(alpha = 0.10f)).padding(horizontal = 0.8.rem, vertical = 0.55.rem),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.6.rem),
-    ) {
-        TernIcon("key", null, size = 18.dp, tint = tk.accent)
-        Text(tr("Code"), color = tk.muted)
-        Text(code, fontSize = 18.9.sp, fontWeight = FontWeight(650), letterSpacing = 2.3.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
-        Row(Modifier.clip(RoundedCornerShape(tk.radius * 0.55f)).background(primaryBrush()).clickable { onCopy(); copied = true }.padding(horizontal = 0.75.rem, vertical = 0.35.rem),
-            verticalAlignment = Alignment.CenterVertically) {
-            TernIcon("copy", null, size = 14.dp, tint = Color.White)
-            Spacer(Modifier.width(0.4.rem))
-            Text(if (copied) tr("Copied") else tr("Copy code"), color = Color.White, fontWeight = FontWeight.SemiBold)
-        }
     }
 }
 
@@ -463,6 +445,8 @@ private fun AttachmentList(account: String, e: FullEmail) {
     val scope = rememberCoroutineScope()
     val shown = e.attachments.filter { it.cid == null || it.disposition == "attachment" }
     var saving by remember { mutableStateOf<Attachment?>(null) }
+    // Programs, scripts and macro documents: saving them is confirmed first.
+    var riskyAsk by remember { mutableStateOf<Attachment?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val a = saving ?: return@rememberLauncherForActivityResult
@@ -483,7 +467,7 @@ private fun AttachmentList(account: String, e: FullEmail) {
                     .border(1.dp, if (risky) tk.danger else tk.border, RoundedCornerShape(12.dp))
                     .clickable {
                         scope.launch {
-                            if (risky) { saving = a; save.launch(Attachments.safeName(a.name)); return@launch }
+                            if (risky) { riskyAsk = a; return@launch }
                             val ok = runCatching { Attachments.openWith(ctx, account, a) }.getOrElse { message = translateMessage(it.message ?: "error"); return@launch }
                             if (!ok) message = tr("No app on this phone can open this file. Save it instead.")
                         }
@@ -498,29 +482,33 @@ private fun AttachmentList(account: String, e: FullEmail) {
                 }
                 if (filesHere && !dev.tern.beta.crypto.CryptoOpen.isPseudo(a.blobId))
                     IconButton({ toFiles = a }) { TernIcon("cloud", tr("Save to Files"), size = 20.dp) }
-                IconButton({ saving = a; save.launch(Attachments.safeName(a.name)) }) { TernIcon("download", tr("Save"), size = 20.dp) }
+                IconButton({ if (risky) riskyAsk = a else { saving = a; save.launch(Attachments.safeName(a.name)) } }) { TernIcon("download", tr("Save"), size = 20.dp) }
             }
         }
     }
+    riskyAsk?.let { a -> RiskyBanner(a.name, onSave = { riskyAsk = null; saving = a; save.launch(Attachments.safeName(a.name)) }, onCancel = { riskyAsk = null }) }
     message?.let { Text(it, color = tk.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
+/** A message body being rendered: the document and whether remote images are allowed. */
+class BodyState(val account: String, val e: FullEmail) {
+    var doc by mutableStateOf<RenderedBody?>(null)
+    var allowed by mutableStateOf(false)
+}
+
 @Composable
-fun MailBody(account: String, e: FullEmail, darkBody: Boolean = true) {
+fun rememberMailBody(account: String, e: FullEmail, darkBody: Boolean = true): BodyState {
     val tk = LocalTokens.current
     val dark = tk.dark && darkBody
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val saved = TernApp.instance.db.settings()
     val sender = e.from.firstOrNull()?.email?.lowercase() ?: ""
-    var allowed by remember(e.id) { mutableStateOf(false) }
     // Keyed on the email itself: a decrypted message has the same id as its encrypted form.
-    var doc by remember(e, dark, allowed) { mutableStateOf<RenderedBody?>(null) }
+    val state = remember(e) { BodyState(account, e) }
     LaunchedEffect(e.id) {
-        allowed = saved.get("remote:sender:$sender") == "1" || saved.get("remote:message:${e.id}") == "1"
+        state.allowed = saved.get("remote:sender:$sender") == "1" || saved.get("remote:message:${e.id}") == "1"
     }
     val glass = Looks.style.value == Style.AURORA
+    val allowed = state.allowed
     LaunchedEffect(e, dark, allowed, glass) {
         val images = mutableMapOf<String, InlineImage>()
         val engine = TernApp.instance.accounts.engine(account)
@@ -532,22 +520,27 @@ fun MailBody(account: String, e: FullEmail, darkBody: Boolean = true) {
             images[key] = InlineImage(a.mimeType, bytes)
         }
         val remote = if (allowed) RemoteImages.fetch(referencedRemoteImages(e.body.map { it.toChunk() })) else emptyMap()
-        doc = BodyRender.render(e, images, remote, dark, glass)
+        state.doc = BodyRender.render(e, images, remote, dark, glass)
     }
+    return state
+}
+
+/** The body with its own notices (link warnings, remote images, trackers) above it. */
+@Composable
+fun MailBody(account: String, e: FullEmail, darkBody: Boolean = true) {
+    val state = rememberMailBody(account, e, darkBody)
+    if ((state.doc?.linkWarnings ?: 0) > 0) LinkWarningBanner()
+    RemoteImagesBanner(state)
+    TrackersLine(state)
+    MailBodyView(state)
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun MailBodyView(state: BodyState) {
+    val context = LocalContext.current
     BodyRender.screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-    val d = doc ?: return Box(Modifier.fillMaxWidth().height(80.dp))
-    if (d.linkWarnings > 0) Notice("shieldAlert", tr("Some links lead somewhere else than they say. Check before you click."), tk.danger)
-    if (d.remoteBlocked > 0 && !allowed) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(tk.surface2).padding(horizontal = 12.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            TernIcon("eye", null, size = 18.dp, tint = tk.muted)
-            Spacer(Modifier.width(8.dp))
-            Text(tr("Remote images are hidden."), fontSize = 14.sp, color = tk.muted, modifier = Modifier.weight(1f))
-            TextButton({ scope.launch { saved.put(SettingRow("remote:message:${e.id}", "1")); allowed = true } }) { Text(tr("Show")) }
-            TextButton({ scope.launch { saved.put(SettingRow("remote:sender:$sender", "1")); allowed = true } }) { Text(tr("Always")) }
-        }
-    }
-    if (d.trackers.isNotEmpty()) Text(tr("Trackers blocked: {list}", "list" to d.trackers.joinToString(", ")), fontSize = 13.sp, color = tk.muted, modifier = Modifier.padding(horizontal = 16.dp))
+    val d = state.doc ?: return Box(Modifier.fillMaxWidth().height(80.dp))
     // Shown (faded in from Compose, not View visibility) once the page is laid out and painted:
     // a WebView still settling its height painted over the reader (the "flash" on opening).
     var ready by remember { mutableStateOf(false) }
@@ -607,16 +600,6 @@ fun MailBody(account: String, e: FullEmail, darkBody: Boolean = true) {
     )
 }
 
-@Composable
-private fun Notice(icon: String, text: String, color: Color) {
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.12f)).padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        TernIcon(icon, null, size = 20.dp, tint = color)
-        Spacer(Modifier.width(10.dp))
-        Text(text, fontSize = 14.sp)
-    }
-}
-
 /** A toolbar button sized like the desktop phone toolbar (nine fit on a phone). */
 @Composable
 private fun ToolButton(onClick: () -> Unit, content: @Composable () -> Unit) {
@@ -671,7 +654,7 @@ private fun boldDomain(sentence: String, domain: String): androidx.compose.ui.te
 
 /** `.banner.danger`: the From domain didn't confirm the message. */
 @Composable
-private fun ForgedBanner(domain: String?, onDetails: () -> Unit) {
+private fun ForgedBanner(domain: String?, links: Boolean, onDetails: () -> Unit) {
     val tk = LocalTokens.current
     Row(
         Modifier.padding(start = 1.1.rem, end = 1.1.rem, bottom = 0.8.rem).fillMaxWidth().clip(RoundedCornerShape(tk.radius * 0.55f))
@@ -681,7 +664,11 @@ private fun ForgedBanner(domain: String?, onDetails: () -> Unit) {
     ) {
         TernIcon("shieldAlert", null, size = 18.dp, tint = tk.danger)
         Text(boldDomain(tr("Be careful: this message says it's from {domain}, but that domain didn't confirm it. It may be forged; don't trust its links or requests."),
-            domain ?: tr("this sender")), fontSize = 0.87.remSp, lineHeight = 1.25.remSp, modifier = Modifier.weight(1f))
+            domain ?: tr("this sender")).let { b ->
+                if (!links) b else androidx.compose.ui.text.buildAnnotatedString {
+                    append(b); append("\n"); append(tr("It also has links that don't go where they say (marked in the message)."))
+                }
+            }, fontSize = 0.87.remSp, lineHeight = 1.25.remSp, modifier = Modifier.weight(1f))
         Text(tr("Details"), fontSize = 0.77.remSp, fontWeight = FontWeight.Medium, color = tk.muted,
             modifier = Modifier.clip(RoundedCornerShape(tk.radius * 0.55f)).clickable(onClick = onDetails).padding(horizontal = 0.6.rem, vertical = 0.25.rem))
     }

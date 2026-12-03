@@ -145,6 +145,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                     push(Screen.Compose(e.account, null, null, e.draft.id))
                                 }
                             }
+                            override fun openDraft(account: String, draftId: String) { push(Screen.Compose(account, null, null, draftId)) }
                             override fun openSettings(page: String?) { push(Screen.Settings(page)) }
                             override fun back() = pop()
                             override fun toast(text: String, actionLabel: String?, action: (() -> Unit)?) {
@@ -195,7 +196,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         }
                     }
 
-                    Box(Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalNav provides nav) { Box(Modifier.fillMaxSize()) {
                         val top = stack.lastOrNull()
                         if (top == null) {
                             Column(Modifier.fillMaxSize()) {
@@ -250,7 +251,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         }
                         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp))
                         if (AppLock.locked.value) LockScreen { AppLock.unlock(this@MainActivity) }
-                    }
+                    } }
                 }
             }
         }

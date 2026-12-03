@@ -17,6 +17,8 @@ interface Nav {
     fun openPlace(place: Place)
     /** New message, optionally prefilled. */
     fun compose(account: String? = null, to: List<Address> = emptyList(), subject: String = "", body: String = "", attachBlobs: List<AttachBlob> = emptyList())
+    /** Opens an existing local draft in the composer (e.g. a bounce's "Send again"). */
+    fun openDraft(account: String, draftId: String) {}
     fun openSettings(page: String? = null)
     /** Back in the shell's stack (closes the module's pushed screen). */
     fun back()
