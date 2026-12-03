@@ -86,16 +86,16 @@ fun ReaderScreen(
     Canvas(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             // Toolbar: back, snooze, archive, delete, move | unread, flag, label, more.
-            Row(Modifier.fillMaxWidth().background(tk.paneBg).padding(horizontal = 2.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().background(tk.paneBg).padding(horizontal = 0.5.rem, vertical = 0.4.rem), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.15.rem)) {
                 ToolButton(onBack) { TernIcon("left", tr("Back")) }
                 ToolButton({ dialog = "snooze" }) { TernIcon("snooze", tr("Snooze")) }
-                if (role != "archive") IconButton({ act("archive") }) { TernIcon("archive", tr("Archive")) }
-                IconButton({ if (role == "trash") dialog = "destroy" else act("trash") }) { TernIcon("trash", tr("Delete")) }
+                if (role != "archive") ToolButton({ act("archive") }) { TernIcon("archive", tr("Archive")) }
+                ToolButton({ if (role == "trash") dialog = "destroy" else act("trash") }) { TernIcon("trash", tr("Delete")) }
                 ToolButton({ dialog = "move" }) { TernIcon("move", tr("Move")) }
-                Box(Modifier.width(1.dp).height(28.dp).background(tk.border))
-                IconButton({ act("unread") }) { TernIcon("mail", tr("Mark as unread")) }
-                IconButton({ act(if (flagged) "unflag" else "flag", leave = false) }) {
-                    TernIcon("star", tr("Flag"), filled = flagged, tint = if (flagged) Color(0xFFF59E0B) else LocalContentColor.current)
+                Box(Modifier.padding(horizontal = 0.3.rem).width(1.dp).height(1.4.rem).background(tk.border))
+                ToolButton({ act("unread") }) { TernIcon("mail", tr("Mark as unread")) }
+                ToolButton({ act(if (flagged) "unflag" else "flag", leave = false) }) {
+                    TernIcon("star", tr("Flag"), filled = flagged, size = 18.dp, tint = if (flagged) Color(0xFFF59E0B) else tk.muted)
                 }
                 ToolButton({ dialog = "label" }) { TernIcon("tag", tr("Label")) }
                 Spacer(Modifier.weight(1f))
@@ -116,8 +116,8 @@ fun ReaderScreen(
                     list == null -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                     else -> LazyColumn(Modifier.fillMaxSize()) {
                         item {
-                            Text(row.summary.subject.ifBlank { tr("(no subject)") }, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                                letterSpacing = (-0.3).sp, lineHeight = 28.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp))
+                            Text(row.summary.subject.ifBlank { tr("(no subject)") }, fontSize = 1.4.remSp, fontWeight = FontWeight.Bold,
+                                letterSpacing = (-0.2).sp, lineHeight = 1.75.remSp, modifier = Modifier.padding(start = 1.rem, end = 1.rem, top = 0.9.rem))
                         }
                         items(list, key = { it.id }) { e -> Message(row.account, e, expandedAtStart = e == list.first() || !e.seen) }
                         item { Spacer(Modifier.height(24.dp)) }
@@ -128,7 +128,7 @@ fun ReaderScreen(
             val newest = emails?.firstOrNull()
             if (newest != null) {
                 HorizontalDivider(color = tk.border)
-                Row(Modifier.fillMaxWidth().background(tk.paneBg).padding(vertical = 2.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Row(Modifier.fillMaxWidth().background(tk.paneBg).padding(horizontal = 0.4.rem, vertical = 0.1.rem)) {
                     ReplyButton("reply", tr("Reply")) { onReply(newest, "reply") }
                     ReplyButton("replyAll", tr("Reply all")) { onReply(newest, "replyAll") }
                     ReplyButton("forward", tr("Forward")) { onReply(newest, "forward") }
@@ -161,11 +161,12 @@ fun ReaderScreen(
 }
 
 @Composable
-private fun ReplyButton(icon: String, label: String, onClick: () -> Unit) {
-    TextButton(onClick, colors = ButtonDefaults.textButtonColors(contentColor = LocalTokens.current.fg)) {
-        TernIcon(icon, null, size = 20.dp)
-        Spacer(Modifier.width(8.dp))
-        Text(label, fontSize = 16.sp)
+private fun RowScope.ReplyButton(icon: String, label: String, onClick: () -> Unit) {
+    Row(Modifier.weight(1f).clip(RoundedCornerShape(LocalTokens.current.radius / 2)).clickable(onClick = onClick).padding(horizontal = 0.2.rem, vertical = 0.6.rem),
+        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        TernIcon(icon, null, size = 16.dp, tint = LocalTokens.current.fg)
+        Spacer(Modifier.width(0.35.rem))
+        Text(label, fontSize = 0.82.remSp, fontWeight = FontWeight.Medium, color = LocalTokens.current.fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -240,29 +241,29 @@ private fun Message(account: String, e: FullEmail, expandedAtStart: Boolean) {
     val who = e.from.firstOrNull()
     val code = remember(e.id) { dev.tern.core.mail.oneTimeCode(e.subject, e.preview) }
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
-            Avatar(who?.name, who?.email ?: "", 44)
-            Spacer(Modifier.width(12.dp))
+        Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(start = 1.1.rem, end = 1.1.rem, top = 1.rem, bottom = 0.8.rem), verticalAlignment = Alignment.Top) {
+            Avatar(who?.name, who?.email ?: "", 40)
+            Spacer(Modifier.width(0.75.rem))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(who?.display ?: tr("(no sender)"), fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    Text(who?.display ?: tr("(no sender)"), fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false))
                     if (expanded && who != null) {
-                        Spacer(Modifier.width(10.dp))
-                        TernIcon("userPlus", tr("Add to contacts"), size = 20.dp, tint = tk.muted)
-                        Spacer(Modifier.width(12.dp))
-                        TernIcon("filter", tr("Rules for this sender"), size = 20.dp, tint = tk.muted)
+                        Spacer(Modifier.width(0.6.rem))
+                        TernIcon("userPlus", tr("Add to contacts"), size = 15.dp, tint = tk.muted)
+                        Spacer(Modifier.width(0.9.rem))
+                        TernIcon("filter", tr("Rules for this sender"), size = 15.dp, tint = tk.muted)
                     }
                 }
                 Text(
                     if (expanded) tr("to {who}", "who" to (e.to + e.cc).joinToString(", ") { a -> a.name?.let { "$it <${a.email}>" } ?: a.email })
                     else e.preview.replace(Regex("\\s+"), " "),
-                    fontSize = 15.sp, color = tk.muted, maxLines = if (expanded) 3 else 1, overflow = TextOverflow.Ellipsis,
+                    fontSize = 0.85.remSp, lineHeight = 1.2.remSp, color = tk.muted, maxLines = if (expanded) 3 else 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End) {
-                Text(shortDate(e.sentAt ?: e.receivedAt), fontSize = 14.sp, color = tk.muted)
+                Text(shortDate(e.sentAt ?: e.receivedAt), fontSize = 0.85.remSp, color = tk.muted)
             }
             if (expanded && tk.dark) {
                 Spacer(Modifier.width(6.dp))
@@ -288,16 +289,17 @@ private fun CodeBar(code: String, onCopy: () -> Unit) {
     val tk = LocalTokens.current
     var copied by remember { mutableStateOf(false) }
     Row(
-        Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(tk.surface2).padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.padding(start = 1.1.rem, end = 1.1.rem, bottom = 0.7.rem).fillMaxWidth().clip(RoundedCornerShape(tk.radius * 0.55f))
+            .background(tk.accent.copy(alpha = 0.10f)).padding(horizontal = 0.8.rem, vertical = 0.55.rem),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.6.rem),
     ) {
-        TernIcon("key", null, tint = tk.accent)
-        Spacer(Modifier.width(10.dp))
+        TernIcon("key", null, size = 18.dp, tint = tk.accent)
         Text(tr("Code"), color = tk.muted)
-        Spacer(Modifier.width(10.dp))
-        Text(code, fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-        Spacer(Modifier.weight(1f))
-        Box(Modifier.clip(RoundedCornerShape(10.dp)).background(primaryBrush()).clickable { onCopy(); copied = true }.padding(horizontal = 14.dp, vertical = 8.dp)) {
+        Text(code, fontSize = 18.9.sp, fontWeight = FontWeight(650), letterSpacing = 2.3.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+        Row(Modifier.clip(RoundedCornerShape(tk.radius * 0.55f)).background(primaryBrush()).clickable { onCopy(); copied = true }.padding(horizontal = 0.75.rem, vertical = 0.35.rem),
+            verticalAlignment = Alignment.CenterVertically) {
+            TernIcon("copy", null, size = 14.dp, tint = Color.White)
+            Spacer(Modifier.width(0.4.rem))
             Text(if (copied) tr("Copied") else tr("Copy code"), color = Color.White, fontWeight = FontWeight.SemiBold)
         }
     }
@@ -432,7 +434,9 @@ private fun Notice(icon: String, text: String, color: Color) {
 /** A toolbar button sized like the desktop phone toolbar (nine fit on a phone). */
 @Composable
 private fun ToolButton(onClick: () -> Unit, content: @Composable () -> Unit) {
-    Box(Modifier.size(width = 42.dp, height = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick), contentAlignment = Alignment.Center) { content() }
+    Box(Modifier.size(width = 34.dp, height = 30.dp).clip(RoundedCornerShape(LocalTokens.current.radius * 0.55f)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        CompositionLocalProvider(LocalContentColor provides LocalTokens.current.muted) { content() }
+    }
 }
 
 /**

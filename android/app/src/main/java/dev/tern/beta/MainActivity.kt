@@ -17,6 +17,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import dev.tern.beta.compose.ComposeScreen
@@ -259,23 +261,43 @@ private fun ModuleBar(current: Module, onPick: (Module?) -> Unit) {
         Module.TODAY to "sparkle", Module.MAIL to "mail", Module.CALENDAR to "calendar",
         Module.CONTACTS to "contacts", Module.FILES to "cloud", null to "settings",
     )
-    Surface(color = tk.ink ?: tk.paneBg) {
-        Column {
-            HorizontalDivider(color = tk.border)
-            Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 6.dp, vertical = 6.dp)) {
-                for ((m, icon) in items) {
-                    val on = m == current
-                    val fg = if (on) tk.navSelectedFg else if (tk.ink != null) Color.White.copy(alpha = 0.8f) else tk.fg.copy(alpha = 0.85f)
-                    Column(
-                        Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-                            .background(if (on) tk.navSelectedBg else Color.Transparent)
-                            .clickable { onPick(m) }.padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        TernIcon(icon, null, size = 24.dp, tint = fg)
-                        Spacer(Modifier.height(4.dp))
-                        Text(tr(m?.title ?: "Settings"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1)
-                    }
+    // App.svelte's rail as a bottom bar: --sidebar over the canvas (transparent in Glass and
+    // Aurora, ink in Business), a hairline on top, the selected item as a filled tile.
+    val barBg = when {
+        tk.ink != null -> tk.ink
+        Looks.style.value == Style.GLASS || Looks.style.value == Style.AURORA -> Color.Transparent
+        Looks.style.value == Style.MINIMAL -> tk.surface
+        tk.dark -> dev.tern.beta.ui.hex("#12141a")
+        else -> dev.tern.beta.ui.hex("#eceef2")
+    }
+    Column(Modifier.background(barBg)) {
+        HorizontalDivider(color = if (tk.ink != null) Color.White.copy(alpha = 0.08f) else tk.border)
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 0.2.rem, vertical = 0.3.rem),
+            horizontalArrangement = Arrangement.SpaceAround) {
+            for ((m, icon) in items) {
+                val on = m == current
+                val fg = when {
+                    tk.ink != null && on -> Color.White
+                    tk.ink != null -> Color.White.copy(alpha = 0.62f)
+                    on -> tk.navSelectedFg
+                    else -> tk.muted
+                }
+                val selBg = when {
+                    !on -> Color.Transparent
+                    tk.ink != null -> Color.White.copy(alpha = 0.1f)
+                    else -> tk.navSelectedBg
+                }
+                Column(
+                    Modifier.weight(1f).widthIn(max = 5.5.rem)
+                        .then(if (on && !tk.dark && tk.ink == null) Modifier.shadow(3.dp, RoundedCornerShape(tk.radius * 0.55f), clip = false, ambientColor = Color(0x22101828), spotColor = Color(0x22101828)) else Modifier)
+                        .clip(RoundedCornerShape(tk.radius * 0.55f)).background(selBg)
+                        .clickable { onPick(m) }.padding(start = 0.15.rem, end = 0.15.rem, top = 0.4.rem, bottom = 0.35.rem),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                ) {
+                    TernIcon(icon, null, size = 20.dp, tint = fg)
+                    Spacer(Modifier.height(0.15.rem))
+                    Text(tr(m?.title ?: "Settings"), fontSize = 0.68.remSp, lineHeight = 0.9.remSp, fontWeight = FontWeight.SemiBold, color = fg, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
             }
         }

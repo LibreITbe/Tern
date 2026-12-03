@@ -8,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -69,17 +71,21 @@ fun folderTree(boxes: List<MailboxRow>): List<Pair<MailboxRow, Int>> {
 
 fun roleIcon(role: String?): ImageVector = TernIcons.forRole(role)
 
-/** Short date for list rows: time today, weekday this week, else date. */
+/** Short date for list rows (format.ts `shortDate`): 2-digit time today, day + month this year, else the date. */
 fun shortDate(unix: Long): String {
     val zone = ZoneId.systemDefault()
     val t = Instant.ofEpochSecond(unix).atZone(zone)
     val now = ZonedDateTime.now(zone)
     val loc = I18n.locale
+    fun pattern(skeleton: String) = android.text.format.DateFormat.getBestDateTimePattern(loc, skeleton)
     return when {
-        t.toLocalDate() == now.toLocalDate() -> t.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(loc))
-        t.isAfter(now.minusDays(6)) -> t.format(DateTimeFormatter.ofPattern("EEE", loc))
-        t.year == now.year -> t.format(DateTimeFormatter.ofPattern("d MMM", loc))
-        else -> t.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT).withLocale(loc))
+        t.toLocalDate() == now.toLocalDate() -> {
+            // Intl's hour: "2-digit" pads the hour in 12- and 24-hour locales alike.
+            val p = pattern("jjmm").replace(Regex("(?<![hHkK])([hHkK])(?![hHkK])"), "$1$1")
+            t.format(DateTimeFormatter.ofPattern(p, loc))
+        }
+        t.year == now.year -> t.format(DateTimeFormatter.ofPattern(pattern("MMMd"), loc))
+        else -> t.format(DateTimeFormatter.ofPattern(pattern("yMMMd"), loc))
     }
 }
 
@@ -112,6 +118,8 @@ fun MailScreen(
     }.collectAsState(emptyList())
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    // Back closes the folder drawer first (Tauri: backLayer for the drawer).
+    androidx.activity.compose.BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     var refreshing by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val snack = remember { SnackbarHostState() }
@@ -170,26 +178,30 @@ fun MailScreen(
                 bottomBar = bottomBar,
                 snackbarHost = { SnackbarHost(snack) },
             ) { pad ->
-                Column(Modifier.padding(pad).fillMaxSize()) {
+                Column(Modifier.padding(pad).fillMaxSize().background(if (place is Place.Smart) Color.Transparent else tk.paneBg)) {
                     if (place is Place.Smart) {
                         // Smart views draw their own header.
                         Box(Modifier.fillMaxSize()) { smart(place) }
                         return@Column
                     }
-                    // Search pill, then the title row (like the phone layout of the desktop app).
+                    // Search pill, then the title row (MailView's phone layout: all inside the list pane).
                     Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().height(48.dp)
-                            .clip(RoundedCornerShape(50)).background(tk.paneBg).border(1.dp, tk.border, RoundedCornerShape(50))
-                            .clickable(onClick = onSearch).padding(horizontal = 16.dp),
+                        Modifier.padding(start = 0.75.rem, end = 0.75.rem, top = 0.75.rem, bottom = 0.2.rem).fillMaxWidth().height(36.dp)
+                            .clip(RoundedCornerShape(50)).background(tk.surface2).border(1.dp, tk.border, RoundedCornerShape(50))
+                            .clickable(onClick = onSearch).padding(start = 0.75.rem, end = 0.4.rem),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TernIcon("search", null, size = 20.dp, tint = tk.muted)
-                        Spacer(Modifier.width(12.dp))
-                        Text(if (multi) tr("Search all accounts") else tr("Search"), color = tk.muted)
+                        TernIcon("search", null, size = 16.dp, tint = tk.faint)
+                        Spacer(Modifier.width(0.6.rem))
+                        Text(if (multi) tr("Search all accounts") else tr("Search"), color = tk.faint)
                     }
-                    Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton({ scope.launch { drawer.open() } }) { TernIcon("menu", tr("Folders")) }
-                        Text(title, fontSize = tk.titleSize, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(Modifier.fillMaxWidth().padding(start = 0.7.rem, end = 0.75.rem, top = 0.55.rem, bottom = 0.4.rem), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(32.dp).clip(RoundedCornerShape(tk.radius / 2)).clickable { scope.launch { drawer.open() } }, contentAlignment = Alignment.Center) {
+                            TernIcon("menu", tr("Folders"), size = 20.dp, tint = tk.fg)
+                        }
+                        Spacer(Modifier.width(0.5.rem))
+                        Text(title, fontSize = tk.titleSize, fontWeight = FontWeight(750), letterSpacing = (tk.titleSize.value * -0.02f).sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, style = androidx.compose.ui.text.TextStyle(brush = if (Looks.style.value == Style.AURORA) auroraTitleBrush() else null))
                     }
                     if (tabs) InboxTabs(tab, counts) { tab = it }
                     PullToRefreshBox(
@@ -198,7 +210,7 @@ fun MailScreen(
                             refreshing = true
                             scope.launch { app.accounts.wakeAll(); delay(1200); refreshing = false }
                         },
-                        modifier = Modifier.fillMaxSize().background(tk.paneBg),
+                        modifier = Modifier.fillMaxSize(),
                     ) {
                         val list = rows
                         if (list != null && list.isEmpty()) {
@@ -206,7 +218,8 @@ fun MailScreen(
                                 Text(if (isInbox) tr("Inbox zero. Nicely done.") else tr("No messages here."), color = tk.muted)
                             }
                         }
-                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 0.15.rem, end = 0.15.rem, top = 0.2.rem),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             items(list.orEmpty(), key = { it.key }) { r ->
                                 SwipeRow(
                                     r, prefs.swipeLeft, prefs.swipeRight,
@@ -224,30 +237,32 @@ fun MailScreen(
     }
 }
 
-/** The inbox split: All / People / Newsletters / Notifications, with counts. */
+/** The inbox split: All / People / Newsletters / Notifications, with counts (InboxTabs.svelte). */
 @Composable
 private fun InboxTabs(tab: String?, counts: List<dev.tern.beta.store.CategoryCount>, onTab: (String?) -> Unit) {
     val tk = LocalTokens.current
     val all = counts.sumOf { it.unread }
     val items = listOf(null to "All", "people" to "People", "newsletters" to "Newsletters", "notifications" to "Notifications")
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
-        for ((key, label) in items) {
-            val n = if (key == null) all else counts.firstOrNull { it.category == key }?.unread ?: 0
-            val on = tab == key
-            Column(Modifier.clickable { onTab(key) }.padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(tr(label), fontWeight = if (on) FontWeight.Bold else FontWeight.SemiBold, color = if (on) tk.fg else tk.muted)
-                    if (n > 0) {
-                        Spacer(Modifier.width(6.dp))
-                        Text(n.toString(), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = tk.countFg,
-                            modifier = Modifier.clip(RoundedCornerShape(50)).background(tk.countBg).padding(horizontal = 7.dp, vertical = 1.dp))
+    Column(Modifier.fillMaxWidth().padding(start = 0.75.rem, end = 0.75.rem, bottom = 0.4.rem)) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.1.rem)) {
+            for ((key, label) in items) {
+                val n = if (key == null) all else counts.firstOrNull { it.category == key }?.unread ?: 0
+                val on = tab == key
+                Box(Modifier.clip(RoundedCornerShape(topStart = tk.radius / 2, topEnd = tk.radius / 2)).clickable { onTab(key) }) {
+                    Row(Modifier.padding(start = 0.55.rem, end = 0.55.rem, top = 0.45.rem, bottom = 0.5.rem), verticalAlignment = Alignment.CenterVertically) {
+                        Text(tr(label), fontSize = 0.88.remSp, fontWeight = FontWeight(if (on) 650 else 550), color = if (on) tk.fg else tk.muted, maxLines = 1)
+                        if (n > 0) {
+                            Spacer(Modifier.width(4.dp))
+                            Text(n.toString(), fontSize = 9.2.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) tk.fg else tk.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                modifier = Modifier.widthIn(min = 14.dp).clip(RoundedCornerShape(50)).background(tk.accent.copy(alpha = 0.16f)).padding(horizontal = 3.7.dp))
+                        }
                     }
+                    if (on) Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 0.4.rem).fillMaxWidth().height(2.dp).clip(RoundedCornerShape(2.dp)).background(tk.accent))
                 }
-                Box(Modifier.height(3.dp).width(if (on) 48.dp else 0.dp).clip(RoundedCornerShape(2.dp)).background(tk.accent))
             }
         }
+        HorizontalDivider(color = tk.border.copy(alpha = tk.border.alpha * 0.7f))
     }
-    HorizontalDivider(color = tk.border)
 }
 
 /** The compose button: a rounded square in the primary gradient (the desktop phone FAB). */
@@ -255,10 +270,10 @@ private fun InboxTabs(tab: String?, counts: List<dev.tern.beta.store.CategoryCou
 fun ComposeFab(onClick: () -> Unit) {
     val tk = LocalTokens.current
     Box(
-        Modifier.size(64.dp).shadow(12.dp, RoundedCornerShape(20.dp), ambientColor = tk.accent, spotColor = tk.accent)
-            .clip(RoundedCornerShape(20.dp)).background(primaryBrush()).clickable(onClick = onClick),
+        Modifier.size(3.6.rem).shadow(10.dp, RoundedCornerShape(1.2.rem), ambientColor = tk.accent, spotColor = tk.accent)
+            .clip(RoundedCornerShape(1.2.rem)).background(primaryBrush()).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { TernIcon("compose", tr("New message"), size = 28.dp, tint = Color.White) }
+    ) { TernIcon("compose", tr("New message"), size = 22.dp, tint = Color.White) }
 }
 
 fun parseColor(hex: String): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(TernBlue)
@@ -487,27 +502,44 @@ private fun SwipeRow(r: Row, left: String, right: String, onSwipe: (String) -> U
     ) { content() }
 }
 
+/**
+ * Avatar.svelte: initials on a hue hashed from the address (a soft gradient with white
+ * initials in Glass and Aurora). [ring] = the account's colour when several accounts are
+ * shown: a ring (Glass, Minimal), Aurora's badge; Classic and Business mark the row instead.
+ */
 @Composable
-fun Avatar(name: String?, email: String, size: Int = 40, ring: Color? = null) {
+fun Avatar(name: String?, email: String, size: Int = 36, ring: Color? = null, unreadRing: Boolean = false) {
     val t = LocalTokens.current
     val h = avatarHue(email)
     val style = Looks.style.value
-    val (bg, fg) = when {
-        style == Style.AURORA -> null to Color.White
-        t.dark -> Color.hsl(h, 0.35f, 0.28f) to Color.hsl(h, 0.70f, 0.85f)
-        else -> Color.hsl(h, 0.70f, 0.88f) to Color.hsl(h, 0.45f, 0.32f)
+    val gradient = style == Style.GLASS || style == Style.AURORA
+    val fg = when {
+        gradient -> Color.White
+        t.dark -> Color.hsl(h, 0.70f, 0.85f)
+        else -> Color.hsl(h, 0.45f, 0.32f)
     }
-    val outer = Modifier.size(size.dp).let { if (ring != null) it.border(2.dp, ring, CircleShape).padding(4.dp) else it }
-    val m = outer.clip(CircleShape).let {
-        if (bg != null) it.background(bg)
-        else it.background(Brush.linearGradient(listOf(Color.hsl(h, 0.75f, 0.62f), Color.hsl((h + 45) % 360, 0.70f, 0.52f))))
-    }
-    Box(m, contentAlignment = Alignment.Center) {
-        Text(initials(name, email), color = fg, fontSize = (size / 2.7).sp, fontWeight = FontWeight.Bold)
+    val showRing = ring != null && (style == Style.GLASS || style == Style.MINIMAL)
+    val outerSize = if (showRing) size + 7 else size
+    Box(Modifier.size(outerSize.dp), contentAlignment = Alignment.Center) {
+        if (showRing) Box(Modifier.fillMaxSize().clip(CircleShape).background(ring!!).padding(1.5.dp).clip(CircleShape).background(t.surface))
+        if (unreadRing && style == Style.AURORA) {
+            Box(Modifier.size((size + 6).dp).clip(CircleShape).background(Brush.sweepGradient(listOf(t.accent, hex("#22d3ee"), hex("#e879f9"), t.accent))))
+            Box(Modifier.size((size + 2).dp).clip(CircleShape).background(t.surface.copy(alpha = if (t.dark) 0.9f else 1f)))
+        }
+        val m = Modifier.size(size.dp).clip(CircleShape).let {
+            if (gradient) it.background(Brush.linearGradient(listOf(Color.hsl(h, 0.75f, 0.62f), Color.hsl((h + 45) % 360, 0.70f, 0.52f))))
+            else it.background(if (t.dark) Color.hsl(h, 0.35f, 0.28f) else Color.hsl(h, 0.70f, 0.88f))
+        }
+        Box(m, contentAlignment = Alignment.Center) {
+            Text(initials(name, email), color = fg, fontSize = Math.round(size * 0.38f).sp, lineHeight = Math.round(size * 0.38f).sp, fontWeight = FontWeight.SemiBold)
+        }
+        if (ring != null && style == Style.AURORA) {
+            Box(Modifier.align(Alignment.BottomEnd).size(11.dp).clip(CircleShape).background(t.surface).padding(2.dp).clip(CircleShape).background(ring))
+        }
     }
 }
 
-/** A message row as on the desktop phone layout. */
+/** A message row (MessageList.svelte on the phone layout). */
 @Composable
 fun MessageRow(r: Row, showAccount: Boolean, accountColor: String?, onClick: () -> Unit) {
     val tk = LocalTokens.current
@@ -517,58 +549,69 @@ fun MessageRow(r: Row, showAccount: Boolean, accountColor: String?, onClick: () 
     val prefs = dev.tern.beta.settings.Prefs.current
     val vip = s.from.any { f -> prefs.vips.any { it.equals(f.email, true) } }
     val fresh = System.currentTimeMillis() / 1000 - s.receivedAt < 24 * 3600
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 10.dp, end = 14.dp, top = 12.dp, bottom = 12.dp)) {
-        Avatar(who?.name, who?.email ?: "", 44, ring = if (showAccount && accountColor != null) parseColor(accountColor) else null)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+    val acc = if (showAccount && accountColor != null) parseColor(accountColor) else null
+    val shape = RoundedCornerShape(if (Looks.style.value == Style.GLASS) 12.dp else if (Looks.style.value == Style.AURORA) 14.dp else 10.dp)
+    val bar = acc != null && Looks.style.value == Style.CLASSIC
+    Row(
+        Modifier.fillMaxWidth().clip(shape).clickable(onClick = onClick)
+            .drawBehind { if (bar) drawRect(acc!!, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }
+            .padding(horizontal = 0.6.rem, vertical = 0.7.rem),
+    ) {
+        Avatar(who?.name, who?.email ?: "", 36, ring = acc, unreadRing = unread)
+        Spacer(Modifier.width(0.75.rem))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (unread) { Box(Modifier.size(8.dp).clip(CircleShape).background(tk.accent)); Spacer(Modifier.width(8.dp)) }
-                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        s.from.joinToString(", ") { it.display }.ifBlank { tr("(no sender)") },
-                        fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium, fontSize = 16.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (s.threadSize > 1) Text("  ${s.threadSize}", color = tk.muted, fontSize = 14.sp)
-                }
-                Spacer(Modifier.width(8.dp))
+                if (unread) { Box(Modifier.size(0.5.rem).clip(CircleShape).background(tk.accent)); Spacer(Modifier.width(0.4.rem)) }
+                Text(
+                    s.from.joinToString(", ") { it.display }.ifBlank { tr("(no sender)") },
+                    fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
                 if (vip) {
-                    Text("VIP", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFD97706),
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFFD97706).copy(alpha = 0.16f)).padding(horizontal = 6.dp, vertical = 1.dp))
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(0.4.rem))
+                    Text("VIP", fontSize = 8.7.sp, lineHeight = 14.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.35.sp,
+                        color = lerp(Color(0xFFB45309), tk.fg, 0.3f),
+                        modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFF59E0B).copy(alpha = 0.22f)).padding(horizontal = 0.35.rem))
                 }
-                Text(shortDate(s.receivedAt), fontSize = 14.sp, color = if (unread) tk.accent else tk.muted)
+                if (s.threadSize > 1) {
+                    Spacer(Modifier.width(0.4.rem))
+                    Text(s.threadSize.toString(), fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, color = tk.muted,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(tk.surface2).border(1.dp, tk.border, RoundedCornerShape(50)).padding(horizontal = 0.4.rem))
+                }
+                Spacer(Modifier.width(0.4.rem))
+                Text(shortDate(s.receivedAt), fontSize = 11.2.sp, color = if (unread) tk.accent else tk.muted, fontWeight = if (unread) FontWeight.SemiBold else FontWeight.Normal)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                Text(s.subject.ifBlank { tr("(no subject)") }, fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal, fontSize = 16.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(s.subject.ifBlank { tr("(no subject)") }, fontWeight = if (unread) FontWeight.Bold else FontWeight.Normal,
+                    color = lerp(tk.muted, tk.fg, 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 val code = s.code
                 if (code != null && fresh) {
-                    Spacer(Modifier.width(6.dp))
-                    Row(Modifier.clip(RoundedCornerShape(50)).background(tk.surface2).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TernIcon("key", null, size = 14.dp, tint = tk.accent)
-                        Spacer(Modifier.width(4.dp))
-                        Text(code, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Spacer(Modifier.width(0.4.rem))
+                    Row(Modifier.clip(RoundedCornerShape(50)).background(tk.accent.copy(alpha = 0.14f)).padding(horizontal = 0.45.rem), verticalAlignment = Alignment.CenterVertically) {
+                        TernIcon("key", null, size = 12.dp, tint = tk.fg)
+                        Spacer(Modifier.width(3.5.dp))
+                        Text(code, fontSize = 10.9.sp, lineHeight = 15.sp, fontWeight = FontWeight(650), letterSpacing = 0.65.sp)
                     }
                 }
-                if (s.followUp) Text(" ${tr("Follow up")}", fontSize = 12.sp, color = tk.accent)
-                if (s.hasAttachment) { Spacer(Modifier.width(6.dp)); TernIcon("paperclip", null, size = 18.dp, tint = tk.muted) }
-                if (s.flagged) { Spacer(Modifier.width(6.dp)); TernIcon("star", tr("Flagged"), size = 18.dp, filled = true, tint = Color(0xFFF59E0B)) }
-            }
-            val preview = s.preview.replace(Regex("\\s+"), " ").trim()
-            if (preview.isNotEmpty() && prefs.previewLines > 0) {
-                Text(preview, fontSize = 14.5.sp, color = tk.muted, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp), lineHeight = 19.sp)
-            }
-            // Labels as small chips.
-            val shown = s.labels.filter { k -> prefs.labels.any { it.keyword.equals(k, true) } }
-            if (shown.isNotEmpty()) Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (s.followUp) {
+                    Spacer(Modifier.width(0.4.rem))
+                    Text(tr("Follow up"), fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.border(1.dp, tk.accent, RoundedCornerShape(50)).padding(horizontal = 0.45.rem))
+                }
+                val shown = s.labels.filter { k -> prefs.labels.any { it.keyword.equals(k, true) } }
                 shown.take(3).forEach { k ->
                     val def = prefs.labels.first { it.keyword.equals(k, true) }
                     val c = parseColor(def.color)
-                    Text(def.name, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c,
-                        modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(c.copy(alpha = 0.15f)).padding(horizontal = 6.dp, vertical = 1.dp))
+                    Spacer(Modifier.width(0.4.rem))
+                    Text(def.name, fontSize = 10.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = lerp(tk.fg, c, 0.75f), maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 7.rem).clip(RoundedCornerShape(50)).background(c.copy(alpha = 0.18f)).padding(horizontal = 0.45.rem))
                 }
+                if (s.hasAttachment) { Spacer(Modifier.width(0.4.rem)); TernIcon("paperclip", null, size = 14.dp, tint = tk.muted) }
+                if (s.flagged) { Spacer(Modifier.width(0.4.rem)); TernIcon("star", tr("Flagged"), size = 14.dp, filled = true, tint = Color(0xFFF59E0B)) }
+            }
+            val preview = s.preview.replace(Regex("\\s+"), " ").trim()
+            if (preview.isNotEmpty() && prefs.previewLines > 0) {
+                Text(preview, fontSize = 12.2.sp, color = tk.muted, maxLines = maxOf(2, prefs.previewLines), overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
             }
         }
     }

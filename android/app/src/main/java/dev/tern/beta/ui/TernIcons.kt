@@ -42,7 +42,7 @@ object TernIcons {
 
 /** An icon from Tern's set, tinted like Material's [Icon]. */
 @Composable
-fun TernIcon(name: String, contentDescription: String?, modifier: Modifier = Modifier, size: Dp = 22.dp, filled: Boolean = false, tint: Color = LocalContentColor.current) {
+fun TernIcon(name: String, contentDescription: String?, modifier: Modifier = Modifier, size: Dp = 18.dp, filled: Boolean = false, tint: Color = LocalContentColor.current) {
     Icon(TernIcons.get(name, filled), contentDescription, modifier.size(size), tint = tint)
 }
 
