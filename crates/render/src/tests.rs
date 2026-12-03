@@ -508,3 +508,18 @@ fn risky_attachment_names() {
         assert_eq!(risky(Some(name), "application/pdf"), None, "{name}");
     }
 }
+
+#[test]
+fn cid_check_survives_multibyte_characters() {
+    // A multi-byte character right at byte 4 of an image source must not panic. (ammonia drops
+    // such sources before the filter sees them today; the byte comparison keeps it that way
+    // if the order ever changes.)
+    for src in ["ciaé.png", "cidé", "ciéx", "€€€€"] {
+        let html = format!("<img src=\"{src}\">");
+        let _ = render(
+            &[BodyChunk::Html(html)],
+            &Default::default(),
+            &Default::default(),
+        );
+    }
+}

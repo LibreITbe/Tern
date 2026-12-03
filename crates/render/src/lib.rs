@@ -372,7 +372,9 @@ fn sanitize_inline_style(style: &str) -> (Cow<'_, str>, bool) {
 
 fn strip_cid(value: &str) -> Option<String> {
     let v = value.trim();
-    if v.len() > 4 && v[..4].eq_ignore_ascii_case("cid:") {
+    // Compare bytes: slicing the str at 4 panics when a multi-byte character spans that
+    // position (e.g. `src="ciaé…"`), which one crafted mail could use to crash the reader.
+    if v.len() > 4 && v.as_bytes()[..4].eq_ignore_ascii_case(b"cid:") {
         let id = v[4..].trim().trim_start_matches('<').trim_end_matches('>');
         // Content-IDs in URLs may be percent-encoded (RFC 2392).
         Some(percent_decode(id))
