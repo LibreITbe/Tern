@@ -1,6 +1,5 @@
 package dev.tern.core.misc
 
-import dev.tern.core.model.Address
 import kotlinx.serialization.Serializable
 
 /**
@@ -33,7 +32,7 @@ data class InvoiceCollector(
             60,
         )
         val folder = if (f.isEmpty() || f.startsWith('.')) DEFAULT_INVOICE_FOLDER else f
-        val list = invoiceParseAddresses(forwardTo.trim())
+        val list = parseAddresses(forwardTo.trim()).getOrNull()
         val to = if (list != null && list.size == 1) list[0].email else ""
         return copy(folder = folder, forwardTo = to)
     }
@@ -113,58 +112,4 @@ fun invoiceFileName(date: String, original: String?, sender: String): String {
         }
     }
     return "$date $clean"
-}
-
-// ---- Stand-in for `tern_core::parse_addresses` (compose.rs, ported by another port
-// into this package); returns null where Rust returns an error.
-
-private fun invoiceParseAddresses(input: String): List<Address>? {
-    val out = ArrayList<Address>()
-    for (raw in invoiceSplitOutsideQuotes(input)) {
-        val item = raw.trim()
-        if (item.isEmpty()) continue
-        val lt = item.lastIndexOf('<')
-        val name: String?
-        val email: String
-        if (lt >= 0 && item.endsWith('>')) {
-            val n = item.substring(0, lt).trim().trim('"').trim()
-            name = n.ifEmpty { null }
-            email = item.substring(lt + 1, item.length - 1).trim()
-        } else {
-            name = null
-            email = item
-        }
-        if (!invoiceValidEmail(email)) return null
-        out.add(Address(name, email))
-    }
-    return out
-}
-
-private fun invoiceSplitOutsideQuotes(input: String): List<String> {
-    val parts = ArrayList<String>()
-    var start = 0
-    var quoted = false
-    var angle = false
-    for ((i, c) in input.withIndex()) {
-        when {
-            c == '"' -> quoted = !quoted
-            c == '<' && !quoted -> angle = true
-            c == '>' && !quoted -> angle = false
-            (c == ',' || c == ';') && !quoted && !angle -> {
-                parts.add(input.substring(start, i)); start = i + 1
-            }
-        }
-    }
-    parts.add(input.substring(start))
-    return parts
-}
-
-private fun invoiceValidEmail(email: String): Boolean {
-    val at = email.indexOf('@')
-    if (at < 0) return false
-    val local = email.substring(0, at)
-    val domain = email.substring(at + 1)
-    return local.isNotEmpty() && domain.isNotEmpty() && !domain.contains('@') && domain.contains('.') &&
-        !domain.startsWith('.') && !domain.endsWith('.') &&
-        email.codePoints().noneMatch { txIsWhitespace(it) || it.toChar() in "<>,;\"()" && it < 0x80 }
 }
