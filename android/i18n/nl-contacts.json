@@ -1,0 +1,18 @@
+{
+  "Call": "Bellen",
+  "Choose a date…": "Kies een datum…",
+  "Clear": "Wissen",
+  "Contacts merged.": "Contacten samengevoegd.",
+  "Couldn't save the file: {reason}": "Het bestand kon niet worden bewaard: {reason}",
+  "Edit contact": "Contact bewerken",
+  "Give the contact a name or an email address.": "Geef het contact een naam of een e-mailadres.",
+  "No app on this phone can open that.": "Geen app op deze telefoon kan dat openen.",
+  "No contacts to export.": "Geen contacten om te exporteren.",
+  "Show on the map": "Op de kaart tonen",
+  "That picture can't be used.": "Die afbeelding kan niet worden gebruikt.",
+  "The file is too big (at most 10 MB).": "Het bestand is te groot (hoogstens 10 MB).",
+  "{n} contact exported.": "{n} contact geëxporteerd.",
+  "{n} contacts exported.": "{n} contacten geëxporteerd.",
+  "{n} possible duplicate": "{n} mogelijk dubbel contact",
+  "{n} possible duplicates": "{n} mogelijk dubbele contacten"
+}
