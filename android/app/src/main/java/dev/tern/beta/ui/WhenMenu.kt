@@ -13,7 +13,11 @@ import java.time.format.FormatStyle
 /** Quick times like the desktop's WhenMenu (snooze, send later), plus a date and time picker. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WhenDialog(title: String, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
+fun WhenDialog(
+    title: String, onPick: (Long) -> Unit, onDismiss: () -> Unit,
+    /** One more choice on top (e.g. "Their morning"): label, unix time, note. */
+    extra: Triple<String, Long, String>? = null,
+) {
     val zone = ZoneId.systemDefault()
     val now = ZonedDateTime.now(zone)
     fun at(d: LocalDate, h: Int) = d.atTime(h, 0).atZone(zone)
@@ -34,6 +38,15 @@ fun WhenDialog(title: String, onPick: (Long) -> Unit, onDismiss: () -> Unit) {
             title = { Text(title) },
             text = {
                 Column {
+                    extra?.let { (label, t, note) ->
+                        Row(Modifier.fillMaxWidth().clickable { onPick(t) }.padding(vertical = 12.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text(label)
+                                Text(note, color = LocalTokens.current.muted, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text(Instant.ofEpochSecond(t).atZone(zone).format(DateTimeFormatter.ofPattern("EEE HH:mm", I18n.locale)), color = LocalTokens.current.muted)
+                        }
+                    }
                     choices.forEach { (label, t) ->
                         Row(Modifier.fillMaxWidth().clickable { onPick(t.toEpochSecond()) }.padding(vertical = 12.dp)) {
                             Text(label, Modifier.weight(1f))

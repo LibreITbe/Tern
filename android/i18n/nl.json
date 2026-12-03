@@ -55,6 +55,7 @@
   "no push relay set": "geen push-relay ingesteld",
   "not registered yet": "nog niet aangemeld",
   "push is on": "push staat aan",
+  "template": "sjabloon",
   "this build has no push (Firebase)": "deze versie heeft geen push (Firebase)",
   "to {who}": "aan {who}",
   "waiting for the server to confirm": "wacht op bevestiging van de server",
