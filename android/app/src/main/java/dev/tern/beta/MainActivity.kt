@@ -168,7 +168,14 @@ class MainActivity : ComponentActivity() {
                             }
                         } else when (top) {
                             is Screen.Read -> ReaderScreen(top.row, top.mailbox, onBack = ::pop, onReply = { e, mode -> push(Screen.Compose(top.row.account, e, mode)) },
-                                bottomBar = { ModuleBar(Module.MAIL) { stack.clear(); if (it == null) push(Screen.Settings()) else module = it } })
+                                bottomBar = { ModuleBar(Module.MAIL) { stack.clear(); if (it == null) push(Screen.Settings()) else module = it } },
+                                onSwipe = { older ->
+                                    // Left = older, right = newer in the list the reader came from.
+                                    val list = MailData.shown
+                                    val i = list.indexOfFirst { it.key == top.row.key }
+                                    val next = if (i < 0) null else list.getOrNull(if (older) i + 1 else i - 1)
+                                    if (next != null) { stack.removeAt(stack.lastIndex); push(Screen.Read(next, top.mailbox)) }
+                                })
                             is Screen.Compose -> key(top) { ComposeScreen(top.account, top.replyTo, top.mode, top.draftId, onClose = ::pop) }
                             Screen.AddAccount -> LoginScreen(onDone = ::pop, onCancel = ::pop)
                             is Screen.Settings -> SettingsScreen(nav, top.page, onBack = ::pop, onAddAccount = { push(Screen.AddAccount) })

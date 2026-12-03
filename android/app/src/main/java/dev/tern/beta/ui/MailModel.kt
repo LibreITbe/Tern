@@ -27,6 +27,9 @@ data class Row(val account: String, val summary: EmailSummary) {
 }
 
 object MailData {
+    /** The rows the mail list shows now (the reader swipes through them). */
+    @Volatile var shown: List<Row> = emptyList()
+
     private val app get() = TernApp.instance
     private val mail get() = app.db.mail()
 

@@ -31,6 +31,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import dev.tern.beta.TernApp
 import dev.tern.beta.settings.Prefs
 import dev.tern.beta.store.SettingRow
@@ -48,7 +51,10 @@ import java.time.format.FormatStyle
 
 /** The conversation reader, laid out like the desktop app's phone reader. */
 @Composable
-fun ReaderScreen(row: Row, mailbox: String?, onBack: () -> Unit, onReply: (FullEmail, String) -> Unit, bottomBar: @Composable () -> Unit = {}) {
+fun ReaderScreen(
+    row: Row, mailbox: String?, onBack: () -> Unit, onReply: (FullEmail, String) -> Unit,
+    bottomBar: @Composable () -> Unit = {}, onSwipe: (older: Boolean) -> Unit = {},
+) {
     val app = TernApp.instance
     val tk = LocalTokens.current
     val scope = rememberCoroutineScope()
@@ -103,7 +109,7 @@ fun ReaderScreen(row: Row, mailbox: String?, onBack: () -> Unit, onReply: (FullE
                 }
             }
             HorizontalDivider(color = tk.border)
-            Box(Modifier.weight(1f).fillMaxWidth().background(tk.paneBg)) {
+            Box(Modifier.weight(1f).fillMaxWidth().background(tk.paneBg).swipeBetween(onSwipe)) {
                 val list = emails
                 when {
                     error != null -> Text(translateMessage(error!!), color = tk.danger, modifier = Modifier.align(Alignment.Center).padding(24.dp))
@@ -356,6 +362,7 @@ fun MailBody(account: String, e: FullEmail, darkBody: Boolean = true) {
         val remote = if (allowed) RemoteImages.fetch(referencedRemoteImages(e.body.map { it.toChunk() })) else emptyMap()
         doc = BodyRender.render(e, images, remote, dark)
     }
+    BodyRender.screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val d = doc ?: return Box(Modifier.fillMaxWidth().height(80.dp))
     if (d.linkWarnings > 0) Notice("shieldAlert", tr("Some links lead somewhere else than they say. Check before you click."), tk.danger)
     if (d.remoteBlocked > 0 && !allowed) {
@@ -379,6 +386,10 @@ fun MailBody(account: String, e: FullEmail, darkBody: Boolean = true) {
                 settings.blockNetworkLoads = true
                 settings.loadWithOverviewMode = true
                 settings.useWideViewPort = false
+                // Pinch to zoom the message (no on-screen buttons).
+                settings.setSupportZoom(true)
+                settings.builtInZoomControls = true
+                settings.displayZoomControls = false
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 isVerticalScrollBarEnabled = false
                 webViewClient = object : WebViewClient() {
@@ -411,3 +422,34 @@ private fun Notice(icon: String, text: String, color: Color) {
 private fun ToolButton(onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(Modifier.size(width = 42.dp, height = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(onClick = onClick), contentAlignment = Alignment.Center) { content() }
 }
+
+/**
+ * A quick sideways swipe (< 600 ms, > 22 % of the width, clearly more sideways than vertical)
+ * goes to the older (left) or newer (right) conversation, like the Tauri app. Watches the
+ * gesture in the initial pass without consuming it, so scrolling and links keep working.
+ */
+private fun Modifier.swipeBetween(onSwipe: (Boolean) -> Unit): Modifier = this.then(
+    Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            val start = down.position
+            val t0 = down.uptimeMillis
+            var last = start
+            var multi = false
+            while (true) {
+                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                if (ev.changes.size > 1) multi = true
+                val c = ev.changes.firstOrNull { it.id == down.id } ?: break
+                last = c.position
+                if (!c.pressed) {
+                    val dx = last.x - start.x
+                    val dy = last.y - start.y
+                    if (!multi && c.uptimeMillis - t0 < 600 && kotlin.math.abs(dx) > size.width * 0.22f && kotlin.math.abs(dx) > 2.5f * kotlin.math.abs(dy)) {
+                        onSwipe(dx < 0)
+                    }
+                    break
+                }
+            }
+        }
+    }
+)

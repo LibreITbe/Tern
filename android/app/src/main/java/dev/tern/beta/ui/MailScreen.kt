@@ -143,6 +143,7 @@ fun MailScreen(
         }
     }
     LaunchedEffect(place) { MailData.ensure(place, 60) }
+    LaunchedEffect(rows) { rows?.let { MailData.shown = it } }
     LaunchedEffect(Unit) {
         app.accounts.events.collect { e ->
             if (e is dev.tern.beta.sync.AppEvent.ActionFailed) snack.showSnackbar(tr("Couldn't do that: {reason}", "reason" to translateMessage(e.reason)))
