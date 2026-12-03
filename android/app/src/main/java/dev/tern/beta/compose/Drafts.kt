@@ -102,7 +102,8 @@ object Drafts {
                     draft = draft.copy(
                         subject = prefixedSubject("Fwd", e.subject),
                         html = "<p><br></p>$sig$header$quoted",
-                        attachments = e.attachments.filter { it.cid == null || it.disposition == "attachment" }.map {
+                        // From a shared account the blobs belong to the other user: dropped.
+                        attachments = e.attachments.filter { (it.cid == null || it.disposition == "attachment") && account == acc.key }.map {
                             DraftAttachment(newId("a"), it.name ?: "attachment", it.mimeType, it.size, it.blobId)
                         },
                     )

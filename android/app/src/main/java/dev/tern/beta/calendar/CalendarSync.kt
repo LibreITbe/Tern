@@ -21,8 +21,8 @@ object CalendarSync {
         val client = engine.client
         if (!client.supportsCalendars()) return SyncReport()
         val account = engine.account
-        // Shared accounts (another user's folders) don't have their own calendar session yet.
-        if (engine.db.accounts().get(account)?.sharedFrom != null) return SyncReport()
+        // Shared accounts sync the calendars shared through them (client.supportsCalendars), nothing else.
+        val shared = client.isShared
         val mail = engine.db.mail()
         val objects = engine.db.objects()
         var changed = false
@@ -59,6 +59,7 @@ object CalendarSync {
             changed = true
         }
 
+        if (shared) return if (changed) SyncReport(other = setOf("calendars")) else SyncReport()
         // Subscribed calendars: every 12 hours (failures again after an hour).
         for ((id, url) in CalendarData.dueFeeds(account)) {
             try {
