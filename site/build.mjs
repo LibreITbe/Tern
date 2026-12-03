@@ -20,16 +20,39 @@ const PAGES = ["index", "features", "download", "stalwart", "privacy", "faq", "a
 // The latest published release (version, files and sizes) for the download links. Asked
 // from GitHub at build time; without an answer the page links to the releases page only.
 // Cargo.toml's version is only a fallback for the version shown (it may be ahead of a release).
+// Android can be released on its own (tag android-v…, never marked "latest"): the APK
+// link then comes from the newest published release that has one.
+const APK = /^Tern_(.+)_android-arm64\.apk$/;
+const versionParts = (v) => v.split("-")[0].split(".").map((n) => Number(n) || 0);
+const newerVersion = (a, b) => {
+  const [x, y] = [versionParts(a), versionParts(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+};
 async function latestRelease() {
   try {
     const headers = { accept: "application/vnd.github+json", "user-agent": "tern-site-build" };
     if (process.env.GITHUB_TOKEN) headers.authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
-    const r = await fetch("https://api.github.com/repos/LibreITbe/Tern/releases/latest", { headers, signal: AbortSignal.timeout(10000) });
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const j = await r.json();
+    const get = async (path) => {
+      const r = await fetch(`https://api.github.com/repos/LibreITbe/Tern/${path}`, { headers, signal: AbortSignal.timeout(10000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json();
+    };
+    const files = (rel) => rel.assets.map((a) => ({ name: a.name, url: a.browser_download_url, size: a.size }));
+    const j = await get("releases/latest");
+    const assets = files(j);
+    let newest = null;
+    for (const rel of await get("releases?per_page=30").catch(() => [])) {
+      if (rel.draft || rel.prerelease) continue;
+      for (const a of files(rel)) {
+        const m = APK.exec(a.name);
+        if (m && (!newest || newerVersion(m[1], newest.version))) newest = { version: m[1], asset: a };
+      }
+    }
+    if (newest) assets.splice(0, assets.length, ...assets.filter((a) => !APK.test(a.name)), newest.asset);
     return {
       version: String(j.tag_name).replace(/^v/, ""),
-      assets: j.assets.map((a) => ({ name: a.name, url: a.browser_download_url, size: a.size })),
+      assets,
     };
   } catch (e) {
     console.warn(`latest release unknown (${e.message}): download page without direct links`);

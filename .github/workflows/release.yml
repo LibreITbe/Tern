@@ -5,13 +5,17 @@ name: Release
 # release with every file plus latest.json for the in-app updater, builds the
 # Flatpak from the .deb and the Android APK (android.yml). Nothing is published
 # until you publish the draft.
+#
+# A tag like android-v0.2.1 releases Android alone: only the APK is built, and
+# the release must be published WITHOUT "latest" (gh release edit … --latest=false),
+# so latest.json and the download page keep pointing at the newest desktop release.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*", "android-v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to build (e.g. v0.2.0)"
+        description: "Existing tag to build (e.g. v0.2.0 or android-v0.2.1)"
         required: true
 
 permissions:
@@ -35,15 +39,25 @@ jobs:
     outputs:
       release_id: ${{ steps.release.outputs.result }}
       notes: ${{ steps.release.outputs.notes }}
+      desktop: ${{ steps.kind.outputs.desktop }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
+      - name: Desktop and Android, or Android alone
+        id: kind
+        run: |
+          case "$TAG" in
+            android-v*) echo "desktop=false" >> "$GITHUB_OUTPUT" ;;
+            v*) echo "desktop=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::tags are v<version> or android-v<version>"; exit 1 ;;
+          esac
       - name: Check that the tag matches the app version
         run: |
           app=$(node -p "require('./src-tauri/tauri.conf.json').version || ''")
           cargo_version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
-          want="${TAG#v}"
+          want="${TAG#android-}"
+          want="${want#v}"
           echo "tag $want, Cargo.toml $cargo_version, tauri.conf.json ${app:-(from Cargo.toml)}"
           test "$cargo_version" = "$want"
           test -z "$app" || test "$app" = "$want"
@@ -63,6 +77,8 @@ jobs:
           script: |
             const fs = require("fs");
             const tag = process.env.TAG;
+            const android = tag.startsWith("android-v");
+            const version = tag.replace(/^(android-)?v/, "");
             const notes = fs.readFileSync(`${process.env.RUNNER_TEMP}/notes.md`, "utf8").trim();
             core.setOutput("notes", notes);
             const { data: releases } = await github.rest.repos.listReleases({ owner: context.repo.owner, repo: context.repo.repo, per_page: 50 });
@@ -75,16 +91,18 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               tag_name: tag,
-              name: `Tern ${tag.replace(/^v/, "")}`,
+              name: android ? `Tern for Android ${version}` : `Tern ${version}`,
               body: notes,
               draft: true,
               prerelease: false,
+              make_latest: android ? "false" : "true",
             });
             return data.id;
 
   build:
     name: Build (${{ matrix.name }})
     needs: create-release
+    if: needs.create-release.outputs.desktop == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -178,6 +196,7 @@ jobs:
   flatpak:
     name: Flatpak
     needs: [create-release, build]
+    if: needs.create-release.outputs.desktop == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7

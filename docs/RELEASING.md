@@ -169,7 +169,19 @@ Each release then needs a PR to the Flathub repo updating those two lines.
 
 `release.yml` calls `.github/workflows/android.yml`, which builds a release-signed APK for 64-bit
 ARM (`Tern_<version>_android-arm64.apk`) and adds it to the draft. The website's download page
-shows an Android section as soon as the latest release has that file.
+links the newest published APK (from any release, see below).
+
+- **Android alone** (a phone fix without rebuilding Linux/Windows): bump the version as in step 2
+  (Cargo.toml + ui/package.json + lockfiles; the Flatpak metainfo only gets entries for desktop
+  releases), then tag `android-v<version>` instead of `v<version>`:
+  `git tag -a android-v0.1.23 -F notes.md && git push origin main android-v0.1.23`.
+  The workflow builds only the APK into a draft named "Tern for Android <version>". Publish it
+  **without** marking it latest: `gh release edit android-v0.1.23 --draft=false --latest=false`.
+  `releases/latest` (desktop `latest.json`, the website's version) must stay on the newest
+  desktop release; the next desktop release simply skips the Android-only version numbers.
+  Tern on Android (from 0.1.23) finds updates in GitHub's release list (newest published release
+  with an APK), so it sees both kinds; 0.1.22 and older only read `latest.json` and see the APK
+  with the next desktop release. Obtainium follows every release with an APK.
 
 - **Signing key:** `~/.tauri/tern-android-release.jks` (PKCS12, alias `tern`, RSA 4096, valid 30
   years) with its password in `~/.tauri/tern-android-release.pass`. GitHub secrets:

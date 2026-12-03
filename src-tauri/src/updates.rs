@@ -14,10 +14,12 @@
 //! (Flatpak updates it, so nothing is checked at all) and builds that weren't
 //! bundled (development).
 //!
-//! Android (installed from the APK, no store yet): the updater plugin has no
-//! Android entry in `latest.json`, so `check_apk` reads the manifest itself and
-//! announces a newer version; "Download" opens that release's APK
-//! (`Tern_<version>_android-arm64.apk`) in the browser, and Android offers to
+//! Android (installed from the APK, no store yet): Android can be released on its
+//! own (tag `android-v…`, a release that is never marked "latest", so the desktop
+//! manifest and download page keep pointing at the newest desktop release).
+//! `check_apk` therefore asks GitHub's release list for the newest published
+//! release carrying `Tern_<version>_android-arm64.apk` and announces it when it
+//! is newer; "Download" opens that APK in the browser, and Android offers to
 //! install it over Tern (same signing key).
 
 use std::sync::Mutex;
@@ -33,7 +35,10 @@ use crate::error::{CommandError, ErrorKind};
 /// Where people can read about and download a release by hand.
 pub const RELEASES_PAGE: &str = "https://github.com/LibreITbe/Tern/releases/latest";
 /// The newest release's manifest (as in tauri.conf.json's updater endpoint).
-const MANIFEST: &str = "https://github.com/LibreITbe/Tern/releases/latest/download/latest.json";
+/// The newest releases (Android looks for the newest one with an APK).
+const RELEASES_API: &str = "https://api.github.com/repos/LibreITbe/Tern/releases?per_page=30";
+/// APK downloads are only ever opened from this repository's releases.
+const DOWNLOADS: &str = "https://github.com/LibreITbe/Tern/releases/download/";
 const FIRST_CHECK: Duration = Duration::from_secs(30);
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const TICK: Duration = Duration::from_secs(10 * 60);
@@ -72,6 +77,9 @@ pub struct Available {
     pub notes: Option<String>,
     /// RFC 3339.
     pub date: Option<String>,
+    /// Android: the APK's download link.
+    #[serde(skip)]
+    pub apk: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -216,6 +224,7 @@ async fn check(app: &AppHandle) -> Result<(), CommandError> {
             .get("pub_date")
             .and_then(|d| d.as_str())
             .map(str::to_owned),
+        apk: None,
     };
     let install = before.mode == Mode::Install;
     updates.change(app, |i| {
@@ -250,7 +259,7 @@ fn newer(a: &str, b: &str) -> bool {
     parts(a) > parts(b)
 }
 
-/// Android: read the manifest and announce a newer version.
+/// Android: find the newest released APK and announce it when it is newer.
 async fn check_apk(app: &AppHandle, current: &str) -> Result<(), CommandError> {
     let updates = app.state::<Updates>();
     let fetched = async {
@@ -258,11 +267,16 @@ async fn check_apk(app: &AppHandle, current: &str) -> Result<(), CommandError> {
             .timeout(Duration::from_secs(30))
             .user_agent("Tern")
             .build()?;
-        let r = client.get(MANIFEST).send().await?.error_for_status()?;
+        let r = client
+            .get(RELEASES_API)
+            .header("accept", "application/vnd.github+json")
+            .send()
+            .await?
+            .error_for_status()?;
         r.json::<serde_json::Value>().await
     }
     .await;
-    let manifest = match fetched {
+    let releases = match fetched {
         Ok(m) => m,
         Err(e) => {
             let message = format!("could not check for updates: {e}");
@@ -274,26 +288,47 @@ async fn check_apk(app: &AppHandle, current: &str) -> Result<(), CommandError> {
             return Err(CommandError::new(ErrorKind::Network, message));
         }
     };
-    let text = |k: &str| {
-        manifest[k]
-            .as_str()
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-            .map(str::to_owned)
-    };
-    let available = text("version")
-        .filter(|v| newer(v, current))
-        .map(|version| Available {
-            version,
-            notes: text("notes"),
-            date: text("pub_date"),
-        });
+    let available = newest_apk(&releases).filter(|a| newer(&a.version, current));
     updates.change(app, |i| {
         i.status.phase = Phase::Idle;
         i.status.available = available;
         i.status.checked_at = Some(now_ms());
     });
     Ok(())
+}
+
+/// The newest published (not draft, not pre-release) release with an Android APK,
+/// from GitHub's release list. The version comes from the APK's name, so desktop
+/// (`v…`) and Android-only (`android-v…`) releases count alike.
+fn newest_apk(releases: &serde_json::Value) -> Option<Available> {
+    let text = |v: &serde_json::Value| {
+        v.as_str()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+    };
+    releases
+        .as_array()?
+        .iter()
+        .filter(|r| r["draft"] != true && r["prerelease"] != true)
+        .filter_map(|r| {
+            let asset = r["assets"].as_array()?.iter().find_map(|a| {
+                let name = a["name"].as_str()?;
+                let version = name
+                    .strip_prefix("Tern_")?
+                    .strip_suffix("_android-arm64.apk")?;
+                let url = a["browser_download_url"].as_str()?;
+                (url.starts_with(DOWNLOADS) && !version.is_empty())
+                    .then(|| (version.to_owned(), url.to_owned()))
+            })?;
+            Some(Available {
+                version: asset.0,
+                notes: text(&r["body"]),
+                date: text(&r["published_at"]),
+                apk: Some(asset.1),
+            })
+        })
+        .reduce(|a, b| if newer(&b.version, &a.version) { b } else { a })
 }
 
 async fn download(app: &AppHandle, update: Update) -> Result<(), CommandError> {
@@ -417,21 +452,14 @@ pub fn open_releases_page(updates: State<'_, Updates>) -> Result<(), CommandErro
     let url = match updates.snapshot() {
         Some(UpdateStatus {
             mode: Mode::Apk,
-            available: Some(a),
+            available: Some(Available { apk: Some(url), .. }),
             ..
-        }) => apk_url(&a.version),
+        }) => url,
         _ => RELEASES_PAGE.to_owned(),
     };
     crate::browser::open(&url).map_err(|e| {
         CommandError::new(ErrorKind::Internal, format!("could not open the page: {e}"))
     })
-}
-
-/// The APK of a release (the name the release workflow gives it).
-fn apk_url(version: &str) -> String {
-    format!(
-        "https://github.com/LibreITbe/Tern/releases/download/v{version}/Tern_{version}_android-arm64.apk"
-    )
 }
 
 #[cfg(test)]
@@ -445,9 +473,35 @@ mod tests {
         assert!(!newer("0.1.6", "0.1.6"));
         assert!(!newer("0.1.5", "0.1.6"));
         assert!(newer("v1.0.0", "0.9.9-dev"));
+    }
+
+    #[test]
+    fn newest_apk_across_desktop_and_android_releases() {
+        let apk = |tag: &str, v: &str| {
+            serde_json::json!({
+                "name": format!("Tern_{v}_android-arm64.apk"),
+                "browser_download_url": format!("{DOWNLOADS}{tag}/Tern_{v}_android-arm64.apk"),
+            })
+        };
+        let releases = serde_json::json!([
+            { "draft": true, "prerelease": false, "assets": [apk("android-v0.1.25", "0.1.25")] },
+            { "draft": false, "prerelease": false, "body": "Desktop only", "assets": [{ "name": "latest.json", "browser_download_url": "x" }] },
+            { "draft": false, "prerelease": false, "body": " Phone fixes ", "published_at": "2026-12-04T10:00:00Z",
+              "assets": [apk("android-v0.1.23", "0.1.23")] },
+            { "draft": false, "prerelease": false, "assets": [apk("v0.1.22", "0.1.22")] },
+            { "draft": false, "prerelease": false, "assets": [{
+                "name": "Tern_9.9.9_android-arm64.apk",
+                "browser_download_url": "https://example.test/Tern_9.9.9_android-arm64.apk" }] },
+        ]);
+        let a = newest_apk(&releases).unwrap();
+        assert_eq!(a.version, "0.1.23");
+        assert_eq!(a.notes.as_deref(), Some("Phone fixes"));
         assert_eq!(
-            apk_url("0.1.7"),
-            "https://github.com/LibreITbe/Tern/releases/download/v0.1.7/Tern_0.1.7_android-arm64.apk"
+            a.apk.as_deref(),
+            Some(
+                "https://github.com/LibreITbe/Tern/releases/download/android-v0.1.23/Tern_0.1.23_android-arm64.apk"
+            )
         );
+        assert!(newest_apk(&serde_json::json!([])).is_none());
     }
 }
