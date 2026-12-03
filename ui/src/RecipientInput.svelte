@@ -99,6 +99,11 @@
       suggestions = [];
     }
   }
+
+  /** Puts the caret in the field (a new message starts here). */
+  export function focus() {
+    input?.focus();
+  }
 </script>
 
 <div class="field">

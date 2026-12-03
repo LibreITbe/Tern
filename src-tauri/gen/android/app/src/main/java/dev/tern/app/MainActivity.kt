@@ -1,6 +1,7 @@
 package dev.tern.app
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -19,8 +20,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -49,6 +52,14 @@ class MainActivity : TauriActivity() {
   private var swipeAt = 0L
   private var swipeOne = false
 
+  // Two fingers spreading or pinching (the mail frame can't see gestures either):
+  // the page zooms the open message a step (window.ternPinch).
+  private var pinchFrom = 0f
+  private var pinchNow = 0f
+
+  private fun spread(ev: MotionEvent): Float =
+    Math.hypot((ev.getX(0) - ev.getX(1)).toDouble(), (ev.getY(0) - ev.getY(1)).toDouble()).toFloat()
+
   override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
     when (ev.actionMasked) {
       MotionEvent.ACTION_DOWN -> {
@@ -56,8 +67,31 @@ class MainActivity : TauriActivity() {
         swipeY = ev.rawY
         swipeAt = ev.eventTime
         swipeOne = true
+        pinchFrom = 0f
       }
-      MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> swipeOne = false
+      MotionEvent.ACTION_POINTER_DOWN -> {
+        swipeOne = false
+        if (ev.pointerCount == 2) {
+          pinchFrom = spread(ev)
+          pinchNow = pinchFrom
+        } else pinchFrom = 0f
+      }
+      MotionEvent.ACTION_MOVE -> if (pinchFrom > 0f && ev.pointerCount == 2) pinchNow = spread(ev)
+      MotionEvent.ACTION_POINTER_UP -> if (pinchFrom > 0f) {
+        val ratio = pinchNow / pinchFrom
+        pinchFrom = 0f
+        if (ratio > 1.3f || ratio < 0.77f) {
+          val density = resources.displayMetrics.density
+          val dir = if (ratio > 1f) "out" else "in"
+          web?.evaluateJavascript(
+            "window.ternPinch && window.ternPinch('$dir', ${ev.getX(0) / density}, ${ev.getY(0) / density})", null
+          )
+        }
+      }
+      MotionEvent.ACTION_CANCEL -> {
+        swipeOne = false
+        pinchFrom = 0f
+      }
       MotionEvent.ACTION_UP -> if (swipeOne) {
         swipeOne = false
         val dx = ev.rawX - swipeX
@@ -323,6 +357,30 @@ class MainActivity : TauriActivity() {
         else -> HapticFeedbackConstants.CLOCK_TICK
       }
       runOnUiThread { web?.performHapticFeedback(constant) }
+    }
+
+    /** "Open with…": hands an attachment Rust wrote to cache/open/ (open_attachment)
+     *  to the app the user picks or set as default, with read access to that one
+     *  file only. Anything outside cache/open/ is refused. No app for the type:
+     *  the page gets `tern-open-failed`. */
+    @JavascriptInterface
+    fun openFile(path: String, mime: String): Boolean {
+      val base = File(cacheDir, "open").canonicalFile
+      val file = File(path).canonicalFile
+      if (!file.path.startsWith(base.path + File.separator) || !file.isFile) return false
+      val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.fileprovider", file)
+      val type = mime.lowercase().takeIf { Regex("^[a-z0-9.+-]+/[a-z0-9.+-]+$").matches(it) } ?: "application/octet-stream"
+      val view = Intent(Intent.ACTION_VIEW)
+        .setDataAndType(uri, type)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      runOnUiThread {
+        try {
+          startActivity(view)
+        } catch (e: ActivityNotFoundException) {
+          web?.evaluateJavascript("window.dispatchEvent(new Event('tern-open-failed'))", null)
+        }
+      }
+      return true
     }
 
     /** The phone's accent colour from the wallpaper (Material You, Android 12+),

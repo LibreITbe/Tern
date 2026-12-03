@@ -46,6 +46,7 @@ mod notes;
 mod notices;
 mod notify;
 mod offline;
+mod open_with;
 mod orders;
 mod pdf;
 mod pgp;
@@ -1503,6 +1504,20 @@ async fn attachment_thumbnail(
 }
 
 /// An image attachment for the reader's gallery (raster, ≤ 10 MB, as a `data:` URL).
+/// Android "Open with…": the attachment in the app's cache; returns its path for
+/// `TernAndroid.openFile`.
+#[tauri::command]
+async fn open_attachment(
+    app: AppHandle,
+    svc: State<'_, AccountService>,
+    account: String,
+    blob_id: String,
+    name: Option<String>,
+    media_type: String,
+) -> CmdResult<String> {
+    open_with::prepare(&app, &svc, &account, &blob_id, name.as_deref(), &media_type).await
+}
+
 #[tauri::command]
 async fn gallery_image(
     svc: State<'_, AccountService>,
@@ -2587,6 +2602,7 @@ pub fn run() {
             import_contacts_run,
             export_contacts,
             save_attachment,
+            open_attachment,
             list_identities,
             new_draft,
             save_draft,

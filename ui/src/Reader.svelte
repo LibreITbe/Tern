@@ -85,6 +85,8 @@
   import { dateFormat, t, tn, lang } from "./i18n.svelte";
   import { compact, isAndroid } from "./compact.svelte";
   import { FIT_CSS, fitZoom } from "./fitwidth";
+  import { openWithApp } from "./android.svelte";
+  import { onDestroy } from "svelte";
 
   /** A translated sentence split around one placeholder (shown emphasized between the parts). */
   function around(text: string, placeholder: string): [string, string] {
@@ -502,10 +504,37 @@
   /** Phone: the frame's width (the reader spans the screen). */
   let screenWidth = $state(window.innerWidth);
 
+  // Phone: pinching zooms the open message a step beyond fitting the screen (the
+  // frame can't see gestures; Android reports them, MailView passes them on). Each
+  // step redraws the message, so the steps are few and clear.
+  const ZOOM_STEPS = [1, 1.5, 2.25];
+  let boost = $state(1);
+  $effect(() => {
+    void open?.id;
+    boost = 1;
+  });
+  function inBody(x: number, y: number): boolean {
+    const f = bodyFrame?.getBoundingClientRect();
+    return !!f && x >= f.left && x <= f.right && y >= f.top && y <= f.bottom;
+  }
+  /** A pinch at (x, y): "out" (fingers apart) zooms in, "in" zooms out. */
+  export function pinch(dir: "in" | "out", x: number, y: number): boolean {
+    if (!phone || !inBody(x, y)) return false;
+    const next = ZOOM_STEPS[ZOOM_STEPS.indexOf(boost) + (dir === "out" ? 1 : -1)];
+    if (next === undefined) return false;
+    boost = next;
+    return true;
+  }
+  /** Phone: may a sideways swipe at (x, y) change the message? Not on a zoomed-in
+      body: there a sideways move pans the message. */
+  export function swipeAllowedAt(x: number, y: number): boolean {
+    return !(boost > 1 && inBody(x, y));
+  }
+
   /** The message document at the chosen text size (it is its own page), dark if wanted.
       On the phone, mail laid out wider than the screen is zoomed out to fit. */
   function scaled(doc: string, dark = false, glass = false): string {
-    const z = ((prefs.value.textScale || 100) / 100) * (phone ? fitZoom(doc, screenWidth) : 1);
+    const z = ((prefs.value.textScale || 100) / 100) * (phone ? fitZoom(doc, screenWidth) * boost : 1);
     const style =
       (z === 1 ? "" : `html{zoom:${z}}`) +
       (phone ? FIT_CSS : "") +
@@ -660,6 +689,26 @@
     } catch (e) {
       notice = toCommandError(e).message;
     }
+  }
+
+  // Android: tapping an attachment opens it in another app ("Open with…"); saving
+  // is the button beside it. Risky ones (programs, macros) are only ever saved.
+  async function openWith(a: Attachment) {
+    if (isRisky(a)) return save(a);
+    notice = t("Opening {name}…", { name: a.name ?? t("attachment") });
+    try {
+      const ok = await openWithApp(account, a.blobId, a.name, a.mimeType);
+      notice = ok ? null : t("Couldn't open {name}.", { name: a.name ?? t("attachment") });
+    } catch (e) {
+      notice = toCommandError(e).message;
+    }
+  }
+  function onOpenFailed() {
+    notice = t("No app on this phone opens this kind of file. Save it instead.");
+  }
+  if (isAndroid) {
+    addEventListener("tern-open-failed", onOpenFailed);
+    onDestroy(() => removeEventListener("tern-open-failed", onOpenFailed));
   }
 
   // --- More actions (MoreMenu in the toolbar): print, save as .eml ---------------
@@ -1414,11 +1463,21 @@
           <ul class="attachments" aria-label={t("Attachments")}>
             {#each open.attachments as a (a.blobId)}
               <li>
-                <button class="secondary" class:risky={isRisky(a)} onclick={() => save(a)} title={t("Save {name}…", { name: a.name ?? t("attachment") })}>
+                <button
+                  class="secondary"
+                  class:risky={isRisky(a)}
+                  onclick={() => (isAndroid ? void openWith(a) : save(a))}
+                  title={isAndroid && !isRisky(a) ? t("Open {name}", { name: a.name ?? t("attachment") }) : t("Save {name}…", { name: a.name ?? t("attachment") })}
+                >
                   <Icon name={isRisky(a) ? "shieldAlert" : "paperclip"} size={15} />
                   {a.name ?? t("attachment")} <span class="size">{fileSize(a.size)}</span>
                   {#if isRisky(a)}<span class="risk-chip">{t("Can run programs")}</span>{/if}
                 </button>
+                {#if isAndroid && !isRisky(a)}
+                  <button class="ghost to-files" title={t("Save to this phone")} aria-label={t("Save {name}…", { name: a.name ?? t("attachment") })} onclick={() => save(a)}>
+                    <Icon name="download" size={16} />
+                  </button>
+                {/if}
                 {#if isPdf(a)}
                   <button class="ghost to-files" title={t("View in Tern")} aria-label={t("View {name}", { name: a.name ?? t("attachment") })} onclick={() => void openPdf(a)}>
                     <Icon name="eye" size={16} />
@@ -1437,7 +1496,11 @@
           {@const name = riskySave.name ?? t("attachment")}
           <div class="banner danger" role="alert">
             <Icon name="shieldAlert" size={18} />
-            <span>{t("{name} can run programs on your computer. Only save it if you were expecting it from this sender.", { name })}</span>
+            <span
+              >{isAndroid
+                ? t("{name} can run programs. Only save it if you were expecting it from this sender.", { name })
+                : t("{name} can run programs on your computer. Only save it if you were expecting it from this sender.", { name })}</span
+            >
             <button class="small danger" onclick={() => riskySave && save(riskySave)}>{t("Save anyway")}</button>
             <button class="small secondary" onclick={() => (riskySave = null)}>{t("Cancel")}</button>
           </div>

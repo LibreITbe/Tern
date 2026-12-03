@@ -101,6 +101,12 @@ export default {
   // Reader: attachments and replying
   Attachments: "Bijlagen",
   attachment: "bijlage",
+  "{name} can run programs. Only save it if you were expecting it from this sender.": "{name} kan programma's starten. Sla het alleen op als je het van deze afzender verwachtte.",
+  "Opening {name}…": "{name} openen…",
+  "Couldn't open {name}.": "Kon {name} niet openen.",
+  "No app on this phone opens this kind of file. Save it instead.": "Geen app op deze telefoon kan dit soort bestand openen. Bewaar het dan.",
+  "Open {name}": "{name} openen",
+  "Save to this phone": "Op deze telefoon bewaren",
   "Save {name}…": "{name} opslaan…",
   "Save to Files": "Opslaan in Bestanden",
   "Save {name} to Files": "{name} opslaan in Bestanden",

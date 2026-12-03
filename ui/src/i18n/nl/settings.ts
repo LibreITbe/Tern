@@ -16,6 +16,12 @@ export default {
   // Appearance
   Language: "Taal",
   "Like the computer": "Zoals de computer",
+  "Like the phone": "Zoals de telefoon",
+  "Swipe left": "Naar links vegen",
+  "Swipe right": "Naar rechts vegen",
+  "Mark read or unread": "Gelezen of ongelezen markeren",
+  "Flag or unflag": "Markeren met vlag of vlag weghalen",
+  Nothing: "Niets",
   Theme: "Thema",
   System: "Systeem",
   Light: "Licht",

@@ -1233,6 +1233,9 @@ export const searchMail = (account: string, query: string, mailboxId: string | n
 
 // --- Settings -------------------------------------------------------------------
 
+/** What a sideways swipe on a message row does (tern_core::SWIPE_ACTIONS). */
+export type SwipeAction = "archive" | "delete" | "read" | "flag" | "snooze" | "later" | "none";
+
 export interface Settings {
   theme: "system" | "light" | "dark";
   accent: string;
@@ -1289,6 +1292,8 @@ export interface Settings {
   newMailSound: boolean;
   /** Two-finger swipe on a row: left archives, right snoozes. */
   swipeActions: boolean;
+  swipeLeft: SwipeAction;
+  swipeRight: SwipeAction;
   /** Important people (lower-case addresses): their mail never waits for a delivery time. */
   vips: string[];
   /** Notify only for VIPs. */

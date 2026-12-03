@@ -1,5 +1,6 @@
 <script lang="ts">
-  // Settings › Help: version, automatic checks, "Check now", progress, restart.
+  // Settings › System (Android: Settings › Updates): version, automatic checks,
+  // "Check now", progress, restart.
   import { onMount } from "svelte";
   import { toCommandError, translateMessage } from "./api";
   import { dateFormat, t } from "./i18n.svelte";
@@ -52,6 +53,8 @@
           <button onclick={() => run(restartToUpdate)}>{t("Restart to update")}</button>
         {:else if s.available && s.mode === "announce"}
           <button onclick={() => run(openReleasesPage)}>{t("Download from the website")}</button>
+        {:else if s.available && s.mode === "apk"}
+          <button onclick={() => run(openReleasesPage)}>{t("Download the update")}</button>
         {:else}
           <button class="secondary" disabled={busy} onclick={() => run(checkForUpdate)}>
             {s.phase === "checking" ? t("Checking…") : t("Check now")}

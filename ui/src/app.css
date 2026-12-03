@@ -1014,6 +1014,13 @@ kbd {
   border-radius: 0;
   box-shadow: none;
 }
+/* Mail's wide views (Newsletters, Attachments, Orders, Clean up…) too. */
+:root[data-compact] .layout :is(section.wide-view, section.attachments-view) {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
 
 /* Phone layout: no scrollbars (touch scrolling shows its own indicator). */
 :root[data-compact] ::-webkit-scrollbar {

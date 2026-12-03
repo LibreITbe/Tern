@@ -45,6 +45,8 @@ pub const SYNCED: &[&str] = &[
     "keepInTouch",
     "newMailSound",
     "swipeActions",
+    "swipeLeft",
+    "swipeRight",
     "vips",
     "vipNotifyOnly",
     "deliveryTimes",

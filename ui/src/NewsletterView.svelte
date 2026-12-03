@@ -11,6 +11,8 @@
   import { t, tn } from "./i18n.svelte";
   import Reader, { type ReaderAction } from "./Reader.svelte";
   import { onDestroy } from "svelte";
+  import { backLayer, compact } from "./compact.svelte";
+  import { haptic } from "./android.svelte";
 
   let {
     onToast,
@@ -146,6 +148,29 @@
     }
   }
 
+  // Phone: the list, or the open issue full screen (back returns to the list).
+  function close() {
+    clearTimeout(readTimer);
+    open = null;
+    thread = null;
+  }
+  backLayer(() => compact.on && !!open && "newsletter", close);
+
+  /** Phone: a sideways swipe on the open issue (MailView passes Android's swipe on);
+   *  left = the next issue, right = the previous one. */
+  export function swipe(dir: "left" | "right"): boolean {
+    if (!open) return false;
+    const i = shown.findIndex((x) => key(x) === key(open!));
+    const target = shown[i + (dir === "left" ? 1 : -1)];
+    if (!target) {
+      haptic("long");
+      return false;
+    }
+    haptic("tick");
+    void openRow(target);
+    return true;
+  }
+
   function onKeydown(e: KeyboardEvent) {
     const el = e.target as HTMLElement;
     if (e.ctrlKey || e.metaKey || e.altKey || el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
@@ -165,7 +190,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="wide-view newsletters" aria-label={t("Newsletters")} onkeydown={onKeydown}>
+<section class="wide-view newsletters" class:reading={!!open} aria-label={t("Newsletters")} onkeydown={onKeydown}>
   <div class="issues">
     <header class="bar">
       <div>
@@ -213,6 +238,8 @@
             {onAction}
             labels={open.labels ?? []}
             {onEventFrom}
+            onBack={compact.on ? close : undefined}
+            backLabel={t("Back to the newsletters")}
           />
         </div>
       {/key}
@@ -376,5 +403,21 @@
   /* Phone layout: the title is in the bar above (MailView). */
   :global(:root[data-compact]) h1 {
     display: none;
+  }
+  /* Phone layout: one thing at a time, the list or the open issue. */
+  :global(:root[data-compact]) .issues {
+    width: 100%;
+    border-right: 0;
+  }
+  :global(:root[data-compact]) .newsletters.reading .issues,
+  :global(:root[data-compact]) .newsletters:not(.reading) .page {
+    display: none;
+  }
+  :global(:root[data-compact]) .read-on {
+    padding: 0.35rem 0.6rem;
+  }
+  :global(:root[data-compact]) .read-on button {
+    flex: 1;
+    justify-content: center;
   }
 </style>

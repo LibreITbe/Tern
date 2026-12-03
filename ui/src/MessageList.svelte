@@ -146,7 +146,7 @@
       swipeTimer = setTimeout(() => ((swipeDone = false), (swipe = null)), 220);
       return;
     }
-    const x = (swipe?.key === k ? swipe.x : 0) - ev.deltaX;
+    const x = allowed((swipe?.key === k ? swipe.x : 0) - ev.deltaX);
     swipe = { key: k, x: Math.max(-SWIPE_AT * 1.3, Math.min(SWIPE_AT * 1.3, x)) };
     if (Math.abs(x) >= SWIPE_AT) {
       swipeDone = true;
@@ -156,6 +156,18 @@
     swipeTimer = setTimeout(() => ((swipeDone = false), (swipe = null)), 220);
   }
   const swipeX = (e: Row) => (swipe && swipe.key === key(e) ? swipe.x : 0);
+  /** What each side does (Settings › Reading); "none" keeps the row from moving that way. */
+  const swipeKind = (x: number) => (x < 0 ? prefs.value.swipeLeft : prefs.value.swipeRight);
+  const SWIPE_ICON: Record<string, IconName> = {
+    archive: "archive",
+    delete: "trash",
+    read: "check",
+    flag: "star",
+    snooze: "snooze",
+    later: "clock",
+  };
+  /** The row's offset, held at 0 on a side that does nothing. */
+  const allowed = (x: number) => (swipeKind(x) === "none" ? 0 : x);
 
   // --- Swipe (finger, phones and touch screens): the row follows the finger once the
   // move is clearly sideways (`touch-action: pan-y` leaves vertical scrolling to the
@@ -185,7 +197,7 @@
     }
     ev.preventDefault();
     const was = swipe?.key === touch.key ? Math.abs(swipe.x) : 0;
-    swipe = { key: touch.key, x: Math.max(-SWIPE_AT * 1.6, Math.min(SWIPE_AT * 1.6, dx)) };
+    swipe = { key: touch.key, x: Math.max(-SWIPE_AT * 1.6, Math.min(SWIPE_AT * 1.6, allowed(dx))) };
     if (was < SWIPE_AT && Math.abs(swipe.x) >= SWIPE_AT) haptic("tick");
   }
 
@@ -381,9 +393,9 @@
     {@const sx = swipeX(e)}
     <li in:arrive out:leave class:swiping={sx !== 0} onwheel={(ev) => onWheel(ev, e)}>
       {#if sx !== 0}
-        <!-- What the swipe will do (left: archive, right: snooze). -->
+        <!-- What the swipe will do (Settings › Reading). -->
         <span class="swipe-hint" class:left={sx < 0} class:ready={Math.abs(sx) >= SWIPE_AT * 0.8} aria-hidden="true">
-          <Icon name={sx < 0 ? "archive" : "snooze"} size={18} />
+          <Icon name={SWIPE_ICON[swipeKind(sx)] ?? "archive"} size={18} />
         </span>
       {/if}
       <button

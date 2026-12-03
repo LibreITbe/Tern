@@ -57,6 +57,7 @@ export default {
   "Unread only": "Alleen ongelezen",
   Issues: "Edities",
   "No newsletters in your inbox.": "Geen nieuwsbrieven in je inbox.",
+  "Back to the newsletters": "Terug naar de nieuwsbrieven",
   "Archive and next": "Archiveren en volgende",
   "Next issue": "Volgende editie",
   "Pick an issue, or press J to start reading.": "Kies een editie, of druk op J om te beginnen met lezen.",

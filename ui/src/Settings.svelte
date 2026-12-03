@@ -29,7 +29,7 @@
   import AccountSecurity from "./AccountSecurity.svelte";
   import AppPasswords from "./AppPasswords.svelte";
   import LabelSettings from "./LabelSettings.svelte";
-  import { micaStatus, offlineStatus } from "./api";
+  import { micaStatus, offlineStatus, type SwipeAction } from "./api";
   import DeliverySettings from "./DeliverySettings.svelte";
   import DefaultMailApp from "./DefaultMailApp.svelte";
   import QuickCompose from "./QuickCompose.svelte";
@@ -121,11 +121,22 @@
     ["encryption", "Security", "lock"],
     ["server", "Server", "shieldCheck"],
     ["accounts", accounts.list.length > 1 ? "Accounts" : "Account", "user"],
-    // Mail links, quick compose, updates, menu entry, tray: desktop only.
-    ...(isAndroid ? [] : [["system", "System", "settings"] as [Tab, string, IconName]]),
+    // Mail links, quick compose, updates, menu entry, tray; on Android only updates.
+    isAndroid ? (["system", "Updates", "download"] as [Tab, string, IconName]) : (["system", "System", "settings"] as [Tab, string, IconName]),
     // The welcome tour and keyboard hints are about the desktop window.
     ...(isAndroid ? [] : [["help", "Help", "book"] as [Tab, string, IconName]]),
   ]);
+
+  /** What a sideways swipe on a message can do (labels translated where shown). */
+  const SWIPE_CHOICES: [SwipeAction, string][] = [
+    ["archive", "Archive"],
+    ["delete", "Delete"],
+    ["read", "Mark read or unread"],
+    ["flag", "Flag or unflag"],
+    ["snooze", "Snooze"],
+    ["later", "Reply later"],
+    ["none", "Nothing"],
+  ];
 
   /** Own accounts with Files: where synced preferences can be kept. */
   const syncCandidates = $derived(accounts.list.filter((a) => !a.sharedFrom && a.capabilities.includes(FILES_CAPABILITY)));
@@ -357,7 +368,7 @@
         <div class="row">
           <div class="label" id="language-label">{t("Language")}</div>
           <div class="segmented" role="radiogroup" aria-labelledby="language-label">
-            {#each [["system", "Like the computer"], ["en", "English"], ["nl", "Nederlands"]] as [v, l] (v)}
+            {#each [["system", isAndroid ? "Like the phone" : "Like the computer"], ["en", "English"], ["nl", "Nederlands"]] as [v, l] (v)}
               <button role="radio" aria-checked={p.language === v} onclick={() => set({ language: v as typeof p.language })}
                 >{v === "system" ? t(l) : l}</button
               >
@@ -575,7 +586,22 @@
           <input type="checkbox" checked={p.swipeActions} onchange={(e) => set({ swipeActions: e.currentTarget.checked })} />
           {isAndroid ? t("Swipe messages with your finger") : t("Swipe with two fingers on the touchpad")}
         </label>
-        <p class="hint">{isAndroid ? t("Swipe a message left to archive it, right to snooze it.") : t("Over a message: swipe left to archive, right to snooze.")}</p>
+        {#if p.swipeActions}
+          {#each [["swipeLeft", "Swipe left"], ["swipeRight", "Swipe right"]] as [side, label] (side)}
+            <div class="row">
+              <label class="label" for="swipe-{side}">{t(label)}</label>
+              <select
+                id="swipe-{side}"
+                value={side === "swipeLeft" ? p.swipeLeft : p.swipeRight}
+                onchange={(e) => set({ [side]: e.currentTarget.value as SwipeAction })}
+              >
+                {#each SWIPE_CHOICES as [v, l] (v)}
+                  <option value={v}>{t(l)}</option>
+                {/each}
+              </select>
+            </div>
+          {/each}
+        {/if}
         <h4>{t("Profile pictures")}</h4>
         <label class="check">
           <input
@@ -818,6 +844,9 @@
           <label class="inline-time">{t("At")} <input type="time" value={p.briefing} onchange={(e) => e.currentTarget.value && set({ briefing: e.currentTarget.value })} /></label>
         {/if}
         <DeliverySettings />
+      {:else if tab === "system" && isAndroid}
+        <h3>{t("Updates")}</h3>
+        <UpdatePanel />
       {:else if tab === "system"}
         <h3>{t("System")}</h3>
         <DefaultMailApp />

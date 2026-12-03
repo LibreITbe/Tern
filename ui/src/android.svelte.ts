@@ -19,6 +19,7 @@ type Bridge = {
   canLock(): boolean;
   unlock(title: string, subtitle: string): void;
   setSecure(on: boolean): void;
+  openFile(path: string, mime: string): boolean;
 };
 
 const bridge: Bridge | null =
@@ -93,6 +94,14 @@ export function takeModule(): string | null {
  * press, "confirm" when something happened. */
 export function haptic(kind: "tick" | "long" | "confirm") {
   bridge?.haptic(kind);
+}
+
+/** "Open with…": an attachment in another app (Android only). Rust writes it to
+ * Tern's cache first; no app for the type fires `tern-open-failed` on window. */
+export async function openWithApp(account: string, blobId: string, name: string | null, mimeType: string): Promise<boolean> {
+  if (!bridge) return false;
+  const path = await invoke<string>("open_attachment", { account, blobId, name, mediaType: mimeType });
+  return bridge.openFile(path, mimeType);
 }
 
 /** The phone's wallpaper accent colour (Material You, Android 12+), or null. */

@@ -102,6 +102,7 @@
   const several = $derived(accounts.list.length > 1);
   // svelte-ignore state_referenced_locally
   let fromValue = $state("");
+  let toField = $state<RecipientInput | null>(null);
   let rich = $state<RichEditor | null>(null);
 
   // Reply coach: what the message being answered asks, and whether the reply covers it.
@@ -245,6 +246,8 @@
     fromValue = `${account}|${draft.identityId ?? ""}`;
     await rich?.setHtml(draft.html.trim() ? draft.html : initialBody());
     if (replyBelow && !draft.html.trim()) rich?.focusAfterQuote();
+    // Nobody to write to yet (a new message, a forward): start in To.
+    else if (!toText.trim()) toField?.focus();
     // Reply/forward drafts (and filled-in mailto: links) are worth keeping right away; blank ones only once edited.
     if (context || intro) changed();
     // Only fresh replies have the original at hand (a reopened draft has no context).
@@ -604,6 +607,12 @@
         onclick={() => (later = true)}><Icon name="clock" size={16} /></button
       >
     </div>
+    {#if compact.on}
+      <!-- Phone: attaching next to Send (the formatting bar's own button is far to the right). -->
+      <button class="ghost" title={t("Attach files")} aria-label={t("Attach files")} disabled={sending} onclick={attach}
+        ><Icon name="paperclip" size={18} /></button
+      >
+    {/if}
     {#if toCount >= 2 || draft.merge}
       <label class="receipt" title={t("Each person in To gets a copy of their own, with their name filled in")}>
         <input type="checkbox" checked={!!draft.merge} disabled={sending} onchange={(e) => setMerge(e.currentTarget.checked)} />
@@ -740,7 +749,7 @@
     </label>
     <label>
       <span>{t("To")}</span>
-      <RecipientInput bind:value={toText} label={t("To")} onchange={changed} />
+      <RecipientInput bind:this={toField} bind:value={toText} label={t("To")} onchange={changed} />
       {#if !showCcBcc && !draft.merge}
         <button class="ghost small" onclick={() => (showCcBcc = true)}>Cc / Bcc</button>
       {/if}
@@ -785,6 +794,7 @@
 
   <RichEditor
     bind:this={rich}
+    compact={compact.on}
     onChange={changed}
     onFiles={attachFiles}
     onAttach={attach}

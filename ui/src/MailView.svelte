@@ -104,6 +104,7 @@
     onOpenCalendar = () => {},
     onEventFrom,
     onOpenSpace,
+    onSettingsClosed,
   }: {
     active?: boolean;
     onNoAccounts: () => void;
@@ -112,6 +113,8 @@
     onEventFrom?: (title: string, description: string, when?: EventHint) => void;
     /** Open a space (its chips in the reader and the composer). */
     onOpenSpace?: (id: string) => void;
+    /** Settings closed (the phone's bottom bar goes back to where it was opened). */
+    onSettingsClosed?: () => void;
   } = $props();
 
   const hasCalendar = $derived(accounts.list.some((a) => a.capabilities.includes(CALENDARS_CAPABILITY)));
@@ -899,13 +902,19 @@
     }
     return false;
   }
+  let newsletters = $state<NewsletterView | null>(null);
   function onReaderSwipe(dir: "left" | "right", x: number, y: number): boolean {
-    if (!compact.on || !active || !open || compose || checked.length || settingsOpen || signIn) return false;
+    if (!compact.on || !active || compose || checked.length || settingsOpen || signIn) return false;
     if (snoozeFor || moveFor || confirmFor || rowMenu || labelMenu || personFor || ruleFor) return false;
     if (document.querySelector('[aria-modal="true"]')) return false;
+    // The Newsletters reading view has its own open issue.
+    const hit = document.elementFromPoint(x, y);
+    if (newsletters && hit?.closest(".newsletters .page")) return !scrollsSideways(hit) && newsletters.swipe(dir);
+    if (!open) return false;
     if (slide && slide.phase !== "in") return false; // still changing
     const at = document.elementFromPoint(x, y);
     if (!at?.closest(".reader-pane") || scrollsSideways(at)) return false;
+    if (reader && !reader.swipeAllowedAt(x, y)) return false;
     const i = visibleItems.findIndex(isOpen);
     const next = i < 0 ? undefined : visibleItems[i + (dir === "left" ? 1 : -1)];
     if (!next) {
@@ -934,11 +943,22 @@
     );
     return true;
   }
+  /** Phone: two fingers pinching on the open message zoom it a step (Android reports it). */
+  function onReaderPinch(dir: "in" | "out", x: number, y: number): boolean {
+    if (!compact.on || !active || !open || compose || settingsOpen) return false;
+    if (!document.elementFromPoint(x, y)?.closest(".reader-pane")) return false;
+    const zoomed = !!reader?.pinch(dir, x, y);
+    if (zoomed) haptic("tick");
+    return zoomed;
+  }
+  type Gestures = { ternSwipe?: typeof onReaderSwipe; ternPinch?: typeof onReaderPinch };
   if (isAndroid) {
-    (window as unknown as { ternSwipe?: typeof onReaderSwipe }).ternSwipe = onReaderSwipe;
+    (window as unknown as Gestures).ternSwipe = onReaderSwipe;
+    (window as unknown as Gestures).ternPinch = onReaderPinch;
     onDestroy(() => {
       clearTimeout(slideTimer);
-      delete (window as unknown as { ternSwipe?: typeof onReaderSwipe }).ternSwipe;
+      delete (window as unknown as Gestures).ternSwipe;
+      delete (window as unknown as Gestures).ternPinch;
     });
   }
 
@@ -1417,11 +1437,22 @@
     return out;
   }
 
-  /** Touchpad swipe: left archives (or deletes where there is no archiving), right snoozes. */
+  /** A row swiped sideways (touchpad or finger): the action chosen in Settings › Reading
+   *  for that side, with the same rules as the hover bar (Archive falls back to
+   *  Delete where there is no archiving). */
   function onSwipe(row: Row, direction: "left" | "right") {
     const quick = quickActions(row);
-    if (direction === "left") (quick.find((q) => q.icon === "archive") ?? quick.find((q) => q.icon === "trash"))?.run();
-    else quick.find((q) => q.icon === "snooze")?.run();
+    const kind = direction === "left" ? prefs.value.swipeLeft : prefs.value.swipeRight;
+    const by = (icon: string) => quick.find((q) => q.icon === icon);
+    const action =
+      kind === "archive" ? (by("archive") ?? by("trash"))
+      : kind === "delete" ? by("trash")
+      : kind === "read" ? (by("check") ?? by("mail"))
+      : kind === "flag" ? by("star")
+      : kind === "snooze" ? by("snooze")
+      : kind === "later" ? by("clock")
+      : undefined;
+    action?.run();
   }
 
   // --- context menu on a message row ------------------------------------------------
@@ -1847,7 +1878,7 @@
       onDone={() => selectPlace(listPlace ?? home() ?? { kind: "unified", view: "inboxes" })}
     />
   {:else if place?.kind === "newsletters" && !compose}
-    <NewsletterView onToast={(m, err = true) => showToast(m, err)} {onEventFrom} />
+    <NewsletterView bind:this={newsletters} onToast={(m, err = true) => showToast(m, err)} {onEventFrom} />
   {:else if place?.kind === "orders" && !compose}
     <OrdersView
       onOpen={(r) => openAttachment({ account: r.account, threadId: r.threadId, emailId: r.emailId, mailboxIds: r.mailboxIds } as AttachmentRow)}
@@ -2251,7 +2282,7 @@
   <Settings
     initialTab={settingsAt?.tab}
     initialAccount={settingsAt?.account}
-    onClose={() => ((settingsOpen = false), (settingsAt = null))}
+    onClose={() => ((settingsOpen = false), (settingsAt = null), onSettingsClosed?.())}
     onAddAccount={() => ((settingsOpen = false), (signIn = { account: null }))}
     onSignInAgain={(account) => ((settingsOpen = false), (signIn = { account }))}
   />

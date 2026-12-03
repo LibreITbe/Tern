@@ -54,6 +54,8 @@
   let view = $state<View>({ name: "loading" });
   let module = $state<Module>("mail");
   let mail = $state<MailView | null>(null);
+  /** Phone: the module Settings was opened from (the bottom bar); closing returns there. */
+  let settingsFrom = $state<Module | null>(null);
   let calendar = $state<CalendarView | null>(null);
   let contactsView = $state<ContactsView | null>(null);
   let filesView = $state<FilesView | null>(null);
@@ -371,7 +373,7 @@
           {/if}
           <!-- Phone: Settings from every module (on larger screens it is in the account menu). -->
           {#if compact.on}
-            <button title={t("Settings")} onclick={() => ((module = "mail"), mail?.openSettings())}>
+            <button title={t("Settings")} onclick={() => ((settingsFrom = module), (module = "mail"), mail?.openSettings())}>
               <Icon name="settings" size={20} /><span>{t("Settings")}</span>
             </button>
           {/if}
@@ -395,6 +397,10 @@
           onOpenCalendar={() => (module = "calendar")}
           onEventFrom={hasCalendar ? (title, description, when) => ((module = "calendar"), calendar?.startEventFrom(title, description, when)) : undefined}
           onOpenSpace={(id) => ((module = "spaces"), spacesView?.openSpace(id))}
+          onSettingsClosed={() => {
+            if (settingsFrom && module === "mail") module = settingsFrom;
+            settingsFrom = null;
+          }}
         />
       </div>
       {#if hasCalendar}

@@ -65,6 +65,12 @@ pub fn default_title_bar() -> &'static str {
     }
 }
 
+/// What a sideways swipe on a message row can do ("read" and "flag" switch the
+/// state; "later" is Reply later).
+pub const SWIPE_ACTIONS: &[&str] = &[
+    "archive", "delete", "read", "flag", "snooze", "later", "none",
+];
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -120,8 +126,13 @@ pub struct Settings {
     pub keep_in_touch: Vec<crate::KeepInTouch>,
     /// A sound with new-mail notifications.
     pub new_mail_sound: bool,
-    /// Two-finger horizontal swipe on a message row archives (left) or snoozes (right).
+    /// Swiping a message row sideways (two fingers on a touchpad, a finger on a touch
+    /// screen) acts on it: [`swipe_left`](Self::swipe_left) / [`swipe_right`](Self::swipe_right).
     pub swipe_actions: bool,
+    /// What a left swipe does: `SWIPE_ACTIONS` (default archive).
+    pub swipe_left: String,
+    /// What a right swipe does: `SWIPE_ACTIONS` (default snooze).
+    pub swipe_right: String,
     /// Important people (addresses, lower-case): their mail bypasses batched delivery.
     pub vips: Vec<String>,
     /// New-mail notifications only for VIPs.
@@ -250,6 +261,8 @@ impl Default for Settings {
             keep_in_touch: Vec::new(),
             new_mail_sound: false,
             swipe_actions: true,
+            swipe_left: "archive".into(),
+            swipe_right: "snooze".into(),
             vips: Vec::new(),
             vip_notify_only: false,
             delivery_times: Vec::new(),
@@ -324,6 +337,12 @@ impl Settings {
             "" | "image" | "northern" | "sunset" | "deepSea"
         ) {
             self.aurora_backdrop = String::new();
+        }
+        if !SWIPE_ACTIONS.contains(&self.swipe_left.as_str()) {
+            self.swipe_left = "archive".into();
+        }
+        if !SWIPE_ACTIONS.contains(&self.swipe_right.as_str()) {
+            self.swipe_right = "snooze".into();
         }
         if !matches!(self.language.as_str(), "system" | "en" | "nl") {
             self.language = "system".into();
@@ -442,6 +461,22 @@ pub fn video_server(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn swipe_actions_default_and_checked() {
+        let s: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(
+            (s.swipe_left.as_str(), s.swipe_right.as_str()),
+            ("archive", "snooze")
+        );
+        let s: Settings =
+            serde_json::from_str(r#"{"swipeLeft":"read","swipeRight":"rm -rf"}"#).unwrap();
+        let s = s.normalized();
+        assert_eq!(
+            (s.swipe_left.as_str(), s.swipe_right.as_str()),
+            ("read", "snooze")
+        );
+    }
 
     #[test]
     fn video_servers() {

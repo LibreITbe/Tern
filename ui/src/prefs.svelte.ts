@@ -46,6 +46,8 @@ const defaults: Settings = {
   keepInTouch: [],
   newMailSound: false,
   swipeActions: true,
+  swipeLeft: "archive",
+  swipeRight: "snooze",
   vips: [],
   vipNotifyOnly: false,
   quietHours: false,
