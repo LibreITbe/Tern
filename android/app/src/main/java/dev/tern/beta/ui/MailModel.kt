@@ -24,9 +24,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /** What the list shows. */
 sealed class Place {
@@ -119,6 +116,9 @@ object MailData {
         val own = row.summary.mailboxIds.mapNotNull { id -> boxes.firstOrNull { it.account == row.account && it.id == id } }
         return (own.firstOrNull { it.role == "inbox" } ?: own.firstOrNull())?.id ?: row.summary.mailboxIds.firstOrNull()
     }
+
+    /** [actionMailbox] for a row opened from the current place (the reader's folder). */
+    suspend fun mailboxFor(row: Row): String? = actionMailbox(row, currentPlace, mail.mailboxList(row.account))
 
     // --- actions (port of `actions::plan` / `perform`) ---
 
@@ -289,13 +289,6 @@ object MailData {
         "spam" -> tr("Reported as spam.")
         "notspam" -> tr("Not spam: moved to the Inbox.")
         else -> tn("{n} conversation moved.", "{n} conversations moved.", n)
-    }
-
-    /** "Thu 3 Dec 14:00" in the app's language. */
-    fun whenText(unix: Long): String {
-        val loc = I18n.locale
-        val p = android.text.format.DateFormat.getBestDateTimePattern(loc, "EEEdMMMjjmm")
-        return Instant.ofEpochSecond(unix).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern(p, loc))
     }
 
     /**

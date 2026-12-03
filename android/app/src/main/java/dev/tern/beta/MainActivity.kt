@@ -172,6 +172,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             .onFailure { nav.toast(translateMessage(it.message ?: "error")) }
                     }
 
+                    // Undo for actions (archive, delete, move, snooze, spam, mute) and plain toasts.
+                    MailToasts(snack)
+
                     // Undo after sending.
                     val sent = dev.tern.beta.compose.ComposeEvents.lastSent.value
                     LaunchedEffect(sent) {
@@ -206,7 +209,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                                         runCatching { Drafts.fromServer(r.account, r.summary.id) }
                                                             .onSuccess { e -> push(Screen.Compose(e.account, null, null, e.draft.id)) }
                                                             .onFailure { nav.toast(translateMessage(it.message ?: "error")) }
-                                                    } else push(Screen.Read(r, folder?.mailboxId))
+                                                    } else push(Screen.Read(r, folder?.mailboxId ?: MailData.mailboxFor(r)))
                                                 }
                                             },
                                             onCompose = { push(Screen.Compose(null, null, null)) },
@@ -238,7 +241,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             is Screen.Compose -> key(top) { ComposeScreen(top.account, top.replyTo, top.mode, top.draftId, onClose = ::pop) }
                             Screen.AddAccount -> LoginScreen(onDone = ::pop, onCancel = ::pop)
                             is Screen.Settings -> SettingsScreen(nav, top.page, onBack = ::pop, onAddAccount = { push(Screen.AddAccount) })
-                            Screen.Search -> SearchScreen(onBack = ::pop, onOpen = { r -> push(Screen.Read(r, null)) })
+                            Screen.Search -> SearchScreen(onBack = ::pop, onOpen = { r -> scope.launch { push(Screen.Read(r, MailData.mailboxFor(r))) } })
                         }
                         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp))
                         if (AppLock.locked.value) LockScreen { AppLock.unlock(this@MainActivity) }
