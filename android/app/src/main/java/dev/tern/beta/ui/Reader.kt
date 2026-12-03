@@ -109,7 +109,15 @@ fun ReaderScreen(
                 }
             }
             HorizontalDivider(color = tk.border)
-            Box(Modifier.weight(1f).fillMaxWidth().background(tk.paneBg).swipeBetween(onSwipe)) {
+            // Swipes are spotted by MainActivity.dispatchTouchEvent (the mail's WebView keeps
+            // the touches from Compose), like the Tauri app does.
+            val swipe by rememberUpdatedState(onSwipe)
+            DisposableEffect(Unit) {
+                val h: (Boolean) -> Unit = { older -> swipe(older) }
+                ReaderSwipe.handler = h
+                onDispose { if (ReaderSwipe.handler === h) ReaderSwipe.handler = null }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth().background(tk.paneBg)) {
                 val list = emails
                 when {
                     error != null -> Text(translateMessage(error!!), color = tk.danger, modifier = Modifier.align(Alignment.Center).padding(24.dp))
@@ -441,32 +449,10 @@ private fun ToolButton(onClick: () -> Unit, content: @Composable () -> Unit) {
 }
 
 /**
- * A quick sideways swipe (< 600 ms, > 22 % of the width, clearly more sideways than vertical)
- * goes to the older (left) or newer (right) conversation, like the Tauri app. Watches the
- * gesture in the initial pass without consuming it, so scrolling and links keep working.
+ * The open reader's "go to the older (left) / newer (right) conversation". MainActivity calls
+ * it for a quick one-finger sideways swipe (< 600 ms, > 22 % of the width, 2.5× more sideways
+ * than vertical), like the Tauri app's MainActivity.
  */
-private fun Modifier.swipeBetween(onSwipe: (Boolean) -> Unit): Modifier = this.then(
-    Modifier.pointerInput(Unit) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-            val start = down.position
-            val t0 = down.uptimeMillis
-            var last = start
-            var multi = false
-            while (true) {
-                val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                if (ev.changes.size > 1) multi = true
-                val c = ev.changes.firstOrNull { it.id == down.id } ?: break
-                last = c.position
-                if (!c.pressed) {
-                    val dx = last.x - start.x
-                    val dy = last.y - start.y
-                    if (!multi && c.uptimeMillis - t0 < 600 && kotlin.math.abs(dx) > size.width * 0.22f && kotlin.math.abs(dx) > 2.5f * kotlin.math.abs(dy)) {
-                        onSwipe(dx < 0)
-                    }
-                    break
-                }
-            }
-        }
-    }
-)
+object ReaderSwipe {
+    @Volatile var handler: ((older: Boolean) -> Unit)? = null
+}

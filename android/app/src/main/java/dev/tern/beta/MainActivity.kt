@@ -39,6 +39,31 @@ sealed class Screen {
 }
 
 class MainActivity : androidx.fragment.app.FragmentActivity() {
+    private var swipeX = 0f
+    private var swipeY = 0f
+    private var swipeAt = 0L
+    private var swipeOne = false
+
+    /** A quick sideways swipe over the reader, seen before the mail's WebView takes the touches. */
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { swipeX = ev.rawX; swipeY = ev.rawY; swipeAt = ev.eventTime; swipeOne = true }
+            android.view.MotionEvent.ACTION_POINTER_DOWN, android.view.MotionEvent.ACTION_CANCEL -> swipeOne = false
+            android.view.MotionEvent.ACTION_UP -> {
+                val dx = ev.rawX - swipeX
+                val dy = ev.rawY - swipeY
+                val width = resources.displayMetrics.widthPixels
+                val h = dev.tern.beta.ui.ReaderSwipe.handler
+                if (swipeOne && h != null && ev.eventTime - swipeAt < 600 && kotlin.math.abs(dx) > width * 0.22f &&
+                    kotlin.math.abs(dx) > 2.5f * kotlin.math.abs(dy)) {
+                    swipeOne = false
+                    h(dx < 0)
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     /** A message to open (notification tap), consumed by the UI. */
     private val opening = mutableStateOf<Triple<String, String, String>?>(null)
 
