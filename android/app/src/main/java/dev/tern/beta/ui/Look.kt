@@ -194,18 +194,21 @@ fun TernTheme(content: @Composable () -> Unit) {
 /** The canvas behind everything (gradient + glows in Glass and Aurora). */
 @Composable
 fun Canvas(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    Box(modifier.canvasBackground(), content = content)
+}
+
+/** The look's canvas (gradient + glows) as a background. */
+@Composable
+fun Modifier.canvasBackground(): Modifier {
     val t = LocalTokens.current
-    Box(
-        modifier
-            .background(Brush.verticalGradient(listOf(t.canvasTop, t.canvasBottom)))
-            .drawBehind {
-                for (g in t.glows) {
-                    val r = size.width * g.radius
-                    drawRect(Brush.radialGradient(listOf(g.color, g.color.copy(alpha = 0f)), Offset(size.width * g.x, size.height * g.y), r))
-                }
-            },
-        content = content,
-    )
+    return this
+        .background(Brush.verticalGradient(listOf(t.canvasTop, t.canvasBottom)))
+        .drawBehind {
+            for (g in t.glows) {
+                val r = size.width * g.radius
+                drawRect(Brush.radialGradient(listOf(g.color, g.color.copy(alpha = 0f)), Offset(size.width * g.x, size.height * g.y), r))
+            }
+        }
 }
 
 /** The primary gradient (New message, Send). */

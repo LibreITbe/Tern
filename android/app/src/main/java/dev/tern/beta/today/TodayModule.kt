@@ -101,23 +101,31 @@ private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onWe
     var now by remember { mutableLongStateOf(nowSecs()) }
     var refreshing by remember { mutableStateOf(false) }
 
+    // Each source on its own: one slow or failing source must not keep Today loading forever.
+    suspend fun step(name: String, f: suspend () -> Unit) {
+        val t0 = System.currentTimeMillis()
+        try { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { f() } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { dev.tern.beta.sync.SyncEngine.log("today $name: ${e.message}") }
+        val ms = System.currentTimeMillis() - t0
+        if (ms > 300) dev.tern.beta.sync.SyncEngine.log("today $name took $ms ms")
+    }
     suspend fun load() {
         now = nowSecs()
         val day = startOfToday()
-        meetings = TodayData.meetings(day, day + 86_400)
-        tasks = TodayData.dueTasks()
-        TodayData.unreadPeople(8).let { people = it.first; peopleTotal = it.second }
-        followUps = TodayData.followUps()
-        flagged = TodayData.flagged()
-        nudges = TodayData.nudges()
-        dismissed = Db.strings("today:nudgesDismissed")
-        kept = Db.strings(PROMISES_DONE)
-        promises = TodayData.promises()
-        touchLater = Db.strings("today:touchSnoozed")
-        touch = TodayData.keepInTouch()
-        moneyHidden = Db.strings(MoneyData.HIDDEN)
-        money = runCatching { MoneyData.load() }.getOrNull()
+        step("meetings") { meetings = TodayData.meetings(day, day + 86_400) }
+        step("tasks") { tasks = TodayData.dueTasks() }
+        step("people") { TodayData.unreadPeople(8).let { people = it.first; peopleTotal = it.second } }
+        step("followUps") { followUps = TodayData.followUps() }
+        step("flagged") { flagged = TodayData.flagged() }
+        step("nudges") { nudges = TodayData.nudges() }
+        step("dismissed") { dismissed = Db.strings("today:nudgesDismissed") }
+        step("kept") { kept = Db.strings(PROMISES_DONE) }
+        step("promises") { promises = TodayData.promises() }
+        step("touchLater") { touchLater = Db.strings("today:touchSnoozed") }
+        step("touch") { touch = TodayData.keepInTouch() }
+        step("moneyHidden") { moneyHidden = Db.strings(MoneyData.HIDDEN) }
+        step("money") { money = runCatching { MoneyData.load() }.getOrNull() }
         loaded = true
+        dev.tern.beta.sync.SyncEngine.log("today loaded")
     }
     LaunchedEffect(Unit) { load() }
     OnSynced { load() }

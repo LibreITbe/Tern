@@ -86,7 +86,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         val app = TernApp.instance
         setContent {
             TernTheme {
-                Surface(color = Color.Transparent) {
+                // The canvas behind everything: transparent bars (Glass, Aurora) show the look, not the window.
+                Surface(Modifier.fillMaxSize().canvasBackground(), color = Color.Transparent, contentColor = LocalTokens.current.fg) {
                     val accounts by app.db.accounts().all().collectAsState(null)
                     val stack = remember { mutableStateListOf<Screen>() }
                     var module by remember { mutableStateOf(Module.MAIL) }
