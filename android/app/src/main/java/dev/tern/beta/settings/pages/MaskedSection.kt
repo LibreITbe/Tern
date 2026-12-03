@@ -183,7 +183,7 @@ private fun MaskedRow(
                 Text(address, color = tk.fg, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(sub, color = tk.muted, style = MaterialTheme.typography.bodySmall)
             }
-            Switch(on, onSwitch, enabled = !busy)
+            TernSwitch(on, onSwitch, enabled = !busy)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Btn(if (copied) tr("Copied") else tr("Copy"), onCopy, kind = Kind.GHOST, small = true, icon = "copy")

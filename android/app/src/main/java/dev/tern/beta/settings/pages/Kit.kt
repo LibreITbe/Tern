@@ -8,7 +8,12 @@ import android.os.PersistableBundle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,36 +52,52 @@ import java.time.format.FormatStyle
  * muted hints, h3 / h4 headings) rather than Material defaults.
  */
 
-/** Page padding: the desktop's settings pane uses ~1rem on phones. */
-internal val PagePad = 16.dp
+/**
+ * Page padding. The settings screen's content column already has the desktop's
+ * 1rem side padding (Settings.svelte `.content` on phones), so pages add none.
+ */
+internal val PagePad = 0.dp
+
+/** `--radius-sm` (about 0.55 x `--radius`). */
+@Composable
+internal fun radiusSm() = LocalTokens.current.radius * 0.55f
 
 @Composable
 internal fun PageColumn(content: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = PagePad, vertical = 12.dp), content = content)
+    Column(Modifier.fillMaxWidth().padding(horizontal = PagePad, vertical = 4.dp), content = content)
 }
 
+/** A heading inside a page (rules, screener, masked addresses...): a component's `h3`. */
 @Composable
 internal fun H3(text: String, modifier: Modifier = Modifier) {
-    Text(text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = LocalTokens.current.fg,
-        modifier = modifier.padding(top = 18.dp, bottom = 8.dp))
+    Text(text, fontWeight = FontWeight(650), fontSize = 1.1.remSp, color = LocalTokens.current.fg,
+        modifier = modifier.padding(top = 1.4.rem, bottom = 0.5.rem))
 }
 
 @Composable
 internal fun H4(text: String, modifier: Modifier = Modifier) {
-    Text(text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = LocalTokens.current.fg,
-        modifier = modifier.padding(top = 12.dp, bottom = 6.dp))
+    Text(text, fontWeight = FontWeight(550), color = LocalTokens.current.fg,
+        modifier = modifier.padding(top = 0.9.rem, bottom = 0.4.rem))
 }
 
-/** Settings.svelte's `h4`: small, bold, muted capitals. */
+/** Settings.svelte's `.content h4`: 0.74rem, bold, muted capitals, 2rem above. */
 @Composable
 internal fun Label(text: String, modifier: Modifier = Modifier) {
-    Text(text.uppercase(I18n.locale), fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 0.8.sp,
-        color = LocalTokens.current.muted, modifier = modifier.padding(top = 24.dp, bottom = 6.dp))
+    Text(text.uppercase(I18n.locale), fontWeight = FontWeight.Bold, fontSize = 0.74.remSp, letterSpacing = (0.74 * 14 * 0.07).sp,
+        color = LocalTokens.current.muted, modifier = modifier.padding(top = 2.rem, bottom = 0.4.rem))
 }
 
+/** `.hint`: muted text, 0.6rem below. */
 @Composable
 internal fun Hint(text: String, modifier: Modifier = Modifier) {
-    Text(text, color = LocalTokens.current.muted, style = MaterialTheme.typography.bodyMedium, modifier = modifier.padding(bottom = 10.dp))
+    Text(text, color = LocalTokens.current.muted, modifier = modifier.padding(bottom = 0.6.rem))
+}
+
+/** `.row + .hint`: the smaller explanation under a row's control. */
+@Composable
+internal fun RowHint(text: String, modifier: Modifier = Modifier) {
+    Text(text, color = LocalTokens.current.muted, fontSize = 0.86.remSp, lineHeight = (0.86 * 14 * 1.45).sp,
+        modifier = modifier.padding(top = 0.4.rem, bottom = 0.2.rem))
 }
 
 @Composable
@@ -111,9 +132,10 @@ internal fun WarningBox(text: String) {
 @Composable
 internal fun Card(modifier: Modifier = Modifier, dim: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val tk = LocalTokens.current
+    val shape = RoundedCornerShape(tk.radius * 0.75f)
     Column(
-        modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(10.dp)).background(tk.surface)
-            .border(1.dp, tk.border, RoundedCornerShape(10.dp)).padding(12.dp).alpha(if (dim) 0.65f else 1f),
+        modifier.fillMaxWidth().padding(bottom = 0.8.rem).clip(shape).background(tk.surface2)
+            .border(1.dp, tk.border, shape).padding(0.85.rem).alpha(if (dim) 0.65f else 1f),
         content = content,
     )
 }
@@ -135,25 +157,26 @@ internal fun Field(
 ) {
     val tk = LocalTokens.current
     var focused by remember { mutableStateOf(false) }
+    val rs = radiusSm()
     Column(modifier) {
-        label?.let { Text(it, color = tk.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 4.dp)) }
+        label?.let { Text(it, color = tk.fg, fontWeight = FontWeight(550), modifier = Modifier.padding(bottom = 0.3.rem)) }
         BasicTextField(
             value, onChange,
             enabled = enabled,
             singleLine = singleLine,
             minLines = minLines,
-            textStyle = TextStyle(color = tk.fg, fontSize = 15.sp, fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default),
+            textStyle = TextStyle(color = tk.fg, fontSize = 1.remSp, fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default),
             cursorBrush = SolidColor(tk.accent),
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboard),
             modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }.alpha(if (enabled) 1f else 0.55f),
             decorationBox = { inner ->
                 Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(tk.surface)
-                        .border(1.dp, if (focused) tk.accent else tk.border, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 11.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(rs)).background(tk.surface)
+                        .border(1.dp, if (focused) tk.accent else tk.border, RoundedCornerShape(rs))
+                        .padding(horizontal = 0.7.rem, vertical = 0.5.rem),
                 ) {
-                    if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, color = tk.faint, fontSize = 15.sp)
+                    if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, color = tk.faint, fontSize = 1.remSp)
                     inner()
                 }
             },
@@ -175,7 +198,7 @@ internal fun Btn(
     small: Boolean = false,
 ) {
     val tk = LocalTokens.current
-    val shape = RoundedCornerShape(8.dp)
+    val shape = RoundedCornerShape(radiusSm())
     val bg: Modifier = when (kind) {
         Kind.PRIMARY -> Modifier.background(primaryBrush(), shape)
         Kind.SECONDARY -> Modifier.background(tk.surface, shape).border(1.dp, tk.border, shape)
@@ -190,13 +213,13 @@ internal fun Btn(
     Row(
         modifier.clip(shape).then(bg).alpha(if (enabled) 1f else 0.55f)
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = if (kind == Kind.GHOST) 9.dp else if (small) 11.dp else 15.dp, vertical = if (small) 6.dp else 9.dp),
+            .padding(horizontal = if (small) 0.6.rem else if (kind == Kind.GHOST) 0.7.rem else 1.rem, vertical = if (small) 0.25.rem else 0.5.rem),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(0.4.rem),
     ) {
         icon?.let { TernIcon(it, null, size = if (small) 14.dp else 16.dp, tint = fg) }
         Text(text, color = fg, fontWeight = if (kind == Kind.PRIMARY || kind == Kind.DANGER) FontWeight.SemiBold else FontWeight.Medium,
-            fontSize = if (small) 13.sp else 14.sp)
+            fontSize = if (small) 0.88.remSp else 1.remSp)
     }
 }
 
@@ -205,32 +228,63 @@ internal fun Btn(
 internal fun IconBtn(icon: String, description: String, onClick: () -> Unit, enabled: Boolean = true, size: Int = 16, rotate: Float = 0f) {
     val tk = LocalTokens.current
     Box(
-        Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).alpha(if (enabled) 1f else 0.35f).clickable(enabled = enabled, onClick = onClick),
+        Modifier.size(36.dp).clip(RoundedCornerShape(radiusSm())).alpha(if (enabled) 1f else 0.35f).clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { TernIcon(icon, description, size = size.dp, tint = tk.muted, modifier = Modifier.rotate(rotate)) }
 }
 
-/** The desktop's `label.switch`: a switch with its text. */
+/**
+ * Settings' checkbox-as-switch (Settings.svelte `input[type=checkbox]`): 2.6 x 1.5rem,
+ * a white 1.2rem knob, grey (fg 20 %) when off, the accent when on.
+ */
 @Composable
-internal fun SwitchLine(text: String, value: Boolean, hint: String? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!value) }.padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+internal fun TernSwitch(value: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val tk = LocalTokens.current
+    val x by androidx.compose.animation.core.animateDpAsState(if (value) (2.6 - 1.2 - 0.15).rem else 0.15.rem, label = "knob")
+    Box(
+        modifier.size(2.6.rem, 1.5.rem).alpha(if (enabled) 1f else 0.45f).clip(RoundedCornerShape(50))
+            .background(if (value) tk.accent else tk.fg.copy(alpha = 0.2f))
+            .border(1.dp, tk.fg.copy(alpha = 0.08f), RoundedCornerShape(50))
+            .toggleable(value, enabled = enabled, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange),
+        contentAlignment = Alignment.CenterStart,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(text, color = LocalTokens.current.fg)
-            hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.muted) }
-        }
-        Switch(value, onChange, enabled = enabled)
+        Box(Modifier.offset(x = x).size(1.2.rem).clip(RoundedCornerShape(50)).background(Color.White))
     }
 }
 
-/** A checkbox with its text (the desktop's small `<label><input type=checkbox>`). */
+/**
+ * The desktop's `label.check` in Settings: text on the left (weight 550), the switch on
+ * the right, and an explanation below it (`label.check + p.hint`: 0.88em, clear of the switch).
+ */
+@Composable
+internal fun SwitchLine(text: String, value: Boolean, hint: String? = null, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    val tk = LocalTokens.current
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable(enabled = enabled) { onChange(!value) }.padding(top = 0.7.rem, bottom = 0.25.rem),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(1.2.rem),
+        ) {
+            Text(text, color = tk.fg, fontWeight = FontWeight(550), modifier = Modifier.weight(1f))
+            TernSwitch(value, onChange, enabled = enabled)
+        }
+        hint?.let {
+            Text(it, color = tk.muted, fontSize = 0.88.remSp, lineHeight = (0.88 * 14 * 1.45).sp,
+                modifier = Modifier.padding(end = 3.8.rem, bottom = 0.6.rem))
+        }
+    }
+}
+
+/** A switch inside a block (`.row label.check`): muted text, switch on the right. */
 @Composable
 internal fun CheckLine(text: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.clickable { onChange(!value) }.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(value, onChange)
-        Text(text, color = LocalTokens.current.fg, style = MaterialTheme.typography.bodyMedium)
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(vertical = 0.4.rem),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(1.2.rem),
+    ) {
+        Text(text, color = LocalTokens.current.muted, modifier = Modifier.weight(1f))
+        TernSwitch(value, onChange)
     }
 }
 
@@ -246,15 +300,16 @@ internal fun <T> Select(
 ) {
     val tk = LocalTokens.current
     var open by remember { mutableStateOf(false) }
+    val rs = radiusSm()
     Box(modifier) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(tk.surface)
-                .border(1.dp, tk.border, RoundedCornerShape(8.dp)).clickable { open = true }
-                .padding(start = 11.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(rs)).background(tk.surface)
+                .border(1.dp, tk.border, RoundedCornerShape(rs)).clickable { open = true }
+                .padding(start = 0.7.rem, end = 0.6.rem, top = 0.5.rem, bottom = 0.5.rem),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val label = options.firstOrNull { it.first == selected }?.second ?: placeholder
-            Text(label, color = if (options.any { it.first == selected }) tk.fg else tk.faint, fontSize = 15.sp,
+            Text(label, color = if (options.any { it.first == selected }) tk.fg else tk.faint, fontSize = 1.remSp,
                 maxLines = 1, modifier = Modifier.weight(1f))
             TernIcon("chevron", description, size = 14.dp, tint = tk.faint)
         }
@@ -269,32 +324,63 @@ internal fun <T> Select(
     }
 }
 
-/** app.css `.segmented`: a row of equal choices in a sunken box. */
+/**
+ * app.css `.segmented` as Settings draws it: a sunken rounded group (surface-2, 1px border,
+ * 10px radius, 0.2rem inset) of equal-width choices (0.35rem 0.8rem); the chosen one is a
+ * raised surface with `--shadow`. Starts at the left and scrolls sideways when too wide.
+ */
 @Composable
-internal fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit, modifier: Modifier = Modifier) {
+internal fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onPick: (T) -> Unit, modifier: Modifier = Modifier, fill: Boolean = false) {
     val tk = LocalTokens.current
-    Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(tk.surface2)
-            .border(1.dp, tk.border, RoundedCornerShape(10.dp)).padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        options.forEach { (v, l) ->
-            val on = v == selected
-            Box(
-                Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (on) tk.surface else Color.Transparent)
-                    .clickable { onPick(v) }.padding(vertical = 7.dp),
-                contentAlignment = Alignment.Center,
-            ) { Text(l, color = if (on) tk.fg else tk.muted, fontWeight = FontWeight.Medium, fontSize = 14.sp) }
+    val outer = RoundedCornerShape(10.dp)
+    val inner = RoundedCornerShape(radiusSm())
+    Box(modifier.fillMaxWidth().then(if (fill) Modifier else Modifier.horizontalScroll(rememberScrollState()))) {
+        Row(
+            (if (fill) Modifier.fillMaxWidth() else Modifier.width(IntrinsicSize.Max)).clip(outer).background(tk.surface2)
+                .border(1.dp, tk.border, outer).padding(0.2.rem),
+            horizontalArrangement = Arrangement.spacedBy(0.2.rem),
+        ) {
+            options.forEach { (v, l) ->
+                val on = v == selected
+                Box(
+                    Modifier.weight(1f)
+                        .then(if (on) Modifier.shadow(if (tk.dark) 1.dp else 2.dp, inner, clip = false,
+                            ambientColor = Color(0x18101828), spotColor = Color(0x18101828)) else Modifier)
+                        .clip(inner).background(if (on) tk.surface else Color.Transparent)
+                        .selectable(on, role = androidx.compose.ui.semantics.Role.RadioButton) { onPick(v) }
+                        .padding(horizontal = 0.8.rem, vertical = 0.35.rem),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(l, color = if (on) tk.fg else tk.muted, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                        maxLines = 1, softWrap = false)
+                }
+            }
         }
+    }
+}
+
+/**
+ * Settings' `.row` on a phone: the label above its control (gap 0.45rem), 0.75rem above
+ * and below, a faint line under it; an optional hint below the control.
+ */
+@Composable
+internal fun SettingRow(label: String, hint: String? = null, divider: Boolean = true, content: @Composable () -> Unit) {
+    val tk = LocalTokens.current
+    Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 0.75.rem), verticalArrangement = Arrangement.spacedBy(0.45.rem)) {
+            Text(label, color = tk.fg, fontWeight = FontWeight(550))
+            content()
+        }
+        if (divider) HorizontalDivider(color = tk.border.copy(alpha = tk.border.alpha * 0.7f))
+        hint?.let { RowHint(it) }
     }
 }
 
 /** A label on the left, a control on the right (Settings' `.row`), stacked on narrow screens. */
 @Composable
 internal fun LabeledRow(label: String, content: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Text(label, color = LocalTokens.current.muted, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(bottom = 4.dp))
+    Column(Modifier.fillMaxWidth().padding(vertical = 0.4.rem), verticalArrangement = Arrangement.spacedBy(0.35.rem)) {
+        Text(label, color = LocalTokens.current.fg, fontWeight = FontWeight(550))
         content()
     }
 }
@@ -304,7 +390,7 @@ internal fun LabeledRow(label: String, content: @Composable () -> Unit) {
 internal fun EntryLine(text: String, removeLabel: String, enabled: Boolean = true, onRemove: () -> Unit) {
     val tk = LocalTokens.current
     Row(
-        Modifier.fillMaxWidth().padding(vertical = 1.dp).clip(RoundedCornerShape(8.dp)).background(tk.surface2).padding(start = 10.dp),
+        Modifier.fillMaxWidth().padding(vertical = 1.dp).clip(RoundedCornerShape(radiusSm())).background(tk.surface2).padding(start = 0.8.rem),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text, color = tk.fg, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
@@ -329,7 +415,7 @@ internal fun accountLabel(a: AccountRow): String = a.displayName.ifBlank { a.use
 internal fun AccountPicker(accounts: List<AccountRow>, key: String?, onPick: (String) -> Unit) {
     if (accounts.size < 2) return
     Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(tr("Account"), color = LocalTokens.current.muted, fontWeight = FontWeight.Medium, modifier = Modifier.width(96.dp))
+        Text(tr("Account"), color = LocalTokens.current.fg, fontWeight = FontWeight(550), modifier = Modifier.width(96.dp))
         Select(accounts.map { it.key to accountLabel(it) }, key ?: "", onPick, Modifier.weight(1f))
     }
 }
@@ -384,5 +470,5 @@ internal fun copyText(context: Context, text: String, sensitive: Boolean = false
 /** A thin rule between blocks. */
 @Composable
 internal fun Separator() {
-    HorizontalDivider(color = LocalTokens.current.border, modifier = Modifier.padding(vertical = 10.dp))
+    HorizontalDivider(color = LocalTokens.current.border.copy(alpha = LocalTokens.current.border.alpha * 0.7f), modifier = Modifier.padding(vertical = 0.75.rem))
 }

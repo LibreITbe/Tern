@@ -6,7 +6,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.tern.beta.calendar.BIRTHDAYS
 import dev.tern.beta.calendar.CalendarData
@@ -25,29 +27,18 @@ fun CalendarSettingsPage(nav: Nav) {
     val tk = LocalTokens.current
     val scope = rememberCoroutineScope()
 
-    @Composable
-    fun Section(title: String) {
-        Text(tr(title), color = tk.accent, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge,
-            modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 8.dp))
-    }
-
-    Section("Video calls")
+    Label(tr("Video calls"))
     var server by remember(s.videoServer) { mutableStateOf(s.videoServer) }
-    Text(tr("New video calls get a room on this Jitsi Meet server."), color = tk.muted, style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.padding(horizontal = 16.dp))
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(server, { server = it }, singleLine = true, modifier = Modifier.weight(1f), placeholder = { Text("https://meet.jit.si") })
-        Spacer(Modifier.width(8.dp))
-        TextButton({ Prefs.update { it.copy(videoServer = videoServer(server)) }; server = videoServer(server) }, enabled = server != s.videoServer) { Text(tr("Save")) }
+    Hint(tr("New video calls get a room on this Jitsi Meet server."))
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.5.rem)) {
+        Field(server, { server = it }, Modifier.weight(1f), placeholder = "https://meet.jit.si", keyboard = KeyboardType.Uri)
+        Btn(tr("Save"), { Prefs.update { it.copy(videoServer = videoServer(server)) }; server = videoServer(server) }, enabled = server != s.videoServer)
     }
 
-    Section("World clock")
-    Text(tr("See what time it is elsewhere."), color = tk.muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
+    Label(tr("World clock"))
+    Hint(tr("See what time it is elsewhere."))
     s.worldClocks.forEach { z ->
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(z, modifier = Modifier.weight(1f))
-            IconButton({ Prefs.update { it.copy(worldClocks = it.worldClocks - z) } }) { TernIcon("close", tr("Remove {label}", "label" to z), size = 14.dp) }
-        }
+        EntryLine(z, tr("Remove {label}", "label" to z)) { Prefs.update { it.copy(worldClocks = it.worldClocks - z) } }
     }
     if (s.worldClocks.size < 6) {
         var zone by remember { mutableStateOf("") }
@@ -60,29 +51,19 @@ fun CalendarSettingsPage(nav: Nav) {
             if (z in zones && z !in s.worldClocks) Prefs.update { it.copy(worldClocks = it.worldClocks + z) }
             zone = ""
         }
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(zone, { zone = it }, singleLine = true, modifier = Modifier.weight(1f),
-                label = { Text(tr("Time zone")) }, placeholder = { Text(tr("e.g. America/New_York")) })
-            Spacer(Modifier.width(8.dp))
-            TextButton({ add(matches.firstOrNull { it.equals(zone.trim(), true) } ?: matches.firstOrNull() ?: zone.trim()) }, enabled = matches.isNotEmpty()) { Text(tr("Add")) }
+        Spacer(Modifier.height(0.4.rem))
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(0.5.rem)) {
+            Field(zone, { zone = it }, Modifier.weight(1f), label = tr("Time zone"), placeholder = tr("e.g. America/New_York"))
+            Btn(tr("Add"), { add(matches.firstOrNull { it.equals(zone.trim(), true) } ?: matches.firstOrNull() ?: zone.trim()) },
+                kind = Kind.SECONDARY, enabled = matches.isNotEmpty())
         }
         matches.forEach { m ->
-            Text(m, modifier = Modifier.fillMaxWidth().clickable { add(m) }.padding(horizontal = 24.dp, vertical = 8.dp))
+            Text(m, color = tk.fg, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(radiusSm())).clickable { add(m) }
+                .padding(horizontal = 0.7.rem, vertical = 0.5.rem))
         }
     }
 
-    Section("Calendar")
-    Toggle(tr("Birthdays"), tr("From your contacts (read-only)"), BIRTHDAYS !in snap.hidden) { v -> scope.launch { CalendarData.setHidden(BIRTHDAYS, !v) } }
-    Toggle(tr("Due"), tr("Tasks with a due date, as all-day items."), DUE !in snap.hidden) { v -> scope.launch { CalendarData.setHidden(DUE, !v) } }
-}
-
-@Composable
-private fun Toggle(label: String, hint: String, value: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label)
-            Text(hint, style = MaterialTheme.typography.bodySmall, color = LocalTokens.current.muted)
-        }
-        Switch(value, onChange)
-    }
+    Label(tr("Calendar"))
+    SwitchLine(tr("Birthdays"), BIRTHDAYS !in snap.hidden, hint = tr("From your contacts (read-only)")) { v -> scope.launch { CalendarData.setHidden(BIRTHDAYS, !v) } }
+    SwitchLine(tr("Due"), DUE !in snap.hidden, hint = tr("Tasks with a due date, as all-day items.")) { v -> scope.launch { CalendarData.setHidden(DUE, !v) } }
 }
