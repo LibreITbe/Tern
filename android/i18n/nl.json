@@ -65,5 +65,17 @@
   "Server (optional)": "Server (optioneel)",
   "Sign in with the browser": "Aanmelden via de browser",
   "Accounts with two-factor sign-in use the browser, or an app password.": "Accounts met tweestapsaanmelding gebruiken de browser, of een app-wachtwoord.",
-  "The server gave no refresh token; Tern can't stay signed in.": "De server gaf geen vernieuwingstoken; Tern kan niet aangemeld blijven."
+  "The server gave no refresh token; Tern can't stay signed in.": "De server gaf geen vernieuwingstoken; Tern kan niet aangemeld blijven.",
+  "App lock": "Applock",
+  "Lock Tern": "Tern vergrendelen",
+  "Unlock with your fingerprint, face or the phone's screen lock. Screenshots are blocked while it's on.": "Ontgrendel met je vingerafdruk, gezicht of de schermvergrendeling van de telefoon. Schermafbeeldingen zijn geblokkeerd zolang dit aan staat.",
+  "Set a screen lock on this phone first.": "Stel eerst een schermvergrendeling in op deze telefoon.",
+  "Lock after": "Vergrendelen na",
+  "Immediately": "Meteen",
+  "1 minute": "1 minuut",
+  "5 minutes": "5 minuten",
+  "Unlock Tern": "Tern ontgrendelen",
+  "Tern is locked": "Tern is vergrendeld",
+  "Unlock": "Ontgrendelen",
+  "Send later": "Later verzenden"
 }

@@ -36,7 +36,7 @@ sealed class Screen {
     data object Search : Screen()
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : androidx.fragment.app.FragmentActivity() {
     /** A message to open (notification tap), consumed by the UI. */
     private val opening = mutableStateOf<Triple<String, String, String>?>(null)
 
@@ -45,7 +45,27 @@ class MainActivity : ComponentActivity() {
         readOpen(intent)
     }
 
+    /** A mailto: link or something shared from another app, consumed by the UI. */
+    private val incoming = mutableStateOf<android.content.Intent?>(null)
+
+    override fun onStop() {
+        super.onStop()
+        if (!AppLock.prompting) AppLock.awayAt = System.currentTimeMillis()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val s = dev.tern.beta.settings.Prefs.current
+        // Screens stay out of the recents preview and screenshots while the lock is on.
+        if (s.appLock) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        if (s.appLock && !AppLock.prompting && System.currentTimeMillis() - AppLock.awayAt >= s.lockAfter * 1000L) AppLock.locked.value = true
+    }
+
     private fun readOpen(intent: android.content.Intent?) {
+        when (intent?.action) {
+            android.content.Intent.ACTION_SENDTO, android.content.Intent.ACTION_VIEW, android.content.Intent.ACTION_SEND, android.content.Intent.ACTION_SEND_MULTIPLE ->
+                if (intent.data?.scheme == "mailto" || intent.action!!.startsWith("android.intent.action.SEND")) { incoming.value = intent; return }
+        }
         val a = intent?.getStringExtra(dev.tern.beta.push.Notifier.EXTRA_ACCOUNT) ?: return
         val e = intent.getStringExtra(dev.tern.beta.push.Notifier.EXTRA_EMAIL) ?: return
         val t = intent.getStringExtra(dev.tern.beta.push.Notifier.EXTRA_THREAD) ?: return
@@ -55,6 +75,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (dev.tern.beta.settings.Prefs.current.appLock) AppLock.locked.value = true
         readOpen(intent)
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -111,6 +132,15 @@ class MainActivity : ComponentActivity() {
                         val (a, e, t) = open ?: return@LaunchedEffect
                         opening.value = null
                         nav.openMail(a, e, t)
+                    }
+
+                    // mailto: links and shares from other apps → a new message.
+                    val inc = incoming.value
+                    LaunchedEffect(inc) {
+                        val i = inc ?: return@LaunchedEffect
+                        incoming.value = null
+                        runCatching { openShared(i)?.let { e -> push(Screen.Compose(e.account, null, null, e.draft.id)) } }
+                            .onFailure { nav.toast(translateMessage(it.message ?: "error")) }
                     }
 
                     // Undo after sending.
@@ -182,11 +212,42 @@ class MainActivity : ComponentActivity() {
                             Screen.Search -> SearchScreen(onBack = ::pop, onOpen = { r -> push(Screen.Read(r, null)) })
                         }
                         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp))
+                        if (AppLock.locked.value) LockScreen { AppLock.unlock(this@MainActivity) }
                     }
                 }
             }
         }
     }
+}
+
+/** A new draft from a mailto: link or a share (port of take_android_share / from_shared). */
+private suspend fun MainActivity.openShared(i: android.content.Intent): dev.tern.beta.compose.Editing? {
+    val link = i.data?.takeIf { it.scheme == "mailto" }?.toString()
+    val m = link?.let { dev.tern.core.mail.parseMailto(it) }
+    val text = i.getStringExtra(android.content.Intent.EXTRA_TEXT).orEmpty()
+    val subject = i.getStringExtra(android.content.Intent.EXTRA_SUBJECT).orEmpty()
+    val to = (m?.to.orEmpty()) + i.getStringArrayExtra(android.content.Intent.EXTRA_EMAIL).orEmpty().map { Address(null, it) }
+    val e = Drafts.create(null, null, null, to.distinctBy { it.email.lowercase() }, m?.subject?.ifBlank { null } ?: subject, m?.body?.ifBlank { null } ?: text)
+    var draft = e.draft.copy(cc = m?.cc.orEmpty(), bcc = m?.bcc.orEmpty())
+    // Shared files (content:// URIs, never our own).
+    val uris = buildList {
+        @Suppress("DEPRECATION")
+        (i.getParcelableExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM))?.let { add(it) }
+        @Suppress("DEPRECATION")
+        i.getParcelableArrayListExtra<android.net.Uri>(android.content.Intent.EXTRA_STREAM)?.let { addAll(it) }
+    }.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }
+    for (u in uris.take(20)) {
+        val (name, size) = contentResolver.query(u, null, null, null, null)?.use { c ->
+            c.moveToFirst()
+            c.getString(c.getColumnIndexOrThrow(android.provider.OpenableColumns.DISPLAY_NAME)) to c.getLong(c.getColumnIndexOrThrow(android.provider.OpenableColumns.SIZE))
+        } ?: ("attachment" to 0L)
+        if (size > 50_000_000) continue
+        val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { contentResolver.openInputStream(u)?.use { it.readBytes() } } ?: continue
+        draft = draft.copy(attachments = draft.attachments + Drafts.addAttachment(draft.id, name, contentResolver.getType(u) ?: "application/octet-stream", bytes))
+    }
+    val out = e.copy(draft = draft)
+    Drafts.save(out)
+    return out
 }
 
 /** The bottom bar (desktop phone layout): Today / Mail / Calendar / Contacts / Files / Settings (null). */

@@ -42,6 +42,7 @@ private enum class Page(val key: String, val title: String, val icon: ImageVecto
     SHARING("sharing", "Sharing", Icons.Outlined.Share),
     ENCRYPTION("encryption", "Encryption", Icons.Outlined.Lock),
     SERVER("server", "Server", Icons.Outlined.Dns),
+    LOCK("lock", "App lock", Icons.Outlined.Fingerprint),
     ACCOUNTS("accounts", "Accounts", Icons.Outlined.ManageAccounts),
     SECURITY("security", "Sign-in and security", Icons.Outlined.Security),
     ABOUT("about", "About", Icons.Outlined.Info),
@@ -80,6 +81,7 @@ fun SettingsScreen(nav: Nav, initial: String? = null, onBack: () -> Unit, onAddA
                     Page.WRITING -> Writing()
                     Page.ACCOUNTS -> Accounts(onAddAccount)
                     Page.ABOUT -> About()
+                    Page.LOCK -> LockPage()
                     Page.SENDERS -> dev.tern.beta.settings.pages.SendersPage(nav)
                     Page.CALENDAR -> dev.tern.beta.settings.pages.CalendarSettingsPage(nav)
                     Page.NOTIFICATIONS -> dev.tern.beta.settings.pages.NotificationsPage(nav)
@@ -240,4 +242,24 @@ private fun About() {
     Section("Tern Beta")
     Text(tr("Version {v}", "v" to BuildConfig.VERSION_NAME), modifier = Modifier.padding(horizontal = 16.dp))
     Text(tr("The native Android version of Tern, a mail client for Stalwart."), color = LocalTokens.current.muted, modifier = Modifier.padding(16.dp))
+}
+
+@Composable
+private fun LockPage() {
+    val s by Prefs.value.collectAsState()
+    val activity = androidx.compose.ui.platform.LocalContext.current as? androidx.fragment.app.FragmentActivity
+    var error by remember { mutableStateOf<String?>(null) }
+    Section("App lock")
+    Toggle(tr("Lock Tern"), tr("Unlock with your fingerprint, face or the phone's screen lock. Screenshots are blocked while it's on."), s.appLock) { v ->
+        if (!v) { Prefs.update { it.copy(appLock = false) }; return@Toggle }
+        val a = activity ?: return@Toggle
+        if (!dev.tern.beta.ui.AppLock.available(a)) { error = tr("Set a screen lock on this phone first."); return@Toggle }
+        // Asks once, so it's known to work before it's on.
+        dev.tern.beta.ui.AppLock.unlock(a) { ok -> if (ok) Prefs.update { it.copy(appLock = true) } }
+    }
+    error?.let { Text(it, color = LocalTokens.current.danger, modifier = Modifier.padding(horizontal = 16.dp)) }
+    if (s.appLock) {
+        Section("Lock after")
+        Choices(listOf(0 to tr("Immediately"), 60 to tr("1 minute"), 300 to tr("5 minutes")), s.lockAfter) { v -> Prefs.update { it.copy(lockAfter = v) } }
+    }
 }
