@@ -9,5 +9,13 @@
   "{n} meetings today, first at {first}": "{n} afspraken vandaag, de eerste om {first}",
   "{n} tasks due ({o} overdue)": "{n} taken te doen ({o} te laat)",
   "{n} unread message from people": "{n} ongelezen bericht van mensen",
-  "{n} unread messages from people": "{n} ongelezen berichten van mensen"
+  "{n} unread messages from people": "{n} ongelezen berichten van mensen",
+  "No attachments from them yet.": "Nog geen bijlagen van hen.",
+  "You wrote again": "Je schreef opnieuw",
+  "They wrote again": "Ze schreven opnieuw",
+  "No mail with people in this period on this device.": "Geen mail met mensen in deze periode op dit toestel.",
+  "{n} conversation before": "{n} gesprek ervoor",
+  "{n} conversations before": "{n} gesprekken ervoor",
+  "Choose…": "Kiezen…",
+  "Choose this folder": "Deze map kiezen"
 }

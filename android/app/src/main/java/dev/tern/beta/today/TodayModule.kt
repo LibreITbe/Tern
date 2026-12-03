@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tern.beta.TernApp
 import dev.tern.beta.ui.*
+import dev.tern.core.jmap.loadFilters
 import dev.tern.core.model.Address
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -46,7 +47,44 @@ object Away {
         return if (sent > last + 86_400) null else last
     }
 
-    suspend fun done(since: Long) = TernApp.instance.accounts.store.setSetting(DONE, since.toString())
+    private const val CHECKED = "today:vacationChecked"
+    private const val VACATION = "today:vacationAway"
+
+    /**
+     * An out-of-office on the server that ended in the last two weeks (away.svelte.ts
+     * `checkVacation`): its first day, once per away period. The server is asked once a
+     * day; what it said is kept, so a restart the same day still offers it.
+     */
+    suspend fun vacationSince(): Long? {
+        val s = TernApp.instance.accounts.store
+        val done = s.setting(DONE)?.toLongOrNull() ?: 0
+        val today = java.time.LocalDate.now().toString()
+        if (s.setting(CHECKED) != today) {
+            s.setSetting(CHECKED, today)
+            val now = nowSecs()
+            var found: Long? = null
+            for (a in TernApp.instance.db.accounts().list().filter { it.sharedFrom == null }) {
+                val client = TernApp.instance.accounts.engine(a.key)?.client ?: continue
+                val v = runCatching {
+                    val session = client.session ?: run { client.connect(); client.session }
+                    if (session?.has(dev.tern.core.jmap.Cap.SIEVE) != true && session?.has(dev.tern.core.jmap.Cap.VACATION) != true) null
+                    else client.loadFilters().filters.vacation
+                }.getOrNull() ?: continue
+                val from = utcDay(v.fromDate) ?: continue
+                val to = utcDay(v.toDate) ?: continue
+                if (to + 86_400 <= now && now - to <= 14 * 86_400) found = minOf(found ?: from, from)
+            }
+            s.setSetting(VACATION, found?.toString() ?: "")
+        }
+        return s.setting(VACATION)?.toLongOrNull()?.takeIf { it > done }
+    }
+
+    /** UTC midnight of "YYYY-MM-DD". */
+    private fun utcDay(d: String?): Long? =
+        d?.take(10)?.let { runCatching { java.time.LocalDate.parse(it).atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond() }.getOrNull() }
+
+    /** The welcome for this away period was seen (or dismissed). */
+    suspend fun done(@Suppress("UNUSED_PARAMETER") since: Long) = TernApp.instance.accounts.store.setSetting(DONE, nowSecs().toString())
 }
 
 /** The Today module (entry point the app shell shows when "Today" is chosen in the bottom bar). */
@@ -55,32 +93,82 @@ fun TodayModule(nav: Nav) {
     // Views opened from Today stay inside the module; back returns here.
     var sub by remember { mutableStateOf<String?>(null) }
     var awaySince by remember { mutableStateOf<Long?>(null) }
+    // The meeting companion (from Today, the week in review, a space or the calendar) and
+    // the module Back returns to; a prefilled new event over it.
+    var meeting by remember { mutableStateOf<MeetingRef?>(null) }
+    var meetingBack by remember { mutableStateOf<Module?>(null) }
+    var plan by remember { mutableStateOf<PlanRequest?>(null) }
     LaunchedEffect(Unit) {
         awaySince = Away.since()
+        launch {
+            val v = runCatching { Away.vacationSince() }.getOrNull()
+            if (v != null) awaySince = minOf(awaySince ?: v, v)
+        }
         while (true) { Away.stamp(); delay(5 * 60_000L) }
     }
-    BackHandler(sub != null) { sub = null }
+    LaunchedEffect(Unit) {
+        MeetingHost.pending.collect { p ->
+            if (p != null) { meeting = p.ref; meetingBack = p.from; plan = null; MeetingHost.pending.value = null }
+        }
+    }
+    fun closeMeeting() {
+        meeting = null
+        meetingBack?.takeIf { it != Module.TODAY }?.let { nav.module(it) }
+        meetingBack = null
+    }
+    BackHandler(sub != null || meeting != null || plan != null) {
+        when {
+            plan != null -> plan = null
+            meeting != null -> closeMeeting()
+            else -> sub = null
+        }
+    }
     val inner = remember(nav) {
         object : Nav by nav {
             override fun back() { sub = null }
         }
     }
+    val meetingNav = remember(nav) {
+        object : Nav by nav {
+            override fun back() { closeMeeting() }
+        }
+    }
+    val openMeeting: (String, dev.tern.core.calendar.Occurrence) -> Unit = { account, occ -> meeting = MeetingRef(account, occ); meetingBack = null }
+    val openSpace: (String) -> Unit = { id -> SpaceNav.pending.value = id; meeting = null; sub = "spaces" }
+
+    plan?.let { p ->
+        PlanEventScreen(nav, p.title, p.description, p.participants) { plan = null }
+        return
+    }
+    meeting?.let { m ->
+        MeetingScreen(m, meetingNav, onOpenSpace = openSpace) { t, d, people -> plan = PlanRequest(t, d, people) }
+        return
+    }
     when (val s = sub) {
-        null -> TodayHome(nav, awaySince, onOpen = { sub = it }, onWelcomeDismiss = {
+        null -> TodayHome(nav, awaySince, onOpen = { sub = it }, onMeeting = openMeeting, onWelcomeDismiss = {
             val a = awaySince
             awaySince = null
             if (a != null) TernApp.instance.scope.launch { Away.done(a) }
         })
-        "welcome" -> CatchUpScreen(inner, awaySince ?: (nowSecs() - 3 * 86_400)) {
+        "welcome" -> CatchUpScreen(inner, awaySince ?: (nowSecs() - 3 * 86_400), onMeeting = openMeeting) {
             awaySince?.let { a -> TernApp.instance.scope.launch { Away.done(a) } }
             awaySince = null
         }
+        "review" -> WeekReviewScreen(inner, onMeeting = openMeeting, onOpenSpace = openSpace)
         else -> SmartViews.byKey(s)?.content?.invoke(inner) ?: LaunchedEffect(s) { sub = null }
     }
 }
 
+/** A new event to plan (prefilled editor). */
+data class PlanRequest(val title: String, val description: String, val participants: List<dev.tern.core.calendar.Participant>)
+
+/** Opens a space's page from elsewhere in Today (week in review, the meeting page). */
+object SpaceNav {
+    val pending = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+}
+
 @Composable
-private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onWelcomeDismiss: () -> Unit) {
+private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onMeeting: (String, dev.tern.core.calendar.Occurrence) -> Unit, onWelcomeDismiss: () -> Unit) {
     val tk = LocalTokens.current
     val scope = rememberCoroutineScope()
     var loaded by remember { mutableStateOf(false) }
@@ -170,7 +258,11 @@ private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onWe
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 1.8.rem, end = 1.8.rem, top = 1.6.rem, bottom = 2.rem)) {
                 item {
                     Column(Modifier.padding(bottom = 1.4.rem)) {
-                        Text(longDay(now).replaceFirstChar { it.titlecase(I18n.locale) }, color = tk.muted, fontWeight = FontWeight.SemiBold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(longDay(now).replaceFirstChar { it.titlecase(I18n.locale) }, color = tk.muted, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            // TodayView's `.review-link` (top right).
+                            Ghost(tr("Week in review"), "chart") { onOpen("review") }
+                        }
                         Text(
                             greeting, Modifier.padding(top = 0.1.rem, bottom = 0.3.rem),
                             fontSize = tk.titleSize * 1.15f, lineHeight = tk.titleSize * 1.4f, fontWeight = FontWeight.Bold,
@@ -185,6 +277,8 @@ private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onWe
                 }
                 if (nothing) item { Calm("sparkle", tr("Nothing needs you right now. Enjoy the quiet.")) }
                 if (awaySince != null) item { WelcomeBanner(awaySince, { onOpen("welcome") }, onWelcomeDismiss) }
+                if (reviewTime()) item { ReviewBanner { onOpen("review") } }
+                item { MeetingSoonCard { onMeeting(it.account, it.occ) } }
                 if (!loaded) item { Loading() }
 
                 if (shownPromises.isNotEmpty()) item {
@@ -250,7 +344,7 @@ private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onWe
                 if (upcoming.isNotEmpty()) item {
                     TodayCard(tr("Meetings"), "calendar") {
                         Column(verticalArrangement = Arrangement.spacedBy(0.5.rem)) {
-                            for (m in upcoming) MeetingLine(m, now) { nav.module(Module.CALENDAR) }
+                            for (m in upcoming) MeetingLine(m, now) { onMeeting(m.account, m.occ) }
                         }
                     }
                 }
@@ -486,12 +580,18 @@ private fun TouchLine(t: TouchItem, now: Long, onWrite: () -> Unit, onLater: () 
 
 /** Welcome back: what came in while away, sorted into needs you / solved / for your information. */
 @Composable
-internal fun CatchUpScreen(nav: Nav, since: Long, onDone: () -> Unit) {
+internal fun CatchUpScreen(nav: Nav, since: Long, onMeeting: (String, dev.tern.core.calendar.Occurrence) -> Unit = { _, _ -> }, onDone: () -> Unit) {
     val tk = LocalTokens.current
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<Pair<Row, dev.tern.core.text.Verdict>>?>(null) }
     var archived by remember { mutableStateOf(false) }
-    LaunchedEffect(since) { items = TodayData.catchUp(since) }
+    var meetings by remember { mutableStateOf(emptyList<Meeting>()) }
+    var promised by remember { mutableStateOf(emptyList<FoundPromise>()) }
+    LaunchedEffect(since) {
+        items = TodayData.catchUp(since)
+        meetings = runCatching { TodayData.changedMeetings(since) }.getOrDefault(emptyList())
+        promised = runCatching { TodayData.promises() }.getOrDefault(emptyList()).filter { !it.mine && !it.followed && it.row.summary.receivedAt >= since }.take(6)
+    }
     ViewScaffold(tr("Welcome back"), nav, subtitle = tr("Since {day}", "day" to longDay(since))) {
         val list = items
         if (list == null) { item { Loading(tr("Sorting what came in…")) }; return@ViewScaffold }
@@ -524,6 +624,29 @@ internal fun CatchUpScreen(nav: Nav, since: Long, onDone: () -> Unit) {
             }
         }
         section(tr("Needs you"), "reply", needs, tr("Nothing waits for you."))
+        if (meetings.isNotEmpty() || promised.isNotEmpty()) item {
+            TodayCard(tr("What changed"), "sparkle") {
+                for (p in promised) Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radiusSm)).clickable { nav.openMail(p.row.account, p.row.summary.id, p.row.summary.threadId) }.padding(0.4.rem),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    TernIcon("pin", null, size = 13.dp, tint = tk.muted)
+                    Spacer(Modifier.width(6.dp))
+                    Text(tr("{name} promised", "name" to (p.who?.display ?: tr("They"))) + " “${p.promise.text}”", fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                }
+                for (m in meetings) Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radiusSm)).clickable { onMeeting(m.account, m.occ) }.padding(0.4.rem),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    TernIcon("calendar", null, size = 13.dp, tint = tk.muted)
+                    Spacer(Modifier.width(6.dp))
+                    Column {
+                        Text(m.occ.title.ifBlank { tr("(no title)") }, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Muted((if (m.occ.allDay) dayLabel(m.occ.startUtc) else dayLabel(m.occ.startUtc) + " " + timeLabel(m.occ.startUtc)) + " · " + tr("planned or moved"))
+                    }
+                }
+            }
+        }
         if (!archived) {
             section(tr("Solved without you"), "check", solved, tr("None this time."))
             section(tr("For your information"), "mail", fyi, tr("None this time."))
