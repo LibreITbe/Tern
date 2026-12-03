@@ -23,8 +23,18 @@ import java.util.UUID
 /** A draft as the composer edits it, with the account it belongs to. */
 data class Editing(val account: String, val draft: Draft)
 
-/** Something just sent, kept in memory so Undo can bring the draft back. */
-data class SentMessage(val account: String, val submitted: Submitted, val draft: Draft, val attachments: List<DraftAttachmentRow>)
+/** Something just sent, kept in memory so Undo can bring the draft back. [merged]: every copy
+ *  of a mail merge (Undo stops them all); [archived]: the conversation archived with the send. */
+data class SentMessage(
+    val account: String, val submitted: Submitted, val draft: Draft, val attachments: List<DraftAttachmentRow>,
+    val merged: List<Submitted> = emptyList(), val archived: ArchivedWithSend? = null,
+)
+
+/** "Send and archive": what the archive moved, so undoing the send puts it back. */
+data class ArchivedWithSend(val account: String, val ids: List<String>, val mailbox: String)
+
+/** An address suggestion; a contact group carries its members' first addresses. */
+data class Suggestion(val address: Address, val members: List<Address>? = null)
 
 /** Port of src-tauri `compose.rs`: new drafts, reply context, saving and sending. */
 object Drafts {
@@ -76,11 +86,15 @@ object Drafts {
         attachBlobs: List<dev.tern.beta.ui.AttachBlob> = emptyList(),
     ): Editing {
         val accounts = app.db.accounts().list().filter { it.sharedFrom == null }
+        // Settings › Writing › default sender: `account|identity`.
+        val pref = dev.tern.beta.settings.Prefs.current.defaultIdentity?.split("|")?.takeIf { it.size == 2 }
         val acc = account?.let { a -> accounts.firstOrNull { it.key == a } ?: app.db.accounts().get(a)?.sharedFrom?.let { p -> accounts.firstOrNull { it.key == p } } }
+            ?: pref?.let { p -> accounts.firstOrNull { it.key == p[0] } }
             ?: accounts.firstOrNull() ?: error("no account")
         val ids = identities(acc.key)
+        val preferred = pref?.takeIf { it[0] == acc.key }?.let { p -> ids.firstOrNull { it.id == p[1] } }
         val identity = ids.firstOrNull { e != null && (e.to + e.cc).any { a -> a.email.equals(it.email, true) } }
-            ?: ids.firstOrNull { it.email.equals(acc.username, true) } ?: ids.firstOrNull()
+            ?: preferred ?: ids.firstOrNull { it.email.equals(acc.username, true) } ?: ids.firstOrNull()
         val sig = signatureHtml(identity)
         var draft = Draft(
             id = newId("d"), identityId = identity?.id, to = to, cc = emptyList(), bcc = emptyList(),
@@ -109,9 +123,18 @@ object Drafts {
                 }
                 else -> {
                     val (rTo, rCc) = replyRecipients(e, mode == "replyAll", own)
+                    // Settings › Writing: write above or below the quote, or leave the quote out.
+                    val p = dev.tern.beta.settings.Prefs.current
+                    val lead = if (body.isEmpty()) "<p><br></p>" else "<p>${esc(body).replace("\n", "<br>")}</p><p><br></p>"
+                    val quote = "<p>${esc(attribution(e))}</p><blockquote type=\"cite\">$quoted</blockquote>"
+                    val html = when {
+                        !p.includeQuote -> "$lead$sig"
+                        p.replyPosition == dev.tern.core.settings.ReplyPosition.BELOW -> "$quote$lead$sig"
+                        else -> "$lead$sig$quote"
+                    }
                     draft = draft.copy(
                         to = rTo, cc = rCc, subject = prefixedSubject("Re", e.subject),
-                        html = "<p><br></p>$sig<p>${esc(attribution(e))}</p><blockquote type=\"cite\">$quoted</blockquote>",
+                        html = html,
                         inReplyTo = e.messageId, references = e.references + e.messageId,
                     )
                 }
@@ -256,9 +279,16 @@ object Drafts {
     /** Undo send: cancel the held submission, remove the sent copy, bring the draft back. */
     suspend fun undo(s: SentMessage): Editing {
         app.accounts.withEngine(s.account) {
-            it.client.cancelSubmission(s.submitted.submissionId)
-            runCatching { it.client.destroyEmails(listOf(s.submitted.emailId)) }
+            if (s.merged.isNotEmpty()) {
+                // Mail merge: stop every held copy (port of `undo_merge`).
+                val stopped = it.client.cancelAndDestroy(s.merged.map { m -> m.emailId to m.submissionId })
+                if (stopped == 0) error("Too late: it has already been sent.")
+            } else {
+                it.client.cancelSubmission(s.submitted.submissionId)
+                runCatching { it.client.destroyEmails(listOf(s.submitted.emailId)) }
+            }
         }
+        s.archived?.let { a -> runCatching { ComposeExtras.unarchive(a) } }
         val e = Editing(s.account, s.draft)
         save(e)
         s.attachments.forEach { dao.putAttachment(it) }
@@ -266,7 +296,7 @@ object Drafts {
         return e
     }
 
-    private suspend fun recordRecipients(account: String, list: List<Address>) {
+    suspend fun recordRecipients(account: String, list: List<Address>) {
         val mail = app.db.mail()
         val t = now() / 1000
         for (a in list) {
@@ -274,6 +304,61 @@ object Drafts {
             val r = mail.recipient(account, k)
             mail.putRecipient(dev.tern.beta.store.RecipientRow(account, k, a.name ?: r?.name, (r?.count ?: 0) + 1, t))
         }
+    }
+
+    /**
+     * Moves a draft to another account (port of `move_draft`): the sender was changed to one
+     * of that account's addresses. Attachment bytes are copied; blob-only ones are downloaded
+     * from the old account (online only), since blob ids belong to an account. The old copy,
+     * also its server copy, is discarded.
+     */
+    suspend fun moveDraft(from: Editing, to: String): Editing {
+        if (from.account == to) { save(from); return from }
+        val rows = dao.attachments(from.draft.id).associateBy { it.id }
+        val bytes = from.draft.attachments.map { a ->
+            val local = rows[a.id]?.data
+            val data = when {
+                local != null -> local
+                (a.blobId ?: rows[a.id]?.blobId) != null -> {
+                    val engine = app.accounts.engine(from.account)
+                        ?: error("can only be moved to another account while online: ${a.name}")
+                    engine.client.download(a.blobId ?: rows[a.id]!!.blobId!!, a.name, a.mimeType)
+                }
+                else -> error("attachment missing: ${a.name}")
+            }
+            a to data
+        }
+        val oldServer = dao.get(from.draft.id)?.serverEmailId
+        for ((a, data) in bytes) dao.putAttachment(DraftAttachmentRow(a.id, from.draft.id, a.name, a.mimeType, data.size.toLong(), data, null))
+        val draft = from.draft.copy(attachments = from.draft.attachments.map { it.copy(blobId = null) }, serverEmailId = null, updatedAt = now())
+        // The old account's server copy isn't carried over.
+        dao.put(DraftRow(draft.id, to, TernJson.encodeToString(draft), draft.updatedAt, null, dirty = true))
+        oldServer?.let { id -> runCatching { app.accounts.withEngine(from.account) { it.client.destroyEmails(listOf(id)) } } }
+        return Editing(to, draft)
+    }
+
+    /**
+     * Suggestions for a recipient field: contact groups whose name matches first (with their
+     * members' first addresses), then [suggest].
+     */
+    suspend fun suggestions(term: String, limit: Int = 8): List<Suggestion> {
+        val t = term.trim().lowercase()
+        if (t.isEmpty()) return emptyList()
+        val candidates = app.db.objects().search("contact", t, 50).map { it.account to dev.tern.beta.contacts.ContactStore.view(it) }
+        val found = candidates.filter { (_, c) -> c.isGroup && c.members.isNotEmpty() }
+        // Members are looked up only when a group matches.
+        val contacts = if (found.isEmpty()) emptyList() else app.db.objects().listAll("contact").map { it.account to dev.tern.beta.contacts.ContactStore.view(it) }
+        val groups = found.filter { (_, c) ->
+            c.isGroup && c.members.isNotEmpty() && c.displayName.lowercase().split(Regex("\\s+")).any { it.startsWith(t) }
+        }.mapNotNull { (acc, g) ->
+            val members = g.members.mapNotNull { uid ->
+                contacts.firstOrNull { (a, c) -> a == acc && !c.isGroup && c.uid == uid }?.second?.let { c ->
+                    c.emails.firstOrNull()?.value?.trim()?.takeIf { it.isNotEmpty() }?.let { Address(c.displayName.ifBlank { null }, it) }
+                }
+            }
+            if (members.isEmpty()) null else Suggestion(Address(g.displayName, ""), members)
+        }
+        return (groups + suggest(t, limit).map { Suggestion(it) }).take(limit)
     }
 
     /** Address suggestions: people written to, then contacts (cache only). */

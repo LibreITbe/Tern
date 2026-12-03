@@ -55,6 +55,8 @@ import dev.tern.core.model.Address
 import dev.tern.core.model.FullEmail
 import dev.tern.core.model.Identity
 import dev.tern.core.render.cleanHtml
+import dev.tern.core.render.toChunk
+import dev.tern.core.mail.SendWarning
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -83,6 +85,29 @@ img{max-width:100%;height:auto}table{border-collapse:collapse}
 blockquote{margin:7px 0 7px 2.8px;padding-left:11.2px;border-left:3px solid ${if (dark) "#3a404c" else "#c8d1dc"};color:${if (dark) "#b4bac5" else "#444"}}
 .tern-signature{color:${if (dark) muted else "#555"}}${if (dark) "a{color:#a5b4fc}" else ""}</style></head>
 <body contenteditable="true" spellcheck="$spell">$html</body></html>"""
+
+/**
+ * Run in the editor page (evaluateJavascript; the page itself allows no scripts): remembers
+ * the caret for inserting from the toolbar (`__ternInsert`), and expands `;name` + space or
+ * Enter into the template whose shortcut that is (`__MAP__`: shortcut → sanitized HTML).
+ * Soft keyboards don't always let `beforeinput` be cancelled, so a typed space is also
+ * caught afterwards in `input`.
+ */
+private const val EDITOR_SCRIPT = """(function(){
+window.__ternSc=__MAP__;
+if(window.__ternOn)return;window.__ternOn=true;
+document.addEventListener('selectionchange',function(){var s=getSelection();if(s.rangeCount&&document.body.contains(s.anchorNode))window.__ternRange=s.getRangeAt(0).cloneRange();});
+window.__ternInsert=function(h){document.body.focus();var s=getSelection();if(window.__ternRange&&document.body.contains(window.__ternRange.startContainer)){s.removeAllRanges();s.addRange(window.__ternRange);}document.execCommand('insertHTML',false,h);};
+function expand(space){var s=getSelection();if(!s||!s.isCollapsed||!s.rangeCount)return false;var n=s.anchorNode;if(!n||n.nodeType!==3||!document.body.contains(n))return false;
+var before=(n.textContent||'').slice(0,s.anchorOffset);var m=before.match(space?/(?:^|\s);([\p{L}\p{N}][\p{L}\p{N}_-]*)[ \u00a0]$/u:/(?:^|\s);([\p{L}\p{N}][\p{L}\p{N}_-]*)$/u);if(!m)return false;
+var h=window.__ternSc[m[1].toLowerCase()];if(!h)return false;var r=document.createRange();r.setStart(n,s.anchorOffset-m[1].length-1-(space?1:0));r.setEnd(n,s.anchorOffset);r.deleteContents();s.removeAllRanges();s.addRange(r);document.execCommand('insertHTML',false,h);return true;}
+document.body.addEventListener('beforeinput',function(e){var t=e.inputType;var trig=(t==='insertText'&&(e.data===' '||e.data==='\u00a0'))||t==='insertParagraph'||t==='insertLineBreak';if(!trig||!e.cancelable)return;if(expand(false))e.preventDefault();});
+document.body.addEventListener('input',function(e){if(e.inputType==='insertText'&&e.data&&/[ \u00a0]$/.test(e.data))expand(true);});
+})()"""
+
+/** Puts the caret on the empty line under the quote (replies written below the quote). */
+private const val CARET_BELOW_QUOTE = """(function(){var q=null;for(var c=document.body.firstElementChild;c;c=c.nextElementSibling){if(c.tagName==='BLOCKQUOTE'){q=c;break;}}
+if(!q||!q.nextElementSibling)return;var p=q.nextElementSibling;document.body.focus();var r=document.createRange();r.setStart(p,0);r.collapse(true);var s=getSelection();s.removeAllRanges();s.addRange(r);p.scrollIntoView({block:'center'});})()"""
 
 private fun css(c: Color): String = String.format("#%06x", 0xFFFFFF and android.graphics.Color.argb(255, (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()))
 
@@ -141,6 +166,22 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
     var touched by remember { mutableStateOf(false) }
     var askClose by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
+    /** Templates of the draft's account (menu and `;name` shortcuts). */
+    var templates by remember { mutableStateOf<List<dev.tern.core.jmap.Template>>(emptyList()) }
+    /** Reply coach: what the original asked, ticks by hand, and the reply as last read. */
+    var asks by remember { mutableStateOf<List<dev.tern.core.text.Ask>>(emptyList()) }
+    var ticked by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+    var reply by remember { mutableStateOf(dev.tern.core.mail.readReply("")) }
+    /** Send checks that asked "send anyway?": the warnings, the send-later time, archive. */
+    var warnings by remember { mutableStateOf<Triple<List<dev.tern.core.mail.SendWarning>, Long?, Boolean>?>(null) }
+    var proposing by remember { mutableStateOf(false) }
+    var pickingFiles by remember { mutableStateOf(false) }
+    var hasCalendar by remember { mutableStateOf(false) }
+    var hasFiles by remember { mutableStateOf(false) }
+    /** "Send and archive": the folder the replied conversation leaves. */
+    var archiveFolder by remember { mutableStateOf<String?>(null) }
+    var accountNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    val freshReply = replyTo != null && mode != "forward" && draftId == null
 
     LaunchedEffect(Unit) {
         identities = Drafts.allIdentities()
@@ -151,8 +192,38 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
         toText = TextFieldValue(addressText(e.draft.to))
         ccText = TextFieldValue(addressText(e.draft.cc))
         bccText = TextFieldValue(addressText(e.draft.bcc))
-        showCc = e.draft.cc.isNotEmpty() || e.draft.bcc.isNotEmpty()
+        showCc = !e.draft.merge && (e.draft.cc.isNotEmpty() || e.draft.bcc.isNotEmpty())
+        accountNames = dev.tern.beta.TernApp.instance.db.accounts().list().associate { it.key to it.displayName.ifBlank { it.username } }
+        hasCalendar = ComposeExtras.hasCalendar()
+        hasFiles = ComposeExtras.hasFiles()
+        if (replyTo != null && mode != "forward") archiveFolder = ComposeExtras.archiveFolder(account, replyTo)
+        // Only fresh replies have the original at hand (a reopened draft has no context).
+        if (freshReply && replyTo != null) {
+            asks = runCatching {
+                val original = dev.tern.beta.crypto.CryptoMemory.decrypted(e.account, replyTo.id) ?: replyTo
+                val quoted = dev.tern.core.render.quoteBody(original.body.map { it.toChunk() })
+                if (quoted.length > 512 * 1024) emptyList() else dev.tern.core.text.findAsksIn(replyTo.subject, dev.tern.core.render.htmlToText(quoted), 8)
+            }.getOrDefault(emptyList())
+        }
     }
+    // Templates: the cached list at once, then fresh from the server (only the first listing waits).
+    LaunchedEffect(editing?.account) {
+        val acc = editing?.account ?: return@LaunchedEffect
+        templates = Templates.cached(acc) ?: emptyList()
+        Templates.refresh(acc)?.let { templates = it }
+    }
+    // Reply coach: read the reply now and then (the editor has no change events).
+    LaunchedEffect(asks.isNotEmpty()) {
+        if (asks.isEmpty()) return@LaunchedEffect
+        while (true) {
+            delay(1200)
+            val w = web ?: continue
+            val raw = suspendCancellableCoroutine<String?> { c -> w.evaluateJavascript("document.body.innerHTML") { c.resume(it) } }
+            val html = runCatching { (TernJson.parseToJsonElement(raw ?: "\"\"") as JsonPrimitive).content }.getOrNull() ?: continue
+            if (html != reply.html) reply = dev.tern.core.mail.readReply(html)
+        }
+    }
+    fun askDone(a: dev.tern.core.text.Ask) = ticked[a.text] ?: dev.tern.core.mail.covered(a, reply, asks.size == 1)
 
     /** The editor's HTML. */
     suspend fun body(): String? {
@@ -248,9 +319,27 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
     var later by remember { mutableStateOf(false) }
     var locked by remember { mutableStateOf<dev.tern.beta.crypto.CryptoLocked?>(null) }
     var pendingAt by remember { mutableStateOf<Long?>(null) }
+    var pendingArchive by remember { mutableStateOf(false) }
 
-    fun send(at: Long? = null) {
+    /** The send checks (Composer.svelte `send`): only help, never a reason not to send. */
+    suspend fun checks(d: Draft): List<SendWarning> {
+        val everyone = d.to + d.cc + d.bcc
+        val list = dev.tern.core.mail.checkBeforeSend(d.html, d.subject, d.attachments.size, everyone).toMutableList()
+        val open = asks.filter { !askDone(it) }
+        if (open.isNotEmpty()) list += SendWarning.Asks(open.map { it.text })
+        runCatching { ComposeExtras.typos(everyone.map { it.email }) }.getOrNull()?.forEach { (a, fix) -> list += SendWarning.Typo(a, fix) }
+        val visible = d.to.size + d.cc.size
+        if (mode == "replyAll" && !d.merge && visible >= dev.tern.core.mail.BIG_REPLY_ALL) list += SendWarning.Big(visible)
+        if (replyTo != null) {
+            val out = dev.tern.core.mail.outsiders(everyone, replyTo.from + replyTo.to + replyTo.cc, identities.map { it.second.email })
+            if (out.isNotEmpty()) list += SendWarning.External(out)
+        }
+        return list
+    }
+
+    fun send(at: Long? = null, checked: Boolean = false, archive: Boolean = false) {
         val e = editing ?: return
+        warnings = null
         val fields = listOf(toText.text, ccText.text, bccText.text).map { parseAddresses(it) }
         fields.firstOrNull { it.isFailure }?.let { r ->
             val bad = (r.exceptionOrNull() as? AddressError)?.input ?: ""
@@ -263,17 +352,38 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
         scope.launch {
             try {
                 val saved = persist(force = true) ?: return@launch
-                val hold = Prefs.current.undoSendSecs.toLong()
                 val d = saved.draft
-                val sent = if (d.pgpSign || d.pgpEncrypt) {
+                if (!checked) {
+                    val list = checks(d)
+                    if (list.isNotEmpty()) { warnings = Triple(list, at, archive); return@launch }
+                }
+                if (d.merge) {
+                    val m = MailMerge.send(saved)
+                    if (m.stopped != null) {
+                        // Some went out; the draft keeps the people not reached yet.
+                        error = tr("Sent to {sent} of {total}; {reason}", "sent" to m.sent, "total" to m.total, "reason" to translateMessage(m.stopped))
+                        Drafts.load(d.id)?.let { k -> editing = k; stored = k.draft; toText = TextFieldValue(addressText(k.draft.to)) }
+                        return@launch
+                    }
+                    m.message?.let { ComposeEvents.lastSent.value = it }
+                    onClose()
+                    return@launch
+                }
+                val hold = Prefs.current.undoSendSecs.toLong()
+                var sent = if (d.pgpSign || d.pgpEncrypt) {
                     val from = identities.firstOrNull { it.second.id == d.identityId }?.second?.email ?: ""
                     dev.tern.beta.crypto.cryptoBlocker(saved.account, from, (d.to + d.cc + d.bcc).map { it.email }, d.withCryptoChoice())?.let { error = it; return@launch }
                     try {
                         dev.tern.beta.crypto.CryptoSend.sendEncrypted(saved, null, hold, at)
                     } catch (l: dev.tern.beta.crypto.CryptoLocked) {
-                        locked = l; pendingAt = at; return@launch
+                        locked = l; pendingAt = at; pendingArchive = archive; return@launch
                     }
                 } else Drafts.send(saved, holdSeconds = hold, at = at)
+                // Send and archive: undoing the send also undoes the archive.
+                val folder = archiveFolder
+                if (archive && folder != null && account != null && replyTo != null) {
+                    runCatching { ComposeExtras.archive(account, replyTo, folder) }.getOrNull()?.let { sent = sent.copy(archived = it) }
+                }
                 if (at == null) ComposeEvents.lastSent.value = sent
                 onClose()
             } catch (ex: Exception) {
@@ -283,12 +393,34 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
     }
 
     locked?.let { l ->
-        dev.tern.beta.crypto.PassphraseDialog(l.account, l.fingerprint, l.userId) { ok -> locked = null; if (ok) send(pendingAt) }
+        dev.tern.beta.crypto.PassphraseDialog(l.account, l.fingerprint, l.userId) { ok -> locked = null; if (ok) send(pendingAt, checked = true, archive = pendingArchive) }
     }
-    if (later) WhenDialog(tr("Send later"), onPick = { t -> later = false; send(t) }, onDismiss = { later = false })
+    /** "Their morning" for the first recipient, when they live in another time zone. */
+    var morning by remember { mutableStateOf<Triple<String, Long, String>?>(null) }
+    LaunchedEffect(later) {
+        morning = null
+        if (!later) return@LaunchedEffect
+        val acc = editing?.account ?: return@LaunchedEffect
+        val first = lenient(toText.text).firstOrNull()?.email ?: return@LaunchedEffect
+        val (at, offset) = ComposeExtras.theirMorningFor(acc, first) ?: return@LaunchedEffect
+        // Only worth offering when their clock differs from ours.
+        val mine = ZoneId.systemDefault().rules.getOffset(Instant.now()).totalSeconds / 60
+        if (offset == mine) return@LaunchedEffect
+        val abs = kotlin.math.abs(offset)
+        val utc = "UTC${if (offset < 0) "−" else "+"}${abs / 60}${if (abs % 60 != 0) ":" + (abs % 60).toString().padStart(2, '0') else ""}"
+        morning = Triple(tr("Their morning"), at, tr("09:00 for {who} ({zone})", "who" to first, "zone" to utc))
+    }
+    if (later) WhenDialog(tr("Send later"), onPick = { t -> later = false; send(t) }, onDismiss = { later = false }, extra = morning)
 
     fun js(cmd: String) = web?.evaluateJavascript(cmd, null)
-    fun insertHtml(html: String) = js("document.body.focus();document.execCommand('insertHTML', false, ${JsonPrimitive(html)})")
+    /** Insert HTML at the caret the editor last had (the toolbar takes the focus away). */
+    fun insertHtml(html: String) = js("(window.__ternInsert||function(h){document.body.focus();document.execCommand('insertHTML',false,h)})(${JsonPrimitive(cleanHtml(html, emptyList()))})")
+    /** Text shortcuts: `;name` + space / Enter becomes that template (RichEditor `shortcuts`). */
+    fun installEditorScripts() {
+        val map = kotlinx.serialization.json.JsonObject(templates.associate { dev.tern.core.mail.shortcutName(it.name) to JsonPrimitive(cleanHtml(it.html, emptyList())) })
+        js(EDITOR_SCRIPT.replace("__MAP__", map.toString()))
+    }
+    LaunchedEffect(templates, web) { installEditorScripts() }
 
     Canvas(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding().background(tk.surface).navigationBarsPadding().imePadding()) {
@@ -314,10 +446,32 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                 Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 1.25.rem, end = 1.25.rem, top = 0.3.rem, bottom = 0.6.rem),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.6.rem),
             ) {
-                SendGroup(busy, onSend = { send() }, onLater = { later = true })
+                SendGroup(busy, onSend = { send() }, onLater = { later = true },
+                    onArchive = if (archiveFolder != null && !e.draft.merge) ({ send(archive = true) }) else null)
                 Ghost({ pick.launch(arrayOf("*/*")) }, enabled = !busy) { TernIcon("paperclip", tr("Attach files"), size = 18.dp) }
+                // Mail merge: offered with two or more people in To.
+                val toCount = toText.text.count { it == '@' }
+                if (toCount >= 2 || e.draft.merge) {
+                    SmallCheck(tr("Send individually"), e.draft.merge) { on ->
+                        var d = e.draft.copy(merge = on)
+                        if (on) {
+                            ccText = TextFieldValue(""); bccText = TextFieldValue(""); showCc = false
+                            d = d.copy(pgpSign = false, pgpEncrypt = false)
+                        }
+                        editing = e.copy(draft = d)
+                    }
+                }
                 SmallCheck(tr("Read receipt"), e.draft.requestReceipt) { v -> editing = e.copy(draft = e.draft.copy(requestReceipt = v)) }
                 RemindButton(e.draft.followUpAt, enabled = !busy) { at -> editing = e.copy(draft = e.draft.copy(followUpAt = at)) }
+                TemplatesButton(
+                    e.account, templates, e.draft.subject, enabled = !busy, getHtml = { body() },
+                    onInsert = { insertHtml(it) }, onChanged = { templates = it }, onError = { error = it },
+                )
+                if (hasCalendar) Ghost({ proposing = true }, enabled = !busy) { TernIcon("calendar", tr("Propose times"), size = 17.dp) }
+                if (hasFiles) Ghost({ pickingFiles = true }, enabled = !busy) {
+                    TernIcon("cloud", tr("Attach from Files"), size = 17.dp)
+                    Text(tr("From Files"), fontWeight = FontWeight.Medium, maxLines = 1)
+                }
                 Ghost({
                     val url = newMeetingUrl(Prefs.current.videoServer)
                     val parts = tr("Join the video call: {url}", "url" to "\u0000").split("\u0000")
@@ -341,41 +495,80 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                 )
             }
             error?.let { Text(translateMessage(it), color = tk.danger, fontSize = 0.88.remSp, modifier = Modifier.padding(start = 1.25.rem, end = 1.25.rem, bottom = 0.4.rem)) }
+            warnings?.let { (list, at, archive) ->
+                fun settle(w: SendWarning) { val left = list - w; warnings = if (left.isEmpty()) null else Triple(left, at, archive) }
+                SendWarnings(
+                    list, senderName = replyTo?.from?.firstOrNull()?.let { it.name?.ifBlank { null } ?: it.email },
+                    onFix = { w ->
+                        // Replace the mistyped address in whichever field has it.
+                        val re = Regex(Regex.escape(w.address), RegexOption.IGNORE_CASE)
+                        fun swap(v: TextFieldValue) = TextFieldValue(re.replace(v.text, w.fix))
+                        toText = swap(toText); ccText = swap(ccText); bccText = swap(bccText)
+                        settle(w)
+                    },
+                    onOnlySender = { w ->
+                        replyTo?.from?.takeIf { it.isNotEmpty() }?.let { toText = TextFieldValue(addressText(it)); ccText = TextFieldValue("") }
+                        settle(w)
+                    },
+                    onBack = { warnings = null },
+                    onSendAnyway = { send(at, checked = true, archive = archive) },
+                )
+            }
 
             // From / To (Cc / Bcc) / Subject.
             Column(Modifier.fillMaxWidth().padding(start = 1.25.rem, end = 1.25.rem, bottom = 0.3.rem)) {
+                // Every own account's addresses; choosing another account's moves the draft there.
                 val mine = identities.filter { it.first == e.account }.map { it.second }
-                if (mine.isNotEmpty()) {
+                if (identities.isNotEmpty()) {
                     var open by remember { mutableStateOf(false) }
-                    val cur = mine.firstOrNull { it.id == e.draft.identityId } ?: mine.first()
+                    val cur = mine.firstOrNull { it.id == e.draft.identityId } ?: mine.firstOrNull()
+                    val several = identities.map { it.first }.distinct().size > 1
+                    fun swapSignature(i: Identity) {
+                        val sig = Drafts.signatureHtml(i)
+                        js("(function(){var s=document.querySelector('.tern-signature');var d=document.createElement('div');d.innerHTML=${JsonPrimitive(sig)};var n=d.firstElementChild;if(s){if(n)s.replaceWith(n);else s.remove();}else if(n){document.body.appendChild(n);}})()")
+                    }
                     FieldRow(tr("From")) {
                         Box(Modifier.weight(1f)) {
                             Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { open = true }.padding(vertical = 0.55.rem, horizontal = 0.2.rem),
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Text(identityLabel(cur), color = tk.fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Text(cur?.let { identityLabel(it) } ?: "", color = tk.fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                                 TernIcon("chevron", null, size = 12.dp, tint = hex("#9ca3af"))
                                 Spacer(Modifier.width(0.4.rem))
                             }
                             DropdownMenu(open, { open = false }) {
-                                mine.forEach { i ->
-                                    DropdownMenuItem(text = { Text(identityLabel(i)) }, onClick = {
-                                        open = false
-                                        editing = e.copy(draft = e.draft.copy(identityId = i.id))
-                                        // Swap the signature in the editor.
-                                        val sig = Drafts.signatureHtml(i)
-                                        js("(function(){var s=document.querySelector('.tern-signature');var d=document.createElement('div');d.innerHTML=${JsonPrimitive(sig)};var n=d.firstElementChild;if(s){if(n)s.replaceWith(n);else s.remove();}})()")
-                                    })
+                                identities.groupBy { it.first }.forEach { (acc, list) ->
+                                    if (several) Text(accountNames[acc] ?: acc, color = tk.faint, fontSize = 0.8.remSp, fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 0.9.rem, vertical = 0.3.rem))
+                                    list.forEach { (_, i) ->
+                                        DropdownMenuItem(text = { Text(identityLabel(i)) }, onClick = {
+                                            open = false
+                                            if (acc == e.account) {
+                                                editing = e.copy(draft = e.draft.copy(identityId = i.id))
+                                                swapSignature(i)
+                                            } else scope.launch {
+                                                try {
+                                                    val now = persist(force = true) ?: return@launch
+                                                    val moved = Drafts.moveDraft(now, acc)
+                                                    val next = moved.copy(draft = moved.draft.copy(identityId = i.id))
+                                                    Drafts.save(next)
+                                                    editing = next; stored = next.draft; attachments = next.draft.attachments
+                                                    swapSignature(i)
+                                                } catch (ex: Exception) { error = ex.message ?: ex.javaClass.simpleName }
+                                            }
+                                        })
+                                    }
                                 }
                             }
                         }
                     }
                 }
                 RecipientRow(tr("To"), toText, { toText = it }, trailing = {
-                    if (!showCc) Box(Modifier.clip(RoundedCornerShape(tk.radius * 0.55f)).clickable { showCc = true }.padding(horizontal = 0.5.rem, vertical = 0.2.rem)) {
+                    if (!showCc && !e.draft.merge) Box(Modifier.clip(RoundedCornerShape(tk.radius * 0.55f)).clickable { showCc = true }.padding(horizontal = 0.5.rem, vertical = 0.2.rem)) {
                         Text("Cc / Bcc", color = tk.muted, fontWeight = FontWeight.Medium, fontSize = 0.85.remSp)
                     }
                 })
-                if (showCc) {
+                if (e.draft.merge) MergeBar(toText.text.count { it == '@' }) { f -> insertHtml(esc(f)) }
+                if (showCc && !e.draft.merge) {
                     RecipientRow(tr("Cc"), ccText, { ccText = it })
                     RecipientRow(tr("Bcc"), bccText, { bccText = it })
                 }
@@ -412,6 +605,24 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                 HorizontalDivider(color = tk.border)
             }
 
+            if (asks.isNotEmpty()) {
+                val who = replyTo?.from?.firstOrNull()?.let { it.name?.ifBlank { null } ?: it.email } ?: tr("They")
+                ReplyCoachPanel(asks, ::askDone, who,
+                    onToggle = { a -> ticked = ticked + (a.text to !askDone(a)) },
+                    onAnswerHere = { a -> insertHtml("<blockquote><p>${esc(a.text)}</p></blockquote><p><br></p>") })
+            }
+
+            if (proposing) ProposeTimesDialog(onInsert = { insertHtml(it) }, onClose = { proposing = false })
+            if (pickingFiles) FilesPickerDialog(e.account, onPick = { filesAccount, nodes ->
+                pickingFiles = false
+                scope.launch {
+                    try {
+                        attachments = attachments + ComposeExtras.attachFromFiles(e.account, e.draft.id, filesAccount, nodes)
+                        persist()
+                    } catch (ex: Exception) { error = ex.message ?: ex.javaClass.simpleName }
+                }
+            }, onCancel = { pickingFiles = false })
+
             FormatBar(::js, onImage = { pickImage.launch("image/*") }, onAttach = { pick.launch(arrayOf("*/*")) }, onError = { error = it })
 
             val dark = tk.dark && Prefs.current.darkMessages
@@ -429,6 +640,9 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest) = true
                             override fun onPageFinished(view: WebView, url: String?) {
+                                installEditorScripts()
+                                val p = Prefs.current
+                                if (freshReply && p.includeQuote && p.replyPosition == dev.tern.core.settings.ReplyPosition.BELOW) js(CARET_BELOW_QUOTE)
                                 // The editor re-serialises the HTML: take its form as the stored one,
                                 // so an untouched draft doesn't count as changed.
                                 scope.launch {
@@ -489,7 +703,7 @@ private fun CssButton(label: String, onClick: () -> Unit, kind: String = "primar
 
 /** Send with its "Send later" half (`.send-group`). */
 @Composable
-private fun SendGroup(busy: Boolean, onSend: () -> Unit, onLater: () -> Unit) {
+private fun SendGroup(busy: Boolean, onSend: () -> Unit, onLater: () -> Unit, onArchive: (() -> Unit)? = null) {
     val tk = LocalTokens.current
     val r = tk.radius * 0.55f
     Row(Modifier.alpha(if (busy) 0.55f else 1f).clip(RoundedCornerShape(r)).background(primaryBrush()).height(IntrinsicSize.Min)) {
@@ -499,6 +713,13 @@ private fun SendGroup(busy: Boolean, onSend: () -> Unit, onLater: () -> Unit) {
         ) {
             TernIcon("sent", null, size = 16.dp, tint = Color.White)
             Text(if (busy) tr("Sending…") else tr("Send"), color = Color.White, fontWeight = FontWeight.SemiBold)
+        }
+        if (onArchive != null) {
+            // Send and archive (replies): the conversation leaves the folder once sent.
+            Box(Modifier.fillMaxHeight().width(1.dp).background(Color.White.copy(alpha = 0.25f)))
+            Box(Modifier.fillMaxHeight().clickable(enabled = !busy, onClick = onArchive).padding(horizontal = 0.55.rem), contentAlignment = Alignment.Center) {
+                TernIcon("archive", tr("Send and archive"), size = 16.dp, tint = Color.White)
+            }
         }
         Box(Modifier.fillMaxHeight().width(1.dp).background(Color.White.copy(alpha = 0.25f)))
         Box(Modifier.fillMaxHeight().clickable(enabled = !busy, onClick = onLater).padding(horizontal = 0.55.rem), contentAlignment = Alignment.Center) {
@@ -587,19 +808,22 @@ private fun FieldRow(label: String, last: Boolean = false, content: @Composable 
 @Composable
 private fun RecipientRow(label: String, value: TextFieldValue, onChange: (TextFieldValue) -> Unit, trailing: @Composable () -> Unit = {}) {
     val tk = LocalTokens.current
-    var suggestions by remember { mutableStateOf<List<Address>>(emptyList()) }
+    var suggestions by remember { mutableStateOf<List<Suggestion>>(emptyList()) }
     var focused by remember { mutableStateOf(false) }
     val term = value.text.substringAfterLast(',').substringAfterLast(';').trim()
     LaunchedEffect(term, focused) {
         delay(120)
         val have = lenient(value.text).map { it.email.lowercase() }.toSet()
         suggestions = if (!focused || term.length < 1 || dev.tern.core.misc.isValidEmail(term)) emptyList()
-        else Drafts.suggest(term).filter { it.email.lowercase() !in have }
+        else Drafts.suggestions(term).filter { it.members != null || it.address.email.lowercase() !in have }
     }
-    fun accept(s: Address) {
+    fun accept(s: Suggestion) {
         val cut = maxOf(value.text.lastIndexOf(','), value.text.lastIndexOf(';'))
         val head = if (cut >= 0) value.text.substring(0, cut + 1) + " " else ""
-        val t = head + addressText(listOf(s)) + ", "
+        // A group expands into its members (no server-side lists), minus who's already there.
+        val have = lenient(head).map { it.email.lowercase() }.toSet()
+        val add = s.members?.filter { it.email.lowercase() !in have }?.distinctBy { it.email.lowercase() } ?: listOf(s.address)
+        val t = head + addressText(add) + ", "
         onChange(TextFieldValue(t, TextRange(t.length)))
         suggestions = emptyList()
     }
@@ -618,15 +842,21 @@ private fun RecipientRow(label: String, value: TextFieldValue, onChange: (TextFi
         if (suggestions.isNotEmpty()) {
             val shape = RoundedCornerShape(tk.radius)
             Column(Modifier.fillMaxWidth().padding(vertical = 2.dp).clip(shape).border(1.dp, tk.border, shape).background(tk.surface).padding(0.3.rem)) {
-                suggestions.take(6).forEach { s ->
+                suggestions.take(6).forEach { sg ->
+                    val s = sg.address
                     Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radius * 0.55f)).clickable { accept(s) }.padding(horizontal = 0.5.rem, vertical = 0.4.rem),
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radius * 0.55f)).clickable { accept(sg) }.padding(horizontal = 0.5.rem, vertical = 0.4.rem),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.6.rem),
                     ) {
-                        Avatar(s.name, s.email, 26)
+                        if (sg.members != null) {
+                            Box(Modifier.size(26.dp).clip(CircleShape).background(tk.accentSoft), contentAlignment = Alignment.Center) {
+                                TernIcon("contacts", null, size = 15.dp, tint = tk.accent)
+                            }
+                        } else Avatar(s.name, s.email, 26)
                         Column(Modifier.weight(1f)) {
                             s.name?.takeIf { it.isNotBlank() }?.let { Text(it, color = tk.fg, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                            Text(s.email, color = tk.muted, fontSize = 0.88.remSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val sub = sg.members?.let { m -> tn("{n} member", "{n} members", m.size) } ?: s.email
+                            Text(sub, color = tk.muted, fontSize = 0.88.remSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
