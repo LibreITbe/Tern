@@ -53,12 +53,20 @@ class MainActivity : TauriActivity() {
   private var swipeOne = false
 
   // Two fingers spreading or pinching (the mail frame can't see gestures either):
-  // the page zooms the open message a step (window.ternPinch).
+  // the page follows it live (window.ternPinch('start' | 'move' | 'end', scale, x, y),
+  // scale relative to the start, x/y the fingers' midpoint in CSS pixels).
   private var pinchFrom = 0f
-  private var pinchNow = 0f
+  private var pinching = false
 
   private fun spread(ev: MotionEvent): Float =
     Math.hypot((ev.getX(0) - ev.getX(1)).toDouble(), (ev.getY(0) - ev.getY(1)).toDouble()).toFloat()
+
+  private fun pinch(phase: String, ev: MotionEvent, scale: Float) {
+    val density = resources.displayMetrics.density
+    val x = (ev.getX(0) + ev.getX(1)) / 2f / density
+    val y = (ev.getY(0) + ev.getY(1)) / 2f / density
+    web?.evaluateJavascript("window.ternPinch && window.ternPinch('$phase', $scale, $x, $y)", null)
+  }
 
   override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
     when (ev.actionMasked) {
@@ -73,24 +81,28 @@ class MainActivity : TauriActivity() {
         swipeOne = false
         if (ev.pointerCount == 2) {
           pinchFrom = spread(ev)
-          pinchNow = pinchFrom
+          pinching = false
         } else pinchFrom = 0f
       }
-      MotionEvent.ACTION_MOVE -> if (pinchFrom > 0f && ev.pointerCount == 2) pinchNow = spread(ev)
-      MotionEvent.ACTION_POINTER_UP -> if (pinchFrom > 0f) {
-        val ratio = pinchNow / pinchFrom
-        pinchFrom = 0f
-        if (ratio > 1.3f || ratio < 0.77f) {
-          val density = resources.displayMetrics.density
-          val dir = if (ratio > 1f) "out" else "in"
-          web?.evaluateJavascript(
-            "window.ternPinch && window.ternPinch('$dir', ${ev.getX(0) / density}, ${ev.getY(0) / density})", null
-          )
+      MotionEvent.ACTION_MOVE -> if (pinchFrom > 0f && ev.pointerCount == 2) {
+        val scale = spread(ev) / pinchFrom
+        // Only a real spread or pinch counts (two fingers scrolling together don't).
+        if (!pinching && Math.abs(scale - 1f) > 0.04f) {
+          pinching = true
+          pinch("start", ev, 1f)
         }
+        if (pinching) pinch("move", ev, scale)
+      }
+      MotionEvent.ACTION_POINTER_UP -> if (pinchFrom > 0f) {
+        if (pinching && ev.pointerCount == 2) pinch("end", ev, spread(ev) / pinchFrom)
+        pinchFrom = 0f
+        pinching = false
       }
       MotionEvent.ACTION_CANCEL -> {
         swipeOne = false
+        if (pinching && ev.pointerCount >= 2) pinch("end", ev, spread(ev) / pinchFrom)
         pinchFrom = 0f
+        pinching = false
       }
       MotionEvent.ACTION_UP -> if (swipeOne) {
         swipeOne = false

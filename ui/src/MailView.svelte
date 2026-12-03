@@ -943,13 +943,13 @@
     );
     return true;
   }
-  /** Phone: two fingers pinching on the open message zoom it a step (Android reports it). */
-  function onReaderPinch(dir: "in" | "out", x: number, y: number): boolean {
-    if (!compact.on || !active || !open || compose || settingsOpen) return false;
-    if (!document.elementFromPoint(x, y)?.closest(".reader-pane")) return false;
-    const zoomed = !!reader?.pinch(dir, x, y);
-    if (zoomed) haptic("tick");
-    return zoomed;
+  /** Phone: two fingers pinching on the open message zoom it live (Android reports it). */
+  function onReaderPinch(phase: "start" | "move" | "end", scale: number, x: number, y: number): boolean {
+    if (phase === "start") {
+      if (!compact.on || !active || !open || compose || settingsOpen) return false;
+      if (!document.elementFromPoint(x, y)?.closest(".reader-pane")) return false;
+    }
+    return !!reader?.pinch(phase, scale, x, y);
   }
   type Gestures = { ternSwipe?: typeof onReaderSwipe; ternPinch?: typeof onReaderPinch };
   if (isAndroid) {
