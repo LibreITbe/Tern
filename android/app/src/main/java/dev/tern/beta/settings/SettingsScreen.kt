@@ -29,7 +29,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.tern.beta.BuildConfig
 import dev.tern.beta.TernApp
 import dev.tern.beta.settings.pages.*
 import dev.tern.beta.ui.*
@@ -108,8 +107,8 @@ fun SettingsScreen(nav: Nav, initial: String? = null, onBack: () -> Unit, onAddA
                 ) {
                     when (tab) {
                         Tab.APPEARANCE -> Appearance()
-                        Tab.READING -> Reading()
-                        Tab.WRITING -> { Writing(); Label(tr("Sender addresses")); SendersPage(nav) }
+                        Tab.READING -> ReadingPage()
+                        Tab.WRITING -> { WritingPage(); Label(tr("Sender addresses")); SendersPage(nav) }
                         Tab.CALENDAR -> CalendarSettingsPage(nav)
                         Tab.NOTIFICATIONS -> NotificationsPage(nav)
                         Tab.VACATION -> OutOfOfficePage(nav)
@@ -117,8 +116,8 @@ fun SettingsScreen(nav: Nav, initial: String? = null, onBack: () -> Unit, onAddA
                         Tab.SHARING -> SharingPage(nav)
                         Tab.SECURITY -> { LockPage(); EncryptionPage(nav) }
                         Tab.SERVER -> ServerPage(nav)
-                        Tab.ACCOUNTS -> { Accounts(onAddAccount); Label(tr("Sign-in and security")); SecurityPage(nav) }
-                        Tab.UPDATES -> About()
+                        Tab.ACCOUNTS -> { AccountsPage(onAddAccount); Label(tr("Sign-in and security")); SecurityPage(nav) }
+                        Tab.UPDATES -> UpdatesPage()
                     }
                 }
             }
@@ -185,6 +184,7 @@ private fun Appearance() {
         ) { v -> Prefs.update { it.copy(ownLook = v) } }
     }
     SettingRow(tr("Look")) { Looks(Style.of(s.style)) { st -> Prefs.update { it.copy(style = st.key) } } }
+    if (Style.of(s.style) == Style.AURORA) BackdropChoice()
     SettingRow(tr("Theme")) {
         Segmented(listOf(Theme.SYSTEM to tr("System"), Theme.LIGHT to tr("Light"), Theme.DARK to tr("Dark")), s.theme, { v -> Prefs.update { it.copy(theme = v) } })
     }
@@ -195,9 +195,15 @@ private fun Appearance() {
     SettingRow(tr("Message preview")) {
         Segmented(listOf(0 to tr("None"), 1 to tr("1 line"), 2 to tr("2 lines")), s.previewLines, { v -> Prefs.update { it.copy(previewLines = v) } })
     }
-    SettingRow(tr("Messages in the dark theme"), divider = false) {
+    val several = TernApp.instance.db.accounts().all().collectAsState(emptyList()).value.size > 1
+    SettingRow(tr("Messages in the dark theme"), divider = several) {
         CheckLine(tr("Show simple messages and the editor dark too (designed mail keeps its own colours)"), s.darkMessages) { v ->
             Prefs.update { it.copy(darkMessages = v) }
+        }
+    }
+    if (several) {
+        SettingRow(tr("Combined views"), divider = false) {
+            CheckLine(tr("Show \"All inboxes\", \"Unread\" and \"Flagged\" for all accounts"), s.unifiedViews) { v -> Prefs.update { it.copy(unifiedViews = v) } }
         }
     }
 }
@@ -348,97 +354,66 @@ private fun CustomColour(start: String, onDismiss: () -> Unit, onPick: (String) 
 }
 
 @Composable
-private fun Reading() {
-    val s by Prefs.value.collectAsState()
-    SettingRow(tr("Show mail as")) {
-        Segmented(listOf(true to tr("Conversations"), false to tr("Separate messages")), s.threaded, { v -> Prefs.update { it.copy(threaded = v) } })
-    }
-    SwitchLine(tr("Split the inbox into People, Newsletters and Notifications"), s.splitInbox) { v -> Prefs.update { it.copy(splitInbox = v) } }
-    HorizontalDivider(color = LocalTokens.current.border.copy(alpha = LocalTokens.current.border.alpha * 0.7f), modifier = Modifier.padding(top = 0.6.rem))
-    val names = mapOf("archive" to "Archive", "delete" to "Delete", "read" to "Mark read or unread", "flag" to "Flag or unflag",
-        "snooze" to "Snooze", "later" to "Reply later", "none" to "Nothing")
-    val options = SWIPE_ACTIONS.map { it to tr(names[it] ?: it) }
-    SettingRow(tr("Swipe left")) { Select(options, s.swipeLeft, { v -> Prefs.update { it.copy(swipeLeft = v) } }, Modifier.widthIn(max = 18.rem)) }
-    SettingRow(tr("Swipe right"), divider = false) { Select(options, s.swipeRight, { v -> Prefs.update { it.copy(swipeRight = v) } }, Modifier.widthIn(max = 18.rem)) }
-}
-
-@Composable
-private fun Writing() {
-    val s by Prefs.value.collectAsState()
-    SettingRow(tr("Undo send"), divider = false) {
-        Segmented(listOf(0 to tr("Off"), 5 to tr("5 seconds"), 10 to tr("10 seconds"), 20 to tr("20 seconds"), 30 to tr("30 seconds")), s.undoSendSecs, { v ->
-            Prefs.update { it.copy(undoSendSecs = v) }
-        })
-    }
-}
-
-/** Settings' `.account-card`s: colour edge, avatar, name, server; Remove asks first. */
-@Composable
-private fun Accounts(onAddAccount: () -> Unit) {
-    val app = TernApp.instance
-    val tk = LocalTokens.current
-    val accounts by app.db.accounts().all().collectAsState(emptyList())
-    val scope = rememberCoroutineScope()
-    var removing by remember { mutableStateOf<String?>(null) }
-    Spacer(Modifier.height(0.6.rem))
-    accounts.filter { it.sharedFrom == null }.forEach { a ->
-        val acc = a.color.takeIf { it.startsWith("#") }?.let { hex(it) } ?: tk.accent
-        val shape = RoundedCornerShape(tk.radius)
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = 0.8.rem).clip(shape).background(tk.surface2).border(1.dp, tk.border, shape)
-                .height(IntrinsicSize.Min),
-        ) {
-            Box(Modifier.width(4.dp).fillMaxHeight().background(acc))
-            Column(Modifier.weight(1f).padding(1.rem), verticalArrangement = Arrangement.spacedBy(0.7.rem)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.9.rem)) {
-                    Avatar(a.displayName.ifBlank { null }, a.username, 36)
-                    Column(Modifier.weight(1f)) {
-                        Text(a.displayName.ifBlank { a.username }, color = tk.fg, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text(a.server, color = tk.muted, fontSize = 0.85.remSp, maxLines = 1)
-                    }
-                }
-                if (removing == a.key) {
-                    Text(tr("Tern forgets the account and its saved mail on this phone. Nothing is deleted on the server."), color = tk.fg, fontWeight = FontWeight.Medium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(0.6.rem)) {
-                        Btn(tr("Remove"), { scope.launch { app.accounts.removeAccount(a.key) }; removing = null }, kind = Kind.DANGER, small = true)
-                        Btn(tr("Cancel"), { removing = null }, kind = Kind.SECONDARY, small = true)
-                    }
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(0.6.rem)) {
-                        Btn(tr("Remove"), { removing = a.key }, kind = Kind.SECONDARY, small = true)
-                    }
-                }
-            }
-        }
-    }
-    Btn(tr("Add account"), onAddAccount, kind = Kind.SECONDARY, icon = "plus")
-}
-
-@Composable
-private fun About() {
-    val tk = LocalTokens.current
-    Label(tr("Tern Beta"))
-    Text(tr("Version {v}", "v" to BuildConfig.VERSION_NAME), color = tk.fg, fontWeight = FontWeight(550))
-    Spacer(Modifier.height(0.4.rem))
-    Hint(tr("The native Android version of Tern, a mail client for Stalwart."))
-}
-
-@Composable
 private fun LockPage() {
     val s by Prefs.value.collectAsState()
     val activity = LocalContext.current as? androidx.fragment.app.FragmentActivity
+    val ctx = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
-    SwitchLine(tr("Lock Tern"), s.appLock, hint = tr("Unlock with your fingerprint, face or the phone's screen lock. Screenshots are blocked while it's on.")) { v ->
-        if (!v) { Prefs.update { it.copy(appLock = false) }; return@SwitchLine }
-        val a = activity ?: return@SwitchLine
-        if (!AppLock.available(a)) { error = tr("Set a screen lock on this phone first."); return@SwitchLine }
-        // Asks once, so it's known to work before it's on.
-        AppLock.unlock(a) { ok -> if (ok) Prefs.update { it.copy(appLock = true) } }
+    fun setLock(v: Boolean) {
+        Prefs.update { it.copy(appLock = v) }
+        // The home-screen widget shows only the count while the lock is on.
+        dev.tern.beta.widget.TernWidget.refresh(ctx)
     }
-    ErrorLine(error)
+    Label(tr("Lock"))
+    SwitchLine(tr("Ask for your fingerprint, face or screen lock to open Tern"), s.appLock) { v ->
+        error = null
+        if (!v) { setLock(false); return@SwitchLine }
+        val a = activity ?: return@SwitchLine
+        if (!AppLock.available(a)) { error = tr("Set up a screen lock or fingerprint on your phone first."); return@SwitchLine }
+        // Asks once, so it's known to work before it's on.
+        AppLock.unlock(a) { ok -> if (ok) setLock(true) }
+    }
     if (s.appLock) {
-        SettingRow(tr("Lock after"), divider = false) {
-            Segmented(listOf(0 to tr("Immediately"), 60 to tr("1 minute"), 300 to tr("5 minutes")), s.lockAfter, { v -> Prefs.update { it.copy(lockAfter = v) } })
+        SettingRow(tr("Lock again after leaving Tern"), divider = false) {
+            Select(listOf(0 to tr("at once"), 60 to tr("after 1 minute"), 300 to tr("after 5 minutes")), s.lockAfter,
+                { v -> Prefs.update { it.copy(lockAfter = v) } }, Modifier.widthIn(max = 16.rem))
         }
+    }
+    Hint(tr("While it's on, Tern's content is also hidden in the recent-apps overview and screenshots are blocked. New-mail notifications still show the sender and subject."))
+    ErrorLine(error)
+}
+
+/** Aurora's own background (Settings.svelte `.backdrop-choice`): presets, or a picture of your own. */
+@Composable
+private fun BackdropChoice() {
+    val s by Prefs.value.collectAsState()
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { AuroraBackdrop.load(ctx) }
+    val hasPicture = AuroraBackdrop.hasPicture.value
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            error = AuroraBackdrop.choose(ctx, uri)?.let { translateMessage(it).replaceFirstChar { c -> c.uppercase() } }
+            if (error == null) Prefs.update { it.copy(auroraBackdrop = "image") }
+        }
+    }
+    SettingRow(tr("Background"), hint = tr("Only on this device: backgrounds aren't synced. A picture (PNG, JPEG, GIF, WebP or BMP, at most 10 MB) is shown blurred and dimmed so text stays readable.")) {
+        val options = listOf("" to tr("Glows only"), "northern" to tr("Northern lights"), "sunset" to tr("Sunset"), "deepSea" to tr("Deep sea")) +
+            if (hasPicture) listOf("image" to tr("Your picture")) else emptyList()
+        Segmented(options, s.auroraBackdrop, { v -> Prefs.update { it.copy(auroraBackdrop = v) } })
+        Row(horizontalArrangement = Arrangement.spacedBy(0.5.rem)) {
+            Btn(tr("Background image…"), {
+                pick.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+            }, kind = Kind.SECONDARY, small = true)
+            if (hasPicture) Btn(tr("Remove"), {
+                scope.launch {
+                    AuroraBackdrop.remove(ctx)
+                    if (Prefs.current.auroraBackdrop == "image") Prefs.update { it.copy(auroraBackdrop = "") }
+                }
+            }, kind = Kind.GHOST, small = true)
+        }
+        ErrorLine(error)
     }
 }

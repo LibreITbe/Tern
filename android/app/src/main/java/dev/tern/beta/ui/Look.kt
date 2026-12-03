@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.tern.beta.settings.auroraBackdrop
 
 /**
  * Tern's "looks" (port of the design tokens in ui/src/app.css): Glass (default), Aurora,
@@ -203,6 +204,7 @@ fun Modifier.canvasBackground(): Modifier {
     val t = LocalTokens.current
     return this
         .background(Brush.verticalGradient(listOf(t.canvasTop, t.canvasBottom)))
+        .auroraBackdrop() // Settings › Appearance › Background (Aurora only)
         .drawBehind {
             for (g in t.glows) {
                 val r = size.width * g.radius

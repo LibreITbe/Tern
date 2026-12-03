@@ -614,7 +614,9 @@ private fun SwipeRow(r: Row, left: String, right: String, onSwipe: (String) -> U
     val state = rememberSwipeToDismissBoxState()
     val leftLook = swipeLook(left, r.summary.seen, r.summary.flagged)
     val rightLook = swipeLook(right, r.summary.seen, r.summary.flagged)
+    val view = androidx.compose.ui.platform.LocalView.current
     LaunchedEffect(state.currentValue) {
+        if (state.currentValue != SwipeToDismissBoxValue.Settled) Haptics.tick(view)
         when (state.currentValue) {
             SwipeToDismissBoxValue.EndToStart -> onSwipe(leftLook.third)
             SwipeToDismissBoxValue.StartToEnd -> onSwipe(rightLook.third)
@@ -671,7 +673,9 @@ fun Avatar(name: String?, email: String, size: Int = 36, ring: Color? = null, un
             else it.background(if (t.dark) Color.hsl(h, 0.35f, 0.28f) else Color.hsl(h, 0.70f, 0.88f))
         }
         Box(m, contentAlignment = Alignment.Center) {
-            Text(initials(name, email), color = fg, fontSize = Math.round(size * 0.38f).sp, lineHeight = Math.round(size * 0.38f).sp, fontWeight = FontWeight.SemiBold)
+            val photo = Photos.forEmail(email)
+            if (photo != null) androidx.compose.foundation.Image(photo, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            else Text(initials(name, email), color = fg, fontSize = Math.round(size * 0.38f).sp, lineHeight = Math.round(size * 0.38f).sp, fontWeight = FontWeight.SemiBold)
         }
         if (ring != null && style == Style.AURORA) {
             Box(Modifier.align(Alignment.BottomEnd).size(11.dp).clip(CircleShape).background(t.surface).padding(2.dp).clip(CircleShape).background(ring))

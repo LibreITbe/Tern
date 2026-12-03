@@ -154,6 +154,7 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
     private suspend fun syncOnce(key: String, engine: SyncEngine, lock: kotlinx.coroutines.sync.Mutex) {
         val report = lock.locked { engine.syncAll() }
         if (report.any) _events.tryEmit(AppEvent.Synced(key, report))
+        AfterSync.synced(key, report)
     }
 
     /** EventSource: any state change → sync. Dead connections end by the read timeout. */

@@ -1,3 +1,5 @@
 <resources>
     <color name="tern_canvas">#0a0c12</color>
+    <color name="widget_fg">#FFF3F4F6</color>
+    <color name="widget_muted">#FFC7CAD1</color>
 </resources>

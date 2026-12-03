@@ -89,6 +89,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     }
 
     private fun readOpen(intent: android.content.Intent?) {
+        if (dev.tern.beta.widget.Shortcuts.read(intent)) return
         when (intent?.action) {
             android.content.Intent.ACTION_SENDTO, android.content.Intent.ACTION_VIEW, android.content.Intent.ACTION_SEND, android.content.Intent.ACTION_SEND_MULTIPLE ->
                 if (intent.data?.scheme == "mailto" || intent.action!!.startsWith("android.intent.action.SEND")) { incoming.value = intent; return }
@@ -154,6 +155,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             }
                         }
                     }
+
+                    // A launcher shortcut (Today, Calendar) opens its module.
+                    val wanted = dev.tern.beta.widget.Shortcuts.requested.value
+                    LaunchedEffect(wanted) { wanted?.let { dev.tern.beta.widget.Shortcuts.requested.value = null; nav.module(it) } }
+                    // The invoice collector filed something (Settings › Filters).
+                    LaunchedEffect(Unit) { dev.tern.beta.settings.Invoices.filed.collect { n -> nav.toast(tn("{n} invoice filed.", "{n} invoices filed.", n)) } }
 
                     // A tapped notification opens its message.
                     val open = opening.value

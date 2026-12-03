@@ -1,3 +1,6 @@
 <resources>
     <color name="tern_canvas">#eef0f7</color>
+    <!-- Home-screen widget text (dark variants in values-night). -->
+    <color name="widget_fg">#FF1F2937</color>
+    <color name="widget_muted">#FF4B5563</color>
 </resources>

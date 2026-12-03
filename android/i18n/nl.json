@@ -82,5 +82,7 @@
   "Tern is connected": "Tern is verbonden",
   "New mail is announced as it arrives.": "Nieuwe mail wordt gemeld zodra hij binnenkomt.",
   "Stay connected": "Verbonden blijven",
-  "Keeps the connection open so new mail is announced at once, with a quiet notification. Uses a little more battery.": "Houdt de verbinding open zodat nieuwe mail meteen gemeld wordt, met een stille melding. Gebruikt iets meer batterij."
+  "Keeps the connection open so new mail is announced at once, with a quiet notification. Uses a little more battery.": "Houdt de verbinding open zodat nieuwe mail meteen gemeld wordt, met een stille melding. Gebruikt iets meer batterij.",
+  "No update channel yet: Tern Beta isn't published as a release. Updates come with each new test build.": "Nog geen updatekanaal: Tern Beta wordt nog niet als release gepubliceerd. Updates komen met elke nieuwe testversie.",
+  "Tern Beta": "Tern Beta"
 }
