@@ -91,7 +91,7 @@ internal object TodayData {
      * Trash, Junk) is theirs, People tab, not answered / reply later / muted, waiting 2–30
      * days; and senders with ≥ 3 such in 7 days.
      */
-    suspend fun nudges(): Nudges {
+    suspend fun nudges(minDays: Int = 2): Nudges {
         val now = nowSecs()
         val own = Db.ownAddresses()
         val roles = Db.roles()
@@ -107,7 +107,7 @@ internal object TodayData {
             if (newest.from.any { it.email.lowercase() in own }) continue
             open += r
         }
-        val waiting = open.filter { now - it.summary.receivedAt >= 2 * DAY }
+        val waiting = open.filter { now - it.summary.receivedAt >= minDays * DAY }
         val frequent = open.filter { now - it.summary.receivedAt <= 7 * DAY }
             .groupBy { it.summary.from.first().email.lowercase() }
             .filter { it.value.size >= 3 }
@@ -197,6 +197,28 @@ internal object TodayData {
                 text = bodies[s.id]?.let(::textOf) ?: s.preview,
             )
         }
+    }
+
+    /**
+     * Welcome back's meetings (`catch_up`): invitations (someone else planned or moved them)
+     * updated since `since`, with their next occurrence in the coming 60 days; at most 12.
+     */
+    suspend fun changedMeetings(since: Long): List<Meeting> {
+        val now = nowSecs()
+        val own = Db.ownAddresses()
+        val owned = Db.ownAccounts().toSet()
+        return app.db.objects().listAll("event").mapNotNull { r ->
+            if (r.account !in owned) return@mapNotNull null
+            val json = r.data?.let { runCatching { Json.parseToJsonElement(it) }.getOrNull() } ?: return@mapNotNull null
+            if (isTask(json)) return@mapNotNull null
+            val updated = (json as? kotlinx.serialization.json.JsonObject)?.get("updated")
+                ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+                ?.let { runCatching { java.time.Instant.parse(it).epochSecond }.getOrNull() } ?: return@mapNotNull null
+            if (updated < since) return@mapNotNull null
+            if (dev.tern.beta.calendar.CalendarData.myStatus(json, own) == null) return@mapNotNull null
+            runCatching { occurrences(json, now, now + 60 * DAY) }.getOrDefault(emptyList())
+                .firstOrNull { it.status != "cancelled" }?.let { Meeting(r.account, it) }
+        }.sortedBy { it.occ.startUtc }.take(12)
     }
 
     /** Welcome back (`catch_up`): newest inbox email per conversation since `since`, sorted. */

@@ -1,5 +1,7 @@
 package dev.tern.beta.ui
 
+import dev.tern.core.misc.resolveSettingSpaces
+import dev.tern.core.misc.matchesParties
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -54,7 +56,7 @@ object MailSearch {
 
     fun query(input: String): SearchQuery {
         val s = Prefs.current
-        return parseSearch(input).resolveLabels(s.labels.map { dev.tern.core.mail.LabelDef(it.keyword, it.name, it.color) }).resolveVips(s.vips)
+        return parseSearch(input).resolveLabels(s.labels.map { dev.tern.core.mail.LabelDef(it.keyword, it.name, it.color) }).resolveVips(s.vips).resolveSettingSpaces(s.spaces)
     }
 
     /**
@@ -98,7 +100,7 @@ object MailSearch {
         val args = listOfNotNull(terms.joinToString(" "), account, mailbox).toTypedArray()
         val rows = app.db.mail().rawList(androidx.sqlite.db.SimpleSQLiteQuery(sql, args))
         return rows.map { Row(it.account, TernJson.decodeFromString<EmailSummary>(it.summary)) }
-            .filter { r -> (q.seen == null || r.summary.seen == q.seen) && (!q.flagged || r.summary.flagged) && (!q.hasAttachment || r.summary.hasAttachment) }
+            .filter { r -> (q.seen == null || r.summary.seen == q.seen) && (!q.flagged || r.summary.flagged) && (!q.hasAttachment || r.summary.hasAttachment) && q.matchesParties(r.summary.from + r.summary.to) }
     }
 
     /**

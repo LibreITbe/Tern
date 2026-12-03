@@ -138,10 +138,12 @@ fun ReaderScreen(
             // Toolbar: back, snooze, archive, delete, move | unread, flag, label, more.
             Row(Modifier.fillMaxWidth().background(tk.paneBg).padding(horizontal = 0.5.rem, vertical = 0.4.rem), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.15.rem)) {
                 ToolButton(onBack) { TernIcon("left", tr("Back")) }
-                if (!shared) ToolButton({ dialog = "snooze" }) { TernIcon("snooze", tr("Snooze")) }
-                if (role != "archive" && !shared) ToolButton({ act("archive") }) { TernIcon("archive", tr("Archive")) }
-                ToolButton({ if (role == "trash" || shared) dialog = "destroy" else act("trash") }) { TernIcon("trash", tr("Delete")) }
-                ToolButton({ dialog = "move" }) { TernIcon("move", tr("Move")) }
+                // Scheduled: moving or deleting wouldn't stop the send ("Cancel sending" does).
+                val scheduled = role == "scheduled"
+                if (!shared && !scheduled) ToolButton({ dialog = "snooze" }) { TernIcon("snooze", tr("Snooze")) }
+                if (role != "archive" && !shared && !scheduled) ToolButton({ act("archive") }) { TernIcon("archive", tr("Archive")) }
+                if (!scheduled) ToolButton({ if (role == "trash" || shared) dialog = "destroy" else act("trash") }) { TernIcon("trash", tr("Delete")) }
+                if (!scheduled) ToolButton({ dialog = "move" }) { TernIcon("move", tr("Move")) }
                 Box(Modifier.padding(horizontal = 0.3.rem).width(1.dp).height(1.4.rem).background(tk.border))
                 ToolButton({ act("unread") }) { TernIcon("mail", tr("Mark as unread")) }
                 ToolButton({ act(if (flagged) "unflag" else "flag", leave = false) }) {

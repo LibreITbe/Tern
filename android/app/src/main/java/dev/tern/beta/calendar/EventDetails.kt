@@ -107,6 +107,7 @@ internal fun EventDetails(o: Occ, snap: CalSnapshot, nav: Nav, onClose: () -> Un
                     }
                 }
                 detail?.description?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.6.sp) }
+                if (o.kind == OccKind.EVENT && detail != null && detail.participants.isNotEmpty()) dev.tern.beta.today.MeetingPageButton(o.account, o.o, nav, onClose)
                 if (myStatus != null && ref != null) {
                     HorizontalDivider(color = tk.border)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.4.rem)) {
