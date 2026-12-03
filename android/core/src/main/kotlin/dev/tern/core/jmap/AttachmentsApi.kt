@@ -118,12 +118,13 @@ private val ATTACH_USING = listOf(Cap.MAIL)
 
 /**
  * Emails with attachments outside `exclude` (Trash, Junk), newest first:
- * `Email/query` + `Email/get` (back-reference) in one request.
+ * `Email/query` + `Email/get` (back-reference) in one request. [from]: only mail from them.
  */
-suspend fun JmapClient.attachmentPage(exclude: List<String>, position: Int, limit: Int): AttachmentPage {
+suspend fun JmapClient.attachmentPage(exclude: List<String>, position: Int, limit: Int, from: String? = null): AttachmentPage {
     val account = JRaw.account(this)
     val filter = linkedMapOf<String, Any?>("hasAttachment" to true)
     if (exclude.isNotEmpty()) filter["inMailboxOtherThan"] = exclude
+    if (from != null) filter["from"] = from
     val r = JRaw.calls(
         this, ATTACH_USING,
         "Email/query" to jsonOf(

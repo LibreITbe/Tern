@@ -235,6 +235,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         } else when (top) {
                             is Screen.Read -> ReaderScreen(top.row, top.mailbox, onBack = ::pop, onReply = { e, mode -> push(Screen.Compose(top.row.account, e, mode)) },
                                 bottomBar = { ModuleBar(Module.MAIL) { stack.clear(); if (it == null) push(Screen.Settings()) else module = it } },
+                                nav = nav, onOpenDraft = { account, draftId -> push(Screen.Compose(account, null, null, draftId)) },
                                 onSwipe = { older ->
                                     // Left = older, right = newer in the list the reader came from.
                                     val list = MailData.shown
