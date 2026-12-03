@@ -229,6 +229,14 @@ private fun Message(account: String, e: FullEmail, expandedAtStart: Boolean) {
     val scope = rememberCoroutineScope()
     var expanded by remember(e.id) { mutableStateOf(expandedAtStart) }
     var darkBody by remember(e.id) { mutableStateOf(Prefs.current.darkMessages) }
+    // OpenPGP / S/MIME: the decrypted message (memory only) and its badge.
+    val cryptoChanges by dev.tern.beta.crypto.CryptoMemory.changes.collectAsState()
+    var opened by remember(e.id) { mutableStateOf<dev.tern.beta.crypto.Opened?>(null) }
+    var reopen by remember(e.id) { mutableIntStateOf(0) }
+    LaunchedEffect(e.id, cryptoChanges, reopen) {
+        opened = if (dev.tern.beta.crypto.CryptoOpen.applies(e)) runCatching { dev.tern.beta.crypto.CryptoOpen.open(account, e) }.getOrNull() else null
+    }
+    val shown = opened?.email ?: e
     val who = e.from.firstOrNull()
     val code = remember(e.id) { dev.tern.core.mail.oneTimeCode(e.subject, e.preview) }
     Column(Modifier.fillMaxWidth()) {
@@ -267,8 +275,9 @@ private fun Message(account: String, e: FullEmail, expandedAtStart: Boolean) {
             if (code != null) CodeBar(code) {
                 (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("code", code))
             }
-            MailBody(account, e, darkBody)
-            AttachmentList(account, e)
+            opened?.view?.let { v -> dev.tern.beta.crypto.CryptoBadge(account, v) { reopen++ } }
+            MailBody(account, shown, darkBody)
+            AttachmentList(account, shown)
         }
         HorizontalDivider(color = tk.border)
     }
@@ -347,16 +356,19 @@ fun MailBody(account: String, e: FullEmail, darkBody: Boolean = true) {
     val saved = TernApp.instance.db.settings()
     val sender = e.from.firstOrNull()?.email?.lowercase() ?: ""
     var allowed by remember(e.id) { mutableStateOf(false) }
-    var doc by remember(e.id, dark, allowed) { mutableStateOf<RenderedBody?>(null) }
+    // Keyed on the email itself: a decrypted message has the same id as its encrypted form.
+    var doc by remember(e, dark, allowed) { mutableStateOf<RenderedBody?>(null) }
     LaunchedEffect(e.id) {
         allowed = saved.get("remote:sender:$sender") == "1" || saved.get("remote:message:${e.id}") == "1"
     }
-    LaunchedEffect(e.id, dark, allowed) {
+    LaunchedEffect(e, dark, allowed) {
         val images = mutableMapOf<String, InlineImage>()
         val engine = TernApp.instance.accounts.engine(account)
         for ((key, a) in BodyRender.wantedImages(e)) {
             if (a.size > 5_000_000) continue
-            val bytes = runCatching { engine?.blob(a.blobId, a.name ?: "image", a.mimeType) }.getOrNull() ?: continue
+            val bytes = if (dev.tern.beta.crypto.CryptoOpen.isPseudo(a.blobId)) dev.tern.beta.crypto.CryptoMemory.blob(account, a.blobId)?.second
+                else runCatching { engine?.blob(a.blobId, a.name ?: "image", a.mimeType) }.getOrNull()
+            if (bytes == null) continue
             images[key] = InlineImage(a.mimeType, bytes)
         }
         val remote = if (allowed) RemoteImages.fetch(referencedRemoteImages(e.body.map { it.toChunk() })) else emptyMap()

@@ -20,8 +20,11 @@ object Attachments {
 
     fun safeName(name: String?): String = (name ?: "attachment").replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().ifBlank { "attachment" }.take(120)
 
-    suspend fun bytes(account: String, a: Attachment): ByteArray =
-        TernApp.instance.accounts.engine(account)?.blob(a.blobId, safeName(a.name), a.mimeType) ?: error("the account isn't connected")
+    suspend fun bytes(account: String, a: Attachment): ByteArray {
+        // Decrypted parts live in memory only; their ids never go to the server.
+        if (dev.tern.beta.crypto.CryptoOpen.isPseudo(a.blobId)) return dev.tern.beta.crypto.CryptoMemory.blob(account, a.blobId)?.second ?: error("open the message again first")
+        return TernApp.instance.accounts.engine(account)?.blob(a.blobId, safeName(a.name), a.mimeType) ?: error("the account isn't connected")
+    }
 
     /** Returns false when no app can open it; throws for risky or too-large attachments. */
     suspend fun openWith(ctx: Context, account: String, a: Attachment): Boolean {

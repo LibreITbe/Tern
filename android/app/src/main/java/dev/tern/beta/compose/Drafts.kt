@@ -87,6 +87,9 @@ object Drafts {
             subject = subject, html = "<p>${esc(body).replace("\n", "<br>")}${if (body.isEmpty()) "<br>" else ""}</p>$sig",
             inReplyTo = emptyList(), references = emptyList(), attachments = emptyList(), updatedAt = now(),
         )
+        // Replies to decrypted mail quote the decrypted text (the draft then stays encrypted too).
+        val e = e?.let { dev.tern.beta.crypto.CryptoMemory.decrypted(acc.key, it.id) ?: it }
+        val wasProtected = e != null && dev.tern.beta.crypto.CryptoMemory.decrypted(acc.key, e.id) != null
         if (e != null) {
             val own = ownAddresses()
             val quoted = quoteBody(e.body.map { it.toChunk() })
@@ -113,6 +116,9 @@ object Drafts {
                     )
                 }
             }
+        }
+        if (wasProtected && e != null && mode != "forward") {
+            draft = draft.copy(pgpSign = true, pgpEncrypt = true, smime = dev.tern.beta.crypto.CryptoMemory.wasSmime(acc.key, e.id))
         }
         if (attachBlobs.isNotEmpty()) {
             // Server blobs (Files, .ics) are attached by id: only from this account.
@@ -170,6 +176,8 @@ object Drafts {
             },
             requestReceipt = d.requestReceipt,
             followUpAt = d.followUpAt,
+            // Our Autocrypt key on ordinary sends when switched on (only sent mail carries it).
+            sendHeaders = runCatching { dev.tern.beta.crypto.CryptoSend.autocryptHeaders(e.account, identity.email) }.getOrDefault(emptyList()),
         )
     }
 

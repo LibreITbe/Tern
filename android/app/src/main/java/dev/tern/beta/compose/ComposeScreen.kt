@@ -41,6 +41,7 @@ import dev.tern.core.model.Address
 import dev.tern.core.model.FullEmail
 import dev.tern.core.model.Identity
 import dev.tern.core.render.cleanHtml
+import dev.tern.beta.crypto.withCrypto
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -136,6 +137,8 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
     androidx.activity.compose.BackHandler { close() }
 
     var later by remember { mutableStateOf(false) }
+    var locked by remember { mutableStateOf<dev.tern.beta.crypto.CryptoLocked?>(null) }
+    var pendingAt by remember { mutableStateOf<Long?>(null) }
 
     fun send(at: Long? = null) {
         val e = editing ?: return
@@ -146,7 +149,17 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
         scope.launch {
             try {
                 val saved = persist() ?: return@launch
-                val sent = Drafts.send(saved, holdSeconds = dev.tern.beta.settings.Prefs.current.undoSendSecs.toLong(), at = at)
+                val hold = dev.tern.beta.settings.Prefs.current.undoSendSecs.toLong()
+                val d = saved.draft
+                val sent = if (d.pgpSign || d.pgpEncrypt) {
+                    val from = identities.firstOrNull { it.second.id == d.identityId }?.second?.email ?: ""
+                    dev.tern.beta.crypto.cryptoBlocker(saved.account, from, (d.to + d.cc + d.bcc).map { it.email }, d.withCryptoChoice())?.let { error = it; return@launch }
+                    try {
+                        dev.tern.beta.crypto.CryptoSend.sendEncrypted(saved, null, hold, at)
+                    } catch (l: dev.tern.beta.crypto.CryptoLocked) {
+                        locked = l; pendingAt = at; return@launch
+                    }
+                } else Drafts.send(saved, holdSeconds = hold, at = at)
                 if (at == null) ComposeEvents.lastSent.value = sent
                 onClose()
             } catch (ex: Exception) {
@@ -155,6 +168,9 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
         }
     }
 
+    locked?.let { l ->
+        dev.tern.beta.crypto.PassphraseDialog(l.account, l.fingerprint, l.userId) { ok -> locked = null; if (ok) send(pendingAt) }
+    }
     if (later) WhenDialog(tr("Send later"), onPick = { t -> later = false; send(t) }, onDismiss = { later = false })
 
     dev.tern.beta.ui.Canvas(Modifier.fillMaxSize()) {
@@ -241,6 +257,12 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                         }
                     }
                 }
+                // OpenPGP / S/MIME: sign and encrypt (shown when the sender has a key or certificate).
+                val fromEmail = identities.firstOrNull { it.second.id == e.draft.identityId }?.second?.email ?: identities.firstOrNull { it.first == e.account }?.second?.email ?: ""
+                dev.tern.beta.crypto.CryptoToggles(
+                    e.account, fromEmail, (e.draft.to + e.draft.cc + e.draft.bcc).map { it.email }, e.draft.withCryptoChoice(),
+                    { c -> editing = e.copy(draft = e.draft.withCrypto(c)) }, fresh = replyTo == null && draftId == null,
+                )
                 HorizontalDivider(color = tk.border)
                 FormatBar { cmd -> web?.evaluateJavascript(cmd, null) }
                 val dark = tk.dark
@@ -364,3 +386,5 @@ fun RecipientField(label: String, value: List<Address>, trailing: @Composable ()
 
 private fun Modifier.onFocusLost(block: () -> Unit): Modifier =
     this.then(Modifier.onFocusChanged { if (!it.isFocused) block() })
+
+private fun dev.tern.core.misc.Draft.withCryptoChoice() = dev.tern.beta.crypto.CryptoChoice(pgpSign, pgpEncrypt, smime)

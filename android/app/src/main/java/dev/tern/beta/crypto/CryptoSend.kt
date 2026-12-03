@@ -74,13 +74,20 @@ object CryptoSend {
     private suspend fun ownKeyFor(account: String, email: String): PgpOwnKey? =
         CryptoStore.ownKeys(account).firstOrNull { it.email == email.lowercase() }
 
+    /** Own public keys of every account by address: writing to yourself uses your own key. */
+    private suspend fun ownPublics(): Map<String, PublicKey> =
+        app.db.accounts().list().flatMap { CryptoStore.ownKeys(it.key) }
+            .mapNotNull { k -> k.public()?.takeIf { it.usableForEncryption() }?.let { k.email to it } }.toMap()
+
     suspend fun pgpStatus(account: String, from: String, recipients: List<String>): PgpStatus {
         val own = ownKeyFor(account, from)
+        val mine = ownPublics()
         val rows = CryptoStore.keys().associateBy { it.email }
         val missing = mutableListOf<String>()
         val changed = mutableListOf<String>()
         for (r in recipients.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.distinct()) {
             val k = rows[r]
+            if (r in mine) continue
             if (k != null && k.public()?.usableForEncryption() == true) {
                 if (k.previousFingerprint != null) changed += r
             } else missing += r
@@ -211,10 +218,11 @@ object CryptoSend {
         val to = mutableListOf<PublicKey>()
         if (d.pgpEncrypt) {
             val rows = CryptoStore.keys().associateBy { it.email }
+            val mine = ownPublics()
             val missing = mutableListOf<String>()
             for (a in recipients(d, identity)) {
                 val e = a.email.trim().lowercase()
-                val k = rows[e]?.public()?.takeIf { it.usableForEncryption() }
+                val k = mine[e] ?: rows[e]?.public()?.takeIf { it.usableForEncryption() }
                 if (k != null) to += k else missing += e
             }
             if (missing.isNotEmpty()) throw IllegalArgumentException("no key to encrypt to: ${missing.joinToString(", ")}")
