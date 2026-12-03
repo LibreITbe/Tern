@@ -333,9 +333,12 @@
           <button class:active={module === "mail"} aria-current={module === "mail" ? "page" : undefined} title={t("Mail") + " (Ctrl+2)"} onclick={() => (module = "mail")}>
             <Icon name="mail" size={20} /><span>{t("Mail")}</span>
           </button>
-          <button class:active={module === "spaces"} aria-current={module === "spaces" ? "page" : undefined} title={t("Spaces") + " (Ctrl+7)"} onclick={() => (module = "spaces")}>
-            <Icon name="compass" size={20} /><span>{t("Spaces")}</span>
-          </button>
+          <!-- Spaces (and its Flock) need a bigger screen than a phone; tablets keep it. -->
+          {#if !compact.on}
+            <button class:active={module === "spaces"} aria-current={module === "spaces" ? "page" : undefined} title={t("Spaces") + " (Ctrl+7)"} onclick={() => (module = "spaces")}>
+              <Icon name="compass" size={20} /><span>{t("Spaces")}</span>
+            </button>
+          {/if}
           {#if hasCalendar}
             <button
               class:active={module === "calendar"}
@@ -364,6 +367,12 @@
               onclick={() => (module = "files")}
             >
               <Icon name="cloud" size={20} /><span>{t("Files")}</span>
+            </button>
+          {/if}
+          <!-- Phone: Settings from every module (on larger screens it is in the account menu). -->
+          {#if compact.on}
+            <button title={t("Settings")} onclick={() => ((module = "mail"), mail?.openSettings())}>
+              <Icon name="settings" size={20} /><span>{t("Settings")}</span>
             </button>
           {/if}
           <button

@@ -998,25 +998,21 @@ kbd {
   font-size: 1.35rem;
 }
 
-/* Phone layout: every module's pane is a sheet standing on the bottom bar: a
-   small gap left, right and above, rounded top corners, and no edge at the bottom,
-   so the list scrolls into the bar instead of being cut off by a rounded corner.
-   Looks without a gap (Minimal) stay edge to edge, all of them alike. */
-:root[data-compact] {
-  --phone-gap: calc(var(--pane-gap) * 0.6);
-}
+/* Phone layout: every module's pane fills the screen edge to edge (no gap, border
+   or rounded corners): the content gets the whole width, like phone apps do. */
 :root[data-compact] .layout > :is(.main, .list-pane, .detail, .details) {
-  margin: var(--phone-gap) var(--phone-gap) 0;
-  border: 1px solid var(--pane-border);
-  border-bottom-width: 0;
-  border-radius: var(--radius) var(--radius) 0 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 :root[data-compact] .module > section.wide-view {
-  height: calc(var(--app-h, 100vh) - var(--phone-gap));
-  margin: var(--phone-gap) var(--phone-gap) 0;
-  border-bottom-width: 0;
-  border-radius: var(--radius) var(--radius) 0 0;
+  height: var(--app-h, 100vh);
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 /* Phone layout: no scrollbars (touch scrolling shows its own indicator). */

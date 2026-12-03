@@ -5,6 +5,7 @@
   import { onDestroy } from "svelte";
   import { listOccurrences, listTasks, listUnified, nudges, onAppEvent, saveTask, type Address, type FrequentSender, type OccurrenceRow, type Row, type TaskRow } from "./api";
   import InboxRadar from "./InboxRadar.svelte";
+  import { compact } from "./compact.svelte";
   import KeepInTouch from "./KeepInTouch.svelte";
   import MoneyCard from "./MoneyCard.svelte";
   import PromiseKeeper from "./PromiseKeeper.svelte";
@@ -193,7 +194,10 @@
       </button>
     {/if}
 
-    <InboxRadar bind:count={radarCount} {onOpen} onOpenMail={onOpenMail} {onMeeting} />
+    <!-- Too small to read on a phone (tablets keep it). -->
+    {#if !compact.on}
+      <InboxRadar bind:count={radarCount} {onOpen} onOpenMail={onOpenMail} {onMeeting} />
+    {/if}
 
     <div class="grid">
       <PromiseKeeper bind:count={promiseCount} onOpen={onOpenMail} {onNudge} />

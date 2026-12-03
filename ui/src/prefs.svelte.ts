@@ -86,21 +86,25 @@ export const theme = $state({ dark: false });
 const system = $state<{ accent: string | null }>({ accent: null });
 /** Plain (not reactive): set while templates are drawn. */
 let systemAsked = false;
+/** Android: Material You's colour, answered at once by the bridge. Plain, not
+ *  reactive: it is first asked while a template is drawn (Settings' "auto" swatch),
+ *  where writing state throws (state_unsafe_mutation) and Settings never opened. */
+let phoneAccent: string | null = null;
 export function resolvedAccent(s: Settings): string {
   if (s.accent !== "auto") return s.accent;
   if (!systemAsked) {
     systemAsked = true;
     // Android: Material You's colour from the wallpaper (asked from the bridge).
-    const phone = androidAccent();
-    if (phone) system.accent = phone;
-    else void systemAccent()
+    phoneAccent = androidAccent();
+    if (!phoneAccent)
+      void systemAccent()
       .then((c) => {
         system.accent = c;
         if (prefs.value.accent === "auto") apply(prefs.value);
       })
       .catch(() => {});
   }
-  return system.accent ?? "#4f46e5";
+  return phoneAccent ?? system.accent ?? "#4f46e5";
 }
 
 function apply(s: Settings) {

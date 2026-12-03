@@ -3034,23 +3034,12 @@
   .layout.compact > .resize {
     display: none;
   }
-  /* One card like the other modules (the look's gap all round). */
-  .layout.compact .list-pane,
-  .layout.compact .reader-pane {
-    margin: var(--phone-gap) var(--phone-gap) 0;
-  }
-  /* Reading or writing on the phone: edge to edge, no card (the message gets the
-     whole width, and a white mail in a dark theme has no frame around it). */
-  :global(:root) .layout.compact.pane-off-reading .reader-pane {
+  /* Phone: list and reader fill the screen edge to edge, like the other modules. */
+  :global(:root) .layout.compact :is(.list-pane, .reader-pane) {
     margin: 0;
     border: 0;
     border-radius: 0;
     box-shadow: none;
-  }
-  :global(:root:is([data-style="aurora"], [data-style="business"])) .layout.compact.pane-off-reading > .sheet {
-    margin: 0;
-    border: 0;
-    border-radius: 0;
   }
   .layout.compact > :global(.sidebar) {
     position: fixed;
@@ -3076,11 +3065,11 @@
     visibility: visible;
     transition: transform 0.22s var(--ease);
   }
-  :global(:is([data-style="aurora"], [data-style="business"])) .layout.compact > .sheet {
+  :global(:root:is([data-style="aurora"], [data-style="business"])) .layout.compact > .sheet {
     grid-column: 1 / -1;
-    margin: var(--phone-gap) var(--phone-gap) 0;
-    border-radius: var(--radius) var(--radius) 0 0;
-    border-bottom-width: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
   }
   /* Phone layout, wide views: their bar above the view. */
   .layout.compact.wide {
