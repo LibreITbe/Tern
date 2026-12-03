@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -279,7 +280,35 @@ fun ComposeFab(onClick: () -> Unit) {
 
 fun parseColor(hex: String): Color = runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(TernBlue)
 
-private val UNIFIED_TILES = listOf("inboxes" to ("All inboxes" to "inbox"), "unread" to ("Unread" to "mail"), "flagged" to ("Flagged" to "star"))
+/** A view in the drawer (Sidebar.svelte `views`): a tile when pinned, else a row under "More". */
+private class DrawerView(val id: String, val label: String, val icon: String, val count: Int, val active: Boolean, val open: () -> Unit)
+
+/** The desktop's default tiles (localStorage `tern.pinnedViews`). */
+private val PINNED_VIEWS = listOf("inboxes", "unread", "flagged", "replyLater", "orders")
+
+/** Business: the drawer is part of the ink column, light text on ink (app.css `aside.sidebar` rule). */
+private fun drawerTokens(t: Tokens): Tokens {
+    if (t.ink == null) return t
+    val white = Color.White
+    return t.copy(
+        fg = hex("#e8ebf0"), muted = hex("#a3abb9"), faint = hex("#8e97a6"), border = white.copy(alpha = 0.08f),
+        surface = hex("#1a2131"), surface2 = hex("#151b29"), countBg = t.accent, countFg = white,
+        navSelectedBg = white.copy(alpha = 0.09f), navSelectedFg = white,
+    )
+}
+
+/** `--radius-sm`. */
+private val Tokens.radiusSm get() = radius * 0.55f
+
+/** `color-mix(in srgb, var(--fg) N%, transparent)`: `--hover`, the tiles. */
+private fun Tokens.fgMix(p: Float) = fg.copy(alpha = p)
+
+/** `--nav-selected-shadow`: a soft lift in Glass and Aurora (light). */
+private fun Modifier.navSelectedShadow(t: Tokens, selected: Boolean, shape: androidx.compose.ui.graphics.Shape): Modifier {
+    val style = Looks.style.value
+    return if (selected && !t.dark && t.ink == null && (style == Style.GLASS || style == Style.AURORA))
+        this.shadow(3.dp, shape, clip = false, ambientColor = Color(0x22101828), spotColor = Color(0x22101828)) else this
+}
 
 @Composable
 private fun MailDrawer(
@@ -293,131 +322,191 @@ private fun MailDrawer(
     onAddAccount: () -> Unit,
     onSettings: () -> Unit,
 ) {
-    val tk = LocalTokens.current
+    val outer = LocalTokens.current
+    val tk = drawerTokens(outer)
+    val bg = outer.ink ?: outer.surface
+    val several = accounts.size > 1
     val inboxUnread = boxes.filter { it.role == "inbox" }.sumOf { it.unreadEmails }
     var moreOpen by remember { mutableStateOf(false) }
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
-    ModalDrawerSheet(Modifier.width(306.dp), drawerContainerColor = tk.ink ?: if (tk.dark) tk.surface else tk.canvasTop, drawerShape = RoundedCornerShape(0.dp)) {
+    // Width: min(86vw, 21rem) (MailView's compact sidebar).
+    val width = minOf(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.86f, 21f * 14f).dp
+
+    val views = buildList {
+        if (several && prefs.unifiedViews) {
+            add(DrawerView("inboxes", "All inboxes", "inbox", inboxUnread, place == Place.Inboxes) { onPlace(Place.Inboxes) })
+            add(DrawerView("unread", "Unread", "mail", 0, place == Place.Unread) { onPlace(Place.Unread) })
+            add(DrawerView("flagged", "Flagged", "star", 0, place == Place.Flagged) { onPlace(Place.Flagged) })
+        }
+        add(DrawerView("replyLater", "Reply later", "clock", 0, (place as? Place.Keyword)?.keyword == "\$replylater") {
+            onPlace(Place.Keyword("\$replylater", tr("Reply later")))
+        })
+        for (v in dev.tern.beta.today.SmartViews.all) {
+            add(DrawerView(v.key, v.title, v.icon, 0, (place as? Place.Smart)?.id == v.key) { onPlace(Place.Smart(v.key, v.title)) })
+        }
+    }
+    val pinned = PINNED_VIEWS.mapNotNull { id -> views.firstOrNull { it.id == id } }
+    val activeView = views.firstOrNull { it.active }
+    val moreActive = activeView != null && activeView.id !in PINNED_VIEWS
+
+    CompositionLocalProvider(LocalTokens provides tk, LocalContentColor provides tk.fg) {
+    ModalDrawerSheet(Modifier.width(width), drawerContainerColor = bg, drawerContentColor = tk.fg, drawerShape = RoundedCornerShape(0.dp)) {
         Column(Modifier.fillMaxHeight().statusBarsPadding()) {
-            LazyColumn(Modifier.weight(1f)) {
-                item {
-                    Box(
-                        Modifier.padding(12.dp).fillMaxWidth().height(52.dp).clip(RoundedCornerShape(50)).background(primaryBrush()).clickable(onClick = onCompose),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TernIcon("compose", null, tint = Color.White)
-                            Spacer(Modifier.width(10.dp))
-                            Text(tr("New message"), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+            // "New message": margin 0.9rem 0.75rem 0.8rem, padding 0.65rem 1rem, radius --radius, --primary-glow.
+            Row(
+                Modifier.padding(start = 0.75.rem, end = 0.75.rem, top = 0.9.rem, bottom = 0.8.rem).fillMaxWidth()
+                    .shadow(10.dp, RoundedCornerShape(tk.radius), ambientColor = tk.accent, spotColor = tk.accent)
+                    .clip(RoundedCornerShape(tk.radius)).background(primaryBrush()).clickable(onClick = onCompose)
+                    .padding(horizontal = 1.rem, vertical = 0.65.rem),
+                horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TernIcon("compose", null, size = 17.dp, tint = Color.White)
+                Spacer(Modifier.width(0.4.rem))
+                Text(tr("New message"), color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 0.5.rem)) {
+                // View tiles: icon and count on top, the name below; four per row.
+                item(key = "tiles") {
+                    val more = DrawerView("more", "More", "more", 0, moreActive) { moreOpen = !moreOpen }
+                    val tiles = pinned + more
+                    Column(Modifier.padding(bottom = if (moreOpen) 0.dp else 0.4.rem)) {
+                        FlowRow(
+                            Modifier.fillMaxWidth().padding(start = 0.6.rem, end = 0.6.rem, top = 0.2.rem, bottom = if (moreOpen) 0.3.rem else 0.6.rem),
+                            horizontalArrangement = Arrangement.spacedBy(0.3.rem), verticalArrangement = Arrangement.spacedBy(0.3.rem), maxItemsInEachRow = 4,
+                        ) {
+                            for (v in tiles) {
+                                // "More" carries the open view when that has no tile.
+                                val carry = v === more && moreActive && !moreOpen && activeView != null
+                                ViewTile(
+                                    if (carry) activeView!!.icon else v.icon, tr(if (carry) activeView!!.label else v.label),
+                                    v.count, v.active, Modifier.weight(1f), v.open,
+                                )
+                            }
+                            // Empty cells keep the last row's tiles as wide as the others.
+                            repeat((4 - tiles.size % 4) % 4) { Spacer(Modifier.weight(1f)) }
                         }
+                        if (!moreOpen) HorizontalDivider(color = tk.border)
                     }
                 }
-                // View tiles: the unified views, Reply later, then More.
-                item {
-                    val tiles = buildList {
-                        if (accounts.size > 1) for ((id, lt) in UNIFIED_TILES) add(Triple(id, lt.first, lt.second))
-                        else add(Triple("inboxes", "Inbox", "inbox"))
-                        if (accounts.size <= 1) { add(Triple("unread", "Unread", "mail")); add(Triple("flagged", "Flagged", "star")) }
-                        add(Triple("later", "Reply later", "clock"))
-                        add(Triple("more", "More", "more"))
-                    }
-                    FlowRow(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), maxItemsInEachRow = 4) {
-                        for ((id, label, icon) in tiles) {
-                            val selected = when (id) {
-                                "inboxes" -> place == Place.Inboxes; "unread" -> place == Place.Unread; "flagged" -> place == Place.Flagged
-                                "later" -> (place as? Place.Keyword)?.keyword == "\$replylater"; else -> false
-                            }
-                            Column(
-                                Modifier.width(65.dp).height(80.dp).clip(RoundedCornerShape(14.dp))
-                                    .background(if (selected) tk.navSelectedBg else tk.paneBg.copy(alpha = if (tk.dark) 0.5f else 0.6f))
-                                    .clickable {
-                                        when (id) {
-                                            "inboxes" -> onPlace(Place.Inboxes); "unread" -> onPlace(Place.Unread); "flagged" -> onPlace(Place.Flagged)
-                                            "later" -> onPlace(Place.Keyword("\$replylater", tr("Reply later")))
-                                            "more" -> moreOpen = !moreOpen
-                                        }
-                                    }.padding(horizontal = 8.dp, vertical = 8.dp),
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TernIcon(icon, null, size = 20.dp, tint = if (selected) tk.navSelectedFg else tk.muted)
-                                    Spacer(Modifier.weight(1f))
-                                    if (id == "inboxes" && inboxUnread > 0) Text(inboxUnread.toString(), style = MaterialTheme.typography.labelSmall, color = tk.countFg, softWrap = false, maxLines = 1,
-                                        fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(RoundedCornerShape(50)).background(tk.countBg).padding(horizontal = 7.dp, vertical = 1.dp))
-                                }
-                                Spacer(Modifier.weight(1f))
-                                Text(tr(label), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = if (selected) tk.navSelectedFg else tk.fg, maxLines = 2, lineHeight = 14.sp, softWrap = true)
-                            }
-                        }
-                    }
-                }
-                if (moreOpen) {
-                    items(dev.tern.beta.today.SmartViews.all) { v ->
-                        DrawerRow(v.icon, v.title, (place as? Place.Smart)?.id == v.key) { onPlace(Place.Smart(v.key, v.title)) }
+                if (moreOpen) item(key = "more") {
+                    NavList {
+                        for (v in views) NavRow(v.icon, tr(v.label), v.active, v.count) { moreOpen = false; v.open() }
                     }
                 }
                 if (prefs.labels.isNotEmpty()) {
-                    item { SectionHeader(tr("Labels"), collapsed, "labels") }
-                    if (collapsed["labels"] != true) items(prefs.labels) { l ->
-                        DrawerRow(null, l.name, (place as? Place.Keyword)?.keyword == l.keyword, dot = parseColor(l.color)) {
-                            onPlace(Place.Keyword(l.keyword.lowercase(), l.name))
+                    item(key = "labels-head") { SectionHeader(tr("Labels"), collapsed, "labels") }
+                    if (collapsed["labels"] != true) item(key = "labels") {
+                        NavList {
+                            for (l in prefs.labels) NavRow(null, l.name, (place as? Place.Keyword)?.keyword == l.keyword.lowercase(), swatch = parseColor(l.color)) {
+                                onPlace(Place.Keyword(l.keyword.lowercase(), l.name))
+                            }
                         }
                     }
                 }
                 if (prefs.savedSearches.isNotEmpty()) {
-                    item { SectionHeader(tr("Saved searches"), collapsed, "searches") }
-                    if (collapsed["searches"] != true) items(prefs.savedSearches) { s ->
-                        DrawerRow("search", s.name, (place as? Place.Search)?.query == s.query) { onPlace(Place.Search(s.query, null, s.name)) }
+                    item(key = "saved-head") { SectionHeader(tr("Saved searches"), collapsed, "saved") }
+                    if (collapsed["saved"] != true) item(key = "saved") {
+                        NavList {
+                            for (s in prefs.savedSearches) NavRow("search", s.name, (place as? Place.Search)?.query == s.query, iconSize = 16.dp) {
+                                onPlace(Place.Search(s.query, null, s.name))
+                            }
+                        }
                     }
                 }
                 for (a in accounts) {
-                    item(key = "acc-${a.key}") {
-                        HorizontalDivider(color = tk.border, modifier = Modifier.padding(top = 8.dp))
-                        val st = status[a.key]?.state
-                        Row(Modifier.fillMaxWidth().clickable { collapsed[a.key] = collapsed[a.key] != true }.padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            TernIcon(if (collapsed[a.key] == true) "right" else "chevron", null, size = 16.dp, tint = tk.muted)
-                            Spacer(Modifier.width(8.dp))
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(parseColor(a.color)))
-                            Spacer(Modifier.width(8.dp))
-                            Text(a.displayName.ifBlank { a.username }.uppercase(), style = MaterialTheme.typography.labelLarge, letterSpacing = 1.sp,
-                                color = tk.muted, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val own = boxes.filter { it.account == a.key }
+                    if (a.sharedFrom != null && own.isEmpty()) continue
+                    val st = status[a.key]?.state
+                    if (several) item(key = "acc-${a.key}") {
+                        Row(
+                            Modifier.padding(start = 0.6.rem, end = 0.6.rem, top = 0.35.rem).fillMaxWidth().clip(RoundedCornerShape(tk.radiusSm))
+                                .clickable { collapsed[a.key] = collapsed[a.key] != true }.padding(horizontal = 0.5.rem, vertical = 0.3.rem),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.45.rem),
+                        ) {
+                            TernIcon("chevron", null, size = 13.dp, tint = tk.muted, modifier = Modifier.rotate(if (collapsed[a.key] == true) -90f else 0f))
+                            Box(Modifier.size(0.55.rem).clip(CircleShape).background(parseColor(a.color)))
+                            Text(accountLabel(a).uppercase(), fontSize = (0.78 * 14).sp, fontWeight = FontWeight.Bold, letterSpacing = (0.78 * 14 * 0.03).sp,
+                                color = tk.muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (a.sharedFrom != null) Text(tr("shared"), fontSize = (0.72 * 14).sp, fontWeight = FontWeight.SemiBold, color = tk.muted,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(tk.fgMix(0.06f)).padding(horizontal = 0.4.rem))
                             when (st) {
-                                ConnState.OFFLINE -> Text(tr("Offline"), style = MaterialTheme.typography.labelSmall, color = tk.muted)
-                                ConnState.AUTH_FAILED -> Text(tr("Sign in again"), style = MaterialTheme.typography.labelSmall, color = tk.danger)
+                                ConnState.AUTH_FAILED -> Box(Modifier.size(1.rem).clip(CircleShape).background(tk.danger), contentAlignment = Alignment.Center) {
+                                    Text("!", color = Color.White, fontSize = (0.7 * 14).sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold)
+                                }
+                                ConnState.OFFLINE -> TernIcon("offline", tr("offline"), size = 13.dp, tint = tk.faint)
                                 else -> Unit
                             }
                         }
                     }
-                    if (collapsed[a.key] != true) items(folderTree(boxes.filter { it.account == a.key }), key = { "${a.key}/${it.first.id}" }) { (m, depth) ->
-                        val count = when (m.role) {
-                            "sent", "trash", "archive" -> 0
-                            "drafts", "scheduled" -> m.totalEmails
-                            else -> m.unreadEmails
+                    if (st == ConnState.AUTH_FAILED) item(key = "signin-${a.key}") {
+                        Column(
+                            Modifier.padding(horizontal = 0.9.rem, vertical = 0.3.rem).fillMaxWidth().clip(RoundedCornerShape(tk.radiusSm))
+                                .background(tk.danger.copy(alpha = 0.1f)).padding(horizontal = 0.7.rem, vertical = 0.55.rem),
+                            verticalArrangement = Arrangement.spacedBy(0.4.rem),
+                        ) {
+                            Text(tr("Sign-in expired."), fontSize = (0.85 * 14).sp)
+                            Text(tr("Sign in again"), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (0.88 * 14).sp,
+                                modifier = Modifier.clip(RoundedCornerShape(tk.radiusSm)).background(primaryBrush()).clickable(onClick = onAddAccount)
+                                    .padding(horizontal = 0.65.rem, vertical = 0.25.rem))
                         }
-                        DrawerRow(ICON_FOR_ROLE[m.role] ?: "folder", folderName(m), place == Place.Folder(a.key, m.id), count, depth) {
-                            onPlace(Place.Folder(a.key, m.id))
+                    }
+                    if (!several || collapsed[a.key] != true) {
+                        // The Screener folder (top level, no role) gets its own entry first, counting what waits.
+                        val screener = own.firstOrNull { it.parentId == null && it.role == null && it.name.equals(dev.tern.core.filters.SCREENER_FOLDER, ignoreCase = true) }
+                        if (screener != null) item(key = "screener-${a.key}") {
+                            NavList(Modifier.padding(bottom = 0.1.rem), border = false) {
+                                NavRow("shield", tr("Screener"), place == Place.Folder(a.key, screener.id), screener.totalEmails) {
+                                    onPlace(Place.Folder(a.key, screener.id))
+                                }
+                            }
+                        }
+                        item(key = "folders-${a.key}") {
+                            // MailboxList.svelte: padding 0.25rem 0.6rem, rows 1px apart.
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 0.6.rem, vertical = 0.25.rem), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                for ((m, depth) in folderTree(own.filter { it.id != screener?.id })) {
+                                    NavRow(ICON_FOR_ROLE[m.role] ?: "folder", folderName(m), place == Place.Folder(a.key, m.id), m.unreadEmails,
+                                        start = (0.7 + depth * 0.9).rem) { onPlace(Place.Folder(a.key, m.id)) }
+                                }
+                            }
                         }
                     }
                 }
             }
+            // Footer: the account button (stacked circles, or the one account) and Settings.
             HorizontalDivider(color = tk.border)
-            // Footer: the accounts and Settings.
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp).navigationBarsPadding(), verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(onClick = onAddAccount).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box {
-                        accounts.take(3).forEachIndexed { i, a ->
-                            Box(Modifier.padding(start = (i * 18).dp).size(34.dp).clip(CircleShape).background(parseColor(a.color)))
+            Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(0.6.rem), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(0.25.rem)) {
+                Row(
+                    Modifier.weight(1f).clip(RoundedCornerShape(tk.radiusSm)).clickable(onClick = onAddAccount).padding(horizontal = 0.5.rem, vertical = 0.35.rem),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.6.rem),
+                ) {
+                    if (several) {
+                        // `.stack`: 1.3rem circles overlapping by 0.35rem, ringed in the drawer's colour.
+                        Row(Modifier.padding(start = 0.3.rem), horizontalArrangement = Arrangement.spacedBy((-0.35).rem)) {
+                            accounts.take(3).forEach { a ->
+                                Box(Modifier.size(1.3.rem).clip(CircleShape).background(bg).padding(2.dp).clip(CircleShape).background(parseColor(a.color)))
+                            }
                         }
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Text(if (accounts.size == 1) accounts.first().username else tn("{n} account", "{n} accounts", accounts.size),
-                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    } else accounts.firstOrNull()?.let { Avatar(it.displayName, it.username, size = 30) }
+                    Text(
+                        if (several) tn("{n} account", "{n} accounts", accounts.size) else accounts.firstOrNull()?.let(::accountLabel).orEmpty(),
+                        color = tk.fg, fontWeight = FontWeight.SemiBold, fontSize = (0.92 * 14).sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
+                    TernIcon("chevron", null, size = 15.dp, tint = tk.muted)
                 }
-                IconButton(onSettings) { TernIcon("settings", tr("Settings")) }
+                Box(Modifier.clip(RoundedCornerShape(tk.radiusSm)).clickable(onClick = onSettings).padding(horizontal = 0.55.rem, vertical = 0.4.rem)) {
+                    TernIcon("settings", tr("Settings"), size = 18.dp, tint = tk.muted)
+                }
             }
         }
     }
+    }
 }
+
+/** accounts.svelte.ts `accountLabel`: the display name when it differs from the login. */
+private fun accountLabel(a: dev.tern.beta.store.AccountRow): String =
+    a.displayName.takeIf { it.isNotBlank() && it != a.username } ?: a.username
 
 /** Smart views under "More" (drawn by the Today package). */
 val SMART_PLACES = listOf(
@@ -426,35 +515,85 @@ val SMART_PLACES = listOf(
     Triple("newsletters", "Newsletters", "book"), Triple("notes", "Notes", "note"), Triple("cleanup", "Clean up", "broom"),
 )
 
+/** A view tile (Sidebar.svelte `.tile`): icon + count on top, the name (≤ 2 lines) at the bottom. */
 @Composable
-private fun SectionHeader(title: String, collapsed: MutableMap<String, Boolean>, key: String) {
+private fun ViewTile(icon: String, label: String, count: Int, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val tk = LocalTokens.current
-    HorizontalDivider(color = tk.border, modifier = Modifier.padding(top = 8.dp))
-    Row(Modifier.fillMaxWidth().clickable { collapsed[key] = collapsed[key] != true }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        TernIcon(if (collapsed[key] == true) "right" else "chevron", null, size = 16.dp, tint = tk.muted)
-        Spacer(Modifier.width(8.dp))
-        Text(title.uppercase(), style = MaterialTheme.typography.labelLarge, letterSpacing = 1.sp, color = tk.muted, fontWeight = FontWeight.Bold)
+    val shape = RoundedCornerShape(tk.radiusSm)
+    Column(
+        modifier.height(62.5.dp).navSelectedShadow(tk, selected, shape).clip(shape)
+            .background(if (selected) tk.navSelectedBg else tk.fgMix(0.04f)).clickable(onClick = onClick)
+            .padding(start = 0.55.rem, end = 0.55.rem, top = 0.45.rem, bottom = 0.4.rem),
+    ) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 1.3.rem), verticalAlignment = Alignment.CenterVertically) {
+            TernIcon(icon, null, size = 17.dp, filled = icon == "star" && selected, tint = if (selected) tk.navSelectedFg else tk.muted)
+            Spacer(Modifier.weight(1f))
+            if (count > 0) CountPill(count)
+        }
+        Spacer(Modifier.weight(1f))
+        Text(label, fontSize = (0.78 * 14).sp, lineHeight = (0.78 * 14 * 1.2).sp, fontWeight = FontWeight(if (selected) 600 else 500),
+            color = if (selected) tk.navSelectedFg else tk.fg, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
+/** `.count`: a pill, 0.75em bold, 1.35rem tall. */
 @Composable
-private fun DrawerRow(icon: String?, label: String, selected: Boolean, count: Int = 0, indent: Int = 0, dot: Color? = null, onClick: () -> Unit) {
+private fun CountPill(n: Int) {
+    val tk = LocalTokens.current
+    Text(
+        n.toString(), fontSize = 10.5.sp, lineHeight = 1.35.remSp, fontWeight = FontWeight.Bold, color = tk.countFg, maxLines = 1, softWrap = false,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        modifier = Modifier.widthIn(min = 1.4.rem).clip(RoundedCornerShape(50)).background(tk.countBg).padding(horizontal = 0.4.rem),
+    )
+}
+
+/** `.unified` list: padding 0.25rem 0.6rem 0.5rem, rows 1px apart, a line under it. */
+@Composable
+private fun NavList(modifier: Modifier = Modifier, border: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+    val tk = LocalTokens.current
+    Column(modifier.fillMaxWidth().padding(bottom = if (border) 0.4.rem else 0.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 0.6.rem, end = 0.6.rem, top = 0.25.rem, bottom = if (border) 0.5.rem else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp), content = content)
+        if (border) HorizontalDivider(color = tk.border)
+    }
+}
+
+/** "LABELS" / "SAVED SEARCHES" (`.smart-head`): small uppercase, a chevron that folds the section. */
+@Composable
+private fun SectionHeader(title: String, collapsed: MutableMap<String, Boolean>, key: String) {
     val tk = LocalTokens.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp).clip(RoundedCornerShape(12.dp))
-            .background(if (selected) tk.navSelectedBg else Color.Transparent).clickable(onClick = onClick)
-            .padding(start = 12.dp + (20 * indent).dp, end = 12.dp).height(48.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.padding(start = 0.6.rem, end = 0.6.rem, top = 0.2.rem).fillMaxWidth().clickable { collapsed[key] = collapsed[key] != true }
+            .padding(horizontal = 0.5.rem, vertical = 0.25.rem),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.35.rem),
     ) {
+        TernIcon("chevron", null, size = 13.dp, tint = tk.muted, modifier = Modifier.rotate(if (collapsed[key] == true) -90f else 0f))
+        Text(title.uppercase(), fontSize = (0.72 * 14).sp, fontWeight = FontWeight.Bold, letterSpacing = (0.72 * 14 * 0.06).sp, color = tk.muted)
+    }
+}
+
+/** A folder / view / label row (MailboxList.svelte `button`, Sidebar `.unified button`). */
+@Composable
+private fun NavRow(
+    icon: String?, label: String, selected: Boolean, count: Int = 0, swatch: Color? = null, iconSize: androidx.compose.ui.unit.Dp = 17.dp,
+    start: androidx.compose.ui.unit.Dp = 0.7.rem, onClick: () -> Unit,
+) {
+    val tk = LocalTokens.current
+    val shape = RoundedCornerShape(tk.radiusSm)
+    Row(
+        Modifier.fillMaxWidth().navSelectedShadow(tk, selected, shape).clip(shape)
+            .background(if (selected) tk.navSelectedBg else Color.Transparent).clickable(onClick = onClick)
+            .padding(start = start, end = 0.7.rem, top = 0.45.rem, bottom = 0.45.rem),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.65.rem),
+    ) {
+        val tint = if (selected) tk.navSelectedFg else tk.muted
         when {
-            dot != null -> Box(Modifier.padding(horizontal = 4.dp).size(12.dp).clip(CircleShape).background(dot))
-            icon != null -> TernIcon(icon, null, tint = if (selected) tk.navSelectedFg else tk.muted)
+            swatch != null -> Box(Modifier.padding(horizontal = 0.2.rem).size(0.65.rem).clip(CircleShape).background(swatch))
+            icon != null -> TernIcon(icon, null, size = iconSize, tint = tint)
         }
-        Spacer(Modifier.width(14.dp))
-        Text(label, modifier = Modifier.weight(1f), color = if (selected) tk.navSelectedFg else tk.fg, fontSize = 17.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (count > 0) Text(count.toString(), style = MaterialTheme.typography.labelMedium, color = tk.countFg, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.clip(RoundedCornerShape(50)).background(tk.countBg).padding(horizontal = 9.dp, vertical = 2.dp))
+        Text(label, modifier = Modifier.weight(1f), color = if (selected) tk.navSelectedFg else tk.fg,
+            fontWeight = FontWeight(if (selected) 600 else 500), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (count > 0) CountPill(count)
     }
 }
 
