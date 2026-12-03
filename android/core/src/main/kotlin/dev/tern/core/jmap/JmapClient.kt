@@ -62,13 +62,13 @@ class JmapClient(
     val accountId: String get() = session?.mailAccountId ?: throw JmapException.Protocol("not connected")
 
     /** Fetches the session document (`/.well-known/jmap`, same-host redirects only). */
-    suspend fun connect(): Session {
+    suspend fun connect(): Session = withContext(Dispatchers.IO) {
         val start = serverUrl.trimEnd('/') + "/.well-known/jmap"
         val body = getFollowing(start)
         val s = Session.parse(TernJson.parseToJsonElement(body).obj() ?: throw JmapException.Protocol("the session isn't JSON"))
         if (s.maxConcurrentRequests != 4) limiter = Semaphore(s.maxConcurrentRequests.coerceIn(1, 8))
         session = s
-        return s
+        s
     }
 
     private suspend fun getFollowing(url: String): String {
@@ -120,7 +120,7 @@ class JmapClient(
         return send(b.calls, using)
     }
 
-    suspend fun send(calls: List<Call>, using: Collection<String>): Responses {
+    suspend fun send(calls: List<Call>, using: Collection<String>): Responses = withContext(Dispatchers.IO) {
         val s = session ?: connect()
         val body = buildJsonObject {
             put("using", JsonArray((listOf(Cap.CORE) + using).distinct().map(::JsonPrimitive)))
@@ -144,7 +144,7 @@ class JmapClient(
             val id = a.getOrNull(2).str() ?: return@forEach
             map.getOrPut(id) { mutableListOf() } += name to args
         }
-        return Responses(map, root.s("sessionState"))
+        Responses(map, root.s("sessionState"))
     }
 
     /** One method call with no back-references. */
@@ -154,13 +154,13 @@ class JmapClient(
         return r[c!!]
     }
 
-    suspend fun download(blobId: String, name: String = "file", type: String = "application/octet-stream", accountId: String = this.accountId): ByteArray {
+    suspend fun download(blobId: String, name: String = "file", type: String = "application/octet-stream", accountId: String = this.accountId): ByteArray = withContext(Dispatchers.IO) {
         val s = session ?: connect()
         val url = s.downloadUrl
             .replace("{accountId}", enc(accountId)).replace("{blobId}", enc(blobId))
             .replace("{name}", enc(name)).replace("{type}", enc(type))
         val resp = execute(Request.Builder().url(url).header("Authorization", credentials.header()).get().build())
-        return resp.use {
+        resp.use {
             if (it.code == 404) throw JmapException.BlobNotFound()
             check(it)
             it.body.bytes()
@@ -169,7 +169,7 @@ class JmapClient(
 
     data class Uploaded(val blobId: String, val type: String, val size: Long)
 
-    suspend fun upload(bytes: ByteArray, type: String, accountId: String = this.accountId): Uploaded {
+    suspend fun upload(bytes: ByteArray, type: String, accountId: String = this.accountId): Uploaded = withContext(Dispatchers.IO) {
         val s = session ?: connect()
         val url = s.uploadUrl.replace("{accountId}", enc(accountId))
         val resp = execute(
@@ -178,7 +178,7 @@ class JmapClient(
         )
         val o = resp.use { check(it); TernJson.parseToJsonElement(it.body.string()).obj() }
             ?: throw JmapException.Protocol("the upload answer isn't JSON")
-        return Uploaded(o.s("blobId") ?: throw JmapException.Protocol("no blobId"), o.s("type") ?: type, o.l("size") ?: bytes.size.toLong())
+        Uploaded(o.s("blobId") ?: throw JmapException.Protocol("no blobId"), o.s("type") ?: type, o.l("size") ?: bytes.size.toLong())
     }
 
     /** Opens the EventSource push stream (caller reads lines until cancelled). */
