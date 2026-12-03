@@ -73,15 +73,23 @@ object MailData {
     @OptIn(ExperimentalCoroutinesApi::class)
     fun rows(place: Place, limit: Int, threaded: Boolean = true, tab: String? = null): Flow<List<Row>> {
         val f: Flow<List<ListItem>> = when (place) {
+            // "Show mail as": conversations (newest email per thread) or separate messages.
             is Place.Folder -> when {
-                tab != null -> mail.threadPageIn(place.account, place.mailboxId, tab, limit, 0)
+                tab != null && threaded -> mail.threadPageIn(place.account, place.mailboxId, tab, limit, 0)
+                tab != null -> mail.emailPageIn(place.account, place.mailboxId, tab, limit, 0)
                 threaded -> mail.threadPage(place.account, place.mailboxId, limit, 0)
                 else -> mail.emailPage(place.account, place.mailboxId, limit, 0)
             }
-            Place.Inboxes -> if (tab != null) mail.unifiedInboxesIn(tab, limit, 0) else mail.unifiedInboxes(limit, 0)
-            Place.Unread -> mail.unifiedUnread(limit, 0)
-            Place.Flagged -> mail.unifiedFlagged(limit, 0)
-            is Place.Keyword -> mail.withKeyword(",${place.keyword.lowercase()},", limit, 0)
+            Place.Inboxes -> when {
+                tab != null && threaded -> mail.unifiedInboxesIn(tab, limit, 0)
+                tab != null -> mail.unifiedInboxEmailsIn(tab, limit, 0)
+                threaded -> mail.unifiedInboxes(limit, 0)
+                else -> mail.unifiedInboxEmails(limit, 0)
+            }
+            Place.Unread -> if (threaded) mail.unifiedUnread(limit, 0) else mail.unifiedUnreadEmails(limit, 0)
+            Place.Flagged -> if (threaded) mail.unifiedFlagged(limit, 0) else mail.unifiedFlaggedEmails(limit, 0)
+            is Place.Keyword -> if (threaded) mail.withKeyword(",${place.keyword.lowercase()},", limit, 0)
+                else mail.withKeywordEmails(",${place.keyword.lowercase()},", limit, 0)
             // Saved searches: the servers (or this device's index), then the cached rows live.
             is Place.Search -> return flow {
                 val (found, offline) = MailSearch.run(place.query, place.account, place.mailbox)

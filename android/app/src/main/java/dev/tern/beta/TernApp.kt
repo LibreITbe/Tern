@@ -27,6 +27,18 @@ class TernApp : Application() {
         // Preferences first (look, language), before the UI draws.
         kotlinx.coroutines.runBlocking { dev.tern.beta.settings.Prefs.load() }
         dev.tern.beta.push.Notifier.channels(this)
+        // Updates (Settings › Updates "Check for updates automatically"): 30 s after start, then
+        // every 6 h; a newer beta is announced once per version as a notification.
+        scope.launch {
+            kotlinx.coroutines.delay(30_000)
+            while (true) {
+                if (dev.tern.beta.settings.Prefs.current.checkUpdates) runCatching {
+                    val r = dev.tern.beta.settings.pages.BetaUpdates.check()
+                    if (r is dev.tern.beta.settings.pages.BetaUpdates.Result.Available) announceUpdate(r.release)
+                }
+                kotlinx.coroutines.delay(6 * 3600_000L)
+            }
+        }
         scope.launch { accounts.startAll() }
         // New mail → notifications (the notifier decides what is new and whether to show it).
         scope.launch {
@@ -61,5 +73,23 @@ class TernApp : Application() {
     companion object {
         lateinit var instance: TernApp
             private set
+    }
+
+    private suspend fun announceUpdate(r: dev.tern.core.misc.BetaRelease) {
+        val key = "update_announced"
+        if (db.settings().get(key) == r.version) return
+        db.settings().put(dev.tern.beta.store.SettingRow(key, r.version))
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        nm.createNotificationChannel(android.app.NotificationChannel("updates", dev.tern.beta.ui.tr("Updates"), android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        val open = android.app.PendingIntent.getActivity(
+            this, 7, android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(r.apk)),
+            android.app.PendingIntent.FLAG_IMMUTABLE,
+        )
+        val n = androidx.core.app.NotificationCompat.Builder(this, "updates")
+            .setSmallIcon(R.drawable.ic_stat_tern)
+            .setContentTitle(dev.tern.beta.ui.tr("Version {version} is available", "version" to r.version))
+            .setContentText(dev.tern.beta.ui.tr("Download the update"))
+            .setContentIntent(open).setAutoCancel(true).build()
+        runCatching { androidx.core.app.NotificationManagerCompat.from(this).notify(7007, n) }
     }
 }

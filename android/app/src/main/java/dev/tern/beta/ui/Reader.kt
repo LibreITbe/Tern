@@ -120,7 +120,9 @@ fun ReaderScreen(
             // Reading never waits for a running sync (the cache and the server can be read meanwhile).
             val engine = app.accounts.engine(row.account) ?: throw dev.tern.core.jmap.JmapException.Network("the account isn't connected")
             val list = engine.loadThread(row.summary.threadId)
-            emails = list.sortedByDescending { it.receivedAt }
+            // "Separate messages": only the email that was opened (Reader shows one, actions carry emailIds).
+            val one = if (!Prefs.current.threaded) list.filter { it.id == row.summary.id }.ifEmpty { list } else list
+            emails = one.sortedByDescending { it.receivedAt }
             if (list.any { !it.seen }) MailData.markReadOnOpen(row, mailbox)
         } catch (e: Exception) {
             error = e.message ?: e.javaClass.simpleName

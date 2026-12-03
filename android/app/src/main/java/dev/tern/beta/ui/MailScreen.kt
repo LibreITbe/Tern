@@ -275,7 +275,8 @@ fun MailScreen(
                             items(list.orEmpty(), key = { it.key }) { r ->
                                 val isChecked = r.key in checked
                                 SwipeRow(
-                                    r, if (checked.isEmpty()) prefs.swipeLeft else "none", if (checked.isEmpty()) prefs.swipeRight else "none",
+                                    // Settings › Reading "Swipe messages with your finger" (swipeActions) off = no swipes.
+                                    r, if (checked.isEmpty() && prefs.swipeActions) prefs.swipeLeft else "none", if (checked.isEmpty() && prefs.swipeActions) prefs.swipeRight else "none",
                                     onSwipe = { action ->
                                         val box = rowMailbox(r)
                                         val forever = boxes.firstOrNull { it.account == r.account && it.id == box }?.role == "trash" ||
@@ -825,7 +826,7 @@ fun MessageRow(
                         color = lerp(Color(0xFFB45309), tk.fg, 0.3f),
                         modifier = Modifier.clip(RoundedCornerShape(4.dp)).background(Color(0xFFF59E0B).copy(alpha = 0.22f)).padding(horizontal = 0.35.rem))
                 }
-                if (s.threadSize > 1) {
+                if (s.threadSize > 1 && prefs.threaded) {
                     Spacer(Modifier.width(0.4.rem))
                     Text(s.threadSize.toString(), fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, color = tk.muted,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(tk.surface2).border(1.dp, tk.border, RoundedCornerShape(50)).padding(horizontal = 0.4.rem))
