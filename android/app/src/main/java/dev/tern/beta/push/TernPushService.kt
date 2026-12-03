@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 class TernPushService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         val accountId = message.data["accountId"]
+        dev.tern.beta.sync.SyncEngine.log("push received (account ${accountId ?: "?"}, priority ${message.priority})")
         // Runs on a background thread; Android gives a high-priority message about 20 s.
         runBlocking { withTimeoutOrNull(18_000) { Push.onMessage(accountId) } }
     }
