@@ -60,5 +60,7 @@
   "waiting for the server to confirm": "wacht op bevestiging van de server",
   "{name} is too large to attach.": "{name} is te groot om bij te voegen.",
   "{n} new message": "{n} nieuw bericht",
-  "{n} new messages": "{n} nieuwe berichten"
+  "{n} new messages": "{n} nieuwe berichten",
+  "Tern couldn't find the mail server for this address. Type the server's address.": "Tern vond de mailserver voor dit adres niet. Typ het adres van de server.",
+  "Server (optional)": "Server (optioneel)"
 }

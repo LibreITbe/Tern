@@ -220,7 +220,7 @@ internal fun TimeGrid(
             Column(Modifier.width(gutter)) {
                 (0 until 24).forEach { h ->
                     Box(Modifier.height(HOUR).fillMaxWidth()) {
-                        if (h > 0) Text(timeLabel(LocalTime.of(h, 0)), fontSize = 10.sp, color = tk.muted, modifier = Modifier.padding(start = 4.dp).offset(y = (-7).dp))
+                        if (h > 0) Text(hourLabel(h), fontSize = 10.sp, color = tk.muted, softWrap = false, maxLines = 1, modifier = Modifier.padding(start = 4.dp).offset(y = (-7).dp))
                     }
                 }
             }
@@ -272,4 +272,11 @@ internal fun TimeGrid(
             }
         }
     }
+}
+
+/** Hour labels in the gutter: "8 AM" or "08:00", never wrapped. */
+private fun hourLabel(h: Int): String {
+    val twelve = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, dev.tern.beta.ui.I18n.locale).let { it is java.text.SimpleDateFormat && it.toPattern().contains('a') }
+    return if (twelve) java.time.LocalTime.of(h, 0).format(java.time.format.DateTimeFormatter.ofPattern("h a", dev.tern.beta.ui.I18n.locale))
+    else "%02d:00".format(h)
 }

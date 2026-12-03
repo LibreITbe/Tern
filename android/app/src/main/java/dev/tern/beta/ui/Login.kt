@@ -39,7 +39,7 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)? = null, prefill: Str
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
-            server, { server = it.trim() }, label = { Text(tr("Server")) }, singleLine = true,
+            server, { server = it.trim() }, label = { Text(tr("Server (optional)")) }, singleLine = true,
             placeholder = { Text("https://mail.example.com") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
         )
@@ -57,8 +57,11 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)? = null, prefill: Str
                     busy = true; error = null
                     scope.launch {
                         try {
-                            val url = server.ifBlank { "https://" + email.substringAfter('@') }
-                                .let { if (it.startsWith("http")) it else "https://$it" }
+                            // No server typed: find it like the desktop (PACC, the domain, autoconfig hosts, mail., jmap.).
+                            val url = if (server.isNotBlank()) server.let { if (it.startsWith("http")) it else "https://$it" }
+                            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dev.tern.core.jmap.discoverServer(email) }?.server
+                                ?: throw IllegalStateException(tr("Tern couldn't find the mail server for this address. Type the server's address."))
+                            server = url
                             TernApp.instance.accounts.addAccount(url, email, password, AuthMethod.Basic)
                             onDone()
                         } catch (e: Exception) {
