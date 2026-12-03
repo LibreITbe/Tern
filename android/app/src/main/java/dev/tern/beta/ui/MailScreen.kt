@@ -3,6 +3,7 @@ package dev.tern.beta.ui
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -135,12 +136,24 @@ fun MailScreen(
         is Place.Search -> place.title ?: place.query
         is Place.Smart -> place.title
     }
-    val rowMailbox: (Row) -> String? = { r ->
-        when (place) {
-            is Place.Folder -> place.mailboxId
-            else -> boxes.firstOrNull { it.account == r.account && it.role == "inbox" && it.id in r.summary.mailboxIds }?.id
-        }
-    }
+    val rowMailbox: (Row) -> String? = { r -> MailData.actionMailbox(r, place, boxes) }
+    LaunchedEffect(place) { MailData.currentPlace = place }
+
+    // Long-press selection (MessageList `touchSelect`): taps then toggle, back clears.
+    var checked by remember(place, tab) { mutableStateOf(emptySet<String>()) }
+    androidx.activity.compose.BackHandler(enabled = checked.isNotEmpty() && !drawer.isOpen) { checked = emptySet() }
+    var snoozeFor by remember { mutableStateOf<Row?>(null) }
+
+    // Batched delivery: mail after the last delivery time waits (VIPs don't), until "Show now".
+    var clock by remember { mutableLongStateOf(System.currentTimeMillis() / 1000) }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); clock = System.currentTimeMillis() / 1000 } }
+    var showHeldUntil by rememberSaveable { mutableLongStateOf(0L) }
+    val holds = place == Place.Inboxes || place == Place.Unread || (place is Place.Folder && isInbox)
+    val release = if (holds && clock >= showHeldUntil) dev.tern.core.text.lastSlot(prefs.deliveryTimes, clock) else null
+    val isVip: (Row) -> Boolean = { r -> r.summary.from.any { f -> prefs.vips.any { it.equals(f.email.trim(), true) } } }
+    val visible = rows?.let { list -> if (release == null) list else list.filter { it.summary.receivedAt <= release || isVip(it) } }
+    val heldCount = (rows?.size ?: 0) - (visible?.size ?: 0)
+    val nextDelivery = if (heldCount > 0) dev.tern.core.text.nextSlot(prefs.deliveryTimes, clock) else null
 
     LaunchedEffect(listState, rows?.size) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }.collect { last ->
@@ -152,7 +165,24 @@ fun MailScreen(
         }
     }
     LaunchedEffect(place) { MailData.ensure(place, 60) }
-    LaunchedEffect(rows) { rows?.let { MailData.shown = it } }
+    LaunchedEffect(visible) {
+        visible?.let { list -> MailData.shown = list; if (checked.isNotEmpty()) checked = checked.filter { k -> list.any { it.key == k } }.toSet() }
+    }
+    val searchOffline by MailData.searchOffline.collectAsState()
+    var destroyFor by remember { mutableStateOf<Row?>(null) }
+    destroyFor?.let { r ->
+        AlertDialog(
+            onDismissRequest = { destroyFor = null },
+            containerColor = tk.surface,
+            title = { Text(tr("Delete forever?")) },
+            text = { Text(tr("This conversation is deleted for good. It can't be undone.")) },
+            confirmButton = { TextButton({ destroyFor = null; scope.launch { MailData.act(r, "trash", rowMailbox(r)) } }) { Text(tr("Delete forever"), color = tk.danger) } },
+            dismissButton = { TextButton({ destroyFor = null }) { Text(tr("Cancel")) } },
+        )
+    }
+    snoozeFor?.let { r ->
+        WhenDialog(tr("Snooze until"), onPick = { t -> snoozeFor = null; scope.launch { MailData.snooze(r, rowMailbox(r), t) } }, onDismiss = { snoozeFor = null })
+    }
     LaunchedEffect(Unit) {
         app.accounts.events.collect { e ->
             if (e is dev.tern.beta.sync.AppEvent.ActionFailed) snack.showSnackbar(tr("Couldn't do that: {reason}", "reason" to translateMessage(e.reason)))
@@ -176,7 +206,7 @@ fun MailScreen(
                 containerColor = Color.Transparent,
                 contentColor = LocalTokens.current.fg,
                 contentWindowInsets = WindowInsets.statusBars,
-                floatingActionButton = { ComposeFab(onCompose) },
+                floatingActionButton = { if (checked.isEmpty()) ComposeFab(onCompose) },
                 bottomBar = bottomBar,
                 snackbarHost = { SnackbarHost(snack) },
             ) { pad ->
@@ -186,6 +216,15 @@ fun MailScreen(
                         Box(Modifier.fillMaxSize()) { smart(place) }
                         return@Column
                     }
+                    val selected = visible.orEmpty().filter { it.key in checked }
+                    if (selected.isNotEmpty()) {
+                        // The selection bar in place of the search field and the title.
+                        SelectBar(
+                            selected, visible.orEmpty(), accounts, boxes, rowMailbox,
+                            onClear = { checked = emptySet() },
+                            onSelectAll = { checked = visible.orEmpty().map { it.key }.toSet() },
+                        )
+                    } else {
                     // Search pill, then the title row (MailView's phone layout: all inside the list pane).
                     Row(
                         Modifier.padding(start = 0.75.rem, end = 0.75.rem, top = 0.75.rem, bottom = 0.2.rem).fillMaxWidth().height(36.dp)
@@ -205,7 +244,13 @@ fun MailScreen(
                         Text(title, fontSize = tk.titleSize, fontWeight = FontWeight(750), letterSpacing = (tk.titleSize.value * -0.02f).sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, style = androidx.compose.ui.text.TextStyle(brush = if (Looks.style.value == Style.AURORA) auroraTitleBrush() else null))
                     }
+                    }
                     if (tabs) InboxTabs(tab, counts) { tab = it }
+                    if (place is Place.Search && searchOffline) {
+                        Text(tr("Some results come from mail saved on this device only."), color = tk.muted, fontSize = 0.88.remSp,
+                            modifier = Modifier.padding(horizontal = 0.75.rem, vertical = 0.3.rem))
+                    }
+                    if (heldCount > 0 && nextDelivery != null) HeldBanner(heldCount, nextDelivery) { showHeldUntil = nextDelivery }
                     PullToRefreshBox(
                         isRefreshing = refreshing,
                         onRefresh = {
@@ -214,20 +259,45 @@ fun MailScreen(
                         },
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        val list = rows
+                        val list = visible
                         if (list != null && list.isEmpty()) {
                             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(if (isInbox) tr("Inbox zero. Nicely done.") else tr("No messages here."), color = tk.muted)
+                                Text(when {
+                                    place is Place.Search -> tr("Nothing found")
+                                    isInbox -> tr("Inbox zero. Nicely done.")
+                                    else -> tr("No messages here.")
+                                }, color = tk.muted)
                             }
                         }
+                        val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
                         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 0.15.rem, end = 0.15.rem, top = 0.2.rem),
                             verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             items(list.orEmpty(), key = { it.key }) { r ->
+                                val isChecked = r.key in checked
                                 SwipeRow(
-                                    r, prefs.swipeLeft, prefs.swipeRight,
-                                    onSwipe = { action -> scope.launch { MailData.act(r, action, rowMailbox(r)) } },
+                                    r, if (checked.isEmpty()) prefs.swipeLeft else "none", if (checked.isEmpty()) prefs.swipeRight else "none",
+                                    onSwipe = { action ->
+                                        val box = rowMailbox(r)
+                                        val forever = boxes.firstOrNull { it.account == r.account && it.id == box }?.role == "trash" ||
+                                            accounts.firstOrNull { it.key == r.account }?.sharedFrom != null
+                                        when {
+                                            action == "snooze" -> snoozeFor = r
+                                            action == "trash" && forever -> destroyFor = r
+                                            else -> scope.launch { MailData.act(r, action, box) }
+                                        }
+                                    },
                                 ) {
-                                    MessageRow(r, multi && place !is Place.Folder, accounts.firstOrNull { it.key == r.account }?.color) { onOpen(r) }
+                                    MessageRow(
+                                        r, multi && place !is Place.Folder, accounts.firstOrNull { it.key == r.account }?.color,
+                                        checked = isChecked,
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                            checked = checked + r.key
+                                        },
+                                    ) {
+                                        if (checked.isNotEmpty()) checked = if (isChecked) checked - r.key else checked + r.key
+                                        else onOpen(r)
+                                    }
                                 }
                             }
                             item { Spacer(Modifier.height(96.dp)) }
@@ -410,7 +480,7 @@ private fun MailDrawer(
                     if (collapsed["saved"] != true) item(key = "saved") {
                         NavList {
                             for (s in prefs.savedSearches) NavRow("search", s.name, (place as? Place.Search)?.query == s.query, iconSize = 16.dp) {
-                                onPlace(Place.Search(s.query, null, s.name))
+                                onPlace(Place.Search(s.query, s.account, s.name))
                             }
                         }
                     }
@@ -420,9 +490,12 @@ private fun MailDrawer(
                     if (a.sharedFrom != null && own.isEmpty()) continue
                     val st = status[a.key]?.state
                     if (several) item(key = "acc-${a.key}") {
+                        var accountMenu by remember { mutableStateOf(false) }
+                        Box { FolderMenu(a, null, boxes, accountMenu, onDismiss = { accountMenu = false }, onGone = {}) }
                         Row(
                             Modifier.padding(start = 0.6.rem, end = 0.6.rem, top = 0.35.rem).fillMaxWidth().clip(RoundedCornerShape(tk.radiusSm))
-                                .clickable { collapsed[a.key] = collapsed[a.key] != true }.padding(horizontal = 0.5.rem, vertical = 0.3.rem),
+                                .combinedClickable(onLongClick = { if (a.sharedFrom == null) accountMenu = true }) { collapsed[a.key] = collapsed[a.key] != true }
+                                .padding(horizontal = 0.5.rem, vertical = 0.3.rem),
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.45.rem),
                         ) {
                             TernIcon("chevron", null, size = 13.dp, tint = tk.muted, modifier = Modifier.rotate(if (collapsed[a.key] == true) -90f else 0f))
@@ -465,9 +538,27 @@ private fun MailDrawer(
                         item(key = "folders-${a.key}") {
                             // MailboxList.svelte: padding 0.25rem 0.6rem, rows 1px apart.
                             Column(Modifier.fillMaxWidth().padding(horizontal = 0.6.rem, vertical = 0.25.rem), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                for ((m, depth) in folderTree(own.filter { it.id != screener?.id })) {
-                                    NavRow(ICON_FOR_ROLE[m.role] ?: "folder", folderName(m), place == Place.Folder(a.key, m.id), m.unreadEmails,
-                                        start = (0.7 + depth * 0.9).rem) { onPlace(Place.Folder(a.key, m.id)) }
+                                val leave: (Set<String>) -> Unit = { gone ->
+                                    // Don't stay in a folder that's gone.
+                                    if (place is Place.Folder && place.account == a.key && place.mailboxId in gone) {
+                                        own.firstOrNull { it.role == "inbox" }?.let { onPlace(Place.Folder(a.key, it.id)) }
+                                    }
+                                }
+                                for ((m, depth) in folderTree(own.filter { it.id != screener?.id })) key(m.id) {
+                                    // Long press: the folder menu (new subfolder, rename, mark all as read, delete).
+                                    var menu by remember { mutableStateOf(false) }
+                                    Box {
+                                        NavRow(ICON_FOR_ROLE[m.role] ?: "folder", folderName(m), place == Place.Folder(a.key, m.id), m.unreadEmails,
+                                            start = (0.7 + depth * 0.9).rem, onLongClick = { menu = true }) { onPlace(Place.Folder(a.key, m.id)) }
+                                        FolderMenu(a, m, boxes, menu, onDismiss = { menu = false }, onGone = leave)
+                                    }
+                                }
+                                if (a.sharedFrom == null) {
+                                    var menu by remember { mutableStateOf(false) }
+                                    Box {
+                                        NavRow("plus", tr("New folder…"), false, iconSize = 15.dp, start = 0.7.rem) { menu = true }
+                                        FolderMenu(a, null, boxes, menu, onDismiss = { menu = false }, onGone = leave)
+                                    }
                                 }
                             }
                         }
@@ -578,13 +669,13 @@ private fun SectionHeader(title: String, collapsed: MutableMap<String, Boolean>,
 @Composable
 private fun NavRow(
     icon: String?, label: String, selected: Boolean, count: Int = 0, swatch: Color? = null, iconSize: androidx.compose.ui.unit.Dp = 17.dp,
-    start: androidx.compose.ui.unit.Dp = 0.7.rem, onClick: () -> Unit,
+    start: androidx.compose.ui.unit.Dp = 0.7.rem, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val tk = LocalTokens.current
     val shape = RoundedCornerShape(tk.radiusSm)
     Row(
         Modifier.fillMaxWidth().navSelectedShadow(tk, selected, shape).clip(shape)
-            .background(if (selected) tk.navSelectedBg else Color.Transparent).clickable(onClick = onClick)
+            .background(if (selected) tk.navSelectedBg else Color.Transparent).combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(start = start, end = 0.7.rem, top = 0.45.rem, bottom = 0.45.rem),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.65.rem),
     ) {
@@ -687,7 +778,15 @@ fun Avatar(name: String?, email: String, size: Int = 36, ring: Color? = null, un
 
 /** A message row (MessageList.svelte on the phone layout). */
 @Composable
-fun MessageRow(r: Row, showAccount: Boolean, accountColor: String?, onClick: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun MessageRow(
+    r: Row, showAccount: Boolean, accountColor: String?,
+    /** Selected for a bulk action (a tick on the avatar, an accent tint). */
+    checked: Boolean = false,
+    /** Long press: start or extend the selection. */
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val tk = LocalTokens.current
     val s = r.summary
     val unread = !s.seen
@@ -699,11 +798,18 @@ fun MessageRow(r: Row, showAccount: Boolean, accountColor: String?, onClick: () 
     val shape = RoundedCornerShape(if (Looks.style.value == Style.GLASS) 12.dp else if (Looks.style.value == Style.AURORA) 14.dp else 10.dp)
     val bar = acc != null && Looks.style.value == Style.CLASSIC
     Row(
-        Modifier.fillMaxWidth().clip(shape).clickable(onClick = onClick)
+        Modifier.fillMaxWidth().clip(shape).background(if (checked) tk.accent.copy(alpha = 0.16f) else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .drawBehind { if (bar) drawRect(acc!!, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }
             .padding(horizontal = 0.6.rem, vertical = if (Looks.compact.value) 0.4.rem else 0.7.rem),
     ) {
-        Avatar(who?.name, who?.email ?: "", 36, ring = acc, unreadRing = unread)
+        Box(contentAlignment = Alignment.Center) {
+            Avatar(who?.name, who?.email ?: "", 36, ring = acc, unreadRing = unread)
+            // MessageList `.tick`: the avatar becomes an accent circle with a check.
+            if (checked) Box(Modifier.size(36.dp).clip(CircleShape).background(tk.accent), contentAlignment = Alignment.Center) {
+                TernIcon("check", tr("Selected"), size = 14.dp, tint = Color.White)
+            }
+        }
         Spacer(Modifier.width(0.75.rem))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

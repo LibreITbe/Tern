@@ -133,3 +133,21 @@ fun weekStarts(now: Long, n: Int, zone: ZoneId = ZoneId.systemDefault()): List<L
         earliestLocal(monday.minusWeeks(i.toLong()).atStartOfDay(), zone)
     }
 }
+
+/**
+ * The next delivery time after [now] (unix seconds; vip.svelte.ts `nextDelivery`): today's
+ * first slot still ahead, else tomorrow's first. Null without slots.
+ */
+fun nextSlotIn(slots: List<String>, now: ZonedDateTime): Long? {
+    val minutes = slots.mapNotNull { parseSlot(it) }.sorted()
+    if (minutes.isEmpty()) return null
+    val today = now.toLocalDate()
+    fun at(day: LocalDate, m: Int): Long? = earliestLocal(day.atTime(m / 60, m % 60), now.zone)
+    val nowTs = now.toEpochSecond()
+    return minutes.firstNotNullOfOrNull { m -> at(today, m)?.takeIf { it > nowTs } }
+        ?: minutes.firstNotNullOfOrNull { m -> at(today.plusDays(1), m) }
+}
+
+/** [nextSlotIn] for the computer's own zone (or [zone]). */
+fun nextSlot(slots: List<String>, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long? =
+    nextSlotIn(slots, localOf(now, zone))

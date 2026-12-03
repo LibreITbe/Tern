@@ -55,6 +55,8 @@ class SyncEngine(
             report += syncEmails()
         }
         if (!client.isShared) report += syncIdentities()
+        // Due snoozed / scheduled mail, follow-up reminders, muted conversations (Settle.kt).
+        report += settle()
         report += ModuleSync.syncAll(this)
         return report
     }

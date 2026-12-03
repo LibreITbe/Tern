@@ -121,7 +121,7 @@ fun ReaderScreen(
             val engine = app.accounts.engine(row.account) ?: throw dev.tern.core.jmap.JmapException.Network("the account isn't connected")
             val list = engine.loadThread(row.summary.threadId)
             emails = list.sortedByDescending { it.receivedAt }
-            if (list.any { !it.seen }) MailData.act(row, "read", mailbox)
+            if (list.any { !it.seen }) MailData.markReadOnOpen(row, mailbox)
         } catch (e: Exception) {
             error = e.message ?: e.javaClass.simpleName
         }

@@ -6,6 +6,8 @@ import kotlinx.coroutines.flow.Flow
 /** A list row: the newest email of a conversation (in a folder or a unified view). */
 data class ListItem(val account: String, val id: String, val threadId: String, val summary: String, val category: String, val receivedAt: Long)
 
+data class MutedArrival(val emailId: String, val mailboxId: String)
+
 data class CategoryCount(val category: String, val total: Int, val unread: Int)
 
 @Dao
@@ -142,6 +144,30 @@ interface MailDao {
     @Query("SELECT COUNT(*) FROM op_queue") fun opCount(): Flow<Int>
     @Query("DELETE FROM op_queue WHERE id = :id") suspend fun dropOp(id: Long)
     @Query("UPDATE op_queue SET attempts = attempts + 1 WHERE id = :id") suspend fun opAttempted(id: Long)
+    @Query("SELECT * FROM op_queue WHERE id = :id") suspend fun op(id: Long): OpRow?
+
+    // --- settling (end of a sync) ---
+    /** Sent emails whose follow-up reminder is due (`due_follow_ups`). */
+    @Query("""
+        SELECT e.* FROM email e WHERE e.account = :account AND e.followUpAt IS NOT NULL AND e.followUpAt <= :now
+          AND EXISTS (SELECT 1 FROM email_mailbox m JOIN mailbox b ON b.account = m.account AND b.id = m.mailboxId
+                      WHERE m.account = :account AND m.emailId = e.id AND b.role = 'sent')
+        ORDER BY e.followUpAt""")
+    suspend fun dueFollowUps(account: String, now: Long): List<EmailRow>
+
+    /** Inbox emails without `$muted` in a conversation with a muted email (`muted_arrivals`): email + inbox id. */
+    @Query("""
+        SELECT e.id AS emailId, b.id AS mailboxId FROM email e
+        JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id
+        JOIN mailbox b ON b.account = m.account AND b.id = m.mailboxId
+        WHERE e.account = :account AND b.role = 'inbox' AND instr(e.labels, ',' || char(36) || 'muted,') = 0
+          AND EXISTS (SELECT 1 FROM email o WHERE o.account = e.account AND o.threadId = e.threadId
+                      AND instr(o.labels, ',' || char(36) || 'muted,') > 0)""")
+    suspend fun mutedArrivals(account: String): List<MutedArrival>
+
+    /** Cached unread emails of a folder ("Mark all as read"). */
+    @Query("SELECT e.id FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id WHERE e.account = :account AND m.mailboxId = :mailbox AND e.seen = 0")
+    suspend fun unreadIn(account: String, mailbox: String): List<String>
 
     // --- identities ---
     @Query("SELECT * FROM identity WHERE account = :account") suspend fun identities(account: String): List<IdentityRow>
@@ -154,6 +180,9 @@ interface MailDao {
     @Query("DELETE FROM email_fts WHERE account = :account AND emailId IN (:ids)") suspend fun deleteFts(account: String, ids: List<String>)
     @Query("UPDATE email_fts SET body = :body WHERE account = :account AND emailId = :emailId") suspend fun setFtsBody(account: String, emailId: String, body: String)
     @RawQuery suspend fun rawList(q: androidx.sqlite.db.SupportSQLiteQuery): List<ListItem>
+    /** [rawList], re-read when emails or their folders change (a saved search's list). */
+    @RawQuery(observedEntities = [EmailRow::class, EmailMailboxRow::class])
+    fun watchList(q: androidx.sqlite.db.SupportSQLiteQuery): Flow<List<ListItem>>
 
     // --- recipients ---
     @Query("SELECT * FROM recipient WHERE account = :account AND email = :email") suspend fun recipient(account: String, email: String): RecipientRow?
