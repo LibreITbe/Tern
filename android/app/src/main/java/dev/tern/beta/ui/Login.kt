@@ -25,13 +25,14 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)? = null, prefill: Str
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    Canvas(Modifier.fillMaxSize()) {
     Column(
         Modifier.fillMaxSize().systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Spacer(Modifier.height(32.dp))
-        Text(tr("Welcome to Tern"), style = MaterialTheme.typography.headlineMedium)
+        Text(tr("Welcome to Tern"), fontSize = LocalTokens.current.titleSize * 1.2f, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
         Text(tr("Sign in to your Stalwart mail server."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(
             email, { email = it.trim() }, label = { Text(tr("Email address")) }, singleLine = true,
@@ -67,5 +68,6 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)? = null, prefill: Str
                 },
             ) { Text(if (busy) tr("Signing in…") else tr("Sign in")) }
         }
+    }
     }
 }

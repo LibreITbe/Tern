@@ -6,6 +6,7 @@ import android.net.Uri
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -54,9 +55,13 @@ fun ReaderScreen(row: Row, mailbox: String?, onBack: () -> Unit, onReply: (FullE
         if (action in setOf("archive", "trash", "spam", "destroy", "unread")) onBack()
     }
 
+    val tk = LocalTokens.current
+    Canvas(Modifier.fillMaxSize()) {
     Scaffold(
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
                 title = {},
                 navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
                 actions = {
@@ -73,7 +78,7 @@ fun ReaderScreen(row: Row, mailbox: String?, onBack: () -> Unit, onReply: (FullE
         bottomBar = {
             val newest = emails?.firstOrNull()
             if (newest != null) {
-                Surface(tonalElevation = 3.dp) {
+                Surface(color = tk.paneBg) {
                     Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 4.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
                         TextButton({ onReply(newest, "reply") }) { Icon(Icons.AutoMirrored.Filled.Reply, null); Spacer(Modifier.width(6.dp)); Text(tr("Reply")) }
                         TextButton({ onReply(newest, "replyAll") }) { Icon(Icons.AutoMirrored.Filled.ReplyAll, null); Spacer(Modifier.width(6.dp)); Text(tr("Reply all")) }
@@ -87,13 +92,14 @@ fun ReaderScreen(row: Row, mailbox: String?, onBack: () -> Unit, onReply: (FullE
         when {
             error != null -> Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { Text(translateMessage(error!!), color = MaterialTheme.colorScheme.error) }
             list == null -> Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-            else -> LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            else -> LazyColumn(Modifier.padding(pad).fillMaxSize().background(tk.paneBg)) {
                 item {
-                    Text(row.summary.subject.ifBlank { tr("(no subject)") }, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
+                    Text(row.summary.subject.ifBlank { tr("(no subject)") }, fontSize = tk.titleSize * 0.85f, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(16.dp))
                 }
                 items(list, key = { it.id }) { e -> MessageCard(row.account, e, expandedAtStart = e == list.first() || !e.seen) }
             }
         }
+    }
     }
 }
 
@@ -103,7 +109,7 @@ private fun MessageCard(account: String, e: FullEmail, expandedAtStart: Boolean)
     val who = e.from.firstOrNull()
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(who?.display ?: "?", who?.email ?: "", 36)
+            Avatar(who?.name, who?.email ?: "", 36)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(who?.display ?: tr("(no sender)"), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -38,7 +38,7 @@ internal fun identityAddresses(v: JsonElement?): List<Address> =
 internal fun identityAddressJson(list: List<Address>): JsonElement =
     if (list.isEmpty()) JsonNull else toJson(list.map { mapOf("name" to it.name, "email" to it.email) })
 
-internal fun parseIdentity(v: JsonObject): Identity? = Identity(
+internal fun parseIdentityOrNull(v: JsonObject): Identity? = Identity(
     id = v.s("id") ?: return null,
     name = v.s("name") ?: "",
     email = v.s("email") ?: "",
@@ -57,7 +57,7 @@ private fun identityRefused(e: JsonObject?, what: String): JmapException.Rejecte
 /** The account's identities. */
 suspend fun JmapClient.identities(): List<Identity> {
     val r = JRaw.call(this, IDENTITY_USING, "Identity/get", jsonOf("accountId" to JRaw.account(this)))
-    return r.a("list").orEmpty().mapNotNull { it.obj()?.let(::parseIdentity) }
+    return r.a("list").orEmpty().mapNotNull { it.obj()?.let(::parseIdentityOrNull) }
 }
 
 /** Create or change an identity; returns its id. */

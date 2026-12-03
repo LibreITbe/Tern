@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -137,7 +138,8 @@ fun MailScreen(
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
-            ModalDrawerSheet(Modifier.width(300.dp)) {
+            val dk = LocalTokens.current
+            ModalDrawerSheet(Modifier.width(300.dp), drawerContainerColor = dk.ink ?: dk.surface) {
                 LazyColumn(Modifier.fillMaxHeight()) {
                     item { Spacer(Modifier.height(12.dp)) }
                     if (accounts.size > 1) {
@@ -182,17 +184,19 @@ fun MailScreen(
             }
         },
     ) {
+        val tk = LocalTokens.current
+        Canvas(Modifier.fillMaxSize()) {
         Scaffold(
+            containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
-                    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),
+                    title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = tk.titleSize, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp) },
                     navigationIcon = { IconButton({ scope.launch { drawer.open() } }) { Icon(Icons.Default.Menu, tr("Folders")) } },
                     actions = { IconButton(onSearch) { Icon(Icons.Default.Search, tr("Search")) } },
                 )
             },
-            floatingActionButton = {
-                ExtendedFloatingActionButton(onClick = onCompose, icon = { Icon(Icons.Default.Edit, null) }, text = { Text(tr("New message")) })
-            },
+            floatingActionButton = { PrimaryFab(tr("New message"), Icons.Default.Edit, onCompose) },
             snackbarHost = { SnackbarHost(snack) },
         ) { pad ->
             PullToRefreshBox(
@@ -213,7 +217,7 @@ fun MailScreen(
                         Text(tr("No messages here."), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize().background(tk.paneBg)) {
                     items(list.orEmpty(), key = { it.key }) { r ->
                         SwipeRow(
                             r,
@@ -232,6 +236,7 @@ fun MailScreen(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -278,9 +283,21 @@ private fun SwipeRow(r: Row, onSwipe: (SwipeToDismissBoxValue) -> Unit, content:
 }
 
 @Composable
-fun Avatar(name: String, email: String, size: Int = 40) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(avatarColor(email)), contentAlignment = Alignment.Center) {
-        Text(initials(name), color = Color.White, fontSize = (size / 2.6).sp, fontWeight = FontWeight.SemiBold)
+fun Avatar(name: String?, email: String, size: Int = 40) {
+    val t = LocalTokens.current
+    val h = avatarHue(email)
+    val style = Looks.style.value
+    val (bg, fg) = when {
+        style == Style.AURORA -> null to Color.White
+        t.dark -> Color.hsl(h, 0.35f, 0.28f) to Color.hsl(h, 0.70f, 0.85f)
+        else -> Color.hsl(h, 0.70f, 0.88f) to Color.hsl(h, 0.45f, 0.32f)
+    }
+    val m = Modifier.size(size.dp).clip(CircleShape).let {
+        if (bg != null) it.background(bg)
+        else it.background(Brush.linearGradient(listOf(Color.hsl(h, 0.75f, 0.62f), Color.hsl((h + 45) % 360, 0.70f, 0.52f))))
+    }
+    Box(m, contentAlignment = Alignment.Center) {
+        Text(initials(name, email), color = fg, fontSize = (size / 2.6).sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -289,10 +306,10 @@ fun MessageRow(r: Row, showAccount: Boolean, accountColor: String?, onClick: () 
     val s = r.summary
     val unread = !s.seen
     val who = s.from.firstOrNull()
-    Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
+    Surface(color = Color.Transparent, modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Box {
-                Avatar(who?.display ?: "?", who?.email ?: "")
+                Avatar(who?.name, who?.email ?: "")
                 if (showAccount && accountColor != null) {
                     Box(Modifier.align(Alignment.BottomEnd).size(12.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surface).padding(2.dp).clip(CircleShape).background(parseColor(accountColor)))
                 }
@@ -316,8 +333,23 @@ fun MessageRow(r: Row, showAccount: Boolean, accountColor: String?, onClick: () 
                         style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     if (unread) Box(Modifier.padding(start = 6.dp).size(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
                 }
-                Text(s.preview, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(s.preview.replace(Regex("\\s+"), " ").trim(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
+        }
+    }
+}
+
+/** The primary action (New message): the look's gradient, like the desktop's button. */
+@Composable
+fun PrimaryFab(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(LocalTokens.current.radius))
+            .background(primaryBrush()).clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = Color.White)
+            Spacer(Modifier.width(10.dp))
+            Text(label, color = Color.White, fontWeight = FontWeight.SemiBold)
         }
     }
 }

@@ -1,0 +1,218 @@
+package dev.tern.beta.compose
+
+import dev.tern.beta.TernApp
+import dev.tern.beta.store.DraftAttachmentRow
+import dev.tern.beta.store.DraftRow
+import dev.tern.beta.ui.I18n
+import dev.tern.beta.ui.tr
+import dev.tern.core.jmap.*
+import dev.tern.core.misc.Draft
+import dev.tern.core.misc.DraftAttachment
+import dev.tern.core.misc.prefixedSubject
+import dev.tern.core.model.Address
+import dev.tern.core.model.FullEmail
+import dev.tern.core.model.Identity
+import dev.tern.core.render.*
+import kotlinx.serialization.encodeToString
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.UUID
+
+/** A draft as the composer edits it, with the account it belongs to. */
+data class Editing(val account: String, val draft: Draft)
+
+/** Something just sent, kept in memory so Undo can bring the draft back. */
+data class SentMessage(val account: String, val submitted: Submitted, val draft: Draft, val attachments: List<DraftAttachmentRow>)
+
+/** Port of src-tauri `compose.rs`: new drafts, reply context, saving and sending. */
+object Drafts {
+    private val app get() = TernApp.instance
+    private val dao get() = app.db.drafts()
+
+    fun newId(prefix: String) = "$prefix-" + UUID.randomUUID().toString().replace("-", "").take(16)
+    private fun now() = System.currentTimeMillis()
+
+    suspend fun identities(account: String): List<Identity> =
+        app.db.mail().identities(account).map { TernJson.decodeFromString<Identity>(it.data) }
+
+    suspend fun allIdentities(): List<Pair<String, Identity>> =
+        app.db.accounts().list().filter { it.sharedFrom == null }.flatMap { a -> identities(a.key).map { a.key to it } }
+
+    /** Own addresses (identities + logins): left out of reply recipients. */
+    suspend fun ownAddresses(): Set<String> =
+        (allIdentities().map { it.second.email } + app.db.accounts().list().map { it.username }).map { it.lowercase() }.toSet()
+
+    fun replyRecipients(e: FullEmail, all: Boolean, own: Set<String>): Pair<List<Address>, List<Address>> {
+        val seen = mutableSetOf<String>()
+        fun take(list: List<Address>) = list.filter { val k = it.email.lowercase(); k !in own && seen.add(k) }
+        val sender = e.replyTo.ifEmpty { e.from }
+        var to = take(sender)
+        val cc = if (all) { to = to + take(e.to); take(e.cc) } else emptyList()
+        // Replying to our own message: write to its recipients instead.
+        if (to.isEmpty()) to = e.to
+        return to to cc
+    }
+
+    fun signatureHtml(i: Identity?): String {
+        if (i == null) return ""
+        val html = i.htmlSignature.ifBlank { if (i.textSignature.isBlank()) "" else textToHtml(i.textSignature) }
+        return if (html.isBlank()) "" else "<div class=\"tern-signature\">${sanitizeSignature(html)}</div>"
+    }
+
+    private fun attribution(e: FullEmail): String {
+        val who = e.from.firstOrNull()?.let { it.name ?: it.email } ?: ""
+        val date = Instant.ofEpochSecond(e.sentAt ?: e.receivedAt).atZone(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.SHORT).withLocale(I18n.locale))
+        return tr("On {date}, {name} wrote:", "date" to date, "name" to who)
+    }
+
+    private fun esc(s: String) = org.jsoup.nodes.Entities.escape(s)
+
+    /** A new draft: blank, or a reply / forward of [e]. */
+    suspend fun create(account: String?, e: FullEmail?, mode: String?, to: List<Address> = emptyList(), subject: String = "", body: String = ""): Editing {
+        val accounts = app.db.accounts().list().filter { it.sharedFrom == null }
+        val acc = account?.let { a -> accounts.firstOrNull { it.key == a } ?: app.db.accounts().get(a)?.sharedFrom?.let { p -> accounts.firstOrNull { it.key == p } } }
+            ?: accounts.firstOrNull() ?: error("no account")
+        val ids = identities(acc.key)
+        val identity = ids.firstOrNull { e != null && (e.to + e.cc).any { a -> a.email.equals(it.email, true) } }
+            ?: ids.firstOrNull { it.email.equals(acc.username, true) } ?: ids.firstOrNull()
+        val sig = signatureHtml(identity)
+        var draft = Draft(
+            id = newId("d"), identityId = identity?.id, to = to, cc = emptyList(), bcc = emptyList(),
+            subject = subject, html = "<p>${esc(body).replace("\n", "<br>")}${if (body.isEmpty()) "<br>" else ""}</p>$sig",
+            inReplyTo = emptyList(), references = emptyList(), attachments = emptyList(), updatedAt = now(),
+        )
+        if (e != null) {
+            val own = ownAddresses()
+            val quoted = quoteBody(e.body.map { it.toChunk() })
+            when (mode) {
+                "forward" -> {
+                    val header = "<p>---------- ${esc(tr("Forwarded message"))} ----------<br>" +
+                        "${esc(tr("From"))}: ${esc(e.from.joinToString(", ") { it.name?.let { n -> "$n <${it.email}>" } ?: it.email })}<br>" +
+                        "${esc(tr("Subject"))}: ${esc(e.subject)}<br>" +
+                        "${esc(tr("To"))}: ${esc(e.to.joinToString(", ") { it.email })}</p>"
+                    draft = draft.copy(
+                        subject = prefixedSubject("Fwd", e.subject),
+                        html = "<p><br></p>$sig$header$quoted",
+                        attachments = e.attachments.filter { it.cid == null || it.disposition == "attachment" }.map {
+                            DraftAttachment(newId("a"), it.name ?: "attachment", it.mimeType, it.size, it.blobId)
+                        },
+                    )
+                }
+                else -> {
+                    val (rTo, rCc) = replyRecipients(e, mode == "replyAll", own)
+                    draft = draft.copy(
+                        to = rTo, cc = rCc, subject = prefixedSubject("Re", e.subject),
+                        html = "<p><br></p>$sig<p>${esc(attribution(e))}</p><blockquote type=\"cite\">$quoted</blockquote>",
+                        inReplyTo = e.messageId, references = e.references + e.messageId,
+                    )
+                }
+            }
+        }
+        val editing = Editing(acc.key, draft)
+        save(editing)
+        return editing
+    }
+
+    suspend fun load(id: String): Editing? = dao.get(id)?.let { Editing(it.account, TernJson.decodeFromString(it.data)) }
+
+    suspend fun save(e: Editing) {
+        val old = dao.get(e.draft.id)
+        val d = e.draft.copy(updatedAt = now(), serverEmailId = old?.serverEmailId ?: e.draft.serverEmailId)
+        dao.put(DraftRow(d.id, e.account, TernJson.encodeToString(d), d.updatedAt, d.serverEmailId, dirty = true))
+    }
+
+    suspend fun addAttachment(draftId: String, name: String, type: String, bytes: ByteArray): DraftAttachment {
+        val a = DraftAttachment(newId("a"), name, type, bytes.size.toLong(), null)
+        dao.putAttachment(DraftAttachmentRow(a.id, draftId, name, type, bytes.size.toLong(), bytes, null))
+        return a
+    }
+
+    suspend fun removeAttachment(id: String) = dao.deleteAttachment(id)
+
+    /** Discards a draft, also its server copy. */
+    suspend fun discard(e: Editing) {
+        val row = dao.get(e.draft.id)
+        dao.delete(e.draft.id)
+        dao.deleteAttachments(e.draft.id)
+        row?.serverEmailId?.let { id ->
+            runCatching { app.accounts.withEngine(e.account) { it.client.destroyEmails(listOf(id)) } }
+        }
+    }
+
+    private suspend fun outgoing(e: Editing, identity: Identity): OutgoingMessage {
+        val d = e.draft
+        val own = remoteImageUrls(signatureHtml(identity))
+        val clean = sanitizeComposeKeeping(d.html, own)
+        val (html, inline) = extractInlineImages(clean, identity.email.substringAfter('@').ifBlank { "tern.local" })
+        val rows = dao.attachments(d.id).associateBy { it.id }
+        return OutgoingMessage(
+            from = Address(identity.name.ifBlank { null }, identity.email),
+            to = d.to, cc = d.cc, bcc = (d.bcc + identity.bcc).distinctBy { it.email.lowercase() },
+            replyTo = identity.replyTo,
+            subject = d.subject, html = html, text = htmlToText(html),
+            inReplyTo = d.inReplyTo, references = d.references,
+            inline = inline.map { OutgoingPart(it.mimeType, cid = it.cid, bytes = it.data) },
+            attachments = d.attachments.map { a ->
+                val r = rows[a.id]
+                OutgoingPart(a.mimeType, a.name, blobId = a.blobId ?: r?.blobId, bytes = r?.data)
+            },
+            requestReceipt = d.requestReceipt,
+            followUpAt = d.followUpAt,
+        )
+    }
+
+    /** Sends (held [holdSeconds] for Undo, or until [at]). The local draft is removed. */
+    suspend fun send(e: Editing, holdSeconds: Long, at: Long? = null): SentMessage {
+        val ids = identities(e.account)
+        val identity = ids.firstOrNull { it.id == e.draft.identityId } ?: ids.firstOrNull() ?: error("no sender address")
+        val msg = outgoing(e, identity)
+        val replace = dao.get(e.draft.id)?.serverEmailId
+        val hold = when { at != null -> Hold.Until(at); holdSeconds > 0 -> Hold.For(holdSeconds); else -> Hold.Now }
+        val attachments = dao.attachments(e.draft.id)
+        val submitted = app.accounts.withEngine(e.account) { it.client.send(msg, identity.id, replace, hold) }
+        dao.delete(e.draft.id)
+        dao.deleteAttachments(e.draft.id)
+        recordRecipients(e.account, e.draft.to + e.draft.cc + e.draft.bcc)
+        app.accounts.wake(e.account)
+        return SentMessage(e.account, submitted, e.draft.copy(serverEmailId = null), attachments)
+    }
+
+    /** Undo send: cancel the held submission, remove the sent copy, bring the draft back. */
+    suspend fun undo(s: SentMessage): Editing {
+        app.accounts.withEngine(s.account) {
+            it.client.cancelSubmission(s.submitted.submissionId)
+            runCatching { it.client.destroyEmails(listOf(s.submitted.emailId)) }
+        }
+        val e = Editing(s.account, s.draft)
+        save(e)
+        s.attachments.forEach { dao.putAttachment(it) }
+        app.accounts.wake(s.account)
+        return e
+    }
+
+    private suspend fun recordRecipients(account: String, list: List<Address>) {
+        val mail = app.db.mail()
+        val t = now() / 1000
+        for (a in list) {
+            val k = a.email.lowercase()
+            val r = mail.recipient(account, k)
+            mail.putRecipient(dev.tern.beta.store.RecipientRow(account, k, a.name ?: r?.name, (r?.count ?: 0) + 1, t))
+        }
+    }
+
+    /** Address suggestions: people written to, then contacts (cache only). */
+    suspend fun suggest(term: String, limit: Int = 8): List<Address> {
+        val t = term.trim().lowercase()
+        if (t.length < 1) return emptyList()
+        fun hit(name: String?, email: String) = email.startsWith(t) || email.contains(".$t") ||
+            (name ?: "").lowercase().split(Regex("\\s+")).any { it.startsWith(t) }
+        val people = app.db.mail().recipients().filter { hit(it.name, it.email) }.map { Address(it.name, it.email) }
+        val contacts = app.db.objects().search("contact", t, 50).flatMap { row ->
+            runCatching { TernJson.decodeFromString<List<Address>>(row.search.substringAfter("\u0001", "[]")) }.getOrDefault(emptyList())
+        }.filter { hit(it.name, it.email) }
+        return (people + contacts).distinctBy { it.email.lowercase() }.take(limit)
+    }
+}
