@@ -571,3 +571,18 @@ fun MessageRow(r: Row, showAccount: Boolean, accountColor: String?, onClick: () 
         }
     }
 }
+
+/** A primary action with a label (New contact, New event…): the look's gradient. */
+@Composable
+fun PrimaryFab(label: String, icon: ImageVector, onClick: () -> Unit) {
+    Box(
+        Modifier.clip(RoundedCornerShape(LocalTokens.current.radius))
+            .background(primaryBrush()).clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 16.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = Color.White)
+            Spacer(Modifier.width(10.dp))
+            Text(label, color = Color.White, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
