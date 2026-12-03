@@ -202,15 +202,15 @@ private fun SpaceEditor(initial: Space, isNew: Boolean, onDismiss: () -> Unit, o
         title = { Text(if (isNew) tr("New space") else tr("Edit space")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(tr("Name")) }, placeholder = { Text(tr("A client or project, e.g. Acme")) }, singleLine = true)
+                Field(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(tr("Name")) }, placeholder = { Text(tr("A client or project, e.g. Acme")) }, singleLine = true)
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(domains, { domains = it }, Modifier.fillMaxWidth(), label = { Text(tr("Domains")) }, minLines = 2)
+                Field(domains, { domains = it }, Modifier.fillMaxWidth(), label = { Text(tr("Domains")) }, minLines = 2)
                 Muted(tr("Everyone with an address at these domains belongs to the space (one per line)."))
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(addresses, { addresses = it }, Modifier.fillMaxWidth(), label = { Text(tr("Single addresses")) }, minLines = 2)
+                Field(addresses, { addresses = it }, Modifier.fillMaxWidth(), label = { Text(tr("Single addresses")) }, minLines = 2)
                 Muted(tr("People who belong to it but write from another domain, e.g. a personal address."))
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(cadence, { v -> cadence = v.filter { it.isDigit() }.take(3) }, Modifier.fillMaxWidth(), label = { Text(tr("Keep in touch")) }, suffix = { Text(tn("{n} day", "{n} days", cadence.toIntOrNull() ?: 0).replace(Regex("^\\d+\\s*"), "")) }, singleLine = true)
+                Field(cadence, { v -> cadence = v.filter { it.isDigit() }.take(3) }, Modifier.fillMaxWidth(), label = { Text(tr("Keep in touch")) }, suffix = { Text(tn("{n} day", "{n} days", cadence.toIntOrNull() ?: 0).replace(Regex("^\\d+\\s*"), "")) }, singleLine = true)
                 Muted(tr("Today reminds you when there's been no mail with them for that long."))
                 error?.let { Text(it, color = tk.danger, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
                 if (!isNew) TextButton(onDelete) { Text(tr("Delete space"), color = tk.danger) }

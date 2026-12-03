@@ -168,20 +168,21 @@ internal fun EventEditor(sc: CalScreen.Edit, snap: CalSnapshot, nav: Nav, onDone
     }
 
     Column(Modifier.fillMaxSize().background(tk.paneBg).statusBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onDone) { TernIcon("close", tr("Close")) }
+        Row(Modifier.fillMaxWidth().padding(start = 0.9.rem, end = 1.rem, top = 0.65.rem, bottom = 0.65.rem), verticalAlignment = Alignment.CenterVertically) {
+            GhostIcon("close", tr("Close"), modifier = Modifier.offset(x = (-0.4).rem), onClick = onDone)
             Text(
                 when { isNew -> tr("New event"); sc.recurrenceId != null -> tr("Edit this occurrence"); else -> tr("Edit event") },
-                fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f),
+                fontSize = 1.1.remSp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
             )
             Primary(if (saving) tr("Saving…") else tr("Save"), enabled = !saving, onClick = ::save)
         }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
-            OutlinedTextField(title, { title = it }, placeholder = { Text(tr("Title")) }, singleLine = true,
-                textStyle = LocalTextStyle.current.copy(fontSize = 18.sp), modifier = Modifier.fillMaxWidth())
+        HorizontalDivider(color = tk.border)
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 1.4.rem, vertical = 1.rem)) {
+            Field(title, { title = it }, placeholder = { Text(tr("Title")) }, singleLine = true,
+                textStyle = androidx.compose.ui.text.TextStyle(fontSize = 1.2.remSp, fontWeight = FontWeight.SemiBold), modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { allDay = !allDay }) {
-                Checkbox(allDay, { allDay = it })
+                Check(allDay, { allDay = it })
                 Text(tr("All day"))
             }
             // Start and end.
@@ -225,7 +226,7 @@ internal fun EventEditor(sc: CalScreen.Edit, snap: CalSnapshot, nav: Nav, onDone
                             Spacer(Modifier.width(8.dp))
                             Text(tr("every"))
                             Spacer(Modifier.width(6.dp))
-                            OutlinedTextField(interval, { interval = it.filter(Char::isDigit).take(2) }, singleLine = true, modifier = Modifier.width(64.dp),
+                            Field(interval, { interval = it.filter(Char::isDigit).take(2) }, singleLine = true, modifier = Modifier.width(64.dp),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                             Spacer(Modifier.width(6.dp))
                             val n = interval.toIntOrNull() ?: 1
@@ -242,10 +243,11 @@ internal fun EventEditor(sc: CalScreen.Edit, snap: CalSnapshot, nav: Nav, onDone
                             val on = d in byDay
                             val label = fmt("EEE").format(LocalDate.of(2024, 1, 1).plusDays(i.toLong())).take(2)
                             Box(
-                                Modifier.size(36.dp).clip(CircleShape).background(if (on) tk.accent else tk.surface2)
-                                    .clickable { byDay = if (on) byDay - d else byDay + d },
+                                Modifier.width(2.2.rem).clip(RoundedCornerShape(tk.radiusSm)).background(if (on) tk.accent else tk.surface2)
+                                    .border(1.dp, if (on) tk.accent else tk.border, RoundedCornerShape(tk.radiusSm))
+                                    .clickable { byDay = if (on) byDay - d else byDay + d }.padding(vertical = 0.3.rem),
                                 contentAlignment = Alignment.Center,
-                            ) { Text(label, color = if (on) Color.White else tk.fg, fontSize = 13.sp) }
+                            ) { Text(label, color = if (on) Color.White else tk.fg, fontWeight = FontWeight.Medium) }
                         }
                     }
                 }
@@ -254,14 +256,14 @@ internal fun EventEditor(sc: CalScreen.Edit, snap: CalSnapshot, nav: Nav, onDone
                         Select(listOf("never" to tr("Forever"), "on" to tr("Until"), "after" to tr("Times")), ends) { ends = it }
                         Spacer(Modifier.width(8.dp))
                         if (ends == "on") Secondary(dateLabel(until)) { pickDate(until) { until = it } }
-                        if (ends == "after") OutlinedTextField(count, { count = it.filter(Char::isDigit).take(3) }, singleLine = true,
+                        if (ends == "after") Field(count, { count = it.filter(Char::isDigit).take(3) }, singleLine = true,
                             modifier = Modifier.width(80.dp), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     }
                 }
             }
 
             IconRow("pin") {
-                OutlinedTextField(location, { location = it }, placeholder = { Text(tr("Location")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Field(location, { location = it }, placeholder = { Text(tr("Location")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
 
             IconRow("video") {
@@ -289,14 +291,14 @@ internal fun EventEditor(sc: CalScreen.Edit, snap: CalSnapshot, nav: Nav, onDone
                         }
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(invite, { invite = it }, placeholder = { Text(tr("Invite")) }, singleLine = true, modifier = Modifier.weight(1f),
+                        Field(invite, { invite = it }, placeholder = { Text(tr("Invite")) }, singleLine = true, modifier = Modifier.weight(1f),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
                         Spacer(Modifier.width(6.dp))
                         Secondary(tr("Invite"), onClick = ::addInvitees)
                     }
                     if (participants.any { it.role != Role.OWNER }) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { notify = !notify }) {
-                            Checkbox(notify, { notify = it })
+                            Check(notify, { notify = it })
                             Text(if (isNew) tr("Send invitations by email") else tr("Send updates by email"), fontSize = 14.sp)
                         }
                     }
@@ -324,11 +326,11 @@ internal fun EventEditor(sc: CalScreen.Edit, snap: CalSnapshot, nav: Nav, onDone
                 ) { k -> account = k.substringBefore('|'); target = k.substringAfter('|') }
             }
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 30.dp).clickable { busy = !busy }) {
-                Checkbox(busy, { busy = it })
+                Check(busy, { busy = it })
                 Text(tr("Show as busy"), fontSize = 14.sp)
             }
 
-            OutlinedTextField(description, { description = it }, placeholder = { Text(tr("Description")) }, minLines = 3,
+            Field(description, { description = it }, placeholder = { Text(tr("Description")) }, minLines = 3,
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
             error?.let { Text(it, color = tk.danger, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(24.dp))

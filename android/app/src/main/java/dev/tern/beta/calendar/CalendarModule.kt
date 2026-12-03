@@ -22,6 +22,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
@@ -129,7 +132,8 @@ fun CalendarModule(nav: Nav) {
 
     val tk = LocalTokens.current
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        // `.main` on a phone: one pane edge to edge (app.css `.layout > .main`).
+        Column(Modifier.fillMaxSize().background(tk.paneBg).statusBarsPadding()) {
             Bar(
                 title = when (view) {
                     CalView.DAY -> shortDay(anchor)
@@ -149,7 +153,7 @@ fun CalendarModule(nav: Nav) {
             val density = LocalDensity.current
             val swipe = with(density) { 90.dp.toPx() }
             Box(
-                Modifier.weight(1f).fillMaxWidth().background(tk.paneBg)
+                Modifier.weight(1f).fillMaxWidth()
                     .pointerInput(view) {
                         var total = 0f
                         detectHorizontalDragGestures(
@@ -171,9 +175,10 @@ fun CalendarModule(nav: Nav) {
             }
         }
         if (drawer) {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).clickable { drawer = false })
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f)).clickable(interactionSource = null, indication = null) { drawer = false })
             Drawer(
-                snap, nav,
+                snap, nav, anchor,
+                onPick = { anchor = it; drawer = false },
                 onNew = { drawer = false; newEvent() },
                 onTasks = { drawer = false; screen = CalScreen.Tasks },
                 onClose = { drawer = false },
@@ -213,146 +218,219 @@ private fun daysFor(view: CalView, anchor: LocalDate): List<LocalDate> = when (v
 private fun weekTitle(a: LocalDate, b: LocalDate): String =
     if (a.month == b.month) monthTitle(a) else "${fmt("MMM").format(a)} – ${fmt("MMM yyyy").format(b)}"
 
-/** The header: menu, title and arrows; Today and the views; quick add (the Tauri app's three phone rows). */
+/** The header (`.bar`, phone layout): menu, title and arrows; Today and the views; quick add. */
 @Composable
 private fun Bar(
     title: String, view: CalView, onDrawer: () -> Unit, onToday: () -> Unit, onMove: (Int) -> Unit,
     onView: (CalView) -> Unit, onQuickAdd: (String) -> Unit,
 ) {
     val tk = LocalTokens.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onDrawer) { TernIcon("menu", tr("Calendars"), size = 20.dp) }
-            Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            IconButton({ onMove(-1) }) { TernIcon("left", tr("Previous")) }
-            IconButton({ onMove(1) }) { TernIcon("right", tr("Next")) }
-        }
-        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Secondary(tr("Today"), onClick = onToday)
+    Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 0.9.rem, vertical = 0.65.rem), verticalArrangement = Arrangement.spacedBy(0.45.rem)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GhostIcon("menu", tr("Calendars"), size = 20.dp, modifier = Modifier.offset(x = (-0.4).rem), onClick = onDrawer)
+                Text(
+                    title, fontSize = 1.1.remSp, fontWeight = FontWeight.Bold, letterSpacing = (-0.15).sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 0.4.rem - 0.4.rem),
+                )
+                GhostIcon("left", tr("Previous")) { onMove(-1) }
+                Spacer(Modifier.width(0.4.rem))
+                GhostIcon("right", tr("Next")) { onMove(1) }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.4.rem)) {
+                Secondary(tr("Today"), onClick = onToday)
+                Segmented(CalView.entries.map { it to tr(it.label) }, view, Modifier.weight(1f), onView)
+            }
+            var text by remember { mutableStateOf("") }
             Row(
-                Modifier.weight(1f).clip(RoundedCornerShape(tk.radius)).border(1.dp, tk.border, RoundedCornerShape(tk.radius)).background(tk.surface).padding(2.dp),
+                Modifier.padding(horizontal = 0.5.rem).fillMaxWidth().clip(RoundedCornerShape(50)).border(1.dp, tk.border, RoundedCornerShape(50))
+                    .background(tk.surface2).padding(horizontal = 0.6.rem),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                CalView.entries.forEach { v ->
-                    val on = v == view
-                    Box(
-                        Modifier.weight(1f).clip(RoundedCornerShape(tk.radius - 2.dp)).background(if (on) tk.accent else Color.Transparent)
-                            .clickable { onView(v) }.padding(vertical = 7.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { Text(tr(v.label), color = if (on) Color.White else tk.fg, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1) }
+                TernIcon("plus", null, size = 15.dp, tint = tk.muted)
+                Spacer(Modifier.width(0.4.rem))
+                Box(Modifier.weight(1f).padding(vertical = 0.4.rem + 1.dp)) {
+                    if (text.isEmpty()) Text(tr("Quick add: lunch with Carol friday 12:30"), color = tk.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    BasicTextField(
+                        text, { text = it }, singleLine = true,
+                        textStyle = TextStyle(color = tk.fg, fontSize = 14.sp), cursorBrush = SolidColor(tk.accent),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) { onQuickAdd(text.trim()); text = "" } }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
         }
-        var text by remember { mutableStateOf("") }
-        Row(
-            Modifier.padding(horizontal = 4.dp).fillMaxWidth().clip(RoundedCornerShape(tk.radius)).border(1.dp, tk.border, RoundedCornerShape(tk.radius))
-                .background(tk.surface).padding(horizontal = 10.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TernIcon("plus", null, size = 15.dp, tint = tk.muted)
-            Spacer(Modifier.width(8.dp))
-            Box(Modifier.weight(1f)) {
-                if (text.isEmpty()) Text(tr("Quick add: lunch with Carol friday 12:30"), color = tk.faint, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                BasicTextField(
-                    text, { text = it }, singleLine = true,
-                    textStyle = TextStyle(color = tk.fg, fontSize = 14.sp), cursorBrush = SolidColor(tk.accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { if (text.isNotBlank()) { onQuickAdd(text.trim()); text = "" } }),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
+        HorizontalDivider(color = tk.border)
     }
 }
 
-/** The list of calendars (a drawer on phones): New event, calendars with toggles, world clock, import, subscribe. */
+/** The list of calendars (`aside.side`, a drawer on phones): New event, a small month, calendars, world clock, import, subscribe. */
 @Composable
-private fun Drawer(snap: CalSnapshot, nav: Nav, onNew: () -> Unit, onTasks: () -> Unit, onClose: () -> Unit) {
+private fun Drawer(snap: CalSnapshot, nav: Nav, anchor: LocalDate, onPick: (LocalDate) -> Unit, onNew: () -> Unit, onTasks: () -> Unit, onClose: () -> Unit) {
     val tk = LocalTokens.current
     val scope = rememberCoroutineScope()
     var io by remember { mutableStateOf<IoDialog?>(null) }
     val exporter = rememberExporter(nav)
+    val ink = tk.ink
+    // Business: the side column is ink with light text.
+    val fg = if (ink != null) Color(0xFFE6E9EF) else tk.fg
+    val muted = if (ink != null) Color.White.copy(alpha = 0.62f) else tk.muted
+    val line = if (ink != null) Color.White.copy(alpha = 0.1f) else tk.border
     Box(
-        Modifier.fillMaxHeight().width(300.dp).background(tk.ink ?: tk.surface).statusBarsPadding()
-            .verticalScroll(rememberScrollState()).padding(14.dp),
+        Modifier.fillMaxHeight().width(minOf(LocalConfiguration.current.screenWidthDp.dp * 0.86f, 21.rem))
+            .shadow(20.dp).background(ink ?: tk.surface).statusBarsPadding()
+            .verticalScroll(rememberScrollState()).padding(start = 0.75.rem, end = 0.75.rem, bottom = 1.rem),
     ) {
-        val fg = if (tk.ink != null) Color.White else tk.fg
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(tr("Calendar"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = fg, modifier = Modifier.padding(bottom = 8.dp))
-            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radius)).background(primaryBrush()).clickable(onClick = onNew).padding(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TernIcon("plus", null, size = 17.dp, tint = Color.White)
-                    Spacer(Modifier.width(8.dp))
-                    Text(tr("New event"), color = Color.White, fontWeight = FontWeight.SemiBold)
+        Column(verticalArrangement = Arrangement.spacedBy(0.8.rem)) {
+            Text(tr("Calendar"), fontSize = 1.1.remSp, fontWeight = FontWeight.Bold, color = fg, modifier = Modifier.padding(start = 0.4.rem, top = 1.1.rem))
+            Row(
+                Modifier.fillMaxWidth().shadow(8.dp, RoundedCornerShape(tk.radius), ambientColor = tk.accent, spotColor = tk.accent)
+                    .clip(RoundedCornerShape(tk.radius)).background(primaryBrush()).clickable(onClick = onNew).padding(horizontal = 1.rem, vertical = 0.65.rem),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
+            ) {
+                TernIcon("plus", null, size = 17.dp, tint = Color.White)
+                Spacer(Modifier.width(0.4.rem))
+                Text(tr("New event"), color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+            MiniMonth(snap, anchor, fg, muted, onPick)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                var lastAccount: String? = null
+                snap.calendars.forEach { c ->
+                    if (snap.several && c.account != lastAccount) {
+                        Text(
+                            (snap.accountNames[c.account] ?: c.account).uppercase(I18n.locale), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.3.sp,
+                            color = muted, modifier = Modifier.padding(start = 0.4.rem, top = 0.5.rem, bottom = 0.1.rem),
+                        )
+                    }
+                    lastAccount = c.account
+                    CalToggle(c.color, calName(c), c.key !in snap.hidden, fg, muted, feed = c.cal.subscription != null,
+                        onToggle = { v -> scope.launch { CalendarData.setHidden(c.key, !v) } },
+                        menu = { close -> CalMenu(c, nav, { io = it }, exporter, close) })
+                }
+                if (snap.birthdays.isNotEmpty() || BIRTHDAYS in snap.hidden) {
+                    CalToggle(BIRTHDAY_COLOR, tr("Birthdays"), BIRTHDAYS !in snap.hidden, fg, muted, onToggle = { v -> scope.launch { CalendarData.setHidden(BIRTHDAYS, !v) } })
+                }
+                if (snap.tasks.isNotEmpty() || DUE in snap.hidden) {
+                    CalToggle(DUE_COLOR, tr("Due"), DUE !in snap.hidden, fg, muted, onToggle = { v -> scope.launch { CalendarData.setHidden(DUE, !v) } })
                 }
             }
-            Spacer(Modifier.height(8.dp))
-            var lastAccount: String? = null
-            snap.calendars.forEach { c ->
-                if (snap.several && c.account != lastAccount) {
-                    Text(snap.accountNames[c.account] ?: c.account, fontSize = 12.sp, color = tk.muted, modifier = Modifier.padding(top = 8.dp))
-                }
-                lastAccount = c.account
-                CalToggle(c.color, calName(c), c.key !in snap.hidden, fg, feed = c.cal.subscription != null,
-                    onToggle = { v -> scope.launch { CalendarData.setHidden(c.key, !v) } },
-                    menu = { close -> CalMenu(c, nav, { io = it }, exporter, close) })
+            WorldClock(fg, muted)
+            Column(verticalArrangement = Arrangement.spacedBy(0.15.rem)) {
+                DrawerButton("check", tr("Tasks"), muted, onTasks)
+                DrawerButton("upload", tr("Import events…"), muted) { io = IoDialog.Import(null) }
+                DrawerButton("cloud", tr("Subscribe to calendar…"), muted) { io = IoDialog.Subscribe }
             }
-            if (snap.birthdays.isNotEmpty() || BIRTHDAYS in snap.hidden) {
-                CalToggle(BIRTHDAY_COLOR, tr("Birthdays"), BIRTHDAYS !in snap.hidden, fg, onToggle = { v -> scope.launch { CalendarData.setHidden(BIRTHDAYS, !v) } })
-            }
-            if (snap.tasks.isNotEmpty() || DUE in snap.hidden) {
-                CalToggle(DUE_COLOR, tr("Due"), DUE !in snap.hidden, fg, onToggle = { v -> scope.launch { CalendarData.setHidden(DUE, !v) } })
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = tk.border)
-            DrawerButton("check", tr("Tasks"), fg, onTasks)
-            WorldClock(fg)
-            HorizontalDivider(Modifier.padding(vertical = 8.dp), color = tk.border)
-            DrawerButton("upload", tr("Import events…"), fg) { io = IoDialog.Import(null) }
-            DrawerButton("cloud", tr("Subscribe to calendar…"), fg) { io = IoDialog.Subscribe }
+            HorizontalDivider(color = line.copy(alpha = 0f))
         }
     }
     io?.let { d -> IoDialogs(d, snap, nav, onClose = { io = null }) }
 }
 
+/** The drawer's small month (`.mini`): arrows, weekday letters, days (today, the chosen day, days with something). */
 @Composable
-private fun DrawerButton(icon: String, label: String, fg: Color, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        TernIcon(icon, null, size = 16.dp, tint = fg)
-        Spacer(Modifier.width(10.dp))
-        Text(label, color = fg)
+private fun MiniMonth(snap: CalSnapshot, anchor: LocalDate, fg: Color, muted: Color, onPick: (LocalDate) -> Unit) {
+    val tk = LocalTokens.current
+    var month by remember { mutableStateOf(anchor.withDayOfMonth(1)) }
+    val days = remember(month) { weekStart(month).let { s -> (0L until 42L).map { s.plusDays(it) } } }
+    var busy by remember { mutableStateOf(emptySet<LocalDate>()) }
+    LaunchedEffect(snap, days) {
+        busy = withContext(Dispatchers.Default) {
+            val list = CalendarData.occurrencesIn(snap, dayStart(days.first()), dayStart(days.last().plusDays(1)))
+            days.filter { d -> onDay(list, d).isNotEmpty() }.toSet()
+        }
+    }
+    val today = LocalDate.now()
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            GhostIcon("left", tr("Previous month"), size = 14.dp, tint = muted) { month = month.minusMonths(1) }
+            Text(monthTitle(month), Modifier.weight(1f), color = fg, fontWeight = FontWeight.SemiBold, fontSize = 12.3.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            GhostIcon("right", tr("Next month"), size = 14.dp, tint = muted) { month = month.plusMonths(1) }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            days.take(7).forEach { d ->
+                Text(weekdayShort(d).take(2), Modifier.weight(1f).padding(vertical = 0.2.rem), color = if (tk.ink != null) muted else tk.faint, fontSize = 10.9.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+        }
+        days.chunked(7).forEach { week ->
+            Row(Modifier.fillMaxWidth()) {
+                week.forEach { d ->
+                    val chosen = d == anchor
+                    Box(
+                        Modifier.weight(1f).clip(RoundedCornerShape(6.dp)).background(if (chosen) tk.accentSoft else Color.Transparent)
+                            .clickable { onPick(d) }.padding(vertical = 0.28.rem),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "${d.dayOfMonth}", fontSize = 10.9.sp,
+                            fontWeight = if (d == today) FontWeight.ExtraBold else FontWeight.Medium,
+                            color = when { d == today -> tk.accent; d.month != month.month -> if (tk.ink != null) muted else tk.faint; else -> fg },
+                        )
+                        if (d in busy) Box(Modifier.align(Alignment.BottomCenter).offset(y = 3.dp).size(3.dp).clip(CircleShape).background(muted))
+                    }
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun CalToggle(color: String, name: String, on: Boolean, fg: Color, feed: Boolean = false, onToggle: (Boolean) -> Unit, menu: (@Composable (close: () -> Unit) -> Unit)? = null) {
+private fun DrawerButton(icon: String, label: String, color: Color, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(LocalTokens.current.radiusSm)).clickable(onClick = onClick).padding(horizontal = 0.55.rem, vertical = 0.4.rem),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TernIcon(icon, null, size = 15.dp, tint = color)
+        Spacer(Modifier.width(0.5.rem))
+        Text(label, color = color, fontSize = 0.85.remSp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun CalToggle(color: String, name: String, on: Boolean, fg: Color, muted: Color, feed: Boolean = false, onToggle: (Boolean) -> Unit, menu: (@Composable (close: () -> Unit) -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onToggle(!on) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(on, onToggle, colors = CheckboxDefaults.colors(checkedColor = parseColor(color), uncheckedColor = parseColor(color)))
-        Text(name, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        if (feed) TernIcon("cloud", tr("Subscribed: read-only, refreshed every 12 hours"), size = 13.dp, tint = LocalTokens.current.muted)
+    val c = parseColor(color)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).clip(RoundedCornerShape(LocalTokens.current.radiusSm)).clickable { onToggle(!on) }.padding(horizontal = 0.4.rem, vertical = 0.3.rem),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // A native checkbox in the calendar's colour (`accent-color: var(--c)`).
+            Box(
+                Modifier.size(15.dp).clip(RoundedCornerShape(3.dp)).background(if (on) c else Color.Transparent).border(1.5.dp, c, RoundedCornerShape(3.dp)),
+                contentAlignment = Alignment.Center,
+            ) { if (on) TernIcon("check", null, size = 11.dp, tint = Color.White) }
+            Spacer(Modifier.width(0.5.rem))
+            Text(name, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (feed) { Spacer(Modifier.width(0.5.rem)); TernIcon("cloud", tr("Subscribed: read-only, refreshed every 12 hours"), size = 13.dp, tint = muted) }
+        }
         if (menu != null) {
             Box {
-                IconButton({ open = true }, Modifier.size(32.dp)) { TernIcon("more", tr("More for {name}", "name" to name), size = 14.dp, tint = fg) }
+                GhostIcon("more", tr("More for {name}", "name" to name), size = 14.dp, tint = muted) { open = true }
                 DropdownMenu(open, { open = false }) { menu { open = false } }
             }
         }
     }
 }
 
-/** The world clocks from Settings › Calendar. */
+/** The world clocks from Settings › Calendar (WorldClock.svelte). */
 @Composable
-private fun WorldClock(fg: Color) {
+private fun WorldClock(fg: Color, muted: Color) {
     val s by Prefs.value.collectAsState()
     if (s.worldClocks.isEmpty()) return
     var now by remember { mutableStateOf(java.time.Instant.now()) }
     LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); now = java.time.Instant.now() } }
-    Column(Modifier.padding(top = 8.dp)) {
-        Text(tr("World clock"), fontSize = 12.sp, color = LocalTokens.current.muted)
+    Column(Modifier.padding(horizontal = 0.2.rem, vertical = 0.4.rem), verticalArrangement = Arrangement.spacedBy(0.15.rem)) {
+        Text(tr("World clock").uppercase(I18n.locale), fontSize = 11.2.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.45.sp, color = muted)
         s.worldClocks.forEach { z ->
             val zid = runCatching { java.time.ZoneId.of(z) }.getOrNull() ?: return@forEach
             val t = now.atZone(zid)
-            Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                Text(zoneCity(z), color = fg, modifier = Modifier.weight(1f))
-                Text(timeLabel(t) + otherDay(t), color = fg, fontWeight = FontWeight.Medium)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(zoneCity(z), color = fg, fontSize = 12.6.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text(timeLabel(t), color = fg, fontSize = 12.6.sp, fontWeight = FontWeight.SemiBold)
+                val day = otherDay(t)
+                if (day.isNotEmpty()) Text(day, color = muted, fontSize = 12.6.sp)
             }
         }
     }

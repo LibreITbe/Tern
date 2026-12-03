@@ -15,7 +15,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -29,7 +37,7 @@ import dev.tern.core.calendar.ParticipationStatus
 import java.time.LocalDate
 import java.time.LocalTime
 
-private val HOUR = 52.dp
+private val HOUR = 48.dp
 
 /** Things on a day (all-day ones by date, others by overlap). */
 internal fun onDay(list: List<Occ>, d: LocalDate): List<Occ> {
@@ -50,19 +58,27 @@ private fun title(o: Occ): String = when (o.kind) {
     else -> o.o.title.ifBlank { tr("(no title)") }
 }
 
+/** A month cell's or all-day row's chip (`.chip`; `.chip.all` = tinted, no edge). */
 @Composable
 private fun Chip(o: Occ, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val tk = LocalTokens.current
     val c = parseColor(o.color)
     val pending = o.myStatus == ParticipationStatus.NEEDS_ACTION
+    val all = o.o.allDay
     Row(
-        modifier.fillMaxWidth().padding(vertical = 1.dp).clip(RoundedCornerShape(4.dp))
-            .background(if (o.o.allDay) c.copy(alpha = 0.85f) else c.copy(alpha = 0.14f))
-            .then(if (pending) Modifier.border(1.dp, c, RoundedCornerShape(4.dp)) else Modifier)
-            .clickable(onClick = onClick).padding(horizontal = 3.dp, vertical = 1.dp),
+        modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp))
+            .background(if (all) c.copy(alpha = 0.22f) else Color.Transparent)
+            .clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (!all) Box(Modifier.width(3.dp).height(15.dp).background(if (pending) c.copy(alpha = 0.5f) else c))
         Text(
-            title(o), fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Clip,
-            color = if (o.o.allDay) Color.White else LocalTokens.current.fg,
+            buildAnnotatedString {
+                if (!all) withStyle(SpanStyle(color = tk.muted)) { append(timeLabel(fromUnix(o.o.startUtc)) + " ") }
+                append(title(o))
+            },
+            fontSize = 10.9.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
+            color = tk.fg, modifier = Modifier.padding(horizontal = 0.4.rem, vertical = 0.1.rem),
         )
     }
 }
@@ -73,27 +89,38 @@ internal fun MonthView(anchor: LocalDate, days: List<LocalDate>, occs: List<Occ>
     val today = LocalDate.now()
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth()) {
-            days.take(7).forEach { d -> Text(weekdayShort(d), fontSize = 11.sp, color = tk.muted, modifier = Modifier.weight(1f).padding(4.dp)) }
+            days.take(7).forEach { d ->
+                Text(weekdayShort(d).uppercase(I18n.locale), fontSize = 10.9.sp, fontWeight = FontWeight.SemiBold, color = tk.faint, maxLines = 1,
+                    modifier = Modifier.weight(1f).padding(horizontal = 0.6.rem, vertical = 0.4.rem))
+            }
         }
+        HorizontalDivider(color = tk.border)
         days.chunked(7).forEach { week ->
             Row(Modifier.fillMaxWidth().weight(1f)) {
                 week.forEach { d ->
                     val list = onDay(occs, d)
-                    Column(
-                        Modifier.weight(1f).fillMaxHeight().border(0.5.dp, tk.border)
-                            .background(if (d.month != anchor.month) tk.surface2.copy(alpha = 0.5f) else Color.Transparent)
-                            .clickable { onDay(d) }.padding(2.dp),
-                    ) {
-                        val isToday = d == today
-                        Box(
-                            Modifier.size(22.dp).clip(CircleShape).background(if (isToday) tk.accent else Color.Transparent),
-                            contentAlignment = Alignment.Center,
+                    val other = d.month != anchor.month
+                    Box(Modifier.weight(1f).fillMaxHeight().background(if (other) tk.surface2 else Color.Transparent)) {
+                        Column(
+                            Modifier.fillMaxSize().clipToBounds().padding(0.25.rem),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
-                            Text("${d.dayOfMonth}", fontSize = 12.sp, fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                                color = if (isToday) Color.White else if (d.month != anchor.month) tk.faint else tk.fg)
+                            val isToday = d == today
+                            Box(
+                                Modifier.widthIn(min = 1.6.rem).clip(RoundedCornerShape(999.dp)).background(if (isToday) tk.accent else Color.Transparent)
+                                    .clickable { onDay(d) }.padding(horizontal = 0.35.rem, vertical = 0.1.rem),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("${d.dayOfMonth}", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+                                    color = if (isToday) Color.White else if (other) tk.faint else tk.fg)
+                            }
+                            list.take(3).forEach { o -> Chip(o) { onOpen(o) } }
+                            if (list.size > 3) Text(tr("+{n} more", "n" to list.size - 3), fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = tk.muted,
+                                modifier = Modifier.clickable { onDay(d) }.padding(horizontal = 0.4.rem))
                         }
-                        list.take(3).forEach { o -> Chip(o) { onOpen(o) } }
-                        if (list.size > 3) Text(tr("+{n} more", "n" to list.size - 3), fontSize = 10.sp, color = tk.muted)
+                        // `.cell` borders: right and bottom.
+                        Box(Modifier.align(Alignment.CenterEnd).width(1.dp).fillMaxHeight().background(tk.border))
+                        Box(Modifier.align(Alignment.BottomCenter).height(1.dp).fillMaxWidth().background(tk.border))
                     }
                 }
             }
@@ -107,44 +134,52 @@ internal fun AgendaView(days: List<LocalDate>, occs: List<Occ>, onOpen: (Occ) ->
     val today = LocalDate.now()
     val withItems = days.map { it to onDay(occs, it) }.filter { it.second.isNotEmpty() }
     if (withItems.isEmpty()) {
-        Hint(tr("Nothing planned in the next 30 days."), Modifier.padding(24.dp))
+        Text(tr("Nothing planned in the next 30 days."), color = tk.muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(2.rem))
         return
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 1.rem, end = 1.rem, top = 0.5.rem, bottom = 1.rem)) {
         items(withItems, key = { it.first.toString() }) { (d, list) ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-                Column(Modifier.width(48.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("${d.dayOfMonth}", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = if (d == today) tk.accent else tk.fg)
-                    Text(weekdayShort(d), fontSize = 12.sp, color = if (d == today) tk.accent else tk.muted)
-                }
-                Column(Modifier.weight(1f)) {
-                    list.forEach { o ->
-                        Row(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onOpen(o) }.padding(vertical = 7.dp, horizontal = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Swatch(o.color)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    if (o.o.allDay) tr("All day") else "${timeLabel(fromUnix(o.o.startUtc))} – ${timeLabel(fromUnix(o.o.endUtc))}",
-                                    fontSize = 12.sp, color = tk.muted,
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+            Column {
+                Row(Modifier.fillMaxWidth().padding(vertical = 0.6.rem)) {
+                    Column(Modifier.width(4.rem), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("${d.dayOfMonth}", fontSize = 17.9.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, color = if (d == today) tk.accent else tk.fg)
+                        Text(weekdayShort(d), fontSize = 11.2.sp, color = tk.muted)
+                    }
+                    Spacer(Modifier.width(0.8.rem))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        list.forEach { o ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radiusSm)).clickable { onOpen(o) }.padding(horizontal = 0.6.rem, vertical = 0.4.rem),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Swatch(o.color, 9)
+                                Spacer(Modifier.width(0.7.rem))
+                                Column(Modifier.weight(1f)) {
                                     Text(
-                                        title(o) + if (o.o.location.isNotBlank()) " · ${o.o.location}" else "",
-                                        maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                                        textDecoration = if (o.o.status == "cancelled") TextDecoration.LineThrough else null,
+                                        if (o.o.allDay) tr("All day") else "${timeLabel(fromUnix(o.o.startUtc))} – ${timeLabel(fromUnix(o.o.endUtc))}",
+                                        fontSize = 12.3.sp, color = tk.muted,
                                     )
-                                    if (o.o.meeting != null) { Spacer(Modifier.width(6.dp)); TernIcon("video", tr("Video call"), size = 13.dp, tint = tk.muted) }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            buildAnnotatedString {
+                                                append(title(o))
+                                                if (o.o.location.isNotBlank()) withStyle(SpanStyle(color = tk.muted, fontSize = 11.9.sp)) { append(" · ${o.o.location}") }
+                                            },
+                                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                                            textDecoration = if (o.o.status == "cancelled") TextDecoration.LineThrough else null,
+                                        )
+                                        if (o.o.meeting != null) { Spacer(Modifier.width(0.4.rem)); TernIcon("video", tr("Video call"), size = 13.dp, tint = tk.muted) }
+                                    }
                                 }
-                            }
-                            if (o.myStatus == ParticipationStatus.NEEDS_ACTION) {
-                                Text(tr("Invitation"), fontSize = 11.sp, color = tk.accent, modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(tk.accentSoft).padding(horizontal = 6.dp, vertical = 2.dp))
+                                if (o.myStatus == ParticipationStatus.NEEDS_ACTION) {
+                                    Spacer(Modifier.width(0.4.rem))
+                                    Text(tr("Invitation"), fontSize = 10.5.sp, color = tk.fg, modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(tk.accentSoft).padding(horizontal = 0.5.rem, vertical = 1.dp))
+                                }
                             }
                         }
                     }
                 }
+                HorizontalDivider(color = tk.border)
             }
         }
     }
@@ -193,41 +228,51 @@ internal fun TimeGrid(
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     val hourPx = with(density) { HOUR.toPx() }
-    LaunchedEffect(Unit) { scroll.scrollTo((hourPx * 7.5f).toInt()) }
-    val gutter = 44.dp
+    LaunchedEffect(Unit) { scroll.scrollTo((hourPx * 7f).toInt()) }
+    val gutter = 3.5.rem
+    val line = tk.border.copy(alpha = tk.border.alpha * 0.7f)
     Column(Modifier.fillMaxSize()) {
-        if (days.size > 1) {
-            Row(Modifier.fillMaxWidth()) {
-                Spacer(Modifier.width(gutter))
-                days.forEach { d ->
-                    Column(Modifier.weight(1f).clickable { onDayHeader(d) }.padding(vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(weekdayShort(d), fontSize = 11.sp, color = if (d == today) tk.accent else tk.muted)
-                        Text("${d.dayOfMonth}", fontWeight = FontWeight.SemiBold, color = if (d == today) tk.accent else tk.fg)
+        // `.wk-head`: weekday over the day number (also for a single day).
+        Row(Modifier.fillMaxWidth()) {
+            Spacer(Modifier.width(gutter))
+            days.forEach { d ->
+                Column(Modifier.weight(1f).clickable { onDayHeader(d) }.padding(vertical = 0.35.rem), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(weekdayShort(d), fontSize = 11.2.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, color = tk.muted, maxLines = 1)
+                    Text("${d.dayOfMonth}", fontSize = 15.1.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold, color = if (d == today) tk.accent else tk.fg)
+                }
+            }
+        }
+        HorizontalDivider(color = tk.border)
+        // `.wk-allday`.
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(tk.surface2)) {
+            Text(tr("all day"), fontSize = 9.8.sp, color = tk.faint, textAlign = TextAlign.End, maxLines = 1,
+                modifier = Modifier.width(gutter).padding(horizontal = 0.4.rem, vertical = 0.3.rem))
+            days.forEach { d ->
+                Row(Modifier.weight(1f).fillMaxHeight()) {
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(tk.border))
+                    Column(
+                        Modifier.weight(1f).heightIn(min = 1.6.rem).pointerInput(d) { detectTapGestures { onEmptyAllDay(d) } }.padding(2.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        onDay(occs, d).filter { it.o.allDay }.forEach { o -> Chip(o) { onOpen(o) } }
                     }
                 }
             }
         }
-        // All-day row.
-        Row(Modifier.fillMaxWidth().border(0.5.dp, tk.border)) {
-            Box(Modifier.width(gutter).padding(4.dp)) { Text(tr("all day"), fontSize = 10.sp, color = tk.muted) }
-            days.forEach { d ->
-                Column(Modifier.weight(1f).heightIn(min = 26.dp).pointerInput(d) { detectTapGestures { onEmptyAllDay(d) } }.padding(1.dp)) {
-                    onDay(occs, d).filter { it.o.allDay }.forEach { o -> Chip(o) { onOpen(o) } }
-                }
-            }
-        }
+        HorizontalDivider(color = tk.border)
         Row(Modifier.fillMaxWidth().weight(1f).verticalScroll(scroll)) {
             Column(Modifier.width(gutter)) {
                 (0 until 24).forEach { h ->
                     Box(Modifier.height(HOUR).fillMaxWidth()) {
-                        if (h > 0) Text(hourLabel(h), fontSize = 10.sp, color = tk.muted, softWrap = false, maxLines = 1, modifier = Modifier.padding(start = 4.dp).offset(y = (-7).dp))
+                        if (h > 0) Text(hourLabel(h), fontSize = 9.8.sp, color = tk.faint, softWrap = false, maxLines = 1, textAlign = TextAlign.End,
+                            modifier = Modifier.fillMaxWidth().padding(end = 0.4.rem).offset(y = (-6).dp))
                     }
                 }
             }
             days.forEach { d ->
                 val placed = remember(occs, d) { layout(onDay(occs, d), d) }
                 BoxWithConstraints(
-                    Modifier.weight(1f).height(HOUR * 24).border(0.25.dp, tk.border)
+                    Modifier.weight(1f).height(HOUR * 24)
                         .pointerInput(d) {
                             detectTapGestures { p ->
                                 // Tap on an empty slot: a new event at that half hour.
@@ -236,37 +281,41 @@ internal fun TimeGrid(
                             }
                         },
                 ) {
-                    (1 until 24).forEach { h ->
-                        Box(Modifier.offset(y = HOUR * h).fillMaxWidth().height(0.5.dp).background(tk.border))
-                    }
-                    if (d == today) {
-                        val now = java.time.LocalTime.now()
-                        Box(Modifier.offset(y = HOUR * (now.hour + now.minute / 60f)).fillMaxWidth().height(2.dp).background(tk.danger))
+                    Box(Modifier.width(1.dp).fillMaxHeight().background(tk.border))
+                    (0 until 24).forEach { h ->
+                        Box(Modifier.offset(y = HOUR * h).fillMaxWidth().height(1.dp).background(line))
                     }
                     val w = maxWidth
                     placed.forEach { p ->
                         val c = parseColor(p.o.color)
                         val declined = p.o.myStatus == ParticipationStatus.DECLINED
-                        Column(
-                            Modifier.offset(x = w * p.col / p.cols + 1.dp, y = HOUR * p.top)
-                                .width(w / p.cols - 2.dp).height(HOUR * p.height - 2.dp)
+                        val pending = p.o.myStatus == ParticipationStatus.NEEDS_ACTION
+                        val surface = tk.surface.copy(alpha = 1f)
+                        val heightDp = HOUR * p.height - 2.dp
+                        Row(
+                            Modifier.offset(x = w * p.col / p.cols + 2.dp, y = HOUR * p.top)
+                                .width(w / p.cols - 4.dp).height(heightDp)
+                                .alpha(if (declined) 0.5f else 1f)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(if (declined) Color.Transparent else c.copy(alpha = if (p.o.myStatus == ParticipationStatus.NEEDS_ACTION) 0.12f else 0.22f))
-                                .border(1.dp, c.copy(alpha = if (declined) 0.6f else 0f), RoundedCornerShape(6.dp))
+                                .background(lerp(surface, c, if (pending) 0.14f else 0.2f))
                                 .clickable { onOpen(p.o) },
                         ) {
-                            Row {
-                                Box(Modifier.width(3.dp).fillMaxHeight().background(c))
-                                Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
-                                    Text(title(p.o), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                                        textDecoration = if (declined || p.o.o.status == "cancelled") TextDecoration.LineThrough else null)
-                                    if (p.height > 0.65f) {
-                                        Text(timeLabel(fromUnix(p.o.o.startUtc)) + if (p.o.o.location.isNotBlank()) " · ${p.o.o.location}" else "",
-                                            fontSize = 11.sp, color = tk.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    }
+                            Box(Modifier.width(3.dp).fillMaxHeight().background(c))
+                            Column(Modifier.padding(horizontal = 0.35.rem, vertical = 0.15.rem)) {
+                                Text(title(p.o), fontSize = 10.6.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    color = tk.fg, textDecoration = if (declined || p.o.o.status == "cancelled") TextDecoration.LineThrough else null)
+                                if (heightDp > 34.dp) {
+                                    Text(timeLabel(fromUnix(p.o.o.startUtc)) + if (p.o.o.location.isNotBlank()) " · ${p.o.o.location}" else "",
+                                        fontSize = 10.6.sp, lineHeight = 14.sp, color = tk.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
+                    }
+                    if (d == today) {
+                        val now = java.time.LocalTime.now()
+                        val y = HOUR * (now.hour + now.minute / 60f)
+                        Box(Modifier.offset(y = y - 1.dp).fillMaxWidth().height(2.dp).background(tk.danger))
+                        Box(Modifier.offset(x = (-4).dp, y = y - 5.dp).size(8.dp).clip(CircleShape).background(tk.danger))
                     }
                 }
             }

@@ -64,12 +64,14 @@ internal fun TasksScreen(snap: CalSnapshot, nav: Nav, onBack: () -> Unit) {
     }
 
     Column(Modifier.fillMaxSize().background(tk.paneBg).statusBarsPadding().imePadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onBack) { TernIcon("left", tr("Back")) }
-            Text(tr("Tasks"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Row(Modifier.fillMaxWidth().padding(start = 0.7.rem, end = 0.75.rem, top = 0.55.rem, bottom = 0.4.rem), verticalAlignment = Alignment.CenterVertically) {
+            GhostIcon("left", tr("Back"), size = 20.dp, tint = tk.fg, onClick = onBack)
+            Spacer(Modifier.width(0.3.rem))
+            Text(tr("Tasks"), fontSize = tk.titleSize, fontWeight = FontWeight(750), letterSpacing = (tk.titleSize.value * -0.02f).sp,
+                style = androidx.compose.ui.text.TextStyle(brush = if (Looks.style.value == Style.AURORA) auroraTitleBrush() else null))
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
+            Field(
                 text, { text = it }, placeholder = { Text(tr("Add a task")) }, singleLine = true, modifier = Modifier.weight(1f),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }),
             )
@@ -109,7 +111,7 @@ private fun TaskLine(r: TaskRow, busy: Boolean, act: (suspend () -> Unit) -> Uni
     val t = r.task
     val dueDay = t.due?.take(10)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     Row(Modifier.fillMaxWidth().clickable(enabled = !t.done, onClick = onDue).padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(t.done, { v -> if (!busy) act { CalendarData.saveTask(r.account, t.copy(done = v)) } })
+        Check(t.done, { v -> if (!busy) act { CalendarData.saveTask(r.account, t.copy(done = v)) } })
         Column(Modifier.weight(1f)) {
             Text(t.title.ifBlank { tr("(no title)") }, textDecoration = if (t.done) TextDecoration.LineThrough else null, color = if (t.done) tk.muted else tk.fg)
             dueDay?.let { Text(dateLabel(it), fontSize = 12.sp, color = if (!t.done && it.isBefore(LocalDate.now())) tk.danger else tk.muted) }

@@ -94,10 +94,9 @@ fun AttachmentsScreen(nav: Nav) {
 
     ViewScaffold(tr("Attachments"), nav) {
         item {
-            OutlinedTextField(
+            Field(
                 query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp), singleLine = true,
-                placeholder = { Text(tr("Search files, senders, subjects")) }, leadingIcon = { TernIcon("search", null, size = 18.dp) },
-                shape = RoundedCornerShape(tk.radius),
+                placeholder = { Text(tr("Search files, senders, subjects")) }, leadingIcon = { TernIcon("search", null, size = 16.dp, tint = LocalTokens.current.faint) },
             )
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 4.dp)) {
                 for ((k, label) in KINDS) Chip(tr(label), kind == k) { kind = k }

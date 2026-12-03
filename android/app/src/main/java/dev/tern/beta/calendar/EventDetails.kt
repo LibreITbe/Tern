@@ -56,16 +56,18 @@ internal fun EventDetails(o: Occ, snap: CalSnapshot, nav: Nav, onClose: () -> Un
     }
 
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false)) {
+        // `.detail`: min(26rem, 92vw), 16px corners, surface with a border.
         Surface(
-            shape = RoundedCornerShape(tk.radius + 4.dp), color = tk.surface,
-            modifier = Modifier.fillMaxWidth(0.94f).heightIn(max = 640.dp),
+            shape = RoundedCornerShape(16.dp), color = tk.surface, border = androidx.compose.foundation.BorderStroke(1.dp, tk.border),
+            shadowElevation = 12.dp,
+            modifier = Modifier.fillMaxWidth(0.92f).widthIn(max = 26.rem).heightIn(max = 640.dp),
         ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Swatch(o.color, 14)
-                    Spacer(Modifier.width(10.dp))
-                    Text(o.o.title.ifBlank { tr("(no title)") }, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    IconButton(onClose) { TernIcon("close", tr("Close")) }
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 1.3.rem, vertical = 1.1.rem), verticalArrangement = Arrangement.spacedBy(0.5.rem)) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Box(Modifier.padding(top = 0.35.rem).size(0.9.rem).clip(RoundedCornerShape(4.dp)).background(parseColor(o.color)))
+                    Spacer(Modifier.width(0.6.rem))
+                    Text(o.o.title.ifBlank { tr("(no title)") }, fontSize = 1.15.remSp, lineHeight = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    GhostIcon("close", tr("Close"), onClick = onClose)
                 }
                 InfoLine("clock", whenText(o))
                 if (o.kind == OccKind.BIRTHDAY) {
@@ -78,7 +80,7 @@ internal fun EventDetails(o: Occ, snap: CalSnapshot, nav: Nav, onClose: () -> Un
                 o.o.meeting?.let { m ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         TernIcon("video", null, size = 16.dp, tint = tk.muted)
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(0.55.rem))
                         Primary(tr("Join"), onClick = { openLink(context, m.url) })
                     }
                 }
@@ -92,21 +94,23 @@ internal fun EventDetails(o: Occ, snap: CalSnapshot, nav: Nav, onClose: () -> Un
                     Hint(clocks.mapNotNull { z -> runCatching { "${zoneCity(z)} ${timeLabel(at.atZone(java.time.ZoneId.of(z)))}" }.getOrNull() }.joinToString(" · "))
                 }
                 detail?.participants?.takeIf { it.isNotEmpty() }?.let { people ->
-                    Column(Modifier.padding(top = 4.dp)) {
+                    Column(Modifier.padding(vertical = 0.4.rem), verticalArrangement = Arrangement.spacedBy(0.25.rem)) {
                         people.forEach { p ->
-                            Row(Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(8.dp).clip(CircleShape).background(statusColor(p.status.wire)))
-                                Spacer(Modifier.width(8.dp))
-                                Text(p.name.ifBlank { p.email } + if (p.role == Role.OWNER) " · " + tr("organizer") else "", modifier = Modifier.weight(1f))
-                                Text(tr(STATUS_LABEL[p.status.wire] ?: p.status.wire), fontSize = 12.sp, color = tk.muted)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(0.55.rem).clip(CircleShape).background(statusColor(p.status.wire)))
+                                Spacer(Modifier.width(0.5.rem))
+                                Text(p.name.ifBlank { p.email } + if (p.role == Role.OWNER) " · " + tr("organizer") else "", fontSize = 12.6.sp, modifier = Modifier.weight(1f))
+                                Spacer(Modifier.width(0.5.rem))
+                                Text(tr(STATUS_LABEL[p.status.wire] ?: p.status.wire), fontSize = 11.sp, color = tk.muted)
                             }
                         }
                     }
                 }
-                detail?.description?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp)) }
+                detail?.description?.takeIf { it.isNotBlank() }?.let { Text(it, fontSize = 12.6.sp) }
                 if (myStatus != null && ref != null) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(tr("Going?"))
+                    HorizontalDivider(color = tk.border)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.4.rem)) {
+                        Text(tr("Going?"), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         listOf(ParticipationStatus.ACCEPTED to "Yes", ParticipationStatus.TENTATIVE to "Maybe", ParticipationStatus.DECLINED to "No").forEach { (s, l) ->
                             Secondary(tr(l), selected = myStatus == s, enabled = !busy) {
                                 run { CalendarData.rsvp(o.account, ref.id, s); myStatus = s }
@@ -115,7 +119,8 @@ internal fun EventDetails(o: Occ, snap: CalSnapshot, nav: Nav, onClose: () -> Un
                     }
                 }
                 when {
-                    ask != null -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ask != null -> Column(verticalArrangement = Arrangement.spacedBy(0.4.rem)) {
+                        HorizontalDivider(color = tk.border)
                         Text(if (ask == "edit") tr("Change only this occurrence, or the whole series?") else tr("Delete only this occurrence, or the whole series?"))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Primary(tr("Only this one"), enabled = !busy) {
@@ -127,7 +132,9 @@ internal fun EventDetails(o: Occ, snap: CalSnapshot, nav: Nav, onClose: () -> Un
                         }
                         Ghost(tr("Cancel")) { ask = null }
                     }
-                    ref != null && cal?.cal?.mayWrite == true -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    ref != null && cal?.cal?.mayWrite == true -> Column(verticalArrangement = Arrangement.spacedBy(0.4.rem)) {
+                      HorizontalDivider(color = tk.border)
+                      Row(horizontalArrangement = Arrangement.spacedBy(0.4.rem), verticalAlignment = Alignment.CenterVertically) {
                         if (myStatus == null) {
                             Secondary(tr("Edit"), enabled = !busy) {
                                 if (o.o.recurrenceId != null) ask = "edit" else onEdit(ref.json, null)
@@ -136,6 +143,7 @@ internal fun EventDetails(o: Occ, snap: CalSnapshot, nav: Nav, onClose: () -> Un
                         Ghost(tr("Delete"), icon = "trash", danger = true, enabled = !busy) {
                             if (o.o.recurrenceId != null) ask = "delete" else remove(false)
                         }
+                      }
                     }
                 }
                 error?.let { Text(it, color = tk.danger, fontSize = 13.sp) }
@@ -146,9 +154,10 @@ internal fun EventDetails(o: Occ, snap: CalSnapshot, nav: Nav, onClose: () -> Un
 
 @Composable
 private fun InfoLine(icon: String, text: String) {
+    // `.info-line`: muted, 0.9em, icon 16.
     Row(verticalAlignment = Alignment.CenterVertically) {
         TernIcon(icon, null, size = 16.dp, tint = LocalTokens.current.muted)
-        Spacer(Modifier.width(10.dp))
-        Text(text)
+        Spacer(Modifier.width(0.55.rem))
+        Text(text, color = LocalTokens.current.muted, fontSize = 12.6.sp)
     }
 }

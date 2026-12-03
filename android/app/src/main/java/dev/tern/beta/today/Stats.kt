@@ -1,6 +1,7 @@
 package dev.tern.beta.today
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -160,7 +161,7 @@ fun StatsScreen(nav: Nav) {
 @Composable
 private fun Figure(value: String, label: String, modifier: Modifier) {
     val tk = LocalTokens.current
-    Column(modifier.clip(RoundedCornerShape(tk.radius)).background(tk.surface.copy(alpha = 0.7f)).padding(10.dp)) {
+    Column(modifier.clip(RoundedCornerShape(tk.radius)).background(tk.surface.copy(alpha = tk.surface.alpha * 0.7f)).border(1.dp, tk.border, RoundedCornerShape(tk.radius)).padding(10.dp)) {
         Text(value, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1)
         Text(label, color = tk.muted, fontSize = 12.sp, maxLines = 2)
     }
