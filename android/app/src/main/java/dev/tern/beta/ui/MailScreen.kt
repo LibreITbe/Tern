@@ -170,6 +170,11 @@ fun MailScreen(
                 snackbarHost = { SnackbarHost(snack) },
             ) { pad ->
                 Column(Modifier.padding(pad).fillMaxSize()) {
+                    if (place is Place.Smart) {
+                        // Smart views draw their own header.
+                        Box(Modifier.fillMaxSize()) { smart(place) }
+                        return@Column
+                    }
                     // Search pill, then the title row (like the phone layout of the desktop app).
                     Row(
                         Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().height(48.dp)
@@ -186,10 +191,6 @@ fun MailScreen(
                         Text(title, fontSize = tk.titleSize, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (tabs) InboxTabs(tab, counts) { tab = it }
-                    if (place is Place.Smart) {
-                        Box(Modifier.fillMaxSize().background(tk.paneBg)) { smart(place) }
-                        return@Column
-                    }
                     PullToRefreshBox(
                         isRefreshing = refreshing,
                         onRefresh = {
@@ -333,8 +334,8 @@ private fun MailDrawer(
                     }
                 }
                 if (moreOpen) {
-                    items(SMART_PLACES) { (id, label, icon) ->
-                        DrawerRow(icon, tr(label), (place as? Place.Smart)?.id == id) { onPlace(Place.Smart(id, tr(label))) }
+                    items(dev.tern.beta.today.SmartViews.all) { v ->
+                        DrawerRow(v.icon, v.title, (place as? Place.Smart)?.id == v.key) { onPlace(Place.Smart(v.key, v.title)) }
                     }
                 }
                 if (prefs.labels.isNotEmpty()) {

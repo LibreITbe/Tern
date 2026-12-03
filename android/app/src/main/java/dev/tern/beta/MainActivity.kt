@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
                                             onAddAccount = { push(Screen.AddAccount) },
                                             onSettings = { push(Screen.Settings()) },
                                             onSearch = { push(Screen.Search) },
+                                            smart = { sp -> dev.tern.beta.today.SmartViews.byKey(sp.id)?.content?.invoke(nav) },
                                             // Inside the mail screen, so its drawer covers the bar (as in the Tauri app).
                                             bottomBar = { ModuleBar(module) { if (it == null) push(Screen.Settings()) else module = it } },
                                         )

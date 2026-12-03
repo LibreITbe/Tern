@@ -27,6 +27,13 @@ class TernApp : Application() {
         // Preferences first (look, language), before the UI draws.
         kotlinx.coroutines.runBlocking { dev.tern.beta.settings.Prefs.load() }
         scope.launch { accounts.startAll() }
+        // Morning briefing (a notification at the chosen time), checked every 30 s like the desktop.
+        scope.launch {
+            while (true) {
+                runCatching { dev.tern.beta.today.MorningBriefing.check(this@TernApp) }
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
     }
 
     companion object {
