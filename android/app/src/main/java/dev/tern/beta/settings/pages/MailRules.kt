@@ -324,7 +324,7 @@ private fun RuleCard(
     val tk = LocalTokens.current
     Card(dim = !rule.enabled) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(rule.enabled, { on -> upd { it.copy(enabled = on) } })
+            TernSwitch(rule.enabled, { on -> upd { it.copy(enabled = on) } }, Modifier.padding(end = 0.5.rem))
             Field(rule.name, { s -> upd { it.copy(name = s) } }, Modifier.weight(1f), placeholder = tr("Rule {n}", "n" to (i + 1)))
             IconBtn("chevron", tr("Move up"), { onMove(-1) }, enabled = i > 0, size = 14, rotate = 180f)
             IconBtn("chevron", tr("Move down"), { onMove(1) }, enabled = i < count - 1, size = 14)
