@@ -125,9 +125,19 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
         }
     }
 
-    fun close() { scope.launch { persist(); onClose() } }
+    fun close() {
+        scope.launch {
+            val e = persist()
+            onClose()
+            // The draft goes to the server's Drafts folder with the next sync.
+            e?.let { dev.tern.beta.TernApp.instance.accounts.wake(it.account) }
+        }
+    }
+    androidx.activity.compose.BackHandler { close() }
 
-    fun send() {
+    var later by remember { mutableStateOf(false) }
+
+    fun send(at: Long? = null) {
         val e = editing ?: return
         val all = e.draft.to + e.draft.cc + e.draft.bcc
         if (all.isEmpty()) { error = tr("Add at least one recipient."); return }
@@ -136,14 +146,16 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
         scope.launch {
             try {
                 val saved = persist() ?: return@launch
-                val sent = Drafts.send(saved, holdSeconds = dev.tern.beta.settings.Prefs.current.undoSendSecs.toLong())
-                ComposeEvents.lastSent.value = sent
+                val sent = Drafts.send(saved, holdSeconds = dev.tern.beta.settings.Prefs.current.undoSendSecs.toLong(), at = at)
+                if (at == null) ComposeEvents.lastSent.value = sent
                 onClose()
             } catch (ex: Exception) {
                 error = ex.message ?: ex.javaClass.simpleName
             } finally { busy = false }
         }
     }
+
+    if (later) WhenDialog(tr("Send later"), onPick = { t -> later = false; send(t) }, onDismiss = { later = false })
 
     dev.tern.beta.ui.Canvas(Modifier.fillMaxSize()) {
         Scaffold(
@@ -154,11 +166,12 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                     title = {},
                     navigationIcon = { IconButton(::close) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } },
                     actions = {
-                        IconButton({ pick.launch(arrayOf("*/*")) }) { Icon(Icons.Default.AttachFile, tr("Attach")) }
-                        IconButton({ val e = editing; if (e != null) scope.launch { Drafts.discard(e); onClose() } }) { Icon(Icons.Default.DeleteOutline, tr("Discard")) }
+                        IconButton({ pick.launch(arrayOf("*/*")) }) { TernIcon("paperclip", tr("Attach")) }
+                        IconButton({ later = true }) { TernIcon("clock", tr("Send later")) }
+                        IconButton({ val e = editing; if (e != null) scope.launch { Drafts.discard(e); onClose() } }) { TernIcon("trash", tr("Discard")) }
                         Box(
                             Modifier.padding(end = 12.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(tk.radius))
-                                .background(primaryBrush()).clickable(enabled = !busy, onClick = ::send).padding(horizontal = 16.dp, vertical = 10.dp),
+                                .background(primaryBrush()).clickable(enabled = !busy) { send() }.padding(horizontal = 16.dp, vertical = 10.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.AutoMirrored.Filled.Send, null, tint = Color.White, modifier = Modifier.size(18.dp))

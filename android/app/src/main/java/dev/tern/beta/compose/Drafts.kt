@@ -151,7 +151,7 @@ object Drafts {
         }
     }
 
-    private suspend fun outgoing(e: Editing, identity: Identity): OutgoingMessage {
+    internal suspend fun outgoing(e: Editing, identity: Identity): OutgoingMessage {
         val d = e.draft
         val own = remoteImageUrls(signatureHtml(identity))
         val clean = sanitizeComposeKeeping(d.html, own)
@@ -171,6 +171,62 @@ object Drafts {
             requestReceipt = d.requestReceipt,
             followUpAt = d.followUpAt,
         )
+    }
+
+    /**
+     * Pushes changed local drafts of the engine's account to the server's Drafts folder,
+     * replacing the previous copy (port of `SyncEngine::sync_drafts`). Attachment bytes are
+     * uploaded once and replaced by their blob id. Runs inside the sync (no account lock here).
+     */
+    suspend fun syncToServer(engine: dev.tern.beta.sync.SyncEngine): Boolean {
+        var changed = false
+        for (row in dao.dirty(engine.account)) {
+            val e = Editing(row.account, TernJson.decodeFromString(row.data))
+            val d = e.draft
+            if (d.pgpEncrypt) continue // encrypted drafts never go to the server in plain text
+            val empty = d.to.isEmpty() && d.cc.isEmpty() && d.subject.isBlank() && org.jsoup.Jsoup.parse(d.html).text().isBlank() && d.attachments.isEmpty()
+            if (empty) { dao.put(row.copy(dirty = false)); continue }
+            // Upload local attachment bytes once.
+            for (a in dao.attachments(d.id)) {
+                val bytes = a.data ?: continue
+                val up = engine.client.upload(bytes, a.type)
+                dao.putAttachment(a.copy(data = null, blobId = up.blobId))
+            }
+            val ids = identities(e.account)
+            val identity = ids.firstOrNull { it.id == d.identityId } ?: ids.firstOrNull() ?: continue
+            val newId = engine.client.saveDraft(outgoing(e, identity), row.serverEmailId)
+            // Only clean when nobody edited it meanwhile.
+            val now = dao.get(d.id)
+            if (now != null) dao.put(now.copy(serverEmailId = newId, dirty = now.updatedAt != row.updatedAt))
+            changed = true
+        }
+        return changed
+    }
+
+    /** A draft from the server's Drafts folder, opened for editing (port of `edit_server_draft`). */
+    suspend fun fromServer(account: String, emailId: String): Editing {
+        val engine = app.accounts.engine(account) ?: error("the account isn't connected")
+        val e = engine.client.emailsFull(listOf(emailId)).firstOrNull() ?: error("the draft is no longer on the server")
+        val html = e.body.joinToString("") { p ->
+            when (p) {
+                is dev.tern.core.model.BodyPart.Html -> p.html
+                is dev.tern.core.model.BodyPart.Text -> textToHtml(p.text)
+                else -> ""
+            }
+        }
+        val ids = identities(account)
+        val identity = ids.firstOrNull { i -> e.from.any { it.email.equals(i.email, true) } } ?: ids.firstOrNull()
+        val draft = Draft(
+            id = newId("d"), identityId = identity?.id, to = e.to, cc = e.cc, bcc = e.bcc, subject = e.subject,
+            html = cleanHtml(html, remoteImageUrls(signatureHtml(identity))), inReplyTo = e.inReplyTo, references = e.references,
+            attachments = e.attachments.filter { it.cid == null || it.disposition == "attachment" }.map {
+                DraftAttachment(newId("a"), it.name ?: "attachment", it.mimeType, it.size, it.blobId)
+            },
+            serverEmailId = e.id, updatedAt = now(),
+        )
+        val editing = Editing(account, draft)
+        dao.put(DraftRow(draft.id, account, TernJson.encodeToString(draft), draft.updatedAt, e.id, dirty = false))
+        return editing
     }
 
     /** Sends (held [holdSeconds] for Undo, or until [at]). The local draft is removed. */

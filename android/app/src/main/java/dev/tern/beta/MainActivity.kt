@@ -138,7 +138,18 @@ class MainActivity : ComponentActivity() {
                                         Module.MAIL -> MailScreen(
                                             place = place,
                                             onPlace = { place = it },
-                                            onOpen = { r -> push(Screen.Read(r, (place as? Place.Folder)?.mailboxId)) },
+                                            onOpen = { r ->
+                                                val folder = place as? Place.Folder
+                                                scope.launch {
+                                                    val role = folder?.let { app.db.mail().mailbox(it.account, it.mailboxId)?.role }
+                                                    if (role == "drafts") {
+                                                        // A draft opens in the composer (it continues where it was left).
+                                                        runCatching { Drafts.fromServer(r.account, r.summary.id) }
+                                                            .onSuccess { e -> push(Screen.Compose(e.account, null, null, e.draft.id)) }
+                                                            .onFailure { nav.toast(translateMessage(it.message ?: "error")) }
+                                                    } else push(Screen.Read(r, folder?.mailboxId))
+                                                }
+                                            },
                                             onCompose = { push(Screen.Compose(null, null, null)) },
                                             onAddAccount = { push(Screen.AddAccount) },
                                             onSettings = { push(Screen.Settings()) },

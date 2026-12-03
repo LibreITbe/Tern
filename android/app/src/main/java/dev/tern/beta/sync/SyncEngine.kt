@@ -46,6 +46,9 @@ class SyncEngine(
     suspend fun syncAll(): SyncReport {
         var report = SyncReport()
         flushQueue()
+        // Local drafts to the server's Drafts folder (before the pull, like the desktop).
+        runCatching { if (dev.tern.beta.compose.Drafts.syncToServer(this)) report += SyncReport(emails = true) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; log("drafts $account: ${it.message}") }
         report += syncMailboxes()
         report += syncEmails()
         report += syncIdentities()
