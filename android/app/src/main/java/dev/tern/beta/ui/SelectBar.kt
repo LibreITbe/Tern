@@ -43,7 +43,7 @@ fun SelectBar(
 
     fun run(action: String, target: String? = null, leaves: Boolean = action in setOf("archive", "trash", "move", "spam")) {
         val rows = selected
-        scope.launch { MailData.bulk(rows, action, mailboxOf, target) }
+        dev.tern.beta.TernApp.instance.scope.launch { MailData.bulk(rows, action, mailboxOf, target) }
         if (leaves) onClear()
     }
 
@@ -114,7 +114,7 @@ private fun BulkLabelDialog(rows: List<Row>, mailboxOf: (Row) -> String?, onDism
                     Row(Modifier.fillMaxWidth().clickable {
                         val now = k !in on
                         on = if (now) on + k else on - k
-                        scope.launch { MailData.bulk(rows, if (now) "label" else "unlabel", mailboxOf, target = l.keyword) }
+                        dev.tern.beta.TernApp.instance.scope.launch { MailData.bulk(rows, if (now) "label" else "unlabel", mailboxOf, target = l.keyword) }
                     }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(k in on, null)
                         Spacer(Modifier.width(8.dp))

@@ -176,12 +176,12 @@ fun MailScreen(
             containerColor = tk.surface,
             title = { Text(tr("Delete forever?")) },
             text = { Text(tr("This conversation is deleted for good. It can't be undone.")) },
-            confirmButton = { TextButton({ destroyFor = null; scope.launch { MailData.act(r, "trash", rowMailbox(r)) } }) { Text(tr("Delete forever"), color = tk.danger) } },
+            confirmButton = { TextButton({ destroyFor = null; dev.tern.beta.TernApp.instance.scope.launch { MailData.act(r, "trash", rowMailbox(r)) } }) { Text(tr("Delete forever"), color = tk.danger) } },
             dismissButton = { TextButton({ destroyFor = null }) { Text(tr("Cancel")) } },
         )
     }
     snoozeFor?.let { r ->
-        WhenDialog(tr("Snooze until"), onPick = { t -> snoozeFor = null; scope.launch { MailData.snooze(r, rowMailbox(r), t) } }, onDismiss = { snoozeFor = null })
+        WhenDialog(tr("Snooze until"), onPick = { t -> snoozeFor = null; dev.tern.beta.TernApp.instance.scope.launch { MailData.snooze(r, rowMailbox(r), t) } }, onDismiss = { snoozeFor = null })
     }
     LaunchedEffect(Unit) {
         app.accounts.events.collect { e ->
@@ -283,7 +283,7 @@ fun MailScreen(
                                         when {
                                             action == "snooze" -> snoozeFor = r
                                             action == "trash" && forever -> destroyFor = r
-                                            else -> scope.launch { MailData.act(r, action, box) }
+                                            else -> dev.tern.beta.TernApp.instance.scope.launch { MailData.act(r, action, box) }
                                         }
                                     },
                                 ) {

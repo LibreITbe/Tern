@@ -110,7 +110,7 @@ fun FolderMenu(
                 ask = FolderAsk.Name(tr("Rename “{name}”", "name" to name), folder.name, tr("Rename")) { n -> Folders.rename(account.key, folder.id, n) }
             }
             if (rights.maySetSeen) Item(tr("Mark all as read"), "check", folder.unreadEmails > 0) {
-                scope.launch { MailData.markFolderRead(account.key, folder.id) }
+                dev.tern.beta.TernApp.instance.scope.launch { MailData.markFolderRead(account.key, folder.id) }
             }
             if (folder.role == null && rights.mayDelete) Item(tr("Delete…"), "trash", up, danger = true) {
                 val below = Folders.subtree(boxes.filter { it.account == account.key }, folder.id)

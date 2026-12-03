@@ -90,7 +90,7 @@ fun NewslettersScreen(nav: Nav) {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PrimaryButton(tr("Archive and next"), "archive", Modifier.weight(1f)) {
                         val n = next(cur)
-                        scope.launch { MailData.act(cur, "archive", inboxOf(cur)) }
+                        dev.tern.beta.TernApp.instance.scope.launch { MailData.act(cur, "archive", inboxOf(cur)) }
                         open = n
                     }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -150,7 +150,7 @@ fun TriageScreen(nav: Nav) {
     fun decide(r: Row, action: String, target: String? = null) {
         st.handled += r.key
         st.count.intValue++
-        scope.launch { MailData.act(r, action, inboxOf(r), target = target) }
+        dev.tern.beta.TernApp.instance.scope.launch { MailData.act(r, action, inboxOf(r), target = target) }
     }
 
     ViewScaffold(tr("Triage"), nav, subtitle = if (rows != null && queue.isNotEmpty()) tn("{n} conversation left", "{n} conversations left", queue.size) else null) {

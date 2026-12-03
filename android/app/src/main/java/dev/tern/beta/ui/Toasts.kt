@@ -27,7 +27,7 @@ fun MailToasts(snack: SnackbarHostState) {
                     val r = withTimeoutOrNull(6_000) {
                         snack.showSnackbar(m.message, actionLabel = tr("Undo"), duration = SnackbarDuration.Indefinite)
                     }
-                    if (r == SnackbarResult.ActionPerformed) scope.launch { MailData.undo(m) }
+                    if (r == SnackbarResult.ActionPerformed) dev.tern.beta.TernApp.instance.scope.launch { MailData.undo(m) }
                 }
                 is String -> snack.showSnackbar(m, duration = SnackbarDuration.Short)
             }

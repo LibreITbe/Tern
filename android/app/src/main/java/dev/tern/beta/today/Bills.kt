@@ -178,12 +178,12 @@ fun BillsScreen(nav: Nav) {
             TodayCard(tr("Bills to pay"), "file") {
                 if (open.isEmpty()) Muted(tr("No bills to pay. 🎉"), Modifier.padding(6.dp))
                 for (b in open) BillCard(b, now, ctx, nav,
-                    onPaid = { scope.launch { MailData.act(b.row, "label", null, target = PAID); load() } },
+                    onPaid = { dev.tern.beta.TernApp.instance.scope.launch { MailData.act(b.row, "label", null, target = PAID); load() } },
                     onHide = { hide(b.key) })
                 if (paid.isNotEmpty()) Ghost(tn("{n} paid", "{n} paid", paid.size), if (showPaid) "chevron" else "right", color = tk.muted) { showPaid = !showPaid }
                 if (showPaid) for (b in paid) Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { BillLine(b, now) { nav.openMail(b.row.account, b.row.summary.id, b.row.summary.threadId) } }
-                    Ghost(tr("Not paid"), color = tk.muted) { scope.launch { MailData.act(b.row, "unlabel", null, target = PAID); load() } }
+                    Ghost(tr("Not paid"), color = tk.muted) { dev.tern.beta.TernApp.instance.scope.launch { MailData.act(b.row, "unlabel", null, target = PAID); load() } }
                 }
             }
         }

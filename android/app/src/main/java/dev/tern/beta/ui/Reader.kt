@@ -128,7 +128,7 @@ fun ReaderScreen(
     }
 
     fun act(action: String, leave: Boolean = action in setOf("archive", "trash", "spam", "notspam", "destroy", "unread", "move")) {
-        scope.launch { MailData.act(row, action, mailbox) }
+        dev.tern.beta.TernApp.instance.scope.launch { MailData.act(row, action, mailbox) }
         if (leave) onBack()
     }
     val flagged = emails?.any { it.flagged } ?: row.summary.flagged
@@ -158,7 +158,7 @@ fun ReaderScreen(
                         val plain = !inDrafts && role != "scheduled"
                         if (plain) {
                             if (replyLater) DropdownMenuItem(text = { Text(tr("Remove from Reply later")) }, leadingIcon = { TernIcon("clock", null) }, onClick = {
-                                menu = false; scope.launch { MailData.act(row, "unlabel", null, target = dev.tern.core.mail.REPLY_LATER) }
+                                menu = false; dev.tern.beta.TernApp.instance.scope.launch { MailData.act(row, "unlabel", null, target = dev.tern.core.mail.REPLY_LATER) }
                             })
                             else DropdownMenuItem(text = { Text(tr("Reply later")) }, leadingIcon = { TernIcon("clock", null) }, onClick = { menu = false; act("later", leave = false) })
                         }
@@ -260,12 +260,12 @@ fun ReaderScreen(
     when (dialog) {
         "snooze" -> WhenDialog(tr("Snooze until"), onPick = { t ->
             dialog = null
-            scope.launch { MailData.snooze(row, mailbox, t) }
+            dev.tern.beta.TernApp.instance.scope.launch { MailData.snooze(row, mailbox, t) }
             onBack()
         }, onDismiss = { dialog = null })
         "move" -> FolderDialog(row.account, exclude = mailbox, onPick = { id ->
             dialog = null
-            scope.launch { MailData.act(row, "move", mailbox, target = id) }
+            dev.tern.beta.TernApp.instance.scope.launch { MailData.act(row, "move", mailbox, target = id) }
             onBack()
         }, onDismiss = { dialog = null })
         "label" -> LabelDialog(row, onDismiss = { dialog = null })
@@ -343,7 +343,7 @@ fun LabelDialog(row: Row, onDismiss: () -> Unit) {
                     Row(Modifier.fillMaxWidth().clickable {
                         val now = k !in on
                         on = if (now) on + k else on - k
-                        scope.launch { MailData.act(row, if (now) "label" else "unlabel", null, target = l.keyword) }
+                        dev.tern.beta.TernApp.instance.scope.launch { MailData.act(row, if (now) "label" else "unlabel", null, target = l.keyword) }
                     }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(k in on, null)
                         Spacer(Modifier.width(8.dp))
