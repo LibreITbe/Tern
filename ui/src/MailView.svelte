@@ -93,6 +93,7 @@
   import { t, tn, dateFormat } from "./i18n.svelte";
   import { focusMode, setFocusMode } from "./focus.svelte";
   import { backLayer, compact, isAndroid } from "./compact.svelte";
+  import { haptic } from "./android.svelte";
   import { pullRefresh } from "./pullrefresh";
   import { attachShared, type MailtoDraft } from "./updates.svelte";
   import type { ComponentProps } from "svelte";
@@ -662,9 +663,14 @@
 
   // --- conversations and actions ---------------------------------------------------
 
-  async function selectThread(e: Row) {
+  /** `loaded`: the conversation, already fetched (a swipe shows it without a blank pane). */
+  async function selectThread(e: Row, loaded?: EmailView[]) {
     open = { account: e.account, threadId: e.threadId, emailId: prefs.value.threaded ? undefined : e.id };
-    thread = null;
+    if (loaded) {
+      ++threadToken; // a load still under way for another conversation is dropped
+      threadLoading = false;
+      thread = prefs.value.threaded ? loaded : loaded.filter((x) => x.id === e.id);
+    } else thread = null;
     threadError = null;
     compose = null;
     clearTimeout(markReadTimer);
@@ -680,7 +686,7 @@
           prefs.value.markReadDelay * 1000,
         );
     }
-    await loadThread(e.account, e.threadId, true);
+    if (!loaded) await loadThread(e.account, e.threadId, true);
   }
 
   /** `only`: these emails rather than whole conversations (defaults to the open message in single-message view).
@@ -864,6 +870,54 @@
   }
   addEventListener("tern-mail-drop", onMailDrop);
   onDestroy(() => removeEventListener("tern-mail-drop", onMailDrop));
+
+  // Phone: swipe the open message sideways for the next one in the list (left =
+  // older, right = newer, like other phone mail apps). Android reports the swipe
+  // (MainActivity.dispatchTouchEvent: touches on a mail body never reach the page).
+  let slide = $state<"left" | "right" | null>(null);
+  let slideTimer: ReturnType<typeof setTimeout> | undefined;
+  function scrollsSideways(el: Element | null): boolean {
+    for (let e = el; e && e !== document.body; e = e.parentElement) {
+      const o = getComputedStyle(e).overflowX;
+      if ((o === "auto" || o === "scroll") && e.scrollWidth > e.clientWidth + 2) return true;
+    }
+    return false;
+  }
+  function onReaderSwipe(dir: "left" | "right", x: number, y: number): boolean {
+    if (!compact.on || !active || !open || compose || checked.length || settingsOpen || signIn) return false;
+    if (snoozeFor || moveFor || confirmFor || rowMenu || labelMenu || personFor || ruleFor) return false;
+    if (document.querySelector('[aria-modal="true"]')) return false;
+    const at = document.elementFromPoint(x, y);
+    if (!at?.closest(".reader-pane") || scrollsSideways(at)) return false;
+    if (reader && !reader.swipeAllowedAt(x, y)) return false;
+    const i = visibleItems.findIndex(isOpen);
+    const next = i < 0 ? undefined : visibleItems[i + (dir === "left" ? 1 : -1)];
+    if (!next) {
+      haptic("long"); // the end of the list
+      return false;
+    }
+    haptic("tick");
+    const from = open;
+    void getThread(next.account, next.threadId).then(
+      (emails) => {
+        // Only if nothing else was opened meanwhile.
+        if (open !== from) return;
+        clearTimeout(slideTimer);
+        slide = dir;
+        slideTimer = setTimeout(() => (slide = null), 350);
+        void selectThread(next, emails);
+      },
+      () => open === from && void selectThread(next),
+    );
+    return true;
+  }
+  if (isAndroid) {
+    (window as unknown as { ternSwipe?: typeof onReaderSwipe }).ternSwipe = onReaderSwipe;
+    onDestroy(() => {
+      clearTimeout(slideTimer);
+      delete (window as unknown as { ternSwipe?: typeof onReaderSwipe }).ternSwipe;
+    });
+  }
 
   /** "Archived · Undo" for a few seconds. */
   function offerUndo(account: string, token: number | null, message: string) {
@@ -1985,7 +2039,7 @@
       onkeydown={splitKey}
     ></div>
   {/if}
-  <section class="reader-pane">
+  <section class="reader-pane" class:slide-left={slide === "left"} class:slide-right={slide === "right"}>
     {#if paneOff && open && !compose && !compact.on}
       <div class="back-bar">
         <button class="ghost" onclick={backToList} title={t("Back to the list") + " (Esc)"}>
@@ -2437,6 +2491,30 @@
     margin: 0.5rem;
     border: 1px solid var(--border);
     border-radius: var(--radius);
+  }
+  /* The next message slides in from the side the finger came from. */
+  .reader-pane.slide-left > :global(.reader) {
+    animation: slide-from-right 0.26s var(--ease);
+  }
+  .reader-pane.slide-right > :global(.reader) {
+    animation: slide-from-left 0.26s var(--ease);
+  }
+  @keyframes slide-from-right {
+    from {
+      opacity: 0;
+      transform: translateX(18%);
+    }
+  }
+  @keyframes slide-from-left {
+    from {
+      opacity: 0;
+      transform: translateX(-18%);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .reader-pane:is(.slide-left, .slide-right) > :global(.reader) {
+      animation: none;
+    }
   }
   .back-bar {
     flex: none;

@@ -579,6 +579,15 @@
     }
   }
 
+  /** Phone: may a sideways swipe that started here change the message? Not inside a
+      designed message's body: those are often wider than the screen and scroll
+      sideways themselves (plain mail never does). */
+  export function swipeAllowedAt(x: number, y: number): boolean {
+    const f = bodyFrame?.getBoundingClientRect();
+    const inBody = !!f && x >= f.left && x <= f.right && y >= f.top && y <= f.bottom;
+    return !(inBody && open?.ownColors);
+  }
+
   /** The message shown expanded (keyboard reply/forward act on it). */
   export function openEmailId(): string | null {
     return open?.id ?? null;

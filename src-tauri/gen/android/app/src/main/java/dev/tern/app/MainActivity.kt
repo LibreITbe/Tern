@@ -10,6 +10,7 @@ import android.os.Parcelable
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -38,6 +39,41 @@ class MainActivity : TauriActivity() {
   /** A module chosen from the launcher icon's shortcuts (Today, Calendar), waiting
    *  for the page (Bridge.takeModule). */
   @Volatile private var pendingModule: String? = null
+
+  // A quick sideways swipe of one finger, seen here because touches on a message
+  // body go to its (script-less) frame and never reach the page. The page decides
+  // what it means (MailView: newer / older message) via window.ternSwipe; every
+  // touch still goes to the WebView as usual.
+  private var swipeX = 0f
+  private var swipeY = 0f
+  private var swipeAt = 0L
+  private var swipeOne = false
+
+  override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+    when (ev.actionMasked) {
+      MotionEvent.ACTION_DOWN -> {
+        swipeX = ev.rawX
+        swipeY = ev.rawY
+        swipeAt = ev.eventTime
+        swipeOne = true
+      }
+      MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> swipeOne = false
+      MotionEvent.ACTION_UP -> if (swipeOne) {
+        swipeOne = false
+        val dx = ev.rawX - swipeX
+        val dy = ev.rawY - swipeY
+        val width = resources.displayMetrics.widthPixels
+        if (ev.eventTime - swipeAt < 600 && Math.abs(dx) > width * 0.22f && Math.abs(dx) > Math.abs(dy) * 2.5f) {
+          val density = resources.displayMetrics.density
+          val dir = if (dx < 0) "left" else "right"
+          web?.evaluateJavascript(
+            "window.ternSwipe && window.ternSwipe('$dir', ${swipeX / density}, ${swipeY / density})", null
+          )
+        }
+      }
+    }
+    return super.dispatchTouchEvent(ev)
+  }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
