@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.tern.beta.settings.pages.*
 import dev.tern.beta.ui.LocalTokens
+import dev.tern.beta.ui.rem
 import dev.tern.beta.ui.TernIcon
 import dev.tern.beta.ui.tr
 import dev.tern.beta.ui.translateMessage
@@ -256,8 +257,13 @@ fun CryptoToggles(
                 Segmented(listOf(false to "OpenPGP", true to "S/MIME"), choice.smime, { onChange(choice.copy(smime = it)) },
                     Modifier.width(190.dp))
             }
-            CheckLine(tr("Sign"), choice.sign || choice.encrypt) { v ->
-                if (own || !v) onChange(choice.copy(sign = v, encrypt = if (!v) false else choice.encrypt))
+            // PgpToggles.svelte: two checkboxes side by side.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(choice.sign || choice.encrypt, { v ->
+                    if (own || !v) onChange(choice.copy(sign = v, encrypt = if (!v) false else choice.encrypt))
+                })
+                Text(tr("Sign"), color = tk.fg, style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.width(0.6.rem))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(choice.encrypt, { v -> onChange(choice.copy(encrypt = v, sign = choice.sign || v)) }, enabled = canEncrypt || choice.encrypt)
