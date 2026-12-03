@@ -49,6 +49,8 @@ object Prefs {
         Looks.style.value = Style.of(s.style)
         Looks.theme.value = when (s.theme) { Theme.LIGHT -> "light"; Theme.DARK -> "dark"; else -> "system" }
         Looks.accent.value = s.accent
+        Looks.textScale.value = s.textScale / 100f
+        Looks.compact.value = s.density == dev.tern.core.settings.Density.COMPACT
         I18n.setLanguage(s.language)
     }
 }

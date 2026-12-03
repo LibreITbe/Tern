@@ -153,6 +153,10 @@ object Looks {
     val theme = mutableStateOf("system")
     /** `#rrggbb` or "auto" (Material You). */
     val accent = mutableStateOf(ACCENTS[0])
+    /** Settings › Text size (80–150 %): the root font size scales, like `--text-scale`. */
+    val textScale = mutableStateOf(1f)
+    /** Density "compact": 13px text and tighter rows (`:root[data-density="compact"]`). */
+    val compact = mutableStateOf(false)
 }
 
 @Composable
@@ -176,7 +180,13 @@ fun TernTheme(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalTokens provides t) {
         MaterialTheme(colorScheme = scheme, typography = TernType) {
             // Text outside a Surface/Scaffold (Reader, Canvas screens) is the look's fg, not black.
-            CompositionLocalProvider(LocalContentColor provides t.fg, content = content)
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            val scale = Looks.textScale.value * (if (Looks.compact.value) 13f / 14f else 1f)
+            CompositionLocalProvider(
+                LocalContentColor provides t.fg,
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * scale),
+                content = content,
+            )
         }
     }
 }

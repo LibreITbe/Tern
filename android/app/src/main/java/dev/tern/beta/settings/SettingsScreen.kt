@@ -171,6 +171,9 @@ private fun TabRow(tabs: List<Tab>, current: Tab, title: (Tab) -> String, onPick
 private fun Appearance() {
     val s by Prefs.value.collectAsState()
     val tk = LocalTokens.current
+    SettingRow(tr("Text size")) {
+        Segmented(listOf(90, 100, 110, 125, 150).map { it to "$it%" }, s.textScale, { v -> Prefs.update { it.copy(textScale = v) } })
+    }
     SettingRow(tr("Language")) {
         Segmented(listOf("system" to tr("Like the phone"), "en" to "English", "nl" to "Nederlands"), s.language, { v -> Prefs.update { it.copy(language = v) } })
     }
@@ -186,6 +189,9 @@ private fun Appearance() {
         Segmented(listOf(Theme.SYSTEM to tr("System"), Theme.LIGHT to tr("Light"), Theme.DARK to tr("Dark")), s.theme, { v -> Prefs.update { it.copy(theme = v) } })
     }
     SettingRow(tr("Accent colour")) { Swatches(s.accent) { a -> Prefs.update { it.copy(accent = a) } } }
+    SettingRow(tr("Density")) {
+        Segmented(listOf(dev.tern.core.settings.Density.COMFORTABLE to tr("Comfortable"), dev.tern.core.settings.Density.COMPACT to tr("Compact")), s.density, { v -> Prefs.update { it.copy(density = v) } })
+    }
     SettingRow(tr("Message preview")) {
         Segmented(listOf(0 to tr("None"), 1 to tr("1 line"), 2 to tr("2 lines")), s.previewLines, { v -> Prefs.update { it.copy(previewLines = v) } })
     }

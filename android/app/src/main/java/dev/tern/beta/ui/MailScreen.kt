@@ -695,7 +695,7 @@ fun MessageRow(r: Row, showAccount: Boolean, accountColor: String?, onClick: () 
     Row(
         Modifier.fillMaxWidth().clip(shape).clickable(onClick = onClick)
             .drawBehind { if (bar) drawRect(acc!!, size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)) }
-            .padding(horizontal = 0.6.rem, vertical = 0.7.rem),
+            .padding(horizontal = 0.6.rem, vertical = if (Looks.compact.value) 0.4.rem else 0.7.rem),
     ) {
         Avatar(who?.name, who?.email ?: "", 36, ring = acc, unreadRing = unread)
         Spacer(Modifier.width(0.75.rem))
