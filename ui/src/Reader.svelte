@@ -84,6 +84,7 @@
   import type { SenderRuleKind } from "./SenderRuleDialog.svelte";
   import { dateFormat, t, tn, lang } from "./i18n.svelte";
   import { compact, isAndroid } from "./compact.svelte";
+  import { FIT_CSS, fitZoom } from "./fitwidth";
 
   /** A translated sentence split around one placeholder (shown emphasized between the parts). */
   function around(text: string, placeholder: string): [string, string] {
@@ -106,6 +107,7 @@
     onSenderRule,
     onOpenSpace,
     onBack,
+    onBodyLoad,
     backLabel,
   }: {
     /** The account the conversation belongs to. */
@@ -131,6 +133,8 @@
     onOpenSpace?: (id: string) => void;
     /** Phone: back to the list, as the toolbar's first button. */
     onBack?: () => void;
+    /** The open message's body has loaded (the swipe shows the next message then). */
+    onBodyLoad?: () => void;
     backLabel?: string;
   } = $props();
   /** Phone layout: no card around the message, reply buttons in a bar at the bottom,
@@ -495,11 +499,18 @@
     "::-webkit-scrollbar{width:10px;height:10px;background:transparent}" +
     "::-webkit-scrollbar-thumb{background:rgba(255,255,255,.18);border:3px solid transparent;border-radius:9px;background-clip:padding-box}";
 
-  /** The message document at the chosen text size (it is its own page), dark if wanted. */
+  /** Phone: the frame's width (the reader spans the screen). */
+  let screenWidth = $state(window.innerWidth);
+
+  /** The message document at the chosen text size (it is its own page), dark if wanted.
+      On the phone, mail laid out wider than the screen is zoomed out to fit. */
   function scaled(doc: string, dark = false, glass = false): string {
-    const z = (prefs.value.textScale || 100) / 100;
+    const z = ((prefs.value.textScale || 100) / 100) * (phone ? fitZoom(doc, screenWidth) : 1);
     const style =
-      (z === 1 ? "" : `html{zoom:${z}}`) + (dark ? DARK_BODY : "") + (glass ? "html,body{background:transparent!important}" : "");
+      (z === 1 ? "" : `html{zoom:${z}}`) +
+      (phone ? FIT_CSS : "") +
+      (dark ? DARK_BODY : "") +
+      (glass ? "html,body{background:transparent!important}" : "");
     if (!style) return doc;
     const tag = `<style>${style}</style>`;
     return doc.includes("</head>") ? doc.replace("</head>", `${tag}</head>`) : tag + doc;
@@ -577,15 +588,6 @@
     } catch (e) {
       notice = toCommandError(e).message;
     }
-  }
-
-  /** Phone: may a sideways swipe that started here change the message? Not inside a
-      designed message's body: those are often wider than the screen and scroll
-      sideways themselves (plain mail never does). */
-  export function swipeAllowedAt(x: number, y: number): boolean {
-    const f = bodyFrame?.getBoundingClientRect();
-    const inBody = !!f && x >= f.left && x <= f.right && y >= f.top && y <= f.bottom;
-    return !(inBody && open?.ownColors);
   }
 
   /** The message shown expanded (keyboard reply/forward act on it). */
@@ -806,7 +808,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onPrintKey} />
+<svelte:window onkeydown={onPrintKey} bind:innerWidth={screenWidth} />
 
 {#if sourceOf}
   {@const src = sourceOf}
@@ -1399,7 +1401,10 @@
           class:glass={glassBody}
           srcdoc={scaled(found?.html ?? open.bodyDocument, darkBody, glassBody)}
           bind:this={bodyFrame}
-          onload={() => found?.count && jump(findAt)}
+          onload={() => {
+            if (found?.count) jump(findAt);
+            onBodyLoad?.();
+          }}
         ></iframe>
 
         {#if open.attachments.some((a) => a.mimeType.toLowerCase().startsWith("image/") && !isRisky(a))}

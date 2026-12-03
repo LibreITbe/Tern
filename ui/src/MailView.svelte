@@ -91,7 +91,7 @@
   import AgendaPanel from "./AgendaPanel.svelte";
   import ScreenerView from "./ScreenerView.svelte";
   import { t, tn, dateFormat } from "./i18n.svelte";
-  import { focusMode, setFocusMode } from "./focus.svelte";
+  import { focusMode, reducedMotion, setFocusMode } from "./focus.svelte";
   import { backLayer, compact, isAndroid } from "./compact.svelte";
   import { haptic } from "./android.svelte";
   import { pullRefresh } from "./pullrefresh";
@@ -874,8 +874,21 @@
   // Phone: swipe the open message sideways for the next one in the list (left =
   // older, right = newer, like other phone mail apps). Android reports the swipe
   // (MainActivity.dispatchTouchEvent: touches on a mail body never reach the page).
-  let slide = $state<"left" | "right" | null>(null);
+  // The open message slides out, the next one waits hidden until its body has loaded
+  // (a mail frame paints a moment after it's put in; showing it at once flickered),
+  // then slides in from the side the finger came from.
+  type Slide = { dir: "left" | "right"; phase: "out" | "wait" | "in" };
+  let slide = $state<Slide | null>(null);
   let slideTimer: ReturnType<typeof setTimeout> | undefined;
+  const OUT_MS = 140;
+  /** The longest the next message stays hidden waiting for its body. */
+  const WAIT_MS = 500;
+  function slideIn() {
+    if (slide?.phase !== "wait") return;
+    clearTimeout(slideTimer);
+    slide = { dir: slide.dir, phase: "in" };
+    slideTimer = setTimeout(() => (slide = null), 300);
+  }
   function scrollsSideways(el: Element | null): boolean {
     for (let e = el; e && e !== document.body; e = e.parentElement) {
       const o = getComputedStyle(e).overflowX;
@@ -887,9 +900,9 @@
     if (!compact.on || !active || !open || compose || checked.length || settingsOpen || signIn) return false;
     if (snoozeFor || moveFor || confirmFor || rowMenu || labelMenu || personFor || ruleFor) return false;
     if (document.querySelector('[aria-modal="true"]')) return false;
+    if (slide && slide.phase !== "in") return false; // still changing
     const at = document.elementFromPoint(x, y);
     if (!at?.closest(".reader-pane") || scrollsSideways(at)) return false;
-    if (reader && !reader.swipeAllowedAt(x, y)) return false;
     const i = visibleItems.findIndex(isOpen);
     const next = i < 0 ? undefined : visibleItems[i + (dir === "left" ? 1 : -1)];
     if (!next) {
@@ -898,16 +911,23 @@
     }
     haptic("tick");
     const from = open;
-    void getThread(next.account, next.threadId).then(
-      (emails) => {
-        // Only if nothing else was opened meanwhile.
-        if (open !== from) return;
-        clearTimeout(slideTimer);
-        slide = dir;
-        slideTimer = setTimeout(() => (slide = null), 350);
-        void selectThread(next, emails);
-      },
-      () => open === from && void selectThread(next),
+    const still = reducedMotion();
+    clearTimeout(slideTimer);
+    slide = still ? null : { dir, phase: "out" };
+    const outDone = new Promise((r) => setTimeout(r, still ? 0 : OUT_MS));
+    const show = (emails?: EmailView[]) => {
+      // Only if nothing else was opened meanwhile.
+      if (open !== from) {
+        slide = null;
+        return;
+      }
+      slide = { dir, phase: "wait" };
+      slideTimer = setTimeout(slideIn, WAIT_MS);
+      void selectThread(next, emails);
+    };
+    void Promise.all([getThread(next.account, next.threadId), outDone]).then(
+      ([emails]) => show(emails),
+      () => show(),
     );
     return true;
   }
@@ -2039,7 +2059,14 @@
       onkeydown={splitKey}
     ></div>
   {/if}
-  <section class="reader-pane" class:slide-left={slide === "left"} class:slide-right={slide === "right"}>
+  <section
+    class="reader-pane"
+    class:slide-left={slide?.dir === "left"}
+    class:slide-right={slide?.dir === "right"}
+    class:slide-out={slide?.phase === "out"}
+    class:slide-wait={slide?.phase === "wait"}
+    class:slide-in={slide?.phase === "in"}
+  >
     {#if paneOff && open && !compose && !compact.on}
       <div class="back-bar">
         <button class="ghost" onclick={backToList} title={t("Back to the list") + " (Esc)"}>
@@ -2085,6 +2112,7 @@
           onAction={onReaderAction}
           onPopOut={isAndroid ? undefined : popOutOpen}
           onBack={compact.on ? backToList : undefined}
+          onBodyLoad={slideIn}
           backLabel={title ? t("Back to {folder}", { folder: title }) : t("Back to the list")}
           labels={openRow?.labels ?? []}
           onPerson={(who) => (personFor = who)}
@@ -2492,28 +2520,40 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
   }
-  /* The next message slides in from the side the finger came from. */
-  .reader-pane.slide-left > :global(.reader) {
-    animation: slide-from-right 0.26s var(--ease);
+  /* Swiping: the open message slides out, the next one waits hidden for its body,
+     then slides in from the side the finger came from. */
+  .reader-pane.slide-out > :global(.reader) {
+    opacity: 0;
+    transition:
+      transform 0.14s var(--ease),
+      opacity 0.14s var(--ease);
   }
-  .reader-pane.slide-right > :global(.reader) {
-    animation: slide-from-left 0.26s var(--ease);
+  .reader-pane.slide-out.slide-left > :global(.reader) {
+    transform: translateX(-14%);
+  }
+  .reader-pane.slide-out.slide-right > :global(.reader) {
+    transform: translateX(14%);
+  }
+  .reader-pane.slide-wait > :global(.reader) {
+    opacity: 0;
+    animation: none;
+  }
+  .reader-pane.slide-in.slide-left > :global(.reader) {
+    animation: slide-from-right 0.22s var(--ease);
+  }
+  .reader-pane.slide-in.slide-right > :global(.reader) {
+    animation: slide-from-left 0.22s var(--ease);
   }
   @keyframes slide-from-right {
     from {
       opacity: 0;
-      transform: translateX(18%);
+      transform: translateX(14%);
     }
   }
   @keyframes slide-from-left {
     from {
       opacity: 0;
-      transform: translateX(-18%);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .reader-pane:is(.slide-left, .slide-right) > :global(.reader) {
-      animation: none;
+      transform: translateX(-14%);
     }
   }
   .back-bar {
