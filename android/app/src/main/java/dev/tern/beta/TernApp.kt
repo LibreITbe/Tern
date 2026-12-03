@@ -24,6 +24,8 @@ class TernApp : Application() {
         dev.tern.beta.ui.I18n.setLanguage("system")
         db = Room.databaseBuilder(this, TernDb::class.java, "tern.db").build()
         accounts = Accounts(this, db, SecretStore(this))
+        // Preferences first (look, language), before the UI draws.
+        kotlinx.coroutines.runBlocking { dev.tern.beta.settings.Prefs.load() }
         scope.launch { accounts.startAll() }
     }
 

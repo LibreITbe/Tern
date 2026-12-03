@@ -37,10 +37,12 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 /** The folder title for a place. */
-fun folderName(m: MailboxRow): String = when (m.role) {
-    "inbox" -> tr("Inbox"); "sent" -> tr("Sent"); "drafts" -> tr("Drafts"); "trash" -> tr("Trash")
-    "junk" -> tr("Junk"); "archive" -> tr("Archive"); "snoozed" -> tr("Snoozed"); "scheduled" -> tr("Scheduled")
-    else -> m.name
+fun folderName(m: MailboxRow): String {
+    val en = when (m.role) {
+        "inbox" -> "Inbox"; "sent" -> "Sent"; "drafts" -> "Drafts"; "trash" -> "Trash"; "junk" -> "Junk"
+        "archive" -> "Archive"; "snoozed" -> "Snoozed"; "scheduled" -> "Scheduled"; else -> return m.name
+    }
+    return I18n.t("folder:$en").removePrefix("folder:")
 }
 
 private val ROLE_ORDER = listOf("inbox", "snoozed", "drafts", "scheduled", "sent", "archive", "junk", "trash")

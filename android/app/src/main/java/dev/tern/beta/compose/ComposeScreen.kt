@@ -136,7 +136,7 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
         scope.launch {
             try {
                 val saved = persist() ?: return@launch
-                val sent = Drafts.send(saved, holdSeconds = 10)
+                val sent = Drafts.send(saved, holdSeconds = dev.tern.beta.settings.Prefs.current.undoSendSecs.toLong())
                 ComposeEvents.lastSent.value = sent
                 onClose()
             } catch (ex: Exception) {

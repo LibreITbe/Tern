@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import dev.tern.beta.ui.*
 import dev.tern.beta.compose.ComposeScreen
+import dev.tern.beta.settings.SettingsScreen
 import dev.tern.core.model.FullEmail
 
 /** The app's screens as a back stack (no navigation library needed). */
@@ -79,7 +80,7 @@ class MainActivity : ComponentActivity() {
                         is Screen.Read -> ReaderScreen(s.row, s.mailbox, onBack = ::pop, onReply = { e, mode -> push(Screen.Compose(s.row.account, e, mode)) })
                         is Screen.Compose -> key(s) { ComposeScreen(s.account, s.replyTo, s.mode, s.draftId, onClose = ::pop) }
                         Screen.AddAccount -> LoginScreen(onDone = ::pop, onCancel = ::pop)
-                        Screen.Settings -> SettingsScreen(onBack = ::pop)
+                        Screen.Settings -> SettingsScreen(onBack = ::pop, onAddAccount = { push(Screen.AddAccount) })
                         Screen.Search -> SearchScreen(onBack = ::pop, onOpen = { r -> push(Screen.Read(r, null)) })
                     }
                     SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp))

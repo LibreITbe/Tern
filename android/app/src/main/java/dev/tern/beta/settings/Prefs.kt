@@ -1,0 +1,43 @@
+package dev.tern.beta.settings
+
+import dev.tern.beta.TernApp
+import dev.tern.beta.store.SettingRow
+import dev.tern.beta.ui.I18n
+import dev.tern.beta.ui.Looks
+import dev.tern.beta.ui.Style
+import dev.tern.core.settings.Settings
+import dev.tern.core.settings.SettingsJson
+import dev.tern.core.settings.Theme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
+
+/** The preferences (`tern_core::Settings`, same JSON as the desktop app), stored in the `setting` table. */
+object Prefs {
+    private const val KEY = "settings"
+    private val _value = MutableStateFlow(Settings())
+    val value: StateFlow<Settings> = _value
+    val current: Settings get() = _value.value
+
+    suspend fun load() {
+        val raw = TernApp.instance.db.settings().get(KEY)
+        val s = raw?.let { runCatching { SettingsJson.decodeFromString<Settings>(it) }.getOrNull() } ?: Settings()
+        apply(s.normalized())
+    }
+
+    fun update(change: (Settings) -> Settings) {
+        val s = change(current).normalized()
+        apply(s)
+        TernApp.instance.scope.launch {
+            TernApp.instance.db.settings().put(SettingRow(KEY, SettingsJson.encodeToString(Settings.serializer(), s)))
+        }
+    }
+
+    private fun apply(s: Settings) {
+        _value.value = s
+        Looks.style.value = Style.of(s.style)
+        Looks.theme.value = when (s.theme) { Theme.LIGHT -> "light"; Theme.DARK -> "dark"; else -> "system" }
+        Looks.accent.value = s.accent
+        I18n.setLanguage(s.language)
+    }
+}
