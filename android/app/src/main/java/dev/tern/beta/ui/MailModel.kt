@@ -64,8 +64,10 @@ object MailData {
     /** Thread-level actions (port of `actions::plan`). */
     suspend fun act(row: Row, action: String, mailboxOfRow: String?, only: Boolean = false, target: String? = null) {
         val account = row.account
+        // Shared folders: no Archive, and Delete only as the confirmed permanent one ("destroy").
+        if (action in setOf("archive", "trash") && app.db.accounts().get(account)?.sharedFrom != null) return
         val s = row.summary
-        val thread = if (only) listOf(mail.email(account, s.id)).mapNotNull { it } else mail.threadEmails(account, s.threadId)
+        val thread =if (only) listOf(mail.email(account, s.id)).mapNotNull { it } else mail.threadEmails(account, s.threadId)
         val summaries = thread.map { app.accounts.store.summaryOf(it) }
         val inBox = if (mailboxOfRow == null) summaries else summaries.filter { mailboxOfRow in it.mailboxIds }
         val newest = (inBox.ifEmpty { summaries }).maxByOrNull { it.receivedAt }
@@ -94,6 +96,7 @@ object MailData {
     /** Snooze (port of the desktop's): `$snoozed-<time>` on the conversation, then into Snoozed. */
     suspend fun snooze(row: Row, mailboxOfRow: String?, until: Long) {
         val account = row.account
+        if (app.db.accounts().get(account)?.sharedFrom != null) return // no Snooze in shared folders
         val thread = mail.threadEmails(account, row.summary.threadId).map { app.accounts.store.summaryOf(it) }
         val inBox = if (mailboxOfRow == null) thread else thread.filter { mailboxOfRow in it.mailboxIds }
         val q = app.accounts.engine(account)?.queue ?: return

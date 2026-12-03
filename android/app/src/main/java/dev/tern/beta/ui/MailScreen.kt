@@ -341,6 +341,8 @@ private fun MailDrawer(
         add(DrawerView("replyLater", "Reply later", "clock", 0, (place as? Place.Keyword)?.keyword == "\$replylater") {
             onPlace(Place.Keyword("\$replylater", tr("Reply later")))
         })
+        // Team inbox: conversations assigned to me (when a shared account exists).
+        assignedToMeKeyword(accounts)?.let { k -> add(DrawerView("assigned", "Assigned to me", "user", 0, (place as? Place.Keyword)?.keyword == k) { onPlace(Place.Keyword(k, tr("Assigned to me"))) }) }
         for (v in dev.tern.beta.today.SmartViews.all) {
             add(DrawerView(v.key, v.title, v.icon, 0, (place as? Place.Smart)?.id == v.key) { onPlace(Place.Smart(v.key, v.title)) })
         }

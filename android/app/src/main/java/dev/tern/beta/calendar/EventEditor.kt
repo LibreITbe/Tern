@@ -296,6 +296,13 @@ internal fun EventEditor(sc: CalScreen.Edit, snap: CalSnapshot, nav: Nav, onDone
                         Spacer(Modifier.width(6.dp))
                         Secondary(tr("Invite"), onClick = ::addInvitees)
                     }
+                    // Free/busy of the people invited, and the first time everyone is free.
+                    val zone = ZoneId.of(zoneId)
+                    AvailabilityStrip(account, participants.filter { it.role != Role.OWNER }.map { it.email },
+                        start.atZone(zone).toEpochSecond(), end.atZone(zone).toEpochSecond(), allDay) { secs ->
+                        val len = Duration.between(start, end)
+                        start = LocalDateTime.ofInstant(Instant.ofEpochSecond(secs), zone); end = start.plus(len)
+                    }
                     if (participants.any { it.role != Role.OWNER }) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { notify = !notify }) {
                             Check(notify, { notify = it })

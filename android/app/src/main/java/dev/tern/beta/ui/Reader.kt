@@ -67,6 +67,8 @@ fun ReaderScreen(
     var menu by remember { mutableStateOf(false) }
     val boxes by app.db.mail().mailboxes(row.account).collectAsState(emptyList())
     val role = boxes.firstOrNull { it.id == mailbox }?.role
+    // Shared folders: no Archive / Snooze, Delete is permanent (confirmed).
+    val shared by produceState(false, row.account) { value = app.db.accounts().get(row.account)?.sharedFrom != null }
 
     LaunchedEffect(row.key) {
         try {
@@ -91,9 +93,9 @@ fun ReaderScreen(
             // Toolbar: back, snooze, archive, delete, move | unread, flag, label, more.
             Row(Modifier.fillMaxWidth().background(tk.paneBg).padding(horizontal = 0.5.rem, vertical = 0.4.rem), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.15.rem)) {
                 ToolButton(onBack) { TernIcon("left", tr("Back")) }
-                ToolButton({ dialog = "snooze" }) { TernIcon("snooze", tr("Snooze")) }
-                if (role != "archive") ToolButton({ act("archive") }) { TernIcon("archive", tr("Archive")) }
-                ToolButton({ if (role == "trash") dialog = "destroy" else act("trash") }) { TernIcon("trash", tr("Delete")) }
+                if (!shared) ToolButton({ dialog = "snooze" }) { TernIcon("snooze", tr("Snooze")) }
+                if (role != "archive" && !shared) ToolButton({ act("archive") }) { TernIcon("archive", tr("Archive")) }
+                ToolButton({ if (role == "trash" || shared) dialog = "destroy" else act("trash") }) { TernIcon("trash", tr("Delete")) }
                 ToolButton({ dialog = "move" }) { TernIcon("move", tr("Move")) }
                 Box(Modifier.padding(horizontal = 0.3.rem).width(1.dp).height(1.4.rem).background(tk.border))
                 ToolButton({ act("unread") }) { TernIcon("mail", tr("Mark as unread")) }
@@ -134,7 +136,8 @@ fun ReaderScreen(
                     else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         Text(row.summary.subject.ifBlank { tr("(no subject)") }, fontSize = 1.4.remSp, fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.2).sp, lineHeight = 1.75.remSp, modifier = Modifier.padding(start = 1.rem, end = 1.rem, top = 0.9.rem))
-                        for (e in list) key(e.id) { Message(row.account, e, expandedAtStart = e == list.first() || !e.seen) }
+                        TeamSection(row, mailbox, list)
+                        for (e in list.filterNot(::isTeamNote)) key(e.id) { Message(row.account, e, expandedAtStart = e == list.first() || !e.seen) }
                         Spacer(Modifier.height(24.dp))
                     }
                 }
@@ -144,8 +147,8 @@ fun ReaderScreen(
             if (newest != null) {
                 HorizontalDivider(color = tk.border)
                 Row(Modifier.fillMaxWidth().background(tk.paneBg).padding(horizontal = 0.4.rem, vertical = 0.1.rem)) {
-                    ReplyButton("reply", tr("Reply")) { onReply(newest, "reply") }
-                    ReplyButton("replyAll", tr("Reply all")) { onReply(newest, "replyAll") }
+                    ReplyButton("reply", tr("Reply")) { app.scope.launch { Team.startReply(row, mailbox, "reply") }; onReply(newest, "reply") }
+                    ReplyButton("replyAll", tr("Reply all")) { app.scope.launch { Team.startReply(row, mailbox, "replyAll") }; onReply(newest, "replyAll") }
                     ReplyButton("forward", tr("Forward")) { onReply(newest, "forward") }
                 }
             }

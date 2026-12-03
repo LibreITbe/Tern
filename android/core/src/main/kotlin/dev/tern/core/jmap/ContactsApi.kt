@@ -36,7 +36,7 @@ data class CardSetResult(
 /** Changed (created or updated) cards and destroyed ids since a state. */
 data class CardChanges(val changed: List<JsonObject>, val destroyed: List<String>, val newState: String)
 
-fun JmapClient.supportsContacts(): Boolean = session?.has(Cap.CONTACTS, contactsAccount()) == true
+fun JmapClient.supportsContacts(): Boolean = !isShared && session?.has(Cap.CONTACTS, contactsAccount()) == true
 
 fun JmapClient.supportsContactsParse(): Boolean =
     supportsContacts() && session?.has(Cap.CONTACTS_PARSE, contactsAccount()) == true

@@ -38,12 +38,14 @@ private fun setError(e: JsonObject) = JmapException.Rejected(e.s("type") ?: "err
 
 /** The account that holds calendars (the primary one, else the mail account). */
 suspend fun JmapClient.calendarsAccount(): String {
+    sharedAccount?.let { return it }
     val s = session ?: connect()
     return s.primary(Cap.CALENDARS) ?: s.mailAccountId ?: throw JmapException.Protocol("the session has no account")
 }
 
 /** Does the server offer calendars to this account? */
 fun JmapClient.supportsCalendars(): Boolean {
+    if (isShared) return sharedCalendars
     val s = session ?: return false
     return s.capabilities.containsKey(Cap.CALENDARS) &&
         (s.primary(Cap.CALENDARS) != null || s.has(Cap.CALENDARS))

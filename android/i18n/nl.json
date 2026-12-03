@@ -85,5 +85,7 @@
   "Stay connected": "Verbonden blijven",
   "Keeps the connection open so new mail is announced at once, with a quiet notification. Uses a little more battery.": "Houdt de verbinding open zodat nieuwe mail meteen gemeld wordt, met een stille melding. Gebruikt iets meer batterij.",
   "No update channel yet: Tern Beta isn't published as a release. Updates come with each new test build.": "Nog geen updatekanaal: Tern Beta wordt nog niet als release gepubliceerd. Updates komen met elke nieuwe testversie.",
-  "Tern Beta": "Tern Beta"
+  "Tern Beta": "Tern Beta",
+  "Sharing and calendar changes": "Delen en agendawijzigingen",
+  "you're offline: connect to add a team note": "je bent offline: maak verbinding om een teamnotitie toe te voegen"
 }

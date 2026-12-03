@@ -49,9 +49,12 @@ class SyncEngine(
         // Local drafts to the server's Drafts folder (before the pull, like the desktop).
         runCatching { if (dev.tern.beta.compose.Drafts.syncToServer(this)) report += SyncReport(emails = true) }
             .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; log("drafts $account: ${it.message}") }
-        report += syncMailboxes()
-        report += syncEmails()
-        report += syncIdentities()
+        // Shared accounts: mail only when folders are shared through it (else just calendars).
+        if (!client.isShared || client.sharedMail) {
+            report += syncMailboxes()
+            report += syncEmails()
+        }
+        if (!client.isShared) report += syncIdentities()
         report += ModuleSync.syncAll(this)
         return report
     }
@@ -111,11 +114,23 @@ class SyncEngine(
                     report += SyncReport(emails = true, newEmailIds = created)
                 }
             } while (ch.hasMore)
+            // Stalwart leaves deletions out of a shared account's changes: check the cache.
+            if (client.isShared && state != since) report += dropMissingEmails()
             report
         } catch (_: CannotCalculateChanges) {
             mail.dropState(account, "Email")
             initialEmails()
         }
+    }
+
+    /** Forgets cached emails the server no longer has (shared accounts, see [syncEmails]). */
+    private suspend fun dropMissingEmails(): SyncReport {
+        val ids = mail.allEmailIds(account)
+        if (ids.isEmpty()) return SyncReport()
+        val gone = client.missingEmails(ids, accountId)
+        if (gone.isEmpty()) return SyncReport()
+        store.deleteEmails(account, gone)
+        return SyncReport(emails = true)
     }
 
     /** First sync: the first page of every folder (the state of the first answer is kept). */

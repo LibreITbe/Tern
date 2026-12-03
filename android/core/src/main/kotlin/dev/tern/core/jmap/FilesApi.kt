@@ -26,7 +26,7 @@ internal fun fileSetError(e: JsonObject): JmapException.Rejected {
 }
 
 /** Does the server offer file storage for this client's account? */
-fun JmapClient.supportsFiles(): Boolean = session?.has(Cap.FILENODE) == true
+fun JmapClient.supportsFiles(): Boolean = !isShared && session?.has(Cap.FILENODE) == true
 
 /** The largest blob the server accepts in one upload. */
 val JmapClient.maxUploadSize: Long get() = session?.maxSizeUpload ?: 50_000_000
