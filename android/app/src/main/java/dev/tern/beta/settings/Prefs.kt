@@ -26,10 +26,21 @@ object Prefs {
     }
 
     fun update(change: (Settings) -> Settings) {
+        val before = current
         val s = change(current).normalized()
         apply(s)
+        SettingsSync.changed(before, s)
         TernApp.instance.scope.launch {
             TernApp.instance.db.settings().put(SettingRow(KEY, SettingsJson.encodeToString(Settings.serializer(), s)))
+        }
+    }
+
+    /** Preferences that came from another device (no upload back). */
+    fun applyFromSync(s: Settings) {
+        val n = s.normalized()
+        apply(n)
+        TernApp.instance.scope.launch {
+            TernApp.instance.db.settings().put(SettingRow(KEY, SettingsJson.encodeToString(Settings.serializer(), n)))
         }
     }
 

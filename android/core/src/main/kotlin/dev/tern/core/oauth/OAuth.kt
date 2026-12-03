@@ -29,11 +29,23 @@ data class Metadata(
     val tokenEndpoint: String,
     val registrationEndpoint: String?,
     val revocationEndpoint: String?,
+    val scopesSupported: List<String> = emptyList(),
 )
 
 data class Tokens(val access: String, val refresh: String?, val expiresAt: Long?)
 
 const val MAIL_SCOPE = "urn:ietf:params:oauth:scope:mail"
+/**
+ * Everything Tern uses: Stalwart limits a token's session to its scopes (with mail only, the
+ * session lists no calendars, contacts or files). Only those the server offers are asked.
+ */
+val TERN_SCOPES = listOf(
+    MAIL_SCOPE, "urn:ietf:params:oauth:scope:contacts", "urn:ietf:params:oauth:scope:calendars",
+    "urn:ietf:params:oauth:scope:files", "urn:stalwart:oauth:scope:security", "urn:stalwart:oauth:scope:settings",
+)
+
+/** The scopes to ask for: Tern's, limited to what the server says it supports (mail if it says nothing). */
+fun scopesFor(m: Metadata): List<String> = if (m.scopesSupported.isEmpty()) listOf(MAIL_SCOPE) else TERN_SCOPES.filter { it in m.scopesSupported }
 private const val REDIRECT_PATH = "/callback"
 private const val REGISTERED_REDIRECT = "http://127.0.0.1/callback"
 
@@ -67,6 +79,7 @@ suspend fun discoverStalwart(server: String): Metadata = withContext(Dispatchers
                     tokenEndpoint = checkEndpoint("the token endpoint", o.s("token_endpoint") ?: ""),
                     registrationEndpoint = o.s("registration_endpoint"),
                     revocationEndpoint = o.s("revocation_endpoint"),
+                    scopesSupported = o.a("scopes_supported")?.mapNotNull { it.str() }.orEmpty(),
                 )
             }
         } catch (e: OAuthException) { throw e } catch (e: Exception) { last = e }
@@ -80,7 +93,7 @@ suspend fun register(m: Metadata, clientName: String, redirectUri: String = REGI
     val body = jsonOf(
         "client_name" to clientName, "redirect_uris" to listOf(redirectUri),
         "grant_types" to listOf("authorization_code", "refresh_token"), "response_types" to listOf("code"),
-        "token_endpoint_auth_method" to "none", "scope" to MAIL_SCOPE,
+        "token_endpoint_auth_method" to "none", "scope" to scopesFor(m).joinToString(" "),
     ).toString()
     http.newCall(Request.Builder().url(endpoint).post(body.toRequestBody("application/json".toMediaType())).build()).execute().use { r ->
         val o = runCatching { TernJson.parseToJsonElement(r.body.string()).obj() }.getOrNull()
@@ -228,7 +241,7 @@ class RedirectSignIn(
     }
 }
 
-fun beginRedirect(m: Metadata, clientId: String, redirectUri: String, scopes: List<String> = listOf(MAIL_SCOPE)): RedirectSignIn {
+fun beginRedirect(m: Metadata, clientId: String, redirectUri: String, scopes: List<String> = scopesFor(m)): RedirectSignIn {
     val verifier = random(48)
     val state = random(24)
     val url = checkEndpoint("the authorization endpoint", m.authorizationEndpoint).toHttpUrl().newBuilder()

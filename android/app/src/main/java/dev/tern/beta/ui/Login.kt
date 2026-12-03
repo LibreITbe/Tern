@@ -27,7 +27,14 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)? = null, prefill: Str
     val context = androidx.compose.ui.platform.LocalContext.current
 
     /** The server typed, or found from the address like the desktop. */
-    suspend fun serverUrl(): String = if (server.isNotBlank()) server.let { if (it.startsWith("http")) it else "https://$it" }
+    suspend fun serverUrl(): String = if (server.isNotBlank()) server.let {
+            when {
+                it.startsWith("https://") || it.startsWith("http://") -> it
+                // Plain http only to this device (local test servers), like the desktop's ServerUrl.
+                it.startsWith("127.0.0.1") || it.startsWith("localhost") -> "http://$it"
+                else -> "https://$it"
+            }
+        }
         else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dev.tern.core.jmap.discoverServer(email) }?.server
             ?: throw IllegalStateException(tr("Tern couldn't find the mail server for this address. Type the server's address."))
 
