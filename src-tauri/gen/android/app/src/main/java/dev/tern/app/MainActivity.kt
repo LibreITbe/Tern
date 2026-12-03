@@ -57,6 +57,7 @@ class MainActivity : TauriActivity() {
   // scale relative to the start, x/y the fingers' midpoint in CSS pixels).
   private var pinchFrom = 0f
   private var pinching = false
+  private var pinchSent = 1f
 
   private fun spread(ev: MotionEvent): Float =
     Math.hypot((ev.getX(0) - ev.getX(1)).toDouble(), (ev.getY(0) - ev.getY(1)).toDouble()).toFloat()
@@ -89,9 +90,14 @@ class MainActivity : TauriActivity() {
         // Only a real spread or pinch counts (two fingers scrolling together don't).
         if (!pinching && Math.abs(scale - 1f) > 0.04f) {
           pinching = true
+          pinchSent = 1f
           pinch("start", ev, 1f)
         }
-        if (pinching) pinch("move", ev, scale)
+        // Only changes the eye can see (touch events come faster than the screen).
+        if (pinching && Math.abs(scale - pinchSent) > 0.005f) {
+          pinchSent = scale
+          pinch("move", ev, scale)
+        }
       }
       MotionEvent.ACTION_POINTER_UP -> if (pinchFrom > 0f) {
         if (pinching && ev.pointerCount == 2) pinch("end", ev, spread(ev) / pinchFrom)

@@ -504,55 +504,66 @@
   /** Phone: the frame's width (the reader spans the screen). */
   let screenWidth = $state(window.innerWidth);
 
-  // Phone: pinching zooms the open message live, from fitting the screen (1) up to
-  // 3×. The frame can't see gestures (Android reports them, MailView passes them
-  // on); CSS zoom on the frame itself scales its content without reloading it, so
-  // the place in the message stays and it can be scrolled sideways while zoomed.
+  // Phone: pinching zooms the open message, from fitting the screen (1) up to 3×.
+  // The frame can't see gestures (Android reports them, MailView passes them on).
+  // While the fingers move, the frame is only stretched (a GPU transform: no
+  // re-layout, so it keeps up with the fingers); on letting go, CSS zoom on the frame
+  // itself lays the content out at that size (no reload: the place in the message
+  // stays, and it scrolls sideways while zoomed). Both grow from the frame's top-left
+  // corner, so letting go doesn't jump.
   const MAX_ZOOM = 3;
-  /** The zoom after the last pinch; `pinchLive` while fingers are down. */
-  let pinchBase = 1;
-  let pinchLive = $state(1);
-  let pinchFrame = 0;
+  /** The laid-out zoom (after the last pinch). */
+  let pinchZoom = $state(1);
   let pinchWanted = 1;
+  let pinchFrame = 0;
+  let pinchOn = false;
   $effect(() => {
     void open?.id;
-    pinchBase = 1;
-    pinchLive = 1;
-  });
-  $effect(() => {
-    if (bodyFrame) bodyFrame.style.zoom = pinchLive === 1 ? "" : String(pinchLive);
+    pinchZoom = 1;
+    pinchOn = false;
   });
   function inBody(x: number, y: number): boolean {
     const f = bodyFrame?.getBoundingClientRect();
     return !!f && x >= f.left && x <= f.right && y >= f.top && y <= f.bottom;
   }
-  let pinchOn = false;
   /** A pinch phase from Android: `scale` is relative to where the fingers started. */
   export function pinch(phase: "start" | "move" | "end", scale: number, x: number, y: number): boolean {
-    if (!phone) return false;
+    const f = bodyFrame;
+    if (!phone || !f) return false;
     if (phase === "start") {
       pinchOn = inBody(x, y);
+      if (pinchOn) {
+        f.style.transformOrigin = "0 0";
+        f.style.willChange = "transform";
+      }
       return pinchOn;
     }
     if (!pinchOn) return false;
-    pinchWanted = Math.min(MAX_ZOOM, Math.max(1, pinchBase * scale));
-    // At most one frame's worth of work per screen refresh.
-    if (!pinchFrame)
-      pinchFrame = requestAnimationFrame(() => {
-        pinchFrame = 0;
-        pinchLive = Math.round(pinchWanted * 100) / 100;
-      });
-    if (phase === "end") {
-      pinchOn = false;
-      pinchBase = pinchWanted < 1.05 ? 1 : pinchWanted;
-      pinchWanted = pinchBase;
+    pinchWanted = Math.min(MAX_ZOOM, Math.max(1, pinchZoom * scale));
+    if (phase === "move") {
+      // At most one update per screen refresh.
+      if (!pinchFrame)
+        pinchFrame = requestAnimationFrame(() => {
+          pinchFrame = 0;
+          if (pinchOn) f.style.transform = `scale(${pinchWanted / pinchZoom})`;
+        });
+      return true;
     }
+    // Let go: lay the content out at the new size, in the same frame as the stretch ends.
+    pinchOn = false;
+    cancelAnimationFrame(pinchFrame);
+    pinchFrame = 0;
+    const final = pinchWanted < 1.05 ? 1 : Math.round(pinchWanted * 100) / 100;
+    f.style.zoom = final === 1 ? "" : String(final);
+    f.style.transform = "";
+    f.style.willChange = "";
+    pinchZoom = final;
     return true;
   }
   /** Phone: may a sideways swipe at (x, y) change the message? Not on a zoomed-in
       body: there a sideways move pans the message. */
   export function swipeAllowedAt(x: number, y: number): boolean {
-    return !(pinchLive > 1 && inBody(x, y));
+    return !(pinchZoom > 1 && inBody(x, y));
   }
 
   /** The message document at the chosen text size (it is its own page), dark if wanted.
