@@ -10,6 +10,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.*
@@ -343,7 +345,17 @@ private fun InboxTabs(tab: String?, counts: List<dev.tern.beta.store.CategoryCou
 fun ComposeFab(onClick: () -> Unit) {
     val tk = LocalTokens.current
     Box(
-        Modifier.size(3.6.rem).shadow(10.dp, RoundedCornerShape(1.2.rem), ambientColor = tk.accent, spotColor = tk.accent)
+        // MailView `.fab` box-shadow (0 8px 22px -6px accent 70 %), painted in the button's own layer
+        // instead of a system elevation shadow: those were redrawn unevenly on phones (flicker).
+        Modifier.size(3.6.rem).drawBehind {
+            val r = 1.2.rem.toPx()
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.TRANSPARENT
+                setShadowLayer(11.dp.toPx(), 0f, 8.dp.toPx(), tk.accent.copy(alpha = 0.7f).toArgb())
+            }
+            val inset = 6.dp.toPx()
+            drawContext.canvas.nativeCanvas.drawRoundRect(inset, inset, size.width - inset, size.height - inset, r, r, paint)
+        }
             .clip(RoundedCornerShape(1.2.rem)).background(primaryBrush()).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) { TernIcon("compose", tr("New message"), size = 22.dp, tint = Color.White) }
