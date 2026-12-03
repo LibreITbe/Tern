@@ -118,6 +118,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     val stack = remember { mutableStateListOf<Screen>() }
                     var module by remember { mutableStateOf(Module.MAIL) }
                     var place by remember { mutableStateOf<Place>(Place.Inboxes) }
+                    // Where Back from a smart view (Orders, Bills, Newsletters…) returns to.
+                    var placeBefore by remember { mutableStateOf<Place>(Place.Inboxes) }
+                    /** The module a smart view was opened from (Today's cards open Bills, Orders…). */
+                    var moduleBefore by remember { mutableStateOf<Module?>(null) }
                     val snack = remember { SnackbarHostState() }
                     val scope = rememberCoroutineScope()
                     val list = accounts ?: return@Surface
@@ -138,7 +142,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                     push(Screen.Read(row, null))
                                 }
                             }
-                            override fun openPlace(p: Place) { stack.clear(); module = Module.MAIL; place = p }
+                            override fun openPlace(p: Place) {
+                                if (p is Place.Smart) { moduleBefore = module.takeIf { it != Module.MAIL }; if (place !is Place.Smart) placeBefore = place }
+                                stack.clear(); module = Module.MAIL; place = p
+                            }
                             override fun compose(account: String?, to: List<Address>, subject: String, body: String, attachBlobs: List<AttachBlob>) {
                                 scope.launch {
                                     val e = Drafts.create(account, null, null, to, subject, body, attachBlobs)
@@ -205,9 +212,13 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             Column(Modifier.fillMaxSize()) {
                                 Box(Modifier.weight(1f)) {
                                     when (module) {
-                                        Module.MAIL -> MailScreen(
+                                        Module.MAIL -> {
+                                        // Back from a folder or view returns to the inbox first; only from
+                                        // there does it leave the app (the drawer's own Back comes first).
+                                        BackHandler(enabled = place !is Place.Smart && place != Place.Inboxes) { place = Place.Inboxes }
+                                        MailScreen(
                                             place = place,
-                                            onPlace = { place = it },
+                                            onPlace = { p -> if (place !is Place.Smart) placeBefore = place; moduleBefore = null; place = p },
                                             onOpen = { r ->
                                                 val folder = place as? Place.Folder
                                                 scope.launch {
@@ -224,10 +235,18 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                             onAddAccount = { push(Screen.AddAccount) },
                                             onSettings = { push(Screen.Settings()) },
                                             onSearch = { push(Screen.Search) },
-                                            smart = { sp -> dev.tern.beta.today.SmartViews.byKey(sp.id)?.content?.invoke(nav) },
+                                            smart = { sp ->
+                                                // A smart view is a place inside Mail, not a screen on the stack:
+                                                // its back arrow and the system Back return to the previous place.
+                                                fun leave() { moduleBefore?.let { module = it }; moduleBefore = null; place = placeBefore }
+                                                val inner = remember(sp.id) { object : Nav by nav { override fun back() = leave() } }
+                                                BackHandler { leave() }
+                                                dev.tern.beta.today.SmartViews.byKey(sp.id)?.content?.invoke(inner)
+                                            },
                                             // Inside the mail screen, so its drawer covers the bar (as in the Tauri app).
                                             bottomBar = { ModuleBar(module) { if (it == null) push(Screen.Settings()) else module = it } },
                                         )
+                                        }
                                         Module.TODAY -> Canvas(Modifier.fillMaxSize()) { dev.tern.beta.today.TodayModule(nav) }
                                         Module.CALENDAR -> Canvas(Modifier.fillMaxSize()) { dev.tern.beta.calendar.CalendarModule(nav) }
                                         Module.CONTACTS -> Canvas(Modifier.fillMaxSize()) { dev.tern.beta.contacts.ContactsModule(nav) }

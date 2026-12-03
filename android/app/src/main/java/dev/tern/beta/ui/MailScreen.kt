@@ -210,7 +210,7 @@ fun MailScreen(
                 bottomBar = bottomBar,
                 snackbarHost = { SnackbarHost(snack) },
             ) { pad ->
-                Column(Modifier.padding(pad).fillMaxSize().background(if (place is Place.Smart) Color.Transparent else tk.paneBg)) {
+                Column(Modifier.padding(pad).consumeWindowInsets(pad).fillMaxSize().background(if (place is Place.Smart) Color.Transparent else tk.paneBg)) {
                     if (place is Place.Smart) {
                         // Smart views draw their own header.
                         Box(Modifier.fillMaxSize()) { smart(place) }
