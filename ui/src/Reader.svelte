@@ -1455,13 +1455,13 @@
     <!-- Phone: the answers sit at the bottom, where the thumb is. -->
     <div class="phone-replies" role="group" aria-label={t("Reply")}>
       <button class="ghost" onclick={() => onAction({ kind: "compose", compose: "reply", emailId: open!.id })}>
-        <Icon name="reply" /><span>{t("Reply")}</span>
+        <Icon name="reply" size={17} /><span>{t("Reply")}</span>
       </button>
       <button class="ghost" onclick={() => onAction({ kind: "compose", compose: "replyAll", emailId: open!.id })}>
-        <Icon name="replyAll" /><span>{t("Reply all")}</span>
+        <Icon name="replyAll" size={17} /><span>{t("Reply all")}</span>
       </button>
       <button class="ghost" onclick={() => onAction({ kind: "compose", compose: "forward", emailId: open!.id })}>
-        <Icon name="forward" /><span>{t("Forward")}</span>
+        <Icon name="forward" size={17} /><span>{t("Forward")}</span>
       </button>
     </div>
   {/if}
@@ -1836,12 +1836,17 @@
     background: var(--accent-soft);
     font-size: 0.87em;
   }
+  /* The text keeps a readable width; on a narrow reader the buttons go below it. */
   .banner span {
-    flex: 1;
+    flex: 1 1 14rem;
   }
   button.small {
+    max-width: 100%;
     padding: 0.25rem 0.6rem;
     font-size: 0.88em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   iframe {
     display: block;
@@ -1942,21 +1947,28 @@
     align-self: flex-start;
     margin: -0.25rem -0.4rem 0 0;
   }
+  /* One slim row (icon beside the label): the message keeps the screen. */
   .phone-replies {
     flex: none;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     border-top: 1px solid var(--border);
-    padding: 0.2rem 0.4rem;
+    padding: 0.1rem 0.4rem;
   }
   .phone-replies button {
     display: flex;
-    flex-direction: column;
     align-items: center;
-    gap: 0.15rem;
-    padding: 0.45rem 0.2rem;
-    font-size: 0.78rem;
+    justify-content: center;
+    gap: 0.35rem;
+    min-width: 0;
+    padding: 0.4rem 0.2rem;
+    font-size: 0.82rem;
     font-weight: 500;
+  }
+  .phone-replies span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   /* Narrow reader (e.g. next to the side panel): tighter tree, simpler rows. */
