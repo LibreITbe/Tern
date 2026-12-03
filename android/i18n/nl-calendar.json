@@ -1,0 +1,16 @@
+{
+  "No calendar to add events to.": "Geen agenda om afspraken aan toe te voegen.",
+  "No calendars yet. Calendars appear here once your server has synced them.": "Nog geen agenda's. Agenda's verschijnen hier zodra ze van je server gesynchroniseerd zijn.",
+  "Reminders": "Herinneringen",
+  "Tasks with a due date, as all-day items.": "Taken met een einddatum, als items voor de hele dag.",
+  "Today at {time}": "Vandaag om {time}",
+  "{name} ({age})": "{name} ({age})",
+  "{n} event exported": "{n} afspraak geëxporteerd",
+  "{n} events exported": "{n} afspraken geëxporteerd",
+  "{n} year": "{n} jaar",
+  "{n} years": "{n} jaar",
+  "the account isn't connected": "het account is niet verbonden",
+  "the invitation couldn't be read": "de uitnodiging kon niet gelezen worden",
+  "the event isn't in your calendar yet": "de afspraak staat nog niet in je agenda",
+  "you aren't invited to this event": "je bent niet uitgenodigd voor deze afspraak"
+}
