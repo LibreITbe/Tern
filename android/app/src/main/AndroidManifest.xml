@@ -33,6 +33,21 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- Browser sign-in comes back here (private-use URI scheme, RFC 8252). -->
+        <activity
+            android:name=".auth.OAuthRedirectActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dev.tern.beta" android:path="/oauth/callback" />
+            </intent-filter>
+        </activity>
         <!-- Push via the relay (Firebase Cloud Messaging): data messages only. -->
         <service android:name=".push.TernPushService" android:exported="false">
             <intent-filter>

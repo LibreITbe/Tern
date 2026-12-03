@@ -24,6 +24,39 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)? = null, prefill: Str
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    /** The server typed, or found from the address like the desktop. */
+    suspend fun serverUrl(): String = if (server.isNotBlank()) server.let { if (it.startsWith("http")) it else "https://$it" }
+        else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dev.tern.core.jmap.discoverServer(email) }?.server
+            ?: throw IllegalStateException(tr("Tern couldn't find the mail server for this address. Type the server's address."))
+
+    // Browser sign-in (Stalwart's OAuth; also for accounts with two-factor sign-in).
+    fun browserSignIn() {
+        busy = true; error = null
+        scope.launch {
+            try {
+                val url = serverUrl(); server = url
+                val meta = dev.tern.core.oauth.discoverStalwart(url)
+                val redirect = dev.tern.beta.auth.OAuthRedirect.URI
+                val clientId = dev.tern.core.oauth.register(meta, "Tern", redirect)
+                val p = dev.tern.core.oauth.beginRedirect(meta, clientId, redirect)
+                val waiting = kotlinx.coroutines.CompletableDeferred<Map<String, String>>()
+                dev.tern.beta.auth.OAuthRedirect.waiting = waiting
+                androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build()
+                    .launchUrl(context, android.net.Uri.parse(p.authorizeUrl))
+                val params = kotlinx.coroutines.withTimeoutOrNull(5 * 60_000L) { waiting.await() }
+                    ?: throw IllegalStateException(tr("sign-in timed out; please try again"))
+                val tokens = p.complete(params)
+                val refresh = tokens.refresh ?: throw IllegalStateException(tr("The server gave no refresh token; Tern can't stay signed in."))
+                TernApp.instance.accounts.addAccount(url, email, refresh,
+                    AuthMethod.OAuth(meta.issuer, clientId, meta.tokenEndpoint, meta.revocationEndpoint))
+                onDone()
+            } catch (e: Exception) {
+                error = e.message ?: e.javaClass.simpleName
+            } finally { busy = false; dev.tern.beta.auth.OAuthRedirect.waiting = null }
+        }
+    }
 
     Canvas(Modifier.fillMaxSize()) {
     Column(
@@ -58,9 +91,7 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)? = null, prefill: Str
                     scope.launch {
                         try {
                             // No server typed: find it like the desktop (PACC, the domain, autoconfig hosts, mail., jmap.).
-                            val url = if (server.isNotBlank()) server.let { if (it.startsWith("http")) it else "https://$it" }
-                            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { dev.tern.core.jmap.discoverServer(email) }?.server
-                                ?: throw IllegalStateException(tr("Tern couldn't find the mail server for this address. Type the server's address."))
+                            val url = serverUrl()
                             server = url
                             TernApp.instance.accounts.addAccount(url, email, password, AuthMethod.Basic)
                             onDone()
@@ -71,6 +102,9 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)? = null, prefill: Str
                 },
             ) { Text(if (busy) tr("Signing in…") else tr("Sign in")) }
         }
+        TextButton(enabled = !busy && email.contains('@'), onClick = ::browserSignIn) { Text(tr("Sign in with the browser")) }
+        Text(tr("Accounts with two-factor sign-in use the browser, or an app password."), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     }
 }

@@ -62,5 +62,8 @@
   "{n} new message": "{n} nieuw bericht",
   "{n} new messages": "{n} nieuwe berichten",
   "Tern couldn't find the mail server for this address. Type the server's address.": "Tern vond de mailserver voor dit adres niet. Typ het adres van de server.",
-  "Server (optional)": "Server (optioneel)"
+  "Server (optional)": "Server (optioneel)",
+  "Sign in with the browser": "Aanmelden via de browser",
+  "Accounts with two-factor sign-in use the browser, or an app password.": "Accounts met tweestapsaanmelding gebruiken de browser, of een app-wachtwoord.",
+  "The server gave no refresh token; Tern can't stay signed in.": "De server gaf geen vernieuwingstoken; Tern kan niet aangemeld blijven."
 }
