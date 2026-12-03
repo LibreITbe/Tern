@@ -174,7 +174,10 @@ fun TernTheme(content: @Composable () -> Unit) {
         outline = t.border, outlineVariant = t.border, error = t.danger,
     )
     CompositionLocalProvider(LocalTokens provides t) {
-        MaterialTheme(colorScheme = scheme, typography = TernType, content = content)
+        MaterialTheme(colorScheme = scheme, typography = TernType) {
+            // Text outside a Surface/Scaffold (Reader, Canvas screens) is the look's fg, not black.
+            CompositionLocalProvider(LocalContentColor provides t.fg, content = content)
+        }
     }
 }
 

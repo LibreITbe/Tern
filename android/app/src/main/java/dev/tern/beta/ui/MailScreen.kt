@@ -173,6 +173,7 @@ fun MailScreen(
         Canvas(Modifier.fillMaxSize()) {
             Scaffold(
                 containerColor = Color.Transparent,
+                contentColor = LocalTokens.current.fg,
                 contentWindowInsets = WindowInsets.statusBars,
                 floatingActionButton = { ComposeFab(onCompose) },
                 bottomBar = bottomBar,

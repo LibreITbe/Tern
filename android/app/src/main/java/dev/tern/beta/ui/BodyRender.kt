@@ -38,10 +38,13 @@ object BodyRender {
     @Volatile var screenWidthDp: Int = 400
 
     /** Images by cid (HTML `cid:` references) or blob id (image body parts). */
-    fun render(e: FullEmail, images: Map<String, InlineImage>, remote: Map<String, InlineImage>, dark: Boolean): RenderedBody {
+    fun render(e: FullEmail, images: Map<String, InlineImage>, remote: Map<String, InlineImage>, dark: Boolean, glass: Boolean = false): RenderedBody {
         val r = render(e.body.map { it.toChunk() }, images, remote)
         // Dark theme: only for mail without its own colours (designed mail stays on white).
-        val doc = if (dark && !r.ownColors) r.document.replaceFirst("</head>", "<style>$DARK</style></head>") else r.document
+        // Aurora: a simple message is see-through and sits on the glass (Reader.svelte `glassBody`).
+        val see = if (glass && !r.ownColors) "html,body{background:transparent!important}" else ""
+        val doc = if (dark && !r.ownColors) r.document.replaceFirst("</head>", "<style>$DARK$see</style></head>")
+            else if (see.isNotEmpty()) r.document.replaceFirst("</head>", "<style>$see</style></head>") else r.document
         val zoom = fitZoom(doc, screenWidthDp)
         val zoomCss = if (zoom < 1.0) "html{zoom:$zoom}" else ""
         val sized = doc.replaceFirst("</head>", "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>$PHONE$FIT_CSS$zoomCss</style></head>")
@@ -57,5 +60,7 @@ object BodyRender {
     }
 
     private const val PHONE = "html,body{margin:0}body{padding:12px 16px;overflow-wrap:anywhere}img{max-width:100%;height:auto}pre{white-space:pre-wrap}"
-    private const val DARK = "html,body{background:#121212!important;color:#e5e7eb!important}a{color:#8ab4ff!important}blockquote{border-color:#444!important}"
+    /** Reader.svelte DARK_BODY: the dark theme's tokens (the frame can't read CSS variables). */
+    private const val DARK = "html{color-scheme:dark}html,body{background:#171a21!important;color:#e7e9ee!important}a{color:#a5b4fc!important}" +
+        "blockquote{border-color:#3a404c!important;color:#b4bac5!important}hr{border-color:#3a404c}"
 }

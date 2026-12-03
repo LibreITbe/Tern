@@ -107,6 +107,7 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (Row) -> Unit) {
     Canvas(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = Color.Transparent,
+            contentColor = LocalTokens.current.fg,
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),

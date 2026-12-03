@@ -1,5 +1,6 @@
 <resources>
+    <!-- Splash/window colour = the Glass canvas (app.css), so start-up doesn't flash white. -->
     <style name="Theme.Tern" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:windowBackground">@color/tern_canvas</item>
     </style>
 </resources>

@@ -363,7 +363,8 @@ fun MailBody(account: String, e: FullEmail, darkBody: Boolean = true) {
     LaunchedEffect(e.id) {
         allowed = saved.get("remote:sender:$sender") == "1" || saved.get("remote:message:${e.id}") == "1"
     }
-    LaunchedEffect(e, dark, allowed) {
+    val glass = Looks.style.value == Style.AURORA
+    LaunchedEffect(e, dark, allowed, glass) {
         val images = mutableMapOf<String, InlineImage>()
         val engine = TernApp.instance.accounts.engine(account)
         for ((key, a) in BodyRender.wantedImages(e)) {
@@ -374,7 +375,7 @@ fun MailBody(account: String, e: FullEmail, darkBody: Boolean = true) {
             images[key] = InlineImage(a.mimeType, bytes)
         }
         val remote = if (allowed) RemoteImages.fetch(referencedRemoteImages(e.body.map { it.toChunk() })) else emptyMap()
-        doc = BodyRender.render(e, images, remote, dark)
+        doc = BodyRender.render(e, images, remote, dark, glass)
     }
     BodyRender.screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val d = doc ?: return Box(Modifier.fillMaxWidth().height(80.dp))
