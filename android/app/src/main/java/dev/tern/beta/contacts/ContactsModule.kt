@@ -105,6 +105,13 @@ fun ContactsModule(nav: Nav) {
     )
 
     var screen by remember { mutableStateOf<CScreen>(CScreen.List) }
+    // A contact opened from elsewhere (the reader's sender).
+    val wanted by dev.tern.beta.ui.ShellRequests.contact.collectAsState()
+    LaunchedEffect(wanted) {
+        val (acc, id) = wanted ?: return@LaunchedEffect
+        dev.tern.beta.ui.ShellRequests.contact.value = null
+        screen = CScreen.Detail(acc, id)
+    }
     var scope by remember { mutableStateOf(Scope()) }
     var importing by remember { mutableStateOf(false) }
     var dismissed by remember { mutableStateOf<Set<String>>(emptySet()) }

@@ -84,16 +84,27 @@ fun CalendarModule(nav: Nav) {
         }
     }
 
-    fun newEvent(start: LocalDateTime? = null, allDay: Boolean = false, title: String = "", end: LocalDateTime? = null, location: String = "") {
+    fun newEvent(start: LocalDateTime? = null, allDay: Boolean = false, title: String = "", end: LocalDateTime? = null, location: String = "", description: String = "") {
         val target = defaultCalendar(snap) ?: run { nav.toast(tr("No calendar to add events to.")); return }
         val s = start ?: LocalDateTime.now().truncatedTo(ChronoUnit.HOURS).plusHours(1)
         val e = end ?: if (allDay) s.plusDays(1) else s.plusHours(1)
         val ev = Event(
-            calendarIds = listOf(target.cal.id), title = title, location = location,
+            calendarIds = listOf(target.cal.id), title = title, location = location, description = description,
             start = s.format(dev.tern.beta.calendar.LOCAL), timeZone = if (allDay) null else java.time.ZoneId.systemDefault().id,
             allDay = allDay, durationSecs = ChronoUnit.SECONDS.between(s, e).coerceAtLeast(0), busy = true,
         )
         screen = CalScreen.Edit(target.account, ev, null, null, target.cal.id)
+    }
+
+    // "Add to calendar" from elsewhere (the reader's cards and date chips): the editor prefilled.
+    val wanted by dev.tern.beta.ui.ShellRequests.event.collectAsState()
+    LaunchedEffect(wanted, snap.loaded) {
+        val h = wanted ?: return@LaunchedEffect
+        if (!snap.loaded) return@LaunchedEffect
+        dev.tern.beta.ui.ShellRequests.event.value = null
+        val zone = java.time.ZoneId.systemDefault()
+        fun local(t: Long) = LocalDateTime.ofInstant(java.time.Instant.ofEpochSecond(t), zone)
+        newEvent(local(h.start), h.allDay, h.title, h.end?.let(::local), h.location, h.description)
     }
 
     when (val sc = screen) {
