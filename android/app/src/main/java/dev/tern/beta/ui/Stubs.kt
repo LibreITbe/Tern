@@ -18,4 +18,3 @@ private fun Pending(title: String, onBack: () -> Unit) {
     }
 }
 
-@Composable fun SearchScreen(onBack: () -> Unit, onOpen: (Row) -> Unit) = Pending(tr("Search"), onBack)

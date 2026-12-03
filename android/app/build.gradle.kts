@@ -31,7 +31,7 @@ android {
             storeFile = file(store)
             storePassword = System.getenv("TERN_KEYSTORE_PASSWORD")
                 ?: file("${System.getProperty("user.home")}/Android/tern-test.pass").takeIf { it.exists() }?.readText()?.trim()
-            keyAlias = System.getenv("TERN_KEY_ALIAS") ?: "tern"
+            keyAlias = System.getenv("TERN_KEY_ALIAS") ?: "tern-test"
             keyPassword = System.getenv("TERN_KEY_PASSWORD") ?: storePassword
         }
     }
