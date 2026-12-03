@@ -54,7 +54,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+    packaging {
+        resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // BouncyCastle's jars each carry these (the licence is MIT; OSGi manifests aren't used).
+        resources.excludes += "/META-INF/LICENSE.md"
+        resources.excludes += "/META-INF/versions/*/OSGI-INF/MANIFEST.MF"
+    }
 }
 
 kotlin { jvmToolchain(17) }

@@ -1,0 +1,60 @@
+Return-Path: <pgpexpa@tern.test>
+Delivered-To: pgpexpb@tern.test
+X-Spam-Status: No
+DKIM-Signature: v=1; a=ed25519-sha256; s=v1-ed25519-20261126; d=tern.test; c=relaxed/relaxed; r=y;
+	h=Date:Message-ID:Subject:To:From; t=1795696401; bh=mpSdxoS59BGPpbqyk+m96NU
+	BGWbODDHhA1JRWJd2Bdc=; b=2C+UC2apOgIOU5wUQPqWWy1WnwNnrCnO1/rjCLyMcXl8zgAhOM
+	IPgF6OSu8e2bbCrrf3PqeyQ/Bg+TmoWff4Dw==;
+DKIM-Signature: v=1; a=rsa-sha256; s=v1-rsa-20261126; d=tern.test; c=relaxed/relaxed; r=y;
+	h=Date:Message-ID:Subject:To:From; t=1795696401; bh=mpSdxoS59BGPpbqyk+m96NU
+	BGWbODDHhA1JRWJd2Bdc=; b=IxhR+3+x0Bqme5fyusPoxH39SG7gI0r9940x2vef2Ade7pCeIW
+	MBld5FV0EkLtFaIm8BWfsukT4xJD9mvdsxLyPxICFMk6HoGzi+dky+8jtbZm17lRTvfEKAxj61v
+	XUVtv1RuYeUcPGiMHxG7GyEcu4CX56txXfT4ze0Gu2XIV+2Nn8sXyyR22WFtgD0CY/vuBdk7Rfs
+	oYYG2wcrUu90QqWK9BQt5VsYAc7UUbALeUqGikyq7htacIQhgH6y+4iuZficqwjmAsqJ9xhM+rJ
+	kIeqUn3yubGiOte17GDO9SMBFDIcBSdSEpfWudu75wKJ+AAUfDbGta+PP9hZGJe0lMw==;
+From: pgpexpa@tern.test
+To: pgpexpb@tern.test
+Subject: imp test False
+Message-ID: <imp1795696401@tern.test>
+Date: Thu, 26 Nov 2026 12:00:00 +0000
+MIME-Version: 1.0
+Autocrypt: addr=pgpexpa@tern.test; keydata=
+ AAAA
+ BBBB
+Content-Type: multipart/encrypted;
+	protocol="application/pgp-encrypted";
+	boundary="=_f79850aac2249e640a89b6880b593145"
+
+OpenPGP/MIME message (Automatically encrypted by Stalwart)
+
+--=_f79850aac2249e640a89b6880b593145
+Content-Type: application/pgp-encrypted
+
+Version: 1
+
+--=_f79850aac2249e640a89b6880b593145
+Content-Type: application/octet-stream; name="encrypted.asc"
+Content-Disposition: inline; filename="encrypted.asc"
+
+-----BEGIN PGP MESSAGE-----
+
+wV4Do1NODL0TEacSAQdAuSWjmzW/YnOWv9Kim7ulHuUwbZ3RSwQ+wUXK3f6pDDYw
+2h1oyeSVJlj+1TS6bnLk79Jv5T64FT8Sc/30thQ2ZAFy3ZfHJZ+fTsu7F9UjZDfA
+0sHKAV9eEoPKBayvMCXlc6fI4t8zFsDWfGzlQB2lZIzL/VLGDSlXd1ADJ4366kms
+13RdBsFSn4ZTgEH5bKyPEyxUuIpkvgM5X1S8vi9uDpt4jOzu0v/R8kzFEBrtuoRm
+4S1fXvCdPKj3BGSDGzN3fg88FVuJtY/x+tbx40dakircF953m6Y1+ZF4iqkI45tD
+1iU2LRFnAI1n7UFnM6bU9SzvJXQVMafnUiud1pmLClBuJjTdt8WOKR/9X7BVR0XY
+8kgOY0U7/iCuuwtjx7g8jaOuihIuJrJEZ1lJ/nOh7po3/xMXciKXNaKJcQQwhD5b
+S6vZ59IfUoWvrhYLJh4sNpDBJ+AZp3NK1/wynCEHdJrhadXnNy9ithbr4eZDfB7l
+6RGCl1MdMVUxbth38QZ4TBmJPo2yUmz0VDWtQHbPG1c1HyREe4TuJlfk2+lJYsE7
+oFBJVkt/jHwE+5Wun18p9uVZgV3QCtDs9KGU5+9ODQsrldeis47ka94rDa/BVcfI
+RljWYQuTKxHXcJXohzjAIB0UOnAG4eNMOn4BbX13V28P1Y9MtKSVdpvkYpr9A3c2
+kSG2NImhKOxER3YYCW+ux+se0nsjnmOxJbg7pdGvkz6g5L7PMLzDvXBYFXP+E7fz
+DX7VtwkhUfhoms9l9Vgw7ELPES/1t6EXy8lCofc4txjOLzrtGhxbTE1jJ4Ov6VGy
+6XdHFaUT3PXSxDPwJamJW2re9SYokkImwQW+ep4JBhHN2Tw/idJV/m4IjQ8uqeHx
+zL+28a1Jh1rOiPnwqOR68dYz4BUEBKzAGdTHTY/KE1YZYkQDmm2d2PB8uhdBEfj1
+aKt+ohBCJEXs1HP6+gDMV0c0CsYn7GW5f+ywz2I=
+=6fL1
+-----END PGP MESSAGE-----
+
+--=_f79850aac2249e640a89b6880b593145--
