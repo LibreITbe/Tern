@@ -52,7 +52,8 @@ object Notes {
     /** This device's copy (older beta versions stored the bare [NotesFile]). */
     suspend fun local(account: String): NotesLocal {
         val raw = app.db.settings().get(key(account)) ?: return NotesLocal()
-        runCatching { localJson.decodeFromString(NotesLocal.serializer(), raw) }.getOrNull()?.let { return it }
+        val isLocal = runCatching { (TernJson.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject)?.containsKey("file") == true }.getOrDefault(false)
+        if (isLocal) runCatching { localJson.decodeFromString(NotesLocal.serializer(), raw) }.getOrNull()?.let { return it }
         return NotesFile.parse(raw.toByteArray())?.let { NotesLocal(it, dirty = it.entries.isNotEmpty()) } ?: NotesLocal()
     }
 
