@@ -30,18 +30,27 @@ import dev.tern.core.settings.SWIPE_ACTIONS
 import dev.tern.core.settings.Theme
 import kotlinx.coroutines.launch
 
-private enum class Page(val title: String, val icon: ImageVector) {
-    APPEARANCE("Appearance", Icons.Outlined.Palette),
-    READING("Reading", Icons.Outlined.ChromeReaderMode),
-    WRITING("Writing", Icons.Outlined.Edit),
-    ACCOUNTS("Accounts", Icons.Outlined.ManageAccounts),
-    ABOUT("About", Icons.Outlined.Info),
+private enum class Page(val key: String, val title: String, val icon: ImageVector) {
+    APPEARANCE("appearance", "Appearance", Icons.Outlined.Palette),
+    READING("reading", "Reading", Icons.Outlined.ChromeReaderMode),
+    WRITING("writing", "Writing", Icons.Outlined.Edit),
+    SENDERS("senders", "Sender addresses", Icons.Outlined.Badge),
+    CALENDAR("calendar", "Calendar", Icons.Outlined.CalendarMonth),
+    NOTIFICATIONS("notifications", "Notifications", Icons.Outlined.Notifications),
+    OUT_OF_OFFICE("vacation", "Out of office", Icons.Outlined.BeachAccess),
+    FILTERS("filters", "Filters", Icons.Outlined.FilterAlt),
+    SHARING("sharing", "Sharing", Icons.Outlined.Share),
+    ENCRYPTION("encryption", "Encryption", Icons.Outlined.Lock),
+    SERVER("server", "Server", Icons.Outlined.Dns),
+    ACCOUNTS("accounts", "Accounts", Icons.Outlined.ManageAccounts),
+    SECURITY("security", "Sign-in and security", Icons.Outlined.Security),
+    ABOUT("about", "About", Icons.Outlined.Info),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onAddAccount: () -> Unit = {}) {
-    var page by remember { mutableStateOf<Page?>(null) }
+fun SettingsScreen(nav: Nav, initial: String? = null, onBack: () -> Unit, onAddAccount: () -> Unit = {}) {
+    var page by remember { mutableStateOf(Page.entries.firstOrNull { it.key == initial }) }
     androidx.activity.compose.BackHandler(page != null) { page = null }
     val tk = LocalTokens.current
     Canvas(Modifier.fillMaxSize()) {
@@ -71,6 +80,15 @@ fun SettingsScreen(onBack: () -> Unit, onAddAccount: () -> Unit = {}) {
                     Page.WRITING -> Writing()
                     Page.ACCOUNTS -> Accounts(onAddAccount)
                     Page.ABOUT -> About()
+                    Page.SENDERS -> dev.tern.beta.settings.pages.SendersPage(nav)
+                    Page.CALENDAR -> dev.tern.beta.settings.pages.CalendarSettingsPage(nav)
+                    Page.NOTIFICATIONS -> dev.tern.beta.settings.pages.NotificationsPage(nav)
+                    Page.OUT_OF_OFFICE -> dev.tern.beta.settings.pages.OutOfOfficePage(nav)
+                    Page.FILTERS -> dev.tern.beta.settings.pages.FiltersPage(nav)
+                    Page.SHARING -> dev.tern.beta.settings.pages.SharingPage(nav)
+                    Page.ENCRYPTION -> dev.tern.beta.settings.pages.EncryptionPage(nav)
+                    Page.SERVER -> dev.tern.beta.settings.pages.ServerPage(nav)
+                    Page.SECURITY -> dev.tern.beta.settings.pages.SecurityPage(nav)
                 }
             }
         }

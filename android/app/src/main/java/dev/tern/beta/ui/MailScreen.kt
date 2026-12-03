@@ -190,6 +190,8 @@ fun MailScreen(
         Canvas(Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = Color.Transparent,
+            // The bottom bar below handles the navigation-bar inset.
+            contentWindowInsets = WindowInsets.statusBars,
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, scrolledContainerColor = Color.Transparent),

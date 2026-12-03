@@ -16,11 +16,13 @@ data class SyncReport(
     val emails: Boolean = false,
     val identities: Boolean = false,
     val newEmailIds: List<String> = emptyList(),
+    /** Other kinds that changed (`contacts`, `calendars`, `files`, …), for modules to reload. */
+    val other: Set<String> = emptySet(),
 ) {
     operator fun plus(o: SyncReport) = SyncReport(
-        mailboxes || o.mailboxes, emails || o.emails, identities || o.identities, newEmailIds + o.newEmailIds,
+        mailboxes || o.mailboxes, emails || o.emails, identities || o.identities, newEmailIds + o.newEmailIds, other + o.other,
     )
-    val any get() = mailboxes || emails || identities
+    val any get() = mailboxes || emails || identities || other.isNotEmpty()
 }
 
 /** A queued op the server refused (rolled back locally). */
@@ -31,8 +33,8 @@ data class ActionFailure(val op: EmailOp, val reason: String)
  * One engine per account; never run two syncs of one account at once (the session serialises).
  */
 class SyncEngine(
-    private val db: TernDb,
-    private val store: Store,
+    val db: TernDb,
+    val store: Store,
     val client: JmapClient,
     val account: String,
     private val onFailure: (ActionFailure) -> Unit = {},
@@ -47,6 +49,7 @@ class SyncEngine(
         report += syncMailboxes()
         report += syncEmails()
         report += syncIdentities()
+        report += ModuleSync.syncAll(this)
         return report
     }
 

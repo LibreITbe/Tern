@@ -71,7 +71,10 @@ object Drafts {
     private fun esc(s: String) = org.jsoup.nodes.Entities.escape(s)
 
     /** A new draft: blank, or a reply / forward of [e]. */
-    suspend fun create(account: String?, e: FullEmail?, mode: String?, to: List<Address> = emptyList(), subject: String = "", body: String = ""): Editing {
+    suspend fun create(
+        account: String?, e: FullEmail?, mode: String?, to: List<Address> = emptyList(), subject: String = "", body: String = "",
+        attachBlobs: List<dev.tern.beta.ui.AttachBlob> = emptyList(),
+    ): Editing {
         val accounts = app.db.accounts().list().filter { it.sharedFrom == null }
         val acc = account?.let { a -> accounts.firstOrNull { it.key == a } ?: app.db.accounts().get(a)?.sharedFrom?.let { p -> accounts.firstOrNull { it.key == p } } }
             ?: accounts.firstOrNull() ?: error("no account")
@@ -110,6 +113,12 @@ object Drafts {
                     )
                 }
             }
+        }
+        if (attachBlobs.isNotEmpty()) {
+            // Server blobs (Files, .ics) are attached by id: only from this account.
+            draft = draft.copy(attachments = draft.attachments + attachBlobs.filter { it.account == acc.key }.map {
+                DraftAttachment(newId("a"), it.name, it.type, it.size, it.blobId)
+            })
         }
         val editing = Editing(acc.key, draft)
         save(editing)
