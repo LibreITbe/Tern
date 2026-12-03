@@ -486,6 +486,7 @@
       boxes.find((m) => m.role === "inbox") ?? boxes.find((m) => m.role !== "trash" && m.role !== "junk") ?? inboxOf(r.account);
     if (!mb) return;
     selectPlace({ kind: "mailbox", account: r.account, mailboxId: mb.id });
+    slide = null;
     open = { account: r.account, threadId: r.threadId, emailId: prefs.value.threaded ? undefined : r.emailId };
     void loadThread(r.account, r.threadId, true);
   }
@@ -665,6 +666,7 @@
 
   /** `loaded`: the conversation, already fetched (a swipe shows it without a blank pane). */
   async function selectThread(e: Row, loaded?: EmailView[]) {
+    if (!loaded) slide = null; // opened some other way: the new reader fades in as usual
     open = { account: e.account, threadId: e.threadId, emailId: prefs.value.threaded ? undefined : e.id };
     if (loaded) {
       ++threadToken; // a load still under way for another conversation is dropped
@@ -886,8 +888,9 @@
   function slideIn() {
     if (slide?.phase !== "wait") return;
     clearTimeout(slideTimer);
+    // Stays "in" until something else is opened: dropping the class would hand the
+    // reader its normal fade-in animation again, which restarts it from invisible.
     slide = { dir: slide.dir, phase: "in" };
-    slideTimer = setTimeout(() => (slide = null), 300);
   }
   function scrollsSideways(el: Element | null): boolean {
     for (let e = el; e && e !== document.body; e = e.parentElement) {
