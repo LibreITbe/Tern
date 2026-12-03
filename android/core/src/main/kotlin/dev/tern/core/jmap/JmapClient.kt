@@ -53,20 +53,32 @@ class JmapClient(
     val serverUrl: String,
     private val credentials: Credentials,
     http: OkHttpClient = defaultHttp,
+    /** Shared accounts: the parent's client, whose request limiter this one shares (one user, one limit). */
+    private val limiterOf: JmapClient? = null,
 ) {
     private val http = http.newBuilder().followRedirects(false).followSslRedirects(false).build()
     @Volatile var session: Session? = null
         private set
     private var limiter = Semaphore(4)
 
-    val accountId: String get() = session?.mailAccountId ?: throw JmapException.Protocol("not connected")
+    /**
+     * Port of `use_shared`: work on another user's account shared with this one (its JMAP
+     * account id) instead of the user's own. Mail only (no identities, contacts, files…),
+     * plus calendars when [sharedCalendars].
+     */
+    @Volatile var sharedAccount: String? = null
+    @Volatile var sharedMail: Boolean = true
+    @Volatile var sharedCalendars: Boolean = false
+    val isShared: Boolean get() = sharedAccount != null
+
+    val accountId: String get() = sharedAccount ?: session?.mailAccountId ?: throw JmapException.Protocol("not connected")
 
     /** Fetches the session document (`/.well-known/jmap`, same-host redirects only). */
     suspend fun connect(): Session = withContext(Dispatchers.IO) {
         val start = serverUrl.trimEnd('/') + "/.well-known/jmap"
         val body = getFollowing(start)
         val s = Session.parse(TernJson.parseToJsonElement(body).obj() ?: throw JmapException.Protocol("the session isn't JSON"))
-        if (s.maxConcurrentRequests != 4) limiter = Semaphore(s.maxConcurrentRequests.coerceIn(1, 8))
+        if (s.maxConcurrentRequests != 4 && limiterOf == null) limiter = Semaphore(s.maxConcurrentRequests.coerceIn(1, 8))
         session = s
         s
     }
@@ -108,7 +120,7 @@ class JmapClient(
 
     private suspend fun execute(req: Request): Response = withContext(Dispatchers.IO) {
         try {
-            limiter.withPermit { http.newCall(req).execute() }
+            (limiterOf?.limiter ?: limiter).withPermit { http.newCall(req).execute() }
         } catch (e: IOException) {
             throw JmapException.Network(e.message ?: "no connection", e)
         }

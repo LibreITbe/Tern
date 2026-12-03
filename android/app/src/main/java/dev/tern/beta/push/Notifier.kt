@@ -46,6 +46,8 @@ object Notifier {
     private fun onScreen() = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
     suspend fun announce(account: String) = withContext(Dispatchers.IO) {
+        // Shared accounts are skipped (team folders would notify everyone for everything).
+        if (app.db.accounts().get(account)?.sharedFrom != null) return@withContext
         val s = Prefs.current
         val key = "notified:$account"
         val now = System.currentTimeMillis() / 1000

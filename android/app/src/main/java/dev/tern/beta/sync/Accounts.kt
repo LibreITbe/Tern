@@ -44,33 +44,55 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
 
     fun engine(account: String): SyncEngine? = synchronized(sessions) { sessions[account]?.engine }
 
+    /** One credential holder per own login, shared with its shared accounts (one OAuth token holder). */
+    private val auths = mutableMapOf<String, Credentials>()
+
     fun credentialsFor(row: AccountRow): Credentials? {
+        synchronized(auths) { auths[row.key] }?.let { return it }
         val secret = secrets.get(secretName(row.key)) ?: return null
-        return when (val m = TernJson.decodeFromString<AuthMethod>(row.auth)) {
+        val c = when (val m = TernJson.decodeFromString<AuthMethod>(row.auth)) {
             AuthMethod.Basic -> BasicCredentials(row.username, secret)
             is AuthMethod.OAuth -> OAuthCredentials(m, secret) { secrets.put(secretName(row.key), it) }
         }
+        synchronized(auths) { auths[row.key] = c }
+        return c
     }
 
     /** Starts every account's session (app start). */
     suspend fun startAll() {
-        for (a in db.accounts().list()) start(a)
+        // Own accounts first: shared ones share their client's request limiter.
+        for (a in db.accounts().list().sortedBy { it.sharedFrom != null }) start(a)
+        startSharedLoop()
     }
 
     fun start(row: AccountRow) {
         synchronized(sessions) { if (sessions.containsKey(row.key)) return }
-        val creds = credentialsFor(row)
+        // Shared accounts sign in through their own account (its credentials and request limiter).
+        if (row.sharedFrom != null) { scope.launch { db.accounts().get(row.sharedFrom)?.let { start(row, it) } }; return }
+        start(row, null)
+    }
+
+    private fun start(row: AccountRow, parentRow: AccountRow?) {
+        synchronized(sessions) { if (sessions.containsKey(row.key)) return }
+        val creds = credentialsFor(parentRow ?: row)
         if (creds == null) { setStatus(row.key, AccountStatus(ConnState.AUTH_FAILED, "sign in again")); return }
-        val client = JmapClient(row.server, creds)
+        val client = if (parentRow == null) JmapClient(row.server, creds)
+        else JmapClient(row.server, creds, limiterOf = engine(parentRow.key)?.client).also { SharedAccounts.configure(it, row) }
         val engine = SyncEngine(db, store, client, row.key) { f -> _events.tryEmit(AppEvent.ActionFailed(row.key, f.reason)) }
         val wake = Channel<Unit>(Channel.CONFLATED)
         val lock = kotlinx.coroutines.sync.Mutex()
-        val job = scope.launch { runSession(row, engine, wake, lock) }
-        synchronized(sessions) { sessions[row.key] = Running(engine, job, wake, lock) }
+        val job = scope.launch(start = CoroutineStart.LAZY) { runSession(row, engine, wake, lock) }
+        synchronized(sessions) {
+            if (sessions.containsKey(row.key)) { job.cancel(); return }
+            sessions[row.key] = Running(engine, job, wake, lock)
+        }
+        job.start()
     }
 
     fun stop(key: String) {
         synchronized(sessions) { sessions.remove(key) }?.job?.cancel()
+        // A restart reads the (maybe new) secret again.
+        synchronized(auths) { auths.remove(key) }
     }
 
     /** Sync now (after a queued action, pull to refresh, a push message). */
@@ -110,7 +132,7 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
             try {
                 setStatus(row.key, AccountStatus(ConnState.CONNECTING))
                 val session = engine.client.connect()
-                db.accounts().get(row.key)?.let { cur ->
+                if (row.sharedFrom == null) db.accounts().get(row.key)?.let { cur ->
                     db.accounts().upsert(cur.copy(
                         mailAccountId = session.mailAccountId ?: "",
                         capabilities = TernJson.encodeToString(session.accounts[session.mailAccountId]?.capabilities?.keys?.toList().orEmpty() + session.capabilities.keys),
@@ -119,6 +141,17 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
                 }
                 syncOnce(row.key, engine, lock)
                 setStatus(row.key, AccountStatus(ConnState.ONLINE))
+                if (row.sharedFrom != null) {
+                    // Shared accounts: no push of their own (the parent's push wakes them), periodic syncs.
+                    backoff = 2_000L
+                    while (currentCoroutineContext().isActive) {
+                        withTimeoutOrNull(5 * 60_000L) { wake.receive() }
+                        syncOnce(row.key, engine, lock)
+                    }
+                    return
+                }
+                // What others share with this account (added / started, gone ones forgotten).
+                scope.launch { runCatching { SharedAccounts.update(this@Accounts, row.key, sharedAccountsOf(session)) }.onFailure { SyncEngine.log("shared ${row.key}: ${it.message}") } }
                 // Push through the relay (no-op without one or without Firebase).
                 scope.launch { runCatching { dev.tern.beta.push.Push.ensure(engine) }.onFailure { SyncEngine.log("push ${row.key}: ${it.message}") } }
                 backoff = 2_000L
@@ -135,11 +168,11 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
                 throw e
             } catch (e: JmapException.Unauthorized) {
                 setStatus(row.key, AccountStatus(ConnState.AUTH_FAILED, e.message))
-                _events.tryEmit(AppEvent.AuthFailed(row.key))
+                if (row.sharedFrom == null) _events.tryEmit(AppEvent.AuthFailed(row.key))
                 return
             } catch (e: JmapException.TwoFactorRequired) {
                 setStatus(row.key, AccountStatus(ConnState.AUTH_FAILED, e.message))
-                _events.tryEmit(AppEvent.AuthFailed(row.key))
+                if (row.sharedFrom == null) _events.tryEmit(AppEvent.AuthFailed(row.key))
                 return
             } catch (e: Exception) {
                 SyncEngine.log("session ${row.key}: ${e.javaClass.simpleName}: ${e.message}")
@@ -167,7 +200,7 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
                 when {
                     line.startsWith("event:") -> event = line.removePrefix("event:").trim()
                     line.isEmpty() -> event = ""
-                    line.startsWith("data:") && event == "state" -> syncOnce(key, engine, lock)
+                    line.startsWith("data:") && event == "state" -> { syncOnce(key, engine, lock); SharedAccounts.wakeChildren(this@Accounts, key) }
                 }
             }
         }
@@ -197,11 +230,16 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
         db.accounts().upsert(row)
         stop(key)
         start(row)
+        // Its shared accounts sign in with the new secret too.
+        for (child in db.accounts().list().filter { it.sharedFrom == key }) { stop(child.key); start(child) }
         _events.tryEmit(AppEvent.AccountsChanged)
         return row
     }
 
     suspend fun removeAccount(key: String) {
+        // Mail shared with it goes too; a shared account itself has no secret.
+        for (child in db.accounts().list().filter { it.sharedFrom == key }) forget(child.key)
+        if (db.accounts().get(key)?.sharedFrom != null) { forget(key); _events.tryEmit(AppEvent.AccountsChanged); return }
         runCatching { dev.tern.beta.push.Push.forget(key, engine(key)?.client) }
         stop(key)
         secrets.delete(secretName(key))
@@ -209,6 +247,28 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
         db.clearAllTablesFor(key)
         _status.update { it - key }
         _events.tryEmit(AppEvent.AccountsChanged)
+    }
+
+    /** Stops an account's session and deletes its cached data (not a secret: shared accounts have none). */
+    suspend fun forget(key: String) {
+        stop(key)
+        db.accounts().delete(key)
+        db.clearAllTablesFor(key)
+        _status.update { it - key }
+    }
+
+    internal fun emit(e: AppEvent) { _events.tryEmit(e) }
+
+    /** Rediscovery and share / calendar notices: 20 s after start, then every 2 minutes. */
+    private fun startSharedLoop() {
+        scope.launch {
+            delay(20_000)
+            while (isActive) {
+                runCatching { dev.tern.beta.push.Notices.check() }.onFailure { SyncEngine.log("notices: ${it.message}") }
+                runCatching { SharedAccounts.rediscover(this@Accounts) }.onFailure { SyncEngine.log("shared: ${it.message}") }
+                delay(120_000)
+            }
+        }
     }
 
     companion object {

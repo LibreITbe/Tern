@@ -12,7 +12,7 @@ import kotlinx.serialization.json.JsonObject
 internal object JRaw {
     /** The mail account id, connecting first when needed. */
     suspend fun account(client: JmapClient): String =
-        (client.session ?: client.connect()).mailAccountId ?: throw JmapException.Protocol("the session has no mail account")
+        client.sharedAccount ?: (client.session ?: client.connect()).mailAccountId ?: throw JmapException.Protocol("the session has no mail account")
 
     /**
      * Method calls (name, arguments) in one request; each call's own response in

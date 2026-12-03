@@ -72,6 +72,7 @@ object Push {
      * connect (cheap when nothing changed) and when the Firebase token changes.
      */
     suspend fun ensure(engine: SyncEngine, force: Boolean = false) = withContext(Dispatchers.IO) {
+        if (engine.client.isShared) return@withContext // the own account's subscription covers it
         val relay = relay()
         if (relay.isBlank()) return@withContext
         val token = token() ?: return@withContext
