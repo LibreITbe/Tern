@@ -137,7 +137,7 @@ internal fun SmartCardView(c: SmartCard, onOpen: () -> Unit) {
     val ctx = LocalContext.current
     val (kind, icon) = kindName(c.kind)
     Column(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(tk.radius)).background(tk.paneBg)
+        Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(tk.radius)).background(tk.surface.copy(alpha = tk.surface.alpha * 0.7f))
             .border(1.dp, tk.border, RoundedCornerShape(tk.radius)).padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

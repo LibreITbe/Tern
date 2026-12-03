@@ -70,10 +70,9 @@ fun NotesScreen(nav: Nav) {
 
     ViewScaffold(tr("Notes"), nav, subtitle = tr("Your private notes on conversations. Only you see them; they're kept on this device.")) {
         item {
-            OutlinedTextField(
+            Field(
                 query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 10.dp), singleLine = true,
-                placeholder = { Text(tr("Search notes")) }, leadingIcon = { TernIcon("search", null, size = 18.dp) },
-                shape = RoundedCornerShape(tk.radius),
+                placeholder = { Text(tr("Search notes")) }, leadingIcon = { TernIcon("search", null, size = 16.dp, tint = LocalTokens.current.faint) },
             )
         }
         val list = notes
@@ -125,7 +124,7 @@ fun NoteDialog(initial: String, onDismiss: () -> Unit, onSave: (String) -> Unit)
         title = { Text(tr("Note")) },
         text = {
             Column {
-                OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 140.dp), placeholder = { Text(tr("A note for yourself about this conversation…")) })
+                Field(text, { text = it }, Modifier.fillMaxWidth().heightIn(min = 140.dp), placeholder = { Text(tr("A note for yourself about this conversation…")) })
                 Spacer(Modifier.height(6.dp))
                 Text(tr("Only you see this. It's kept on this device."), fontSize = 12.sp, color = LocalTokens.current.muted)
             }

@@ -209,8 +209,8 @@ private fun SubscribeDialog(snap: CalSnapshot, onClose: () -> Unit) {
                     Hint(tr("Tern checks it for changes every 12 hours. It's kept on your mail server, so your other devices see it too."))
                 } else {
                     Hint(tr("Holidays, sports fixtures, someone's public calendar: paste its address (https:// or webcal://). The events are read-only."))
-                    OutlinedTextField(url, { url = it }, label = { Text(tr("Calendar address")) }, placeholder = { Text("webcal://…") }, singleLine = true, enabled = !busy)
-                    OutlinedTextField(name, { name = it }, label = { Text(tr("Name (optional)")) }, placeholder = { Text(tr("The calendar's own name")) }, singleLine = true, enabled = !busy)
+                    Field(url, { url = it }, label = { Text(tr("Calendar address")) }, placeholder = { Text("webcal://…") }, singleLine = true, enabled = !busy)
+                    Field(name, { name = it }, label = { Text(tr("Name (optional)")) }, placeholder = { Text(tr("The calendar's own name")) }, singleLine = true, enabled = !busy)
                     if (own.size > 1) {
                         Text(tr("Account"))
                         Select(own.map { it to (snap.accountNames[it] ?: it) }, account, enabled = !busy) { account = it }

@@ -13,7 +13,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,38 +69,78 @@ internal fun Swatch(color: String, size: Int = 10) {
     Box(Modifier.size(size.dp).clip(CircleShape).background(parseColor(color)))
 }
 
-/** A plain button in the desktop's "ghost" style. */
+/** `--radius-sm` of the current look (app.css). */
+internal val Tokens.radiusSm: androidx.compose.ui.unit.Dp
+    get() = when (Looks.style.value) { Style.GLASS -> 10.dp; Style.AURORA -> 12.dp; else -> 8.dp }
+
+/** app.css `button.ghost`: transparent, muted, weight 500 (optionally an icon, or red for deleting). */
 @Composable
 internal fun Ghost(label: String, icon: String? = null, danger: Boolean = false, enabled: Boolean = true, onClick: () -> Unit) {
     val tk = LocalTokens.current
-    TextButton(onClick, enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = if (danger) tk.danger else tk.fg)) {
-        if (icon != null) { TernIcon(icon, null, size = 16.dp); Spacer(Modifier.width(6.dp)) }
-        Text(label)
+    val color = (if (danger) tk.danger else tk.muted).let { if (enabled) it else it.copy(alpha = it.alpha * 0.55f) }
+    Row(
+        Modifier.clip(RoundedCornerShape(tk.radiusSm)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 0.55.rem, vertical = 0.4.rem),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) { TernIcon(icon, null, size = 16.dp, tint = color); Spacer(Modifier.width(0.4.rem)) }
+        Text(label, color = color, fontWeight = FontWeight.Medium)
     }
 }
 
-/** The desktop's primary button (accent gradient). */
+/** An icon-only `button.ghost` (toolbar arrows, the menu button). */
+@Composable
+internal fun GhostIcon(icon: String, label: String, modifier: Modifier = Modifier, size: Dp = 18.dp, tint: Color = LocalTokens.current.muted, onClick: () -> Unit) {
+    Box(
+        modifier.clip(RoundedCornerShape(LocalTokens.current.radiusSm)).clickable(onClick = onClick).padding(horizontal = 0.55.rem, vertical = 0.4.rem),
+        contentAlignment = Alignment.Center,
+    ) { TernIcon(icon, label, size = size, tint = tint) }
+}
+
+/** app.css `button`: the primary gradient, white, weight 600. */
 @Composable
 internal fun Primary(label: String, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val tk = LocalTokens.current
     Box(
-        modifier.clip(RoundedCornerShape(tk.radius)).background(if (enabled) primaryBrush() else androidx.compose.ui.graphics.SolidColor(tk.border))
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
+        modifier.alpha(if (enabled) 1f else 0.55f).clip(RoundedCornerShape(tk.radiusSm)).background(primaryBrush())
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 1.rem, vertical = 0.5.rem),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = Color.White, fontWeight = FontWeight.SemiBold) }
+    ) { Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1) }
 }
 
-/** The desktop's secondary button (outlined). */
+/** app.css `button.secondary` (surface, border, weight 500); [selected] = a pressed choice in the primary look. */
 @Composable
 internal fun Secondary(label: String, selected: Boolean = false, enabled: Boolean = true, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val tk = LocalTokens.current
+    val shape = RoundedCornerShape(tk.radiusSm)
     Box(
-        modifier.clip(RoundedCornerShape(tk.radius))
-            .background(if (selected) tk.accent else tk.surface)
-            .border(1.dp, if (selected) tk.accent else tk.border, RoundedCornerShape(tk.radius))
-            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+        modifier.alpha(if (enabled) 1f else 0.55f).clip(shape)
+            .then(if (selected) Modifier.background(primaryBrush()) else Modifier.background(tk.surface).border(1.dp, tk.border, shape))
+            .clickable(enabled = enabled, onClick = onClick).padding(horizontal = 1.rem, vertical = 0.5.rem),
         contentAlignment = Alignment.Center,
-    ) { Text(label, color = if (selected) Color.White else tk.fg, fontWeight = FontWeight.Medium, maxLines = 1) }
+    ) { Text(label, color = if (selected) Color.White else tk.fg, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1) }
+}
+
+/** app.css `.segmented`: a well with equal buttons; the chosen one is a raised surface. */
+@Composable
+internal fun <T> Segmented(options: List<Pair<T, String>>, selected: T, modifier: Modifier = Modifier, onPick: (T) -> Unit) {
+    val tk = LocalTokens.current
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier.clip(shape).background(tk.surface2).border(1.dp, tk.border, shape).padding(0.2.rem),
+        horizontalArrangement = Arrangement.spacedBy(0.2.rem),
+    ) {
+        options.forEach { (v, l) ->
+            val on = v == selected
+            val inner = RoundedCornerShape(tk.radiusSm)
+            Box(
+                Modifier.weight(1f)
+                    .then(if (on) Modifier.shadow(1.5.dp, inner) else Modifier)
+                    .clip(inner).background(if (on) tk.surface else Color.Transparent)
+                    .clickable { onPick(v) }.padding(horizontal = 0.4.rem, vertical = 0.3.rem + 1.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(l, color = if (on) tk.fg else tk.muted, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+    }
 }
 
 /** A `<select>`: the chosen label, a menu of options. */
@@ -106,8 +150,8 @@ internal fun <T> Select(options: List<Pair<T, String>>, selected: T, modifier: M
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         Row(
-            Modifier.clip(RoundedCornerShape(tk.radius)).border(1.dp, tk.border, RoundedCornerShape(tk.radius)).background(tk.surface)
-                .clickable(enabled = enabled) { open = true }.padding(horizontal = 12.dp, vertical = 9.dp),
+            Modifier.clip(RoundedCornerShape(tk.radiusSm)).border(1.dp, tk.border, RoundedCornerShape(tk.radiusSm)).background(tk.surface)
+                .clickable(enabled = enabled) { open = true }.padding(horizontal = 0.7.rem, vertical = 0.5.rem),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(options.firstOrNull { it.first == selected }?.second ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
@@ -145,4 +189,70 @@ internal fun statusColor(s: String): Color = when (s) {
     "tentative" -> Color(0xFFD97706)
     "declined" -> Color(0xFFDC2626)
     else -> Color(0xFF94A3B8)
+}
+
+/** An app.css `input` / `textarea`: surface, 1px border (accent when focused), radius-sm, padding .5rem .7rem. */
+@Composable
+internal fun Field(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    textStyle: androidx.compose.ui.text.TextStyle = androidx.compose.ui.text.TextStyle(),
+    label: (@Composable () -> Unit)? = null,
+    placeholder: (@Composable () -> Unit)? = null,
+    singleLine: Boolean = false,
+    minLines: Int = 1,
+    keyboardOptions: androidx.compose.foundation.text.KeyboardOptions = androidx.compose.foundation.text.KeyboardOptions.Default,
+    keyboardActions: androidx.compose.foundation.text.KeyboardActions = androidx.compose.foundation.text.KeyboardActions.Default,
+) {
+    val tk = LocalTokens.current
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(tk.radiusSm)
+    Column(modifier) {
+        if (label != null) {
+            Box(Modifier.padding(bottom = 0.25.rem)) {
+                CompositionLocalProvider(LocalContentColor provides tk.muted, LocalTextStyle provides LocalTextStyle.current.copy(fontSize = 0.85.remSp)) { label() }
+            }
+        }
+        androidx.compose.foundation.text.BasicTextField(
+            value, onValueChange, enabled = enabled, singleLine = singleLine, minLines = minLines,
+            textStyle = androidx.compose.ui.text.TextStyle(color = tk.fg, fontSize = 14.sp, lineHeight = 20.sp).merge(textStyle),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(tk.accent),
+            keyboardOptions = keyboardOptions, keyboardActions = keyboardActions,
+            modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+            decorationBox = { inner ->
+                Box(
+                    Modifier.fillMaxWidth()
+                        .then(if (focused) Modifier.border(3.dp, tk.accentSoft, shape) else Modifier)
+                        .clip(shape).background(tk.surface).border(1.dp, if (focused) tk.accent else tk.border, shape)
+                        .padding(horizontal = 0.7.rem, vertical = 0.5.rem + 1.dp),
+                ) {
+                    if (value.isEmpty() && placeholder != null) {
+                        CompositionLocalProvider(
+                            LocalContentColor provides tk.faint,
+                            LocalTextStyle provides androidx.compose.ui.text.TextStyle(fontSize = 14.sp).merge(textStyle).copy(color = tk.faint),
+                        ) { placeholder() }
+                    }
+                    inner()
+                }
+            },
+        )
+    }
+}
+
+/** A native checkbox (`accent-color: var(--accent)`), 16px in a 32dp touch target. */
+@Composable
+internal fun Check(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, color: Color = LocalTokens.current.accent) {
+    val tk = LocalTokens.current
+    Box(
+        Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)).then(if (onCheckedChange != null) Modifier.clickable { onCheckedChange(!checked) } else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)).background(if (checked) color else tk.surface)
+                .border(1.5.dp, if (checked) color else tk.muted.copy(alpha = 0.7f), RoundedCornerShape(3.dp)),
+            contentAlignment = Alignment.Center,
+        ) { if (checked) TernIcon("check", null, size = 12.dp, tint = Color.White) }
+    }
 }

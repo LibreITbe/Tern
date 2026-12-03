@@ -97,6 +97,7 @@ private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onWe
     var touch by remember { mutableStateOf(emptyList<TouchItem>()) }
     var touchLater by remember { mutableStateOf(emptyList<String>()) }
     var money by remember { mutableStateOf<Money?>(null) }
+    var moneyHidden by remember { mutableStateOf(emptyList<String>()) }
     var now by remember { mutableLongStateOf(nowSecs()) }
     var refreshing by remember { mutableStateOf(false) }
 
@@ -114,6 +115,7 @@ private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onWe
         promises = TodayData.promises()
         touchLater = Db.strings("today:touchSnoozed")
         touch = TodayData.keepInTouch()
+        moneyHidden = Db.strings(MoneyData.HIDDEN)
         money = runCatching { MoneyData.load() }.getOrNull()
         loaded = true
     }
@@ -132,112 +134,178 @@ private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onWe
         val due = p.promise.due
         !p.followed && p.key !in kept && due != null &&
             (if (p.mine) due < tomorrowEnd && due > now - 14 * 86_400 else due < now && due > now - 30 * 86_400)
-    }.take(6)
+    }.sortedBy { !it.mine }.take(6)
     val shownTouch = touch.filter { t -> Db.snoozedOk(touchLater, t.email, now) }.take(4)
     val upcoming = meetings.filter { it.occ.allDay || it.occ.endUtc > now }
-    val bills = money?.bills?.filter { it.dueSoon(now) }.orEmpty().take(3)
+    // MoneyCard: unpaid bills due within a week (or overdue up to two months), contracts to cancel within 30 days.
+    val today0 = startOfToday()
+    val bills = money?.bills.orEmpty().filter { b ->
+        val due = b.dueAt
+        !b.paid && due != null && due < today0 + 8 * 86_400 && due >= today0 - 60 * 86_400 && b.key !in moneyHidden
+    }
+    val renewals = money?.renewals.orEmpty().filter { r ->
+        val d = ymdDay(r.renewal.cancelBy ?: r.renewal.date)
+        d != null && d < today0 + 31 * 86_400 && d >= today0 - 7 * 86_400 && r.key !in moneyHidden && "${r.row.account}|${r.row.summary.id}" !in moneyHidden
+    }
     val nothing = loaded && upcoming.isEmpty() && tasks.isEmpty() && people.isEmpty() && followUps.isEmpty() && flagged.isEmpty() &&
-        shownWaiting.isEmpty() && shownFrequent.isEmpty() && shownPromises.isEmpty() && shownTouch.isEmpty() && bills.isEmpty()
+        shownWaiting.isEmpty() && shownFrequent.isEmpty() && shownPromises.isEmpty() && shownTouch.isEmpty() && bills.isEmpty() && renewals.isEmpty()
     val hour = java.time.LocalTime.now().hour
     val greeting = if (hour < 12) tr("Good morning") else if (hour < 18) tr("Good afternoon") else tr("Good evening")
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    // A wide view on the phone: the pane fills the screen (app.css `.module > section.wide-view`).
+    Column(Modifier.fillMaxSize().background(tk.paneBg).statusBarsPadding()) {
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = { refreshing = true; scope.launch { TernApp.instance.accounts.wakeAll(); load(); delay(600); refreshing = false } },
             modifier = Modifier.fillMaxSize(),
         ) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 18.dp, bottom = 24.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 1.8.rem, end = 1.8.rem, top = 1.6.rem, bottom = 2.rem)) {
                 item {
-                    Column(Modifier.padding(start = 4.dp, bottom = 16.dp)) {
+                    Column(Modifier.padding(bottom = 1.4.rem)) {
                         Text(longDay(now).replaceFirstChar { it.titlecase(I18n.locale) }, color = tk.muted, fontWeight = FontWeight.SemiBold)
-                        Text(greeting, fontSize = tk.titleSize * 1.15f, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp)
-                        if (loaded) Muted(
+                        Text(
+                            greeting, Modifier.padding(top = 0.1.rem, bottom = 0.3.rem),
+                            fontSize = tk.titleSize * 1.15f, lineHeight = tk.titleSize * 1.4f, fontWeight = FontWeight.Bold,
+                            letterSpacing = (tk.titleSize.value * 1.15f * -0.02f).sp,
+                        )
+                        if (loaded) Text(
                             tn("{n} meeting", "{n} meetings", upcoming.size) + " · " + tn("{n} task due", "{n} tasks due", tasks.size) + " · " +
                                 tn("{n} unread from people", "{n} unread from people", peopleTotal),
+                            color = tk.muted,
                         )
                     }
                 }
-                if (awaySince != null) item { WelcomeBanner(awaySince, { onOpen("welcome") }, onWelcomeDismiss) }
                 if (nothing) item { Calm("sparkle", tr("Nothing needs you right now. Enjoy the quiet.")) }
+                if (awaySince != null) item { WelcomeBanner(awaySince, { onOpen("welcome") }, onWelcomeDismiss) }
                 if (!loaded) item { Loading() }
 
                 if (shownPromises.isNotEmpty()) item {
-                    TodayCard(tr("Promises"), "check") {
-                        for (p in shownPromises) PromiseLine(p, now, onOpen = { nav.openMail(p.row.account, p.row.summary.id, p.row.summary.threadId) }) {
-                            kept = kept + p.key
-                            scope.launch { Db.putStrings(PROMISES_DONE, kept.takeLast(500)) }
+                    TodayCard(tr("Promises"), "pin", border = androidx.compose.ui.graphics.lerp(tk.border, Color(0xFFF59E0B), 0.45f)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(0.25.rem)) {
+                            for (p in shownPromises) PromiseLine(p, onOpen = { nav.openMail(p.row.account, p.row.summary.id, p.row.summary.threadId) }) {
+                                kept = kept + p.key
+                                scope.launch { Db.putStrings(PROMISES_DONE, kept.takeLast(500)) }
+                            }
                         }
                     }
                 }
                 if (shownTouch.isNotEmpty()) item {
-                    TodayCard(tr("Keep in touch"), "user") {
-                        for (t in shownTouch) TouchLine(t, now,
-                            onWrite = {
-                                val name = (t.name ?: t.email.substringBefore('@')).substringBefore(' ')
-                                nav.compose(t.account, listOf(Address(t.name, t.email)), "", tr("Hi {name},<br><br>It's been a while! How are things going?", "name" to name).replace("<br>", "\n"))
-                            },
-                            onLater = {
-                                touchLater = touchLater.filterNot { it.startsWith("${t.email}|") } + "${t.email}|${now + 7 * 86_400}"
-                                scope.launch { Db.putStrings("today:touchSnoozed", touchLater) }
-                            },
-                        )
+                    TodayCard(tr("Keep in touch"), "contacts") {
+                        Column(verticalArrangement = Arrangement.spacedBy(0.5.rem)) {
+                            for (t in shownTouch) TouchLine(t, now,
+                                onWrite = {
+                                    val name = (t.name ?: t.email.substringBefore('@')).substringBefore(' ')
+                                    nav.compose(t.account, listOf(Address(t.name, t.email)), "", tr("Hi {name},<br><br>It's been a while! How are things going?", "name" to name).replace("<br>", "\n"))
+                                },
+                                onLater = {
+                                    touchLater = touchLater.filterNot { it.startsWith("${t.email}|") } + "${t.email}|${now + 7 * 86_400}"
+                                    scope.launch { Db.putStrings("today:touchSnoozed", touchLater) }
+                                },
+                            )
+                        }
                     }
                 }
-                if (bills.isNotEmpty()) item {
-                    TodayCard(tr("Bills & renewals"), "file", link = tr("All"), onLink = { onOpen("bills") }) {
-                        for (b in bills) BillLine(b, now) { nav.openMail(b.row.account, b.row.summary.id, b.row.summary.threadId) }
+                if (bills.isNotEmpty() || renewals.isNotEmpty()) item {
+                    TodayCard(tr("Bills & renewals"), "file", link = tr("All"), onLink = { onOpen("bills") }, quietLink = true) {
+                        if (bills.isNotEmpty()) {
+                            val total = bills.filter { it.bill.currency == "EUR" }.sumOf { it.bill.amount ?: 0 }
+                            Text(
+                                tn("{n} bill due this week", "{n} bills due this week", bills.size) + if (total > 0) " · " + money(total, "EUR") else "",
+                                fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(bottom = 0.4.rem),
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(0.2.rem)) {
+                            for (b in bills) {
+                                val due = b.dueAt ?: today0
+                                val days = ((due - today0) / 86_400).toInt()
+                                val whenText = when {
+                                    days < 0 -> tn("{n} day overdue", "{n} days overdue", -days)
+                                    days == 0 -> tr("due today")
+                                    else -> moneyDay(due)
+                                }
+                                MoneyLine(b.row, if (b.bill.amount != null) money(b.bill.amount, b.bill.currency) else "", whenText, days < 0) {
+                                    nav.openMail(b.row.account, b.row.summary.id, b.row.summary.threadId)
+                                }
+                            }
+                            for (r in renewals) {
+                                val cancel = r.renewal.cancelBy?.let(::ymdDay)
+                                val end = ymdDay(r.renewal.date) ?: today0
+                                MoneyLine(
+                                    r.row, if (r.renewal.automatic) tr("renews") else tr("ends"),
+                                    if (cancel != null) tr("Cancel by {date}", "date" to moneyDay(cancel)) else tr("Ends {date}", "date" to moneyDay(end)),
+                                    ((cancel ?: end) - today0) / 86_400 <= 7,
+                                ) { nav.openMail(r.row.account, r.row.summary.id, r.row.summary.threadId) }
+                            }
+                        }
                     }
                 }
                 if (upcoming.isNotEmpty()) item {
                     TodayCard(tr("Meetings"), "calendar") {
-                        for (m in upcoming) MeetingLine(m, now) { nav.module(Module.CALENDAR) }
+                        Column(verticalArrangement = Arrangement.spacedBy(0.5.rem)) {
+                            for (m in upcoming) MeetingLine(m, now) { nav.module(Module.CALENDAR) }
+                        }
                     }
                 }
                 if (tasks.isNotEmpty()) item {
                     TodayCard(tr("Tasks due"), "check") {
-                        for (t in tasks) Row(Modifier.fillMaxWidth().clickable { nav.module(Module.CALENDAR) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            TernIcon("check", null, size = 16.dp, tint = tk.muted)
-                            Spacer(Modifier.width(10.dp))
-                            Text(t.task.title.ifBlank { tr("(no title)") }, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            if ((t.dueAt ?: now) < startOfToday()) Text(tr("Overdue"), color = tk.danger, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Column(verticalArrangement = Arrangement.spacedBy(0.5.rem)) {
+                            for (t in tasks) Row(verticalAlignment = Alignment.Top) {
+                                TickBox(false, tr("Done: {task}", "task" to t.task.title)) {
+                                    tasks = tasks - t
+                                    scope.launch {
+                                        runCatching { dev.tern.beta.calendar.CalendarData.saveTask(t.account, t.task.copy(done = true)) }
+                                            .onFailure { e -> nav.toast(translateMessage(e.message ?: "")); load() }
+                                    }
+                                }
+                                Spacer(Modifier.width(0.3.rem))
+                                Column(Modifier.weight(1f).clickable { nav.module(Module.CALENDAR) }.padding(top = 4.dp)) {
+                                    Text(t.task.title.ifBlank { tr("(no title)") }, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    if ((t.dueAt ?: now) < startOfToday()) Text(tr("Overdue"), color = tk.danger, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                     }
                 }
                 if (shownWaiting.isNotEmpty() || shownFrequent.isNotEmpty()) item {
                     TodayCard(tr("Waiting for your answer"), "reply") {
-                        for (f in shownFrequent) NudgeLine(
-                            Address(f.name, f.email), f.latest.summary.subject, tn("{n}× this week", "{n}× this week", f.count), hot = true,
-                            onOpen = { nav.openMail(f.latest.account, f.latest.summary.id, f.latest.summary.threadId) },
-                            onDismiss = { dismiss(f.latest) },
-                        )
-                        for (r in shownWaiting) {
-                            val days = ((now - r.summary.receivedAt) / 86_400).toInt().coerceAtLeast(1)
-                            NudgeLine(
-                                r.summary.from.first(), r.summary.subject, tn("{n} day", "{n} days", days), hot = false,
-                                onOpen = { nav.openMail(r.account, r.summary.id, r.summary.threadId) },
-                                onDismiss = { dismiss(r) },
+                        Column(verticalArrangement = Arrangement.spacedBy(0.5.rem)) {
+                            for (f in shownFrequent) NudgeLine(
+                                Address(f.name, f.email), f.latest.summary.subject, tn("{n}× this week", "{n}× this week", f.count), hot = true,
+                                onOpen = { nav.openMail(f.latest.account, f.latest.summary.id, f.latest.summary.threadId) },
+                                onDismiss = { dismiss(f.latest) },
                             )
+                            for (r in shownWaiting) {
+                                val days = ((now - r.summary.receivedAt) / 86_400).toInt().coerceAtLeast(1)
+                                NudgeLine(
+                                    r.summary.from.first(), r.summary.subject, tn("{n} day", "{n} days", days), hot = false,
+                                    onOpen = { nav.openMail(r.account, r.summary.id, r.summary.threadId) },
+                                    onDismiss = { dismiss(r) },
+                                )
+                            }
                         }
                     }
                 }
                 if (people.isNotEmpty()) item {
                     TodayCard(tr("Unread from people"), "mail", link = if (peopleTotal > people.size) tr("All {n}", "n" to peopleTotal) else null, onLink = { nav.openPlace(Place.Unread) }) {
-                        for (r in people) MailLine(r) { nav.openMail(r.account, r.summary.id, r.summary.threadId) }
+                        Column(verticalArrangement = Arrangement.spacedBy(0.2.rem)) {
+                            for (r in people) MailLine(r) { nav.openMail(r.account, r.summary.id, r.summary.threadId) }
+                        }
                     }
                 }
                 if (followUps.isNotEmpty()) item {
                     TodayCard(tr("No reply yet"), "clock") {
-                        for (r in followUps) MailLine(r) { nav.openMail(r.account, r.summary.id, r.summary.threadId) }
+                        Column(verticalArrangement = Arrangement.spacedBy(0.2.rem)) {
+                            for (r in followUps) MailLine(r) { nav.openMail(r.account, r.summary.id, r.summary.threadId) }
+                        }
                     }
                 }
                 if (flagged.isNotEmpty()) item {
                     TodayCard(tr("Flagged"), "star", link = tr("All"), onLink = { nav.openPlace(Place.Flagged) }) {
-                        for (r in flagged) MailLine(r) { nav.openMail(r.account, r.summary.id, r.summary.threadId) }
+                        Column(verticalArrangement = Arrangement.spacedBy(0.2.rem)) {
+                            for (r in flagged) MailLine(r) { nav.openMail(r.account, r.summary.id, r.summary.threadId) }
+                        }
                     }
                 }
-                // The smart views (the desktop's sidebar tiles; on a phone they live here and in Mail's drawer).
-                item { ViewTiles(onOpen) }
             }
         }
     }
@@ -249,22 +317,50 @@ internal const val PROMISES_DONE = "today:promisesDone"
 internal fun Db.snoozedOk(list: List<String>, email: String, now: Long): Boolean =
     list.none { it.substringBefore('|') == email && (it.substringAfter('|').toLongOrNull() ?: 0) > now }
 
+private fun ymdDay(ymd: String): Long? =
+    runCatching { java.time.LocalDate.parse(ymd.take(10)).atStartOfDay(java.time.ZoneId.systemDefault()).toEpochSecond() }.getOrNull()
+
+/** "Sun, Dec 13" (MoneyCard's `day`). */
+private fun moneyDay(unix: Long): String =
+    java.time.Instant.ofEpochSecond(unix).atZone(java.time.ZoneId.systemDefault())
+        .format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", I18n.locale))
+
+/** A bill or renewal on Today's card (MoneyCard's row: 28px avatar, name + amount, a date line). */
+@Composable
+private fun MoneyLine(row: Row, main: String, sub: String, late: Boolean, onOpen: () -> Unit) {
+    val tk = LocalTokens.current
+    val who = row.summary.from.firstOrNull()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Avatar(who?.name, who?.email ?: "", 28)
+        Spacer(Modifier.width(0.6.rem))
+        Column(Modifier.weight(1f).clip(RoundedCornerShape(tk.radiusSm)).clickable(onClick = onOpen).padding(horizontal = 0.4.rem, vertical = 0.3.rem)) {
+            Row {
+                Text(who?.display ?: row.summary.subject, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(0.5.rem))
+                Text(main, fontWeight = FontWeight.Bold)
+            }
+            Text(sub, color = if (late) tk.danger else tk.muted, fontSize = 11.9.sp, fontWeight = if (late) FontWeight.SemiBold else FontWeight.Normal)
+        }
+    }
+}
+
 @Composable
 private fun WelcomeBanner(since: Long, onCatchUp: () -> Unit, onDismiss: () -> Unit) {
     val tk = LocalTokens.current
+    val shape = RoundedCornerShape(tk.radius)
     Row(
-        Modifier.fillMaxWidth().padding(bottom = 12.dp).clip(RoundedCornerShape(tk.radius))
-            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(tk.accent.copy(alpha = 0.18f), tk.surface.copy(alpha = 0.85f))))
-            .border(1.dp, tk.accent.copy(alpha = 0.5f), RoundedCornerShape(tk.radius))
-            .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+        Modifier.fillMaxWidth().padding(bottom = 1.rem).clip(shape)
+            .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(tk.surface, tk.accent, 0.18f), tk.surface.copy(alpha = tk.surface.alpha * 0.85f))))
+            .border(1.dp, androidx.compose.ui.graphics.lerp(tk.border, tk.accent, 0.5f), shape)
+            .padding(start = 1.rem, top = 0.9.rem, bottom = 0.9.rem, end = 0.4.rem),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        TernIcon("sparkle", null, size = 20.dp, tint = tk.accent)
-        Spacer(Modifier.width(10.dp))
+        TernIcon("sparkle", null, size = 20.dp, tint = tk.fg)
+        Spacer(Modifier.width(0.8.rem))
         Column(Modifier.weight(1f)) {
             Text(tr("Welcome back!"), fontWeight = FontWeight.Bold)
-            Muted(tr("Tern sorted what came in since {day}: what needs you, and what got solved without you.", "day" to longDay(since)))
-            Spacer(Modifier.height(8.dp))
+            Text(tr("Tern sorted what came in since {day}: what needs you, and what got solved without you.", "day" to longDay(since)), color = tk.muted, fontSize = 12.6.sp)
+            Spacer(Modifier.height(0.5.rem))
             PrimaryButton(tr("Catch up"), onClick = onCatchUp)
         }
         IconAction("close", tr("Not now"), onClick = onDismiss)
@@ -276,21 +372,24 @@ private fun MeetingLine(m: Meeting, now: Long, onClick: () -> Unit) {
     val tk = LocalTokens.current
     val color = remember(m.account) { mutableStateOf<String?>(null) }
     LaunchedEffect(m.account) { color.value = TernApp.instance.db.accounts().get(m.account)?.color }
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 5.dp).height(IntrinsicSize.Min)) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(color.value?.let(::parseColor) ?: tk.accent))
-        Spacer(Modifier.width(10.dp))
-        Text(if (m.occ.allDay) tr("All day") else timeLabel(m.occ.startUtc), Modifier.width(76.dp), color = tk.muted, softWrap = false, maxLines = 1)
+        Spacer(Modifier.width(0.6.rem))
+        Text(if (m.occ.allDay) tr("All day") else timeLabel(m.occ.startUtc), Modifier.width(3.6.rem), color = tk.muted, softWrap = false, maxLines = 1)
+        Spacer(Modifier.width(0.8.rem))
         Column(Modifier.weight(1f)) {
-            Text(m.occ.title.ifBlank { tr("(no title)") }, fontWeight = FontWeight.Bold)
+            Text(m.occ.title.ifBlank { tr("(no title)") }, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onClick))
             if (m.occ.location.isNotBlank()) Muted(m.occ.location, maxLines = 1)
         }
         val link = m.occ.meeting
         if (link != null) {
             val ctx = androidx.compose.ui.platform.LocalContext.current
             val joinable = now >= m.occ.startUtc - 600 && now < m.occ.endUtc
-            if (joinable) Ghost(tr("Join"), "video") {
-                runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link.url))) }
-            } else TernIcon("video", tr("Video call"), size = 15.dp, tint = tk.muted)
+            Box(Modifier.fillMaxHeight(), contentAlignment = Alignment.Center) {
+                if (joinable) PrimaryButton(tr("Join"), "video") {
+                    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link.url))) }
+                } else TernIcon("video", tr("Video call"), size = 15.dp, tint = tk.muted)
+            }
         }
     }
 }
@@ -299,85 +398,79 @@ private fun MeetingLine(m: Meeting, now: Long, onClick: () -> Unit) {
 private fun NudgeLine(who: Address, subject: String, age: String, hot: Boolean, onOpen: () -> Unit, onDismiss: () -> Unit) {
     val tk = LocalTokens.current
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClick = onOpen).padding(horizontal = 6.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).clip(RoundedCornerShape(tk.radiusSm)).clickable(onClick = onOpen).padding(horizontal = 0.5.rem, vertical = 0.45.rem), verticalAlignment = Alignment.CenterVertically) {
             Avatar(who.name, who.email, 30)
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(0.65.rem))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(who.display, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    Text(age, color = if (hot) tk.accent else tk.muted, fontSize = 12.sp, fontWeight = if (hot) FontWeight.SemiBold else FontWeight.Normal)
+                    Spacer(Modifier.width(0.5.rem))
+                    Text(age, color = if (hot) tk.accent else tk.muted, fontSize = 11.5.sp, fontWeight = if (hot) FontWeight.SemiBold else FontWeight.Normal)
                 }
-                Text(subject.ifBlank { tr("(no subject)") }, color = tk.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subject.ifBlank { tr("(no subject)") }, color = tk.muted, fontSize = 12.9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        IconAction("close", tr("Not needed"), onClick = onDismiss)
+        IconAction("close", tr("Not needed"), tint = tk.muted.copy(alpha = 0.6f), onClick = onDismiss)
     }
 }
 
+/** PromiseKeeper's row: a "kept" box, who promised and when, the quoted text, Nudge for theirs. */
 @Composable
-private fun PromiseLine(p: FoundPromise, now: Long, onOpen: () -> Unit, onKept: () -> Unit) {
+private fun PromiseLine(p: FoundPromise, onOpen: () -> Unit, onKept: () -> Unit) {
     val tk = LocalTokens.current
     val name = p.who?.display ?: ""
     val due = p.promise.due
     val day = startOfToday()
     val whenText = when {
         due == null -> ""
+        !p.mine -> tr("by {day} · nothing since", "day" to moneyDay(due))
         due < day -> tn("{n} day overdue", "{n} days overdue", ((day - due) / 86_400 + 1).toInt())
         due < day + 86_400 -> tr("due today")
         else -> tr("due tomorrow")
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(onClick = onOpen).padding(horizontal = 6.dp, vertical = 7.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (p.mine) tr("You promised") else tr("{name} promised", "name" to name), color = tk.muted, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text(whenText, color = if (due != null && due < day) tk.danger else tk.muted, fontSize = 12.sp)
-        }
-        Text("“${p.promise.text}”", maxLines = 3, overflow = TextOverflow.Ellipsis)
-        Row {
-            Ghost(tr("Kept"), "check", onClick = onKept)
-            if (!p.mine) Ghost(tr("Nudge"), "reply", onClick = onOpen)
+    val late = due != null && (due < day || !p.mine)
+    val edge = if (p.mine) tk.accent else tk.fg.copy(alpha = 0.15f)
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(tk.radiusSm))) {
+        Box(Modifier.width(3.dp).fillMaxHeight().background(edge))
+        Row(Modifier.weight(1f).padding(horizontal = 0.4.rem, vertical = 0.35.rem), verticalAlignment = Alignment.Top) {
+            Box(Modifier.offset(x = (-6).dp, y = (-4).dp)) { TickBox(false, tr("Kept"), { onKept() }) }
+            Column(Modifier.weight(1f)) {
+                Column(Modifier.clickable(onClick = onOpen), verticalArrangement = Arrangement.spacedBy(0.1.rem)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!p.mine && p.who != null) { Avatar(p.who.name, p.who.email, 20); Spacer(Modifier.width(0.4.rem)) }
+                        Text(if (p.mine) tr("You promised") else tr("{name} promised", "name" to name), fontSize = 11.9.sp, fontWeight = FontWeight.Bold,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(0.4.rem))
+                        Text(whenText, color = if (late) tk.amber else tk.muted, fontSize = 10.7.sp, fontWeight = if (late) FontWeight.SemiBold else FontWeight.Normal)
+                    }
+                    Text("“${p.promise.text}”", maxLines = 2, overflow = TextOverflow.Ellipsis, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
+                }
+                if (!p.mine) Row(Modifier.padding(top = 0.25.rem)) { SecondaryButton(tr("Nudge"), "reply", onClick = onOpen) }
+            }
         }
     }
 }
 
+/** KeepInTouch's row: avatar, name, how long it's been (amber), the last subject, Write / Later. */
 @Composable
 private fun TouchLine(t: TouchItem, now: Long, onWrite: () -> Unit, onLater: () -> Unit) {
     val tk = LocalTokens.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+    val rhythm = tn("{n} day", "{n} days", t.days)
+    val last = t.last
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Avatar(t.name, t.email, 30)
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(0.6.rem))
         Column(Modifier.weight(1f)) {
-            Text(t.name ?: t.email, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val last = t.last
-            if (last != null) {
-                Muted(tr("Last: {subject}", "subject" to last.summary.subject.ifBlank { tr("(no subject)") }) + " · " + shortDate(last.summary.receivedAt), maxLines = 1)
-            } else Muted(tr("No mail with them on this device (you wanted {rhythm})", "rhythm" to tn("{n} day", "{n} days", t.days)), maxLines = 2)
-        }
-        Ghost(tr("Write"), onClick = onWrite)
-        IconAction("clock", tr("Remind me in a week"), tint = tk.muted, onClick = onLater)
-    }
-}
-
-/** Tiles to the smart views (the desktop's sidebar tiles). */
-@Composable
-private fun ViewTiles(onOpen: (String) -> Unit) {
-    val tk = LocalTokens.current
-    Column(Modifier.padding(top = 8.dp)) {
-        SectionTitle(tr("More views…").trimEnd('…', '.'))
-        val views = SmartViews.all
-        views.chunked(3).forEach { rowViews ->
-            Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (v in rowViews) {
-                    Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(tk.radius)).background(tk.surface.copy(alpha = 0.7f))
-                            .border(1.dp, tk.border, RoundedCornerShape(tk.radius)).clickable { onOpen(v.key) }.padding(vertical = 12.dp, horizontal = 6.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        TernIcon(v.icon, null, size = 20.dp, tint = tk.accent)
-                        Spacer(Modifier.height(6.dp))
-                        Text(v.title, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                    }
-                }
-                repeat(3 - rowViews.size) { Spacer(Modifier.weight(1f)) }
+            Text(t.name ?: t.email, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (last == null) tr("No mail with them on this device (you wanted {rhythm})", "rhythm" to rhythm)
+                else tn("No mail for {n} day (you wanted {rhythm})", "No mail for {n} days (you wanted {rhythm})", ((now - last.summary.receivedAt) / 86_400).toInt(), "rhythm" to rhythm),
+                color = tk.amber, fontSize = 11.5.sp,
+            )
+            if (last != null) Text(tr("Last: {subject}", "subject" to last.summary.subject.ifBlank { tr("(no subject)") }), color = tk.muted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.padding(top = 0.3.rem), horizontalArrangement = Arrangement.spacedBy(0.25.rem)) {
+                PrimaryButton(tr("Write"), onClick = onWrite)
+                Ghost(tr("Later"), onClick = onLater)
             }
         }
     }

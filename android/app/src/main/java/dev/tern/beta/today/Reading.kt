@@ -39,7 +39,7 @@ internal fun MessageView(r: Row, modifier: Modifier = Modifier, onLoaded: (FullE
             error = ex.message ?: ex.javaClass.simpleName
         }
     }
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radius)).background(tk.paneBg)) {
+    Column(modifier.fillMaxWidth()) {
         val who = r.summary.from.firstOrNull()
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(who?.name, who?.email ?: "", 36)
@@ -49,7 +49,7 @@ internal fun MessageView(r: Row, modifier: Modifier = Modifier, onLoaded: (FullE
                 Muted(shortDate(r.summary.receivedAt))
             }
         }
-        Text(r.summary.subject.ifBlank { tr("(no subject)") }, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 14.dp))
+        Text(r.summary.subject.ifBlank { tr("(no subject)") }, fontWeight = FontWeight.Bold, fontSize = 1.25.remSp, modifier = Modifier.padding(horizontal = 14.dp))
         Spacer(Modifier.height(8.dp))
         when {
             error != null -> Text(translateMessage(error!!), color = tk.danger, modifier = Modifier.padding(14.dp))
