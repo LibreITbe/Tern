@@ -1,0 +1,13 @@
+{
+  "This mail server doesn't offer these settings.": "Deze mailserver biedt deze instellingen niet aan.",
+  "Not a valid email address.": "Geen geldig e-mailadres.",
+  "HTML": "HTML",
+  "Preview": "Voorbeeld",
+  "Cloudflare": "Cloudflare",
+  "Quad9": "Quad9",
+  "Google": "Google",
+  "no account with that address on this server": "geen account met dat adres op deze server",
+  "the account isn't connected": "het account is niet verbonden",
+  "something went wrong": "er ging iets mis",
+  "the server refused": "de server weigerde"
+}
