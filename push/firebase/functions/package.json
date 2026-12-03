@@ -3,14 +3,17 @@
   "private": true,
   "description": "Tern's push relay on Firebase: JMAP PushSubscription → Firebase Cloud Messaging (Bulwark relay protocol)",
   "license": "AGPL-3.0-only",
-  "main": "lib/index.js",
-  "engines": { "node": "22" },
+  "main": "lib/src/index.js",
+  "engines": {
+    "node": "22"
+  },
   "scripts": {
     "build": "tsc",
     "test": "tsc && node --test lib/test/",
     "deploy": "npm run build && firebase deploy --only functions,firestore"
   },
   "dependencies": {
+    "@google-cloud/firestore": "9.4.1",
     "firebase-admin": "14.5.1",
     "firebase-functions": "7.4.0"
   },

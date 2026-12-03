@@ -1,4 +1,12 @@
 {
-  "functions": [{ "source": "functions", "codebase": "tern-push", "runtime": "nodejs22" }],
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "tern-push",
+      "runtime": "nodejs22",
+      "ignore": ["node_modules", "test", "lib/test", "*.log"],
+      "predeploy": ["npm --prefix \"$RESOURCE_DIR\" run build"]
+    }
+  ],
   "firestore": { "rules": "firestore.rules" }
 }
