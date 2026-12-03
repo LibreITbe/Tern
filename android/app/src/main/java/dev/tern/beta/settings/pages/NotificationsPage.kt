@@ -59,6 +59,13 @@ fun NotificationsPage(nav: Nav) {
         toggle(tr("VIPs may still notify"), s.quietVips) { v -> Prefs.update { it.copy(quietVips = v) } }
     }
 
+    heading(tr("Stay connected"))
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    toggle(tr("Stay connected"), s.stayConnected, tr("Keeps the connection open so new mail is announced at once, with a quiet notification. Uses a little more battery.")) { v ->
+        Prefs.update { it.copy(stayConnected = v) }
+        dev.tern.beta.push.ConnectionService.setEnabled(ctx, v)
+    }
+
     heading(tr("Push"))
     Text(
         tr("New mail arrives within seconds through a push relay, even when Tern is closed. The relay only learns that something changed in an account, never the mail itself."),
