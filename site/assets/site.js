@@ -1,6 +1,14 @@
 // Tern website: a lightbox for screenshots and the "on this page" highlight.
 // Without JavaScript every screenshot is still a plain link to the full image.
 (() => {
+  // The menu bar gets its frosted background once the page scrolls (as on the home page).
+  const nav = document.querySelector("header.nav");
+  if (nav) {
+    const onScroll = () => nav.classList.toggle("scrolled", window.scrollY > 12);
+    addEventListener("scroll", onScroll, { passive: true });
+    onScroll();
+  }
+
   const box = document.querySelector("dialog.lightbox");
   if (box && typeof box.showModal === "function") {
     const img = box.querySelector("img");
