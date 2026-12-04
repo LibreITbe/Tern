@@ -18,6 +18,10 @@ import androidx.compose.ui.unit.sp
 import dev.tern.beta.compose.Drafts
 import dev.tern.beta.crypto.*
 import dev.tern.beta.ui.*
+import dev.tern.core.jmap.AtRest
+import dev.tern.core.jmap.atRest
+import dev.tern.core.jmap.disableAtRest
+import dev.tern.core.jmap.enableAtRest
 import dev.tern.core.model.Identity
 import dev.tern.core.pgp.KeyKind
 import dev.tern.core.smime.Trust
@@ -355,10 +359,66 @@ private fun PgpPanel(
     }
     Btn(tr("Forget passphrases now"), { CryptoMemory.lockAll(); run(tr("Passphrases forgotten.")) {} }, kind = Kind.SECONDARY, small = true)
 
+    AtRestSection(account, own.map { it.first }, busy, run)
+
     unlocking?.let { k ->
         PassphraseDialog(account, k.fingerprint, k.email) { ok ->
             unlocking = null
             if (ok) onUnlocked()
+        }
+    }
+}
+
+/**
+ * Stalwart's encryption at rest (EncryptionPane.svelte): read from the server
+ * (`x:AccountSettings/get`); hidden when the server doesn't offer it or can't be reached.
+ */
+@Composable
+private fun AtRestSection(account: String, keys: List<PgpOwnKey>, busy: Boolean, run: (String?, suspend () -> Unit) -> Unit) {
+    val tk = LocalTokens.current
+    var loading by remember(account) { mutableStateOf(true) }
+    // null after loading = not offered or unreachable: the section is hidden.
+    var state by remember(account) { mutableStateOf<AtRest?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    var pick by remember(account) { mutableStateOf("") }
+    LaunchedEffect(account, reload) {
+        state = runCatching { online(account) { it.client.atRest() } }.getOrNull()
+        loading = false
+    }
+    LaunchedEffect(keys) { if (keys.none { it.fingerprint == pick }) pick = keys.firstOrNull()?.fingerprint ?: "" }
+    val s = state
+    if (!loading && s == null) return
+    Label(tr("Encryption on the server"))
+    Hint(tr("Your mail server can encrypt every message it receives with your OpenPGP public key before storing it. Then only apps with your private key can read your stored mail, and the server can't search its contents. Mail already stored stays as it is."))
+    when {
+        s == null -> Empty(tr("Loading…"))
+        s.enabled -> {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                TernIcon("lock", null, size = 15.dp, tint = tk.fg)
+                Spacer(Modifier.width(6.dp))
+                Text(tr("On: new mail is stored encrypted with key {fingerprint}.", "fingerprint" to (s.fingerprint?.let(::groupedFingerprint) ?: "?")),
+                    color = tk.fg, fontSize = 14.sp)
+            }
+            Btn(tr("Turn off"), {
+                run(tr("Encryption on the server is off. Mail stored encrypted stays encrypted.")) {
+                    online(account) { it.client.disableAtRest() }
+                    reload++
+                }
+            }, kind = Kind.SECONDARY, small = true, enabled = !busy)
+        }
+        keys.isEmpty() -> Empty(tr("Create or import a key first."))
+        else -> {
+            Select(keys.map { it.fingerprint to "${it.email} · ${it.fingerprint.takeLast(8)}" }, pick, { pick = it }, description = tr("Key"))
+            Spacer(Modifier.height(6.dp))
+            Btn(tr("Encrypt mail stored on the server with this key"), {
+                val k = keys.firstOrNull { it.fingerprint == pick }
+                run(tr("New mail will be stored encrypted.")) {
+                    val armored = k?.public()?.armored() ?: error("the key can't be read")
+                    online(account) { it.client.enableAtRest(armored) }
+                    reload++
+                }
+            }, small = true, enabled = !busy && pick.isNotEmpty())
+            WarningBox(tr("Keep a backup of the private key: if it's lost, mail stored this way can't be read by anyone."))
         }
     }
 }

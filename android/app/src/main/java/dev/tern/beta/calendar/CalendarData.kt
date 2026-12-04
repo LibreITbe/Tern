@@ -46,6 +46,8 @@ data class Occ(
     val myStatus: ParticipationStatus? = null,
     val color: String,
     val age: Int? = null,
+    /** Due rows from mail (promises, follow-ups, bills, renewals): clicking opens it. */
+    val mail: DueMail? = null,
 ) {
     val key get() = "$account|$calendarId|${o.eventId}|${o.recurrenceId ?: ""}"
 }
@@ -137,7 +139,7 @@ object CalendarData {
     }
 
     /** What's shown in [from, to) (unix seconds), visible calendars only. */
-    fun occurrencesIn(s: CalSnapshot, from: Long, to: Long): List<Occ> {
+    fun occurrencesIn(s: CalSnapshot, from: Long, to: Long, due: List<DueItem> = emptyList()): List<Occ> {
         val out = mutableListOf<Occ>()
         for (e in s.events) {
             if (isTask(e.json)) continue
@@ -154,7 +156,10 @@ object CalendarData {
                 for (d in birthdayDays(p.year, p.month, p.day, from, to)) {
                     out += Occ(
                         p.account, BIRTHDAYS,
-                        Occurrence(p.contactId, null, d.start, d.end, true, d.date.toString(), d.date.plusDays(1).toString(), p.name, "", "confirmed", true),
+                        Occurrence(p.contactId, null, d.start, d.end, true, d.date.toString(), d.date.plusDays(1).toString(),
+                            if ((d.age ?: 0) > 0) dev.tern.beta.ui.tr("{name} turns {age}", "name" to p.name, "age" to d.age)
+                            else dev.tern.beta.ui.tr("{name}'s birthday", "name" to p.name),
+                            "", "confirmed", true),
                         OccKind.BIRTHDAY, null, BIRTHDAY_COLOR, d.age,
                     )
                 }
@@ -171,8 +176,20 @@ object CalendarData {
                 if (end <= from || start >= to) continue
                 out += Occ(
                     e.account, DUE,
-                    Occurrence(t.id, null, start, end, true, day.toString(), day.plusDays(1).toString(), t.title, "", "confirmed", false),
+                    Occurrence(t.id, null, start, end, true, day.toString(), day.plusDays(1).toString(),
+                        dev.tern.beta.ui.tr("Task: {title}", "title" to if (t.title.length > 70) t.title.take(68).trimEnd() + "…" else t.title),
+                        "", "confirmed", false),
                     OccKind.DUE, null, DUE_COLOR,
+                )
+            }
+            for (d in due) {
+                val start = d.date.atStartOfDay(zone).toEpochSecond()
+                val end = d.date.plusDays(1).atStartOfDay(zone).toEpochSecond()
+                if (end <= from || start >= to) continue
+                out += Occ(
+                    d.account, DUE,
+                    Occurrence(d.key, null, start, end, true, d.date.toString(), d.date.plusDays(1).toString(), d.title, "", "confirmed", false),
+                    OccKind.DUE, null, DUE_COLOR, mail = d.mail,
                 )
             }
         }

@@ -38,6 +38,8 @@ object Invoices {
 
     /** New mail arrived (or every 30 minutes otherwise, e.g. the first sync). */
     fun afterSync(key: String, emails: Boolean) {
+        // Every finished sync passes here (AfterSync): Settings › Server's "Last sync".
+        StorageUse.synced(key)
         if (!Prefs.current.invoices.enabled) return
         val now = System.currentTimeMillis()
         if (!emails && now - (lastRun[key] ?: 0) < 30 * 60_000L) return

@@ -16,7 +16,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import dev.tern.beta.TernApp
+import dev.tern.beta.settings.StorageUse
 import dev.tern.beta.sync.ConnState
 import dev.tern.beta.ui.*
 import dev.tern.core.jmap.*
@@ -94,6 +97,10 @@ private fun findingText(f: Finding): String {
         "certExpired" -> tr("The certificate has expired")
         "certNotYetValid" -> tr("The certificate isn't valid yet (check the computer's clock)")
         "certError" -> tr("The secure connection failed")
+        "storageOk" -> tr("{percent}% used", "percent" to (f.detail ?: ""))
+        "storageAlmostFull" -> tr("Storage is almost full ({percent}% used)", "percent" to (f.detail ?: ""))
+        "storageFull" -> tr("Storage is full ({percent}% used): new mail may be refused", "percent" to (f.detail ?: ""))
+        "storageNoLimit" -> tr("No storage limit is set for this account")
         "queueEmpty" -> tr("Nothing waiting to be sent")
         "queueBusy" -> tn("{n} message waiting to be sent", "{n} messages waiting to be sent", n)
         "queueOld" -> tr("Messages have been waiting to be sent for more than a day")
@@ -123,6 +130,18 @@ private fun findingText(f: Finding): String {
         "mxOk" -> tr("Mail for this domain is delivered to the listed servers")
         "dnsError" -> tr("The DNS lookup failed")
         else -> f.code
+    }
+}
+
+/** health.rs `storage_finding`: ≥ 95 % problem, ≥ 85 % warning. */
+private fun storageFinding(u: StorageUse.Usage): Finding {
+    val limit = u.limit?.takeIf { it > 0 } ?: return Finding(Level.INFO, "storageNoLimit")
+    val share = u.used.toDouble() / limit
+    val percent = Math.round(share * 100).toString()
+    return when {
+        share >= 0.95 -> Finding(Level.PROBLEM, "storageFull", percent)
+        share >= 0.85 -> Finding(Level.WARNING, "storageAlmostFull", percent)
+        else -> Finding(Level.OK, "storageOk", percent)
     }
 }
 
@@ -271,7 +290,10 @@ private fun Dot(level: Level) {
         Level.PROBLEM -> tk.danger
         Level.INFO -> tk.muted
     }
-    Box(Modifier.padding(top = 5.dp, end = 10.dp).size(10.dp).clip(CircleShape).background(c))
+    val name = when (level) {
+        Level.OK -> tr("OK"); Level.WARNING -> tr("Warning"); Level.PROBLEM -> tr("Problem"); Level.INFO -> tr("Information")
+    }
+    Box(Modifier.padding(top = 5.dp, end = 10.dp).size(10.dp).clip(CircleShape).background(c).semantics { contentDescription = name })
 }
 
 /** A health row: name on top (phone), a status dot and the value. */
@@ -312,11 +334,18 @@ fun ServerPage(nav: Nav) {
     var dnsError by remember { mutableStateOf<String?>(null) }
     var copied by remember { mutableStateOf<String?>(null) }
     var again by remember { mutableIntStateOf(0) }
+    // Storage: null = not known yet; loading until the first answer.
+    var storage by remember { mutableStateOf<StorageUse.Usage?>(null) }
 
     LaunchedEffect(key, again) {
         val k = key ?: return@LaunchedEffect
         busy = true; error = null
         try { report = loadReport(k) } catch (e: Exception) { error = errorText(e) } finally { busy = false }
+    }
+    LaunchedEffect(key, again) {
+        val k = key ?: return@LaunchedEffect
+        storage = StorageUse.cached(k)
+        storage = StorageUse.of(k) ?: storage
     }
     LaunchedEffect(copied) { if (copied != null) { delay(2000); copied = null } }
 
@@ -353,6 +382,9 @@ fun ServerPage(nav: Nav) {
             Text(if (st?.state == ConnState.ONLINE) tr("On: new mail appears at once") else tr("Off while not connected"), color = LocalTokens.current.fg)
             if (r.facts.websocketPush) Muted(tr("The server also offers push over WebSocket."))
         }
+        HealthRow(tr("Last sync"), null) {
+            Text(key?.let(StorageUse::lastSync)?.let(::fmtDateTime) ?: tr("Not since the app started"), color = LocalTokens.current.fg)
+        }
         HealthRow(tr("Server software"), null) {
             Text(r.facts.software ?: tr("Not named by the server"), color = LocalTokens.current.fg)
             Muted(tr("The server doesn't publish its version number."))
@@ -377,6 +409,18 @@ fun ServerPage(nav: Nav) {
                     .format(java.time.Instant.ofEpochSecond(c.notAfter).atZone(java.time.ZoneId.systemDefault()))
                 Muted(tr("Issued by {issuer} for {name}, valid until {date}", "issuer" to c.issuer.ifBlank { "?" }, "name" to c.subject.ifBlank { "?" }, "date" to day))
             } ?: run { if (r.tls.code == "certError") r.tls.detail?.let { Muted(translateMessage(it)) } }
+        }
+
+        Label(tr("Storage"))
+        val use = storage
+        val storageFinding = use?.let(::storageFinding)
+        HealthRow(tr("Used"), if (use != null) storageFinding?.level ?: Level.INFO else null) {
+            if (use == null) Muted(tr("Not known yet (connect first)"))
+            else {
+                Text(if (use.limit != null) tr("{used} of {limit}", "used" to fileSize(use.used), "limit" to fileSize(use.limit))
+                    else tr("{usage} used", "usage" to fileSize(use.used)), color = LocalTokens.current.fg)
+                storageFinding?.let { Muted(findingText(it)) }
+            }
         }
 
         Label(tr("Mail authentication (DNS)"))

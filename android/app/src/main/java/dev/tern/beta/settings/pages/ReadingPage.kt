@@ -13,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -166,14 +168,15 @@ private fun LabelsEditor() {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.5.rem)) {
                 Box(
                     Modifier.size(1.4.rem).clip(CircleShape).background(hex(l.color)).border(2.dp, tk.surface, CircleShape)
-                        .clickable { colorFor = if (colorFor == l.keyword) null else l.keyword },
+                        .clickable { colorFor = if (colorFor == l.keyword) null else l.keyword }
+                        .semantics { contentDescription = tr("Colour of {label}", "label" to labelName(l)) },
                 )
                 var name by remember(l.keyword, l.name) { mutableStateOf(labelName(l)) }
                 Field(name, { v ->
                     name = v.take(40)
                     val n = name.trim()
                     if (n.isNotEmpty() && n != labelName(l)) setLabels(s.labels.map { if (it.keyword == l.keyword) it.copy(name = n) else it })
-                }, Modifier.weight(1f))
+                }, Modifier.weight(1f).semantics { contentDescription = tr("Name of {label}", "label" to labelName(l)) })
                 IconBtn("trash", tr("Remove {label}", "label" to labelName(l)), { setLabels(s.labels.filter { it.keyword != l.keyword }) }, size = 15)
             }
             if (colorFor == l.keyword) {
@@ -224,7 +227,7 @@ private fun SavedSearches() {
                     name = v.take(60)
                     val n = name.trim()
                     if (n.isNotEmpty() && n != search.name) Prefs.update { p -> p.copy(savedSearches = p.savedSearches.mapIndexed { j, x -> if (j == i) x.copy(name = n) else x }) }
-                }, Modifier.fillMaxWidth())
+                }, Modifier.fillMaxWidth().semantics { contentDescription = tr("Name of {label}", "label" to search.name) })
                 Text(search.query, color = tk.muted, fontFamily = FontFamily.Monospace, fontSize = 0.82.remSp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 0.2.rem, top = 0.15.rem))
             }

@@ -53,10 +53,8 @@ internal fun onDay(list: List<Occ>, d: LocalDate): List<Occ> {
     }
 }
 
-private fun title(o: Occ): String = when (o.kind) {
-    OccKind.BIRTHDAY -> if (o.age != null) tr("{name} ({age})", "name" to o.o.title, "age" to o.age) else o.o.title
-    else -> o.o.title.ifBlank { tr("(no title)") }
-}
+/** Birthdays and Due rows carry their full title ("{name} turns {age}", "Task: {title}", …). */
+private fun title(o: Occ): String = o.o.title.ifBlank { tr("(no title)") }
 
 /** A month cell's or all-day row's chip (`.chip`; `.chip.all` = tinted, no edge). */
 @Composable

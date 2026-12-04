@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.tern.beta.TernApp
-import dev.tern.beta.files.Files
+import dev.tern.beta.settings.StorageUse
 import dev.tern.beta.files.fileSize
 import dev.tern.beta.settings.Prefs
 import dev.tern.beta.store.AccountRow
@@ -103,6 +103,7 @@ fun AccountsPage(onAddAccount: () -> Unit) {
                 when {
                     c?.first == a.key && c.second == "reset" -> {
                         Text(tr("Download all mail of this account again?"), color = tk.fg, fontWeight = FontWeight.Medium)
+                        Text(tr("Keeps drafts and changes waiting to sync"), color = tk.muted, fontSize = 0.85.remSp)
                         Row(horizontalArrangement = Arrangement.spacedBy(0.6.rem)) {
                             Btn(tr("Clear and sync again"), { scope.launch { resetCache(a); confirm = null; notice = a.key } }, kind = Kind.DANGER, small = true)
                             Btn(tr("Cancel"), { confirm = null }, kind = Kind.SECONDARY, small = true)
@@ -161,15 +162,24 @@ private fun subtitle(a: AccountRow, all: List<AccountRow>): String {
     return (if (a.username != accountLabel(a)) "${a.username} · " else "") + "$host · $how"
 }
 
-/** "Storage: 1.2 GB of 5 GB (24%)", when the server sets a limit. */
+/**
+ * "Storage: 1.2 GB of 5 GB (24%)" when the server sets a limit, else Tern's estimate
+ * "Storage: 1.2 GB used (mail and files; no limit set)" (Settings.svelte).
+ */
 @Composable
 private fun StorageLine(a: AccountRow) {
-    var storage by remember(a.key) { mutableStateOf(Files.cachedStorage(a.key)) }
-    LaunchedEffect(a.key) { storage = runCatching { Files.storage(a.key) }.getOrNull() ?: storage }
+    var storage by remember(a.key) { mutableStateOf<StorageUse.Usage?>(null) }
+    LaunchedEffect(a.key) {
+        storage = StorageUse.cached(a.key)
+        storage = runCatching { StorageUse.of(a.key) }.getOrNull() ?: storage
+    }
     val q = storage ?: return
-    val pct = (q.used * 100 / q.limit).toInt()
+    val limit = q.limit
     Text(
-        tr("Storage: {usage} ({percent}%)", "usage" to tr("{used} of {limit}", "used" to fileSize(q.used), "limit" to fileSize(q.limit)), "percent" to pct),
+        if (limit != null && limit > 0) {
+            val pct = Math.round(q.used * 100.0 / limit)
+            tr("Storage: {usage} ({percent}%)", "usage" to tr("{used} of {limit}", "used" to fileSize(q.used), "limit" to fileSize(limit)), "percent" to pct)
+        } else tr("Storage: {size} used (mail and files; no limit set)", "size" to fileSize(q.used)),
         color = LocalTokens.current.muted, fontSize = 0.85.remSp,
     )
 }

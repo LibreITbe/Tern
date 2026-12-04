@@ -19,6 +19,8 @@ import dev.tern.core.settings.videoServer
 import kotlinx.coroutines.launch
 import java.time.ZoneId
 
+private const val PUBLIC_VIDEO = "https://meet.jit.si"
+
 /** Settings › Calendar: video calls, world clocks, birthdays and due items. */
 @Composable
 fun CalendarSettingsPage(nav: Nav) {
@@ -29,10 +31,26 @@ fun CalendarSettingsPage(nav: Nav) {
 
     Label(tr("Video calls"))
     var server by remember(s.videoServer) { mutableStateOf(s.videoServer) }
-    Hint(tr("New video calls get a room on this Jitsi Meet server."))
+    var refused by remember { mutableStateOf(false) }
+    // VideoCallSettings.svelte `save`: anything that isn't https falls back to the public server.
+    fun save(value: String) {
+        val typed = value.trim()
+        val v = videoServer(typed.ifEmpty { PUBLIC_VIDEO })
+        Prefs.update { it.copy(videoServer = v) }
+        refused = typed.isNotEmpty() && v == PUBLIC_VIDEO && !Regex("^(https://)?meet\\.jit\\.si/?$", RegexOption.IGNORE_CASE).matches(typed)
+        server = v
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.5.rem)) {
-        Field(server, { server = it }, Modifier.weight(1f), placeholder = "https://meet.jit.si", keyboard = KeyboardType.Uri)
-        Btn(tr("Save"), { Prefs.update { it.copy(videoServer = videoServer(server)) }; server = videoServer(server) }, enabled = server != s.videoServer)
+        Field(server, { server = it }, Modifier.weight(1f), placeholder = PUBLIC_VIDEO, keyboard = KeyboardType.Uri)
+        Btn(tr("Save"), { save(server) }, enabled = server != s.videoServer)
+    }
+    if (s.videoServer != PUBLIC_VIDEO) {
+        Btn(tr("Use the public server"), { save(PUBLIC_VIDEO) }, kind = Kind.SECONDARY, small = true, modifier = Modifier.padding(top = 0.4.rem))
+    }
+    if (refused) ErrorLine(tr("Tern only uses https addresses for video calls, so it kept the public server."))
+    Hint(tr("New video calls get a room on this Jitsi Meet server."))
+    if (s.videoServer == PUBLIC_VIDEO) {
+        Hint(tr("On the public server (meet.jit.si), whoever starts a meeting signs in first. Guests don't need an account."))
     }
 
     Label(tr("World clock"))
@@ -65,5 +83,5 @@ fun CalendarSettingsPage(nav: Nav) {
 
     Label(tr("Calendar"))
     SwitchLine(tr("Birthdays"), BIRTHDAYS !in snap.hidden, hint = tr("From your contacts (read-only)")) { v -> scope.launch { CalendarData.setHidden(BIRTHDAYS, !v) } }
-    SwitchLine(tr("Due"), DUE !in snap.hidden, hint = tr("Tasks with a due date, as all-day items.")) { v -> scope.launch { CalendarData.setHidden(DUE, !v) } }
+    SwitchLine(tr("Due"), DUE !in snap.hidden, hint = tr("Promises, bills, renewals, follow-up reminders and tasks from your mail (read-only)")) { v -> scope.launch { CalendarData.setHidden(DUE, !v) } }
 }
