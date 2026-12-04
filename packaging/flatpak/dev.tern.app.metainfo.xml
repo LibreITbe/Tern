@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.30" date="2026-12-04">
+      <description>
+        <p>The storage bar shows your limit again with Stalwart 1.2.3 and newer. Choose what swiping a message left or right on the touchpad does. A new message starts in the To field. One specially made message could make the reader crash; it no longer can.</p>
+      </description>
+    </release>
     <release version="0.1.22" date="2026-12-03">
       <description>
         <p>Android: swipe an open message left or right for the older or newer one. The phone's reader is wider: no card around the message, the date beside the sender, and Reply, Reply all and Forward in a bar at the bottom. Phone lists show two lines of preview.</p>
