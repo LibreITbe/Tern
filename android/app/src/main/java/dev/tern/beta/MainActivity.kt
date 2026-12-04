@@ -28,6 +28,7 @@ import dev.tern.beta.ui.*
 import dev.tern.core.model.Address
 import dev.tern.core.model.FullEmail
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Screens pushed over the modules (back closes them). */
 sealed class Screen {
@@ -203,18 +204,45 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     // Undo for actions (archive, delete, move, snooze, spam, mute) and plain toasts.
                     MailToasts(snack)
 
-                    // Undo after sending.
-                    val sent = dev.tern.beta.compose.ComposeEvents.lastSent.value
-                    LaunchedEffect(sent) {
-                        val m = sent ?: return@LaunchedEffect
-                        dev.tern.beta.compose.ComposeEvents.lastSent.value = null
-                        val r = snack.showSnackbar(tr("Message sent."), actionLabel = tr("Undo"), duration = SnackbarDuration.Short)
-                        if (r == SnackbarResult.ActionPerformed) {
-                            try {
-                                val e = Drafts.undo(m)
-                                push(Screen.Compose(e.account, null, null, e.draft.id))
-                            } catch (ex: Exception) {
-                                snack.showSnackbar(tr("Too late: the message was already sent."))
+                    // After sending (MailView `sentToast` / `mergeToast`): a countdown with Undo while
+                    // the message is held, "Scheduled for …" with Undo, or a plain confirmation.
+                    LaunchedEffect(Unit) {
+                        androidx.compose.runtime.snapshotFlow { dev.tern.beta.compose.ComposeEvents.lastSent.value }.collect { m ->
+                            if (m == null) return@collect
+                            dev.tern.beta.compose.ComposeEvents.lastSent.value = null
+                            scope.launch {
+                                snack.currentSnackbarData?.dismiss()
+                                val now = System.currentTimeMillis()
+                                val left = m.sendAt?.let { it * 1000 - now } ?: 0L
+                                val merge = m.merged.size
+                                val r: SnackbarResult? = when {
+                                    left <= 0 -> {
+                                        snack.showSnackbar(if (merge > 0) tn("Sent to {n} person.", "Sent to {n} people.", merge) else tr("Message sent."),
+                                            duration = SnackbarDuration.Short)
+                                        null
+                                    }
+                                    left > 60_000 && merge == 0 -> withTimeoutOrNull(10_000) {
+                                        snack.showSnackbar(tr("Scheduled for {when}.", "when" to whenText(m.sendAt!!)), actionLabel = tr("Undo"),
+                                            duration = SnackbarDuration.Indefinite)
+                                    }
+                                    else -> {
+                                        val label: (Int) -> String = if (merge > 0) { _ -> tn("Sending to {n} person…", "Sending to {n} people…", merge) }
+                                            else { n -> tn("Sending in {n} second…", "Sending in {n} seconds…", n) }
+                                        val res = withTimeoutOrNull(left + if (merge > 0) 1500 else 0) {
+                                            snack.showSnackbar(CountdownVisuals(m.sendAt!!, label, tr("Undo")))
+                                        }
+                                        if (res == null && merge == 0) launch { snack.showSnackbar(tr("Message sent."), duration = SnackbarDuration.Short) }
+                                        res
+                                    }
+                                }
+                                if (r == SnackbarResult.ActionPerformed) {
+                                    try {
+                                        val e = Drafts.undo(m)
+                                        push(Screen.Compose(e.account, null, null, e.draft.id))
+                                    } catch (ex: Exception) {
+                                        snack.showSnackbar(tr("Too late: the message was already sent."))
+                                    }
+                                }
                             }
                         }
                     }
@@ -284,7 +312,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             is Screen.Settings -> SettingsScreen(nav, top.page, onBack = ::pop, onAddAccount = { push(Screen.AddAccount) })
                             Screen.Search -> SearchScreen(onBack = ::pop, onOpen = { r -> scope.launch { push(Screen.Read(r, MailData.mailboxFor(r))) } })
                         }
-                        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp))
+                        SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp)) { TernSnackbar(it) }
                         if (AppLock.locked.value) LockScreen { AppLock.unlock(this@MainActivity) }
                     } }
                 }

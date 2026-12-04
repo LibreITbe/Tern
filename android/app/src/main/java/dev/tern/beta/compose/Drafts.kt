@@ -28,13 +28,15 @@ data class Editing(val account: String, val draft: Draft)
 data class SentMessage(
     val account: String, val submitted: Submitted, val draft: Draft, val attachments: List<DraftAttachmentRow>,
     val merged: List<Submitted> = emptyList(), val archived: ArchivedWithSend? = null,
+    /** When the held message goes out (unix seconds; null = sent at once): the toast's countdown. */
+    val sendAt: Long? = null,
 )
 
 /** "Send and archive": what the archive moved, so undoing the send puts it back. */
 data class ArchivedWithSend(val account: String, val ids: List<String>, val mailbox: String)
 
-/** An address suggestion; a contact group carries its members' first addresses. */
-data class Suggestion(val address: Address, val members: List<Address>? = null)
+/** An address suggestion; a contact group carries its members' first addresses; [contact]: in the address book. */
+data class Suggestion(val address: Address, val members: List<Address>? = null, val contact: Boolean = false)
 
 /** Port of src-tauri `compose.rs`: new drafts, reply context, saving and sending. */
 object Drafts {
@@ -80,6 +82,10 @@ object Drafts {
 
     private fun esc(s: String) = org.jsoup.nodes.Entities.escape(s)
 
+    /** `format.ts addressList`: "Name <a@b>, c@d". */
+    private fun addressList(list: List<Address>) =
+        list.joinToString(", ") { a -> a.name?.takeIf { it.isNotBlank() && it != a.email }?.let { "$it <${a.email}>" } ?: a.email }
+
     /** A new draft: blank, or a reply / forward of [e]. */
     suspend fun create(
         account: String?, e: FullEmail?, mode: String?, to: List<Address> = emptyList(), subject: String = "", body: String = "",
@@ -109,13 +115,16 @@ object Drafts {
             val quoted = quoteBody(e.body.map { it.toChunk() })
             when (mode) {
                 "forward" -> {
-                    val header = "<p>---------- ${esc(tr("Forwarded message"))} ----------<br>" +
-                        "${esc(tr("From"))}: ${esc(e.from.joinToString(", ") { it.name?.let { n -> "$n <${it.email}>" } ?: it.email })}<br>" +
-                        "${esc(tr("Subject"))}: ${esc(e.subject)}<br>" +
-                        "${esc(tr("To"))}: ${esc(e.to.joinToString(", ") { it.email })}</p>"
+                    // Composer.svelte `forwardHeader`: From, Date, Subject, To (with names).
+                    fun row(k: String, v: String) = "${esc(k)}: ${esc(v)}<br>"
+                    val date = Instant.ofEpochSecond(e.sentAt ?: e.receivedAt).atZone(ZoneId.systemDefault())
+                        .format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.FULL, FormatStyle.SHORT).withLocale(I18n.locale))
+                    val header = "<p>${esc(tr("---------- Forwarded message ----------"))}<br>" +
+                        row(tr("From"), addressList(e.from)) + row(tr("Date"), date) +
+                        row(tr("Subject"), e.subject) + row(tr("To"), addressList(e.to)) + "</p>"
                     draft = draft.copy(
                         subject = prefixedSubject("Fwd", e.subject),
-                        html = "<p><br></p>$sig$header$quoted",
+                        html = "<p><br></p>$sig<p><br></p>$header$quoted",
                         // From a shared account the blobs belong to the other user: dropped.
                         attachments = e.attachments.filter { (it.cid == null || it.disposition == "attachment") && account == acc.key }.map {
                             DraftAttachment(newId("a"), it.name ?: "attachment", it.mimeType, it.size, it.blobId)
@@ -359,8 +368,14 @@ object Drafts {
             }
             if (members.isEmpty()) null else Suggestion(Address(g.displayName, ""), members)
         }
-        return (groups + suggest(t, limit).map { Suggestion(it) }).take(limit)
+        val inBook = contactAddresses(t)
+        return (groups + suggest(t, limit).map { Suggestion(it, contact = it.email.lowercase() in inBook) }).take(limit)
     }
+
+    /** Addresses of cached contacts matching [t] (lower case): the suggestions' "contact" tag. */
+    private suspend fun contactAddresses(t: String): Set<String> = app.db.objects().search("contact", t, 50).flatMap { row ->
+        runCatching { TernJson.decodeFromString<List<Address>>(row.search.substringAfter("\u0001", "[]")) }.getOrDefault(emptyList())
+    }.map { it.email.lowercase() }.toSet()
 
     /** Address suggestions: people written to, then contacts (cache only). */
     suspend fun suggest(term: String, limit: Int = 8): List<Address> {

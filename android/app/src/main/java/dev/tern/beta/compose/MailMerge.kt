@@ -85,7 +85,8 @@ object MailMerge {
         Drafts.recordRecipients(e.account, people.take(sent.size).map { it.first })
         app.accounts.wake(e.account)
         val undoable = hold is Hold.For && sent.isNotEmpty() && stopped == null
-        val message = if (undoable) SentMessage(e.account, sent.first(), d.copy(serverEmailId = null), rows, merged = sent.toList()) else null
+        val message = if (undoable) SentMessage(e.account, sent.first(), d.copy(serverEmailId = null), rows, merged = sent.toList(),
+            sendAt = (hold as? Hold.For)?.let { System.currentTimeMillis() / 1000 + it.seconds }) else null
         return MergeResult(sent.size, people.size, stopped, message)
     }
 

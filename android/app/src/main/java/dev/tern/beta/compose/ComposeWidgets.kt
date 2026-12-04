@@ -18,6 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,7 +108,8 @@ internal fun SendWarnings(
     val amber = hex("#d97706")
     Notice(amber) {
         val icon = when {
-            list.any { it is SendWarning.Asks } -> "reply"
+            // The reply icon only when every warning is about unanswered questions.
+            list.all { it is SendWarning.Asks } -> "reply"
             list.any { it is SendWarning.Typo || it is SendWarning.Big || it is SendWarning.External } -> "contacts"
             else -> "paperclip"
         }
@@ -151,7 +153,10 @@ internal fun SendWarnings(
 internal fun ReplyCoachPanel(asks: List<Ask>, done: (Ask) -> Boolean, who: String, onToggle: (Ask) -> Unit, onAnswerHere: (Ask) -> Unit) {
     val tk = LocalTokens.current
     val amber = hex("#d97706")
-    var open by rememberSaveable { mutableStateOf(true) }
+    // Open or folded is remembered (ReplyCoach.svelte's localStorage `KEY`).
+    val prefs = remember { dev.tern.beta.TernApp.instance.getSharedPreferences("tern.compose", android.content.Context.MODE_PRIVATE) }
+    var open by remember { mutableStateOf(prefs.getBoolean("replyCoachOpen", true)) }
+    val turn by androidx.compose.animation.core.animateFloatAsState(if (open) 180f else 0f, label = "chevron")
     val answered = asks.count(done)
     val all = answered == asks.size
     val shape = RoundedCornerShape(tk.radiusSm)
@@ -160,7 +165,7 @@ internal fun ReplyCoachPanel(asks: List<Ask>, done: (Ask) -> Boolean, who: Strin
             .background((if (all) tk.ok else amber).copy(alpha = 0.05f)).border(1.dp, (if (all) tk.ok else amber).copy(alpha = 0.35f), shape),
     ) {
         Row(
-            Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 0.75.rem, vertical = 0.5.rem),
+            Modifier.fillMaxWidth().clickable { open = !open; prefs.edit().putBoolean("replyCoachOpen", open).apply() }.padding(horizontal = 0.75.rem, vertical = 0.5.rem),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.5.rem),
         ) {
             TernIcon(if (all) "check" else "sparkle", null, size = 15.dp, tint = if (all) tk.ok else amber)
@@ -170,7 +175,7 @@ internal fun ReplyCoachPanel(asks: List<Ask>, done: (Ask) -> Boolean, who: Strin
                     (if (all) tr("all answered") else tn("{n} answered", "{n} answered", answered)),
                 color = tk.muted, fontSize = 0.85.remSp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
             )
-            TernIcon("chevron", null, size = 14.dp, tint = tk.muted)
+            Box(Modifier.graphicsLayer { rotationZ = turn }) { TernIcon("chevron", null, size = 14.dp, tint = tk.muted) }
         }
         if (open) {
             Column(Modifier.padding(start = 0.75.rem, end = 0.75.rem, bottom = 0.5.rem), verticalArrangement = Arrangement.spacedBy(0.35.rem)) {
