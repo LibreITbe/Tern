@@ -88,6 +88,7 @@
             </intent-filter>
         </service>
         <receiver android:name=".push.NotificationActions" android:exported="false" />
+        <receiver android:name=".today.MeetingActions" android:exported="false" />
         <service
             android:name=".push.ConnectionService"
             android:exported="false"

@@ -50,6 +50,7 @@ object Reminders {
     suspend fun afterSync(context: Context) {
         ensurePeriodic(context)
         check(context)
+        runCatching { dev.tern.beta.today.MeetingCard.check(context) }
     }
 
     fun ensurePeriodic(context: Context) {
@@ -142,7 +143,12 @@ object Reminders {
 
 class ReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        Reminders.check(applicationContext)
+        // Each check re-schedules its own timed run with REPLACE, which cancels this very worker
+        // when it is that run: finish both checks regardless.
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            runCatching { Reminders.check(applicationContext) }
+            runCatching { dev.tern.beta.today.MeetingCard.check(applicationContext) }
+        }
         return Result.success()
     }
 }

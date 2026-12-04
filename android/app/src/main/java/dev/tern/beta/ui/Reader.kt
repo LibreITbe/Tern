@@ -245,6 +245,14 @@ fun ReaderScreen(
                         TeamSection(row, mailbox, list)
                         if (ownAccount) NoteBox(row.account, row.summary.threadId) { noteEditing = true }
                         if (muted) MutedLine { act("unmute", leave = false) }
+                        // Smart reply draft for the message the reply bar answers.
+                        focused?.let { t ->
+                            SmartReplyLine(t, own) { html ->
+                                ReplyIntro.pending = t.id to html
+                                app.scope.launch { Team.startReply(row, mailbox, "reply") }
+                                onReply(t, "reply")
+                            }
+                        }
                         val chips = shownLabels(labels)
                         if (space != null || chips.isNotEmpty()) FlowRow(
                             Modifier.padding(start = 1.rem, end = 1.rem, top = 0.45.rem),
@@ -329,6 +337,8 @@ fun ReaderScreen(
     }
     person?.let { p -> PersonCard(p, nav, onOpen = { r -> nav?.openMail(r.account, r.summary.id, r.summary.threadId) }, onDismiss = { person = null }) }
     source?.let { e -> SourceDialog(row.account, e, onDismiss = { source = null }) }
+    SmartReplySheet()
+    DisposableEffect(Unit) { onDispose { SmartReplySheetState.request = null } }
     if (mapBig) shown?.let { s ->
         ThreadMapDialog(s.asReversed(), own, openIds, onOpen = { id -> mapBig = false; jump(id) }, onDismiss = { mapBig = false })
     }

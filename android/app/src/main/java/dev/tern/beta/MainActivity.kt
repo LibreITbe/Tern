@@ -91,6 +91,19 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     private fun readOpen(intent: android.content.Intent?) {
         if (dev.tern.beta.widget.Shortcuts.read(intent)) return
+        // The meeting card: its meeting page (in Today).
+        if (intent?.action == dev.tern.beta.today.MeetingCard.ACTION_OPEN) {
+            val account = intent.getStringExtra(dev.tern.beta.today.MeetingCard.EXTRA_ACCOUNT) ?: return
+            val event = intent.getStringExtra(dev.tern.beta.today.MeetingCard.EXTRA_EVENT) ?: return
+            val start = intent.getLongExtra(dev.tern.beta.today.MeetingCard.EXTRA_START, 0)
+            TernApp.instance.scope.launch {
+                val occ = dev.tern.beta.today.MeetingCard.occurrence(account, event, start) ?: return@launch
+                dev.tern.beta.today.MeetingHost.pending.value =
+                    dev.tern.beta.today.MeetingHost.Pending(dev.tern.beta.today.MeetingRef(account, occ), null)
+                dev.tern.beta.widget.Shortcuts.requested.value = Module.TODAY
+            }
+            return
+        }
         when (intent?.action) {
             android.content.Intent.ACTION_SENDTO, android.content.Intent.ACTION_VIEW, android.content.Intent.ACTION_SEND, android.content.Intent.ACTION_SEND_MULTIPLE ->
                 if (intent.data?.scheme == "mailto" || intent.action!!.startsWith("android.intent.action.SEND")) { incoming.value = intent; return }

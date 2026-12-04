@@ -205,7 +205,11 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
 
     LaunchedEffect(Unit) {
         identities = Drafts.allIdentities()
-        val e = draftId?.let { Drafts.load(it) } ?: Drafts.create(account, replyTo, mode)
+        var e = draftId?.let { Drafts.load(it) } ?: Drafts.create(account, replyTo, mode)
+        // A reply worded in the reader (smart reply draft) goes above the quote.
+        if (draftId == null && mode == "reply") dev.tern.beta.ui.ReplyIntro.take(replyTo?.id)?.let { intro ->
+            e = e.copy(draft = e.draft.copy(html = intro + e.draft.html.removePrefix("<p><br></p>")))
+        }
         editing = e
         stored = e.draft
         attachments = e.draft.attachments

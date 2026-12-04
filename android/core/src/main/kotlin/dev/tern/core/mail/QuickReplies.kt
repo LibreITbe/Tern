@@ -13,9 +13,7 @@ fun quickReplies(subject: String, preview: String, category: MailCategory, from:
     val text = (subject.replace(REPLY_PREFIX, "") + "\n" + preview).trim()
     if (text.isBlank()) return emptyList()
     val words = WORD.findAll(text.lowercase()).map { it.value }.toList()
-    val nl = words.count { it in DUTCH }
-    val en = words.count { it in ENGLISH }
-    val useDutch = if (nl == en) dutch else nl > en
+    val useDutch = looksDutch(text, dutch)
     val lower = " " + words.joinToString(" ") + " "
     fun has(list: List<String>) = list.any { lower.contains(" $it ") }
     val r = if (useDutch) NL else EN
@@ -25,6 +23,14 @@ fun quickReplies(subject: String, preview: String, category: MailCategory, from:
         text.contains('?') -> r.question
         else -> r.plain
     }
+}
+
+/** Whether [text] reads as Dutch rather than English (common words counted); [fallback] when unclear. */
+fun looksDutch(text: String, fallback: Boolean): Boolean {
+    val words = WORD.findAll(text.lowercase()).map { it.value }.toList()
+    val nl = words.count { it in DUTCH }
+    val en = words.count { it in ENGLISH }
+    return if (nl == en) fallback else nl > en
 }
 
 private class Replies(val question: List<String>, val meeting: List<String>, val welcome: List<String>, val plain: List<String>)
