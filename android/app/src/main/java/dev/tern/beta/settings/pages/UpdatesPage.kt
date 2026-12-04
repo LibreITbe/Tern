@@ -2,7 +2,20 @@ package dev.tern.beta.settings.pages
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -37,6 +50,9 @@ object BetaUpdates {
         data object NoChannel : Result()
     }
 
+    /** The newer beta found by the last check (the start-up check or Settings › Updates), for the banner. */
+    val available = kotlinx.coroutines.flow.MutableStateFlow<BetaRelease?>(null)
+
     private val http by lazy { OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build() }
 
     suspend fun check(): Result = withContext(Dispatchers.IO) {
@@ -46,7 +62,8 @@ object BetaUpdates {
             r.body.string()
         }
         val newest = newestBetaApk(Json.parseToJsonElement(body)) ?: return@withContext Result.NoChannel
-        if (newerVersion(newest.version, BuildConfig.VERSION_NAME)) Result.Available(newest) else Result.UpToDate(System.currentTimeMillis() / 1000)
+        if (newerVersion(newest.version, BuildConfig.VERSION_NAME)) Result.Available(newest).also { available.value = newest }
+        else Result.UpToDate(System.currentTimeMillis() / 1000).also { available.value = null }
     }
 }
 
@@ -99,5 +116,51 @@ fun UpdatesPage() {
     Label(tr("Help"))
     SettingRow(tr("Welcome tour"), divider = false) {
         Btn(tr("Show the tour again"), { Tour.start() }, kind = Kind.SECONDARY)
+    }
+}
+
+/** Setting row: the version whose banner was closed ("Later"). */
+private const val DISMISSED = "update_dismissed"
+
+/**
+ * "Version X is available" (UpdateBanner.svelte, its Android "apk" mode): shown on the main
+ * screens while a newer beta is known, until closed for that version. "Download the update"
+ * opens the APK link in the browser; Android installs it over Tern Beta.
+ */
+@Composable
+fun UpdateBanner(modifier: Modifier = Modifier) {
+    val r by BetaUpdates.available.collectAsState()
+    val release = r ?: return
+    val tk = LocalTokens.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val db = dev.tern.beta.TernApp.instance.db.settings()
+    val dismissed by db.watch(DISMISSED).collectAsState(release.version)
+    if (dismissed == release.version) return
+    var notes by remember { mutableStateOf(false) }
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(tk.radius)
+    Column(
+        modifier.fillMaxWidth().shadow(8.dp, shape).clip(shape).background(tk.surface).border(1.dp, tk.border, shape)
+            .semantics { liveRegion = LiveRegionMode.Polite; contentDescription = tr("Update") }
+            .padding(horizontal = 1.rem, vertical = 0.85.rem),
+        verticalArrangement = Arrangement.spacedBy(0.6.rem),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.5.rem)) {
+            TernIcon("download", null, size = 18.dp, tint = tk.accent)
+            Text(tr("Version {version} is available", "version" to release.version), color = tk.fg, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Box(Modifier.clip(shape).clickable(onClickLabel = tr("Later")) {
+                scope.launch { db.put(dev.tern.beta.store.SettingRow(DISMISSED, release.version)) }
+            }.semantics { contentDescription = tr("Later") }.padding(horizontal = 0.45.rem, vertical = 0.15.rem)) {
+                Text("✕", color = tk.muted, fontSize = 0.85.remSp)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(0.5.rem, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            if (release.notes != null) Btn(tr("What's new"), { notes = !notes }, kind = Kind.GHOST)
+            Btn(tr("Download the update"), { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(release.apk))) } })
+        }
+        if (notes && release.notes != null) {
+            Text(release.notes ?: "", color = tk.fg, fontFamily = FontFamily.Monospace, fontSize = 0.85.remSp,
+                modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()))
+        }
     }
 }

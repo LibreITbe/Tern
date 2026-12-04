@@ -129,8 +129,18 @@ fun SharingPage(nav: Nav) {
                     busy = true; error = null
                     scope.launch {
                         try {
+                            // Own addresses are refused before asking the server (its directory may be closed).
+                            val mine = buildSet {
+                                own.firstOrNull { it.key == k }?.username?.lowercase()?.let(::add)
+                                TernApp.instance.db.mail().identities(k).forEach { row ->
+                                    runCatching { TernJson.decodeFromString(dev.tern.core.model.Identity.serializer(), row.data).email.lowercase() }.getOrNull()?.let(::add)
+                                }
+                            }
+                            if (who.lowercase() in mine) throw IllegalArgumentException("that's you")
                             shares = online(k) { e ->
                                 val pid = e.client.findPrincipal(who) ?: throw JmapException.Rejected("notFound", "no account with that address on this server: $who")
+                                // Sharing with yourself (sharing.rs: principal == own mail account).
+                                if (pid == (e.client.session ?: e.client.connect()).mailAccountId) throw IllegalArgumentException("that's you")
                                 e.client.setShare(kind, target, pid, access)
                                 e.client.shares(kind, target)
                             }

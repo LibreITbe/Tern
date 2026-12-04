@@ -257,6 +257,7 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
         secrets.delete(secretName(key))
         db.accounts().delete(key)
         db.clearAllTablesFor(key)
+        runCatching { dev.tern.beta.ui.RemoteAllow.forget(key) }
         _status.update { it - key }
         _events.tryEmit(AppEvent.AccountsChanged)
     }
@@ -266,6 +267,7 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
         stop(key)
         db.accounts().delete(key)
         db.clearAllTablesFor(key)
+        runCatching { dev.tern.beta.ui.RemoteAllow.forget(key) }
         _status.update { it - key }
     }
 

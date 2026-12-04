@@ -321,6 +321,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             is Screen.Settings -> SettingsScreen(nav, top.page, onBack = ::pop, onAddAccount = { push(Screen.AddAccount) })
                             Screen.Search -> SearchScreen(onBack = ::pop, onOpen = { r -> scope.launch { push(Screen.Read(r, MailData.mailboxFor(r))) } })
                         }
+                        // A newer beta (UpdateBanner.svelte): main screens only, above the bottom bar.
+                        if (top == null) dev.tern.beta.settings.pages.UpdateBanner(
+                            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 72.dp))
                         if (top == null) WelcomeTourOverlay()
                         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp)) { TernSnackbar(it) }
                         if (AppLock.locked.value) LockScreen { AppLock.unlock(this@MainActivity) }

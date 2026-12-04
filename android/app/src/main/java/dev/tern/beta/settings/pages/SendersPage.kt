@@ -10,6 +10,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -217,6 +220,10 @@ private fun SignatureEditor(
     var chosen by remember { mutableStateOf<String?>(null) }
     val current = all.firstOrNull { "${it.first}|${it.third.id}" == chosen } ?: all.firstOrNull()
     var html by remember { mutableStateOf("") }
+    /** What the editor was (re)loaded with, and a counter that reloads it (other sender, import). */
+    var loadedHtml by remember { mutableStateOf("") }
+    var version by remember { mutableStateOf(0) }
+    val handle = remember { dev.tern.beta.compose.RichEditorHandle() }
     var dirty by remember { mutableStateOf(false) }
     var state by remember { mutableStateOf("clean") }
     var error by remember { mutableStateOf<String?>(null) }
@@ -226,6 +233,7 @@ private fun SignatureEditor(
         html = i.htmlSignature.ifBlank {
             i.textSignature.lines().joinToString("<br>") { it.replace("&", "&amp;").replace("<", "&lt;") }
         }
+        loadedHtml = html; version++
         dirty = false; state = "clean"; error = null
     }
     val context = LocalContext.current
@@ -239,6 +247,7 @@ private fun SignatureEditor(
                 val text = withContext(Dispatchers.IO) { readSignatureFile(context, uri) }
                 if (text == null) { error = tr("That file is too large for a signature (at most 64 KB)."); return@launch }
                 html = withContext(Dispatchers.Default) { cleanHtml(text, emptyList(), signature = true) }
+                loadedHtml = html; version++
                 dirty = true; state = "dirty"
             } catch (e: Exception) { error = errorText(e) }
         }
@@ -255,25 +264,38 @@ private fun SignatureEditor(
             "$k|${i.id}" to (if (i.name.isNotBlank()) "${i.name} <${i.email}>" else i.email) + if (accounts.size > 1) " ($label)" else ""
         }, currentKey, { chosen = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp), description = tr("Signature for"))
     }
-    Field(html, { html = it; dirty = true; state = "dirty" }, label = tr("HTML"), singleLine = false, minLines = 6, mono = true)
+    // A rich editor like the composer's (RichEditor.svelte): web images (a logo) show as copies
+    // fetched by Tern, and go back to links when read.
+    if (version > 0) key(version) {
+        val v = version
+        val tk = LocalTokens.current
+        dev.tern.beta.compose.SignatureRichEditor(
+            loadedHtml, handle,
+            onChange = { h, user -> if (v == version) { html = h; if (user) { dirty = true; if (state != "saving") state = "dirty" } } },
+            onError = { error = it },
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radius * 0.55f)).border(1.dp, tk.border, RoundedCornerShape(tk.radius * 0.55f)),
+        )
+    }
     val clean = remember(html) { sanitizeSignature(html) }
     val bytes = clean.toByteArray(Charsets.UTF_8).size
     if (bytes > SIGNATURE_MAX_BYTES) {
         ErrorLine(tr("This signature is {size} including formatting; the mail server accepts at most 2 KB. Shorten it or remove images before saving.",
             "size" to "${(bytes + 1023) / 1024} KB"))
-    } else if (clean.isNotBlank()) {
-        Text(tr("Preview"), color = LocalTokens.current.muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
-        Card { Text(htmlToText(clean), color = LocalTokens.current.fg, style = MaterialTheme.typography.bodyMedium) }
     }
     ErrorLine(error)
     Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Btn(if (state == "saving") tr("Saving…") else tr("Save signature"), {
             val (key, _, i) = current
-            val text = htmlToText(clean)
-            if (text.toByteArray(Charsets.UTF_8).size > SIGNATURE_MAX_BYTES) return@Btn
             state = "saving"; error = null
             scope.launch {
                 try {
+                    // The editor's latest content (typing is reported with a delay).
+                    handle.html()?.let { html = it }
+                    val clean = sanitizeSignature(html)
+                    val text = htmlToText(clean)
+                    if (clean.toByteArray(Charsets.UTF_8).size > SIGNATURE_MAX_BYTES || text.toByteArray(Charsets.UTF_8).size > SIGNATURE_MAX_BYTES) {
+                        state = "dirty"; return@launch
+                    }
                     online(key) { e ->
                         val r = e.client.call(
                             "Identity/set",

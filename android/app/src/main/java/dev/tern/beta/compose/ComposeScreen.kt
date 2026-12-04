@@ -80,7 +80,7 @@ private const val EDITOR_CSP = "default-src 'none'; img-src data:; style-src 'un
  * The editor document (RichEditor.svelte's `.editor`): our own page, its content sanitized
  * (`cleanHtml`) before it goes in. White paper, or the theme's surface with "dark messages".
  */
-private fun editorPage(html: String, dark: Boolean, surface: String, fg: String, muted: String, spell: Boolean): String = """<!DOCTYPE html><html><head><meta charset="utf-8">
+internal fun editorPage(html: String, dark: Boolean, surface: String, fg: String, muted: String, spell: Boolean): String = """<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="$EDITOR_CSP"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>html,body{margin:0;min-height:100%}body{padding:15.4px 17.5px 80px;font:14px/1.5 system-ui,Roboto,sans-serif;outline:none;overflow-wrap:anywhere;
 ${if (dark) "color-scheme:dark;background:$surface;color:$fg" else "background:#fff;color:#1b1f23"}}
@@ -112,7 +112,7 @@ document.body.addEventListener('input',function(e){if(e.inputType==='insertText'
 private const val CARET_BELOW_QUOTE = """(function(){var q=null;for(var c=document.body.firstElementChild;c;c=c.nextElementSibling){if(c.tagName==='BLOCKQUOTE'){q=c;break;}}
 if(!q||!q.nextElementSibling)return;var p=q.nextElementSibling;document.body.focus();var r=document.createRange();r.setStart(p,0);r.collapse(true);var s=getSelection();s.removeAllRanges();s.addRange(r);p.scrollIntoView({block:'center'});})()"""
 
-private fun css(c: Color): String = String.format("#%06x", 0xFFFFFF and android.graphics.Color.argb(255, (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()))
+internal fun css(c: Color): String = String.format("#%06x", 0xFFFFFF and android.graphics.Color.argb(255, (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()))
 
 /** `format.ts addressList`. Names with a comma or semicolon are quoted so they parse back. */
 private fun addressText(list: List<Address>): String = list.joinToString(", ") { a ->
@@ -245,11 +245,20 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
     }
     fun askDone(a: dev.tern.core.text.Ask) = ticked[a.text] ?: dev.tern.core.mail.covered(a, reply, asks.size == 1)
 
-    /** The editor's HTML. */
+    /** Web images of every own signature: the only remote images a draft may keep (sent as links). */
+    fun ownImages(): Set<String> = identities.flatMap { remoteImageUrls(Drafts.signatureHtml(it.second)) }.toSet()
+
+    /** The editor's HTML, own signature images back as links (never the shown copies). */
     suspend fun body(): String? {
         val w = web ?: return null
-        val raw = suspendCancellableCoroutine<String?> { c -> w.evaluateJavascript("document.body.innerHTML") { c.resume(it) } }
-        return runCatching { (TernJson.parseToJsonElement(raw ?: "\"\"") as JsonPrimitive).content }.getOrNull()
+        return readRestored(w, ownImages())
+    }
+
+    /** Shows fetched copies of own signature images (the editor loads nothing from the web). */
+    fun inlineSignatureImages() {
+        val w = web ?: return
+        val own = ownImages()
+        if (own.isNotEmpty()) scope.launch { SignatureImages.inlineIn(w, own) }
     }
 
     fun same(a: Draft?, b: Draft?) = a != null && b != null && a.copy(updatedAt = 0, serverEmailId = null) == b.copy(updatedAt = 0, serverEmailId = null)
@@ -447,6 +456,7 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
     fun swapSignature(i: Identity) {
         val sig = Drafts.signatureHtml(i)
         js("(function(){var s=document.querySelector('.tern-signature');var d=document.createElement('div');d.innerHTML=${JsonPrimitive(sig)};var n=d.firstElementChild;if(s){if(n)s.replaceWith(n);else s.remove();}else if(n){document.body.appendChild(n);}})()")
+        inlineSignatureImages()
     }
     // A signature changed elsewhere (another app, Settings): refresh the senders and, when
     // this sender's signature is different now, swap it in (Composer.svelte `unlistenIdentities`).
@@ -731,9 +741,7 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
             val dark = tk.dark && Prefs.current.darkMessages
             // Own signatures' web images stay (sent as links, like the desktop); identities are loaded
             // before the draft, so they're here when the editor opens.
-            val initial = remember(e.draft.id) {
-                cleanHtml(e.draft.html, identities.flatMap { remoteImageUrls(Drafts.signatureHtml(it.second)) }.distinct())
-            }
+            val initial = remember(e.draft.id) { cleanHtml(e.draft.html, ownImages()) }
             val page = remember(e.draft.id) { editorPage(initial, dark, css(tk.surface), css(tk.fg), css(tk.muted), Prefs.current.spellCheck) }
             AndroidView(
                 // Its own clipped layer: without it, resizing the WebView (the Sign / Encrypt row
@@ -752,6 +760,7 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                             override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest) = true
                             override fun onPageFinished(view: WebView, url: String?) {
                                 installEditorScripts()
+                                inlineSignatureImages()
                                 val p = Prefs.current
                                 if (freshReply && p.includeQuote && p.replyPosition == dev.tern.core.settings.ReplyPosition.BELOW) js(CARET_BELOW_QUOTE)
                                 // The editor re-serialises the HTML: take its form as the stored one,
@@ -992,7 +1001,7 @@ private fun RecipientRow(label: String, value: TextFieldValue, onChange: (TextFi
 
 /** RichEditor.svelte's toolbar in `compact` mode: B I U S A | •≡ 1≡ 🔗 🖼 Tx | attach. */
 @Composable
-private fun FormatBar(run: (String) -> Unit, onImage: () -> Unit, onAttach: () -> Unit, onError: (String) -> Unit) {
+internal fun FormatBar(run: (String) -> Unit, onImage: (() -> Unit)?, onAttach: (() -> Unit)?, onError: (String) -> Unit) {
     val tk = LocalTokens.current
     fun exec(cmd: String, arg: String? = null) = run("document.execCommand('$cmd', false, ${if (arg == null) "null" else JsonPrimitive(arg)})")
     var linkUrl by remember { mutableStateOf<String?>(null) }
@@ -1019,10 +1028,12 @@ private fun FormatBar(run: (String) -> Unit, onImage: () -> Unit, onAttach: () -
         Tool(tr("Bulleted list"), { exec("insertUnorderedList") }) { Text("•≡", fontWeight = FontWeight.Medium, color = it) }
         Tool(tr("Numbered list"), { exec("insertOrderedList") }) { Text("1≡", fontWeight = FontWeight.Medium, color = it) }
         Tool(tr("Link"), { linkUrl = "https://" }) { Text("🔗") }
-        Tool(tr("Insert image"), onImage) { Text("🖼") }
+        if (onImage != null) Tool(tr("Insert image"), onImage) { Text("🖼") }
         Tool(tr("Clear formatting"), { exec("removeFormat") }) { Text("Tx", fontWeight = FontWeight.Medium, color = it) }
-        Sep()
-        Tool(tr("Attach files"), onAttach) { c -> TernIcon("paperclip", null, size = 16.dp, tint = c) }
+        if (onAttach != null) {
+            Sep()
+            Tool(tr("Attach files"), onAttach) { c -> TernIcon("paperclip", null, size = 16.dp, tint = c) }
+        }
     }
     linkUrl?.let { url ->
         fun apply() {
