@@ -2,6 +2,9 @@ package dev.tern.beta.compose
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -42,7 +45,7 @@ private val ADDRESS = Regex("""[^\s<>,;"()]+@[^\s<>,;"()]+\.[a-z]{2,}""", RegexO
  * (waiting for your answer, the next meeting, last contact). Cache only.
  */
 @Composable
-internal fun SpaceHint(text: String) {
+internal fun SpaceHint(text: String, onOpen: ((String) -> Unit)? = null) {
     val tk = LocalTokens.current
     val emails = remember(text) { ADDRESS.findAll(text).map { it.value.lowercase() }.toList() }
     val spaces = remember(emails) {
@@ -68,7 +71,11 @@ internal fun SpaceHint(text: String) {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.45.rem),
         ) {
             Box(Modifier.size(0.55.rem * 1f).clip(CircleShape).background(color))
-            Text(s.name, color = tk.fg, fontWeight = FontWeight.Bold, fontSize = 0.85.remSp, maxLines = 1)
+            // The name opens the space (SpaceHint.svelte `onOpenSpace`).
+            Text(s.name, color = tk.fg, fontWeight = FontWeight.Bold, fontSize = 0.85.remSp, maxLines = 1,
+                modifier = if (onOpen == null) Modifier else Modifier.clip(RoundedCornerShape(4.dp))
+                    .clickable(onClickLabel = tr("Open the space")) { onOpen(s.id) }
+                    .semantics { contentDescription = tr("Open the space") + ": " + s.name })
             Text(facts(o).joinToString(" · ").ifEmpty { tr("nothing open") }, color = tk.muted, fontSize = 0.85.remSp,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

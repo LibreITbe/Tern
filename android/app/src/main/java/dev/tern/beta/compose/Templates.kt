@@ -98,6 +98,8 @@ internal fun TemplatesButton(
     templates: List<Template>,
     subject: String,
     enabled: Boolean,
+    /** The account is connected: saving and deleting templates are online only. */
+    online: Boolean,
     getHtml: suspend () -> String?,
     onInsert: (String) -> Unit,
     onChanged: (List<Template>) -> Unit,
@@ -108,10 +110,10 @@ internal fun TemplatesButton(
     var menu by remember { mutableStateOf(false) }
     var naming by remember { mutableStateOf<String?>(null) }
     var managing by remember { mutableStateOf(false) }
-    val online = TernApp.instance.accounts.engine(account) != null
     Box {
         ComposeGhost({ menu = true; scope.launch { Templates.refresh(account)?.let(onChanged) } }, enabled = enabled) {
-            TernIcon("file", tr("Templates"), size = 17.dp)
+            TernIcon("book", null, size = 16.dp)
+            Text(tr("Templates"), fontWeight = FontWeight.Medium, maxLines = 1)
         }
         DropdownMenu(menu, { menu = false }) {
             if (templates.isEmpty()) DropdownMenuItem(text = { Text(tr("No templates yet"), color = tk.faint) }, enabled = false, onClick = {})
@@ -169,7 +171,8 @@ internal fun TemplatesButton(
     if (managing) {
         var confirm by remember { mutableStateOf<String?>(null) }
         ComposeDialog(tr("Templates"), onDismiss = { managing = false }) {
-            Text(tr("Type this in the message, then a space"), color = tk.muted, fontSize = 0.9.remSp)
+            if (!online) Text(tr("Templates can be changed when you're online"), color = tk.muted, fontSize = 0.9.remSp)
+            Text(tr("Type this in the message, then a space"), color = tk.faint, fontSize = 0.85.remSp)
             LazyColumn(Modifier.heightIn(max = 22.rem)) {
                 items(templates, key = { it.id }) { t ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 0.3.rem), verticalAlignment = Alignment.CenterVertically,
