@@ -89,6 +89,9 @@ export const features = {
   heading: "Een rondleiding door Tern",
   lead: "Elke schermafbeelding is de echte app met voorbeeldgegevens op een testserver. Klik op een afbeelding om ze te vergroten; blader met de pijltjestoetsen.",
   toc: "Op deze pagina",
+  tocEssentials: "De basis",
+  tocMore: "Verder",
+  tocEnd: "En verder",
   more: "Wil je elk detail? De volledige lijst staat in de",
   moreLink: "documentatie op GitHub",
   groups: [

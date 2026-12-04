@@ -231,8 +231,28 @@ ${body}
 }
 
 
+/** The features page's order: the essentials in the order of use, then the rest A–Z by
+ * their title in the page's language; "Insight and settings" closes the tour. */
+const ESSENTIALS = ["mail", "writing", "calendar", "contacts", "organise", "privacy", "teams", "looks"];
+const CLOSING = ["settings"];
+function featureOrder(c) {
+  const all = c.features.groups;
+  const byId = new Map(all.map((g) => [g.id, g]));
+  const pick = (ids) => ids.map((id) => byId.get(id) ?? fail(id));
+  const fail = (id) => {
+    throw new Error(`features: no group "${id}"`);
+  };
+  const more = all
+    .filter((g) => !ESSENTIALS.includes(g.id) && !CLOSING.includes(g.id))
+    .sort((a, b) => a.title.localeCompare(b.title, c.lang));
+  return { essentials: pick(ESSENTIALS), more, closing: pick(CLOSING) };
+}
+
 function features(c) {
   const f = c.features;
+  const order = featureOrder(c);
+  const link = (g) => `<a href="#${g.id}">${esc(g.title)}</a>`;
+  const groups = [...order.essentials, ...order.more, ...order.closing];
   return `<section class="page-head">
   <div class="wrap">
     <h1>${esc(f.heading)}</h1>
@@ -242,10 +262,15 @@ function features(c) {
 <div class="wrap tour">
   <nav class="toc" aria-label="${esc(f.toc)}">
     <p class="toc-title">${esc(f.toc)}</p>
-    ${[...f.groups, f.compare, f.everything].map((g) => `<a href="#${g.id}">${esc(g.title)}</a>`).join("\n    ")}
+    <p class="toc-group">${esc(f.tocEssentials)}</p>
+    ${order.essentials.map(link).join("\n    ")}
+    <p class="toc-group">${esc(f.tocMore)}</p>
+    ${order.more.map(link).join("\n    ")}
+    <p class="toc-group">${esc(f.tocEnd)}</p>
+    ${[...order.closing, f.compare, f.everything].map(link).join("\n    ")}
   </nav>
   <div class="tour-body">
-${f.groups
+${groups
   .map(
     (g) => `  <section class="group" id="${g.id}">
     <h2>${esc(g.title)}</h2>

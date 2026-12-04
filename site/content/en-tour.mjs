@@ -89,6 +89,9 @@ export const features = {
   heading: "A tour of Tern",
   lead: "Every screenshot is the real app with demo data on a test server. Click a picture to enlarge it; use the arrow keys to browse.",
   toc: "On this page",
+  tocEssentials: "The essentials",
+  tocMore: "Going further",
+  tocEnd: "And also",
   more: "Want every detail? The full feature list is in the",
   moreLink: "documentation on GitHub",
   groups: [
