@@ -2,6 +2,7 @@ package dev.tern.beta.today
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -100,10 +101,21 @@ fun StatsScreen(nav: Nav) {
         if (s == null) { item { Loading(tr("Loading…")) }; return@ViewScaffold }
         item {
             s.since?.let { Muted(tr("Mail since {date} is counted.", "date" to dayLabel(it)), Modifier.padding(start = 4.dp, bottom = 10.dp)) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Figure(s.received30.toString(), tr("received in 30 days"), Modifier.weight(1f))
-                Figure(s.sent30.toString(), tr("sent in 30 days"), Modifier.weight(1f))
-                Figure(s.medianReply?.let(::duration) ?: "–", tr("your usual reply time"), Modifier.weight(1f))
+            val busiestHour = if (s.hours.any { it > 0 }) s.hours.indices.maxBy { s.hours[it] } else null
+            val busiestDay = if (s.weekdays.any { it > 0 }) s.weekdays.indices.maxBy { s.weekdays[it] } else null
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Figure(s.received30.toString(), tr("received in 30 days"), Modifier.weight(1f).fillMaxHeight())
+                Figure(s.sent30.toString(), tr("sent in 30 days"), Modifier.weight(1f).fillMaxHeight())
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Figure(s.medianReply?.let(::duration) ?: "–", tr("your usual reply time"), Modifier.weight(1f).fillMaxHeight())
+                // StatsView's busiest-day tile.
+                Figure(
+                    busiestDay?.let { DayOfWeek.of(it + 1).getDisplayName(TextStyle.FULL, I18n.locale).replaceFirstChar { c -> c.titlecase(I18n.locale) } } ?: "–",
+                    if (busiestHour != null) tr("busiest day · most mail around {hour}:00", "hour" to busiestHour) else tr("busiest day"),
+                    Modifier.weight(1f).fillMaxHeight(),
+                )
             }
             Spacer(Modifier.height(12.dp))
         }
@@ -147,7 +159,12 @@ fun StatsScreen(nav: Nav) {
         }
         if (s.top.isNotEmpty()) item {
             TodayCard(tr("Who writes to you most (last 90 days)"), "user") {
-                for ((a, n) in s.top) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
+                for ((a, n) in s.top) Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radiusSm))
+                        .clickable { nav.openPlace(Place.Search("from:${a.email}", null, a.name ?: a.email)) }
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                ) {
                     Avatar(a.name, a.email, 28)
                     Spacer(Modifier.width(10.dp))
                     Text(a.display, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
