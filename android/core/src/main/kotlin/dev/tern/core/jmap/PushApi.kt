@@ -67,3 +67,9 @@ suspend fun JmapClient.pushSubscriptions(): List<JsonObject> =
 suspend fun JmapClient.destroyPushSubscriptions(ids: List<String>) {
     if (ids.isNotEmpty()) call("PushSubscription/set", jsonOf("destroy" to ids), emptyList())
 }
+
+/** Moves a subscription's expiry forward (RFC 8620 §7.2: the server may shorten it). */
+suspend fun JmapClient.renewPushSubscription(id: String, expires: String) {
+    val r = call("PushSubscription/set", jsonOf("update" to mapOf(id to mapOf("expires" to expires))), emptyList())
+    r.o("notUpdated")?.o(id)?.let { throw JmapException.Rejected(it.s("type") ?: "notUpdated", it.s("description")) }
+}

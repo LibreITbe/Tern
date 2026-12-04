@@ -97,6 +97,13 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
 
     /** Sync now (after a queued action, pull to refresh, a push message). */
     fun wake(key: String) { synchronized(sessions) { sessions[key] }?.wake?.trySend(Unit) }
+    /** Sessions that are waiting to retry (offline) try again now; connected ones also sync. */
+    fun wakeOffline() {
+        val offline = _status.value.filterValues { it.state == ConnState.OFFLINE }.keys
+        for (k in offline) setStatus(k, AccountStatus(ConnState.CONNECTING))
+        wakeAll()
+    }
+
     fun wakeAll() { synchronized(sessions) { sessions.values.toList() }.forEach { it.wake.trySend(Unit) } }
 
     /** Runs [block] with the account's engine while no sync of it runs. */

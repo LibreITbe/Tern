@@ -7,6 +7,7 @@ import dev.tern.beta.sync.SyncEngine
 import dev.tern.core.jmap.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -47,6 +48,18 @@ object Push {
         withContext(Dispatchers.IO) { com.google.android.gms.tasks.Tasks.await(com.google.firebase.messaging.FirebaseMessaging.getInstance().token) }
     }.getOrNull()
 
+    /** This phone's mark on its subscriptions (start of each deviceClientId), so leftovers of its
+     *  own can be removed without touching other phones' subscriptions to the same relay. */
+    private suspend fun deviceTag(): String {
+        app.db.settings().get("push_device")?.let { return it }
+        val t = random(6)
+        app.db.settings().put(SettingRow("push_device", t))
+        return t
+    }
+
+    /** One check per account at a time (connect, the 12-hourly check and a new token can meet). */
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+
     private fun random(n: Int): String {
         val b = ByteArray(n); SecureRandom().nextBytes(b)
         return b.joinToString("") { "%02x".format(it) }
@@ -71,8 +84,12 @@ object Push {
      * relay, create the PushSubscription, hand back the verification code. Called after each
      * connect (cheap when nothing changed) and when the Firebase token changes.
      */
-    suspend fun ensure(engine: SyncEngine, force: Boolean = false) = withContext(Dispatchers.IO) {
-        if (engine.client.isShared) return@withContext // the own account's subscription covers it
+    suspend fun ensure(engine: SyncEngine, force: Boolean = false) {
+        if (engine.client.isShared) return // the own account's subscription covers it
+        locks.getOrPut(engine.account) { kotlinx.coroutines.sync.Mutex() }.withLock { ensureLocked(engine, force) }
+    }
+
+    private suspend fun ensureLocked(engine: SyncEngine, force: Boolean) = withContext(Dispatchers.IO) {
         val relay = relay()
         if (relay.isBlank()) return@withContext
         val token = token() ?: return@withContext
@@ -80,14 +97,37 @@ object Push {
         val old = stored(account)
         val client = engine.client
         if (!force && old != null && old.relay == relay && old.token == token && old.verified &&
-            Relay.active(relay, old.subscriptionId)) return@withContext
+            Relay.active(relay, old.subscriptionId)) {
+            // The server's side too: Stalwart gives a subscription 7 days and then deletes it, and
+            // nothing would tell the phone. Renew when it ends within 3 days; start over when the
+            // server no longer has it. Can't ask (offline): leave it for the next time.
+            val subs = runCatching { client.pushSubscriptions() }.getOrNull() ?: return@withContext
+            val sub = subs.firstOrNull { it.s("id") == old.serverId }
+            if (sub != null) {
+                val ends = sub.s("expires")?.let { runCatching { java.time.Instant.parse(it) }.getOrNull() }
+                val soon = java.time.Instant.now().plus(java.time.Duration.ofDays(3))
+                if (ends == null || ends.isAfter(soon)) return@withContext
+                val next = java.time.Instant.now().plus(java.time.Duration.ofDays(7)).truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
+                if (runCatching { client.renewPushSubscription(sub.s("id")!!, next) }.isSuccess) {
+                    SyncEngine.log("push renewed for $account")
+                    return@withContext
+                }
+            }
+            SyncEngine.log("push subscription gone or not renewable for $account: starting over")
+        }
         // Start over: new ids and secret (the old subscription is removed from the server).
         old?.serverId?.let { id -> runCatching { client.destroyPushSubscriptions(listOf(id)) } }
         old?.let { Relay.unregister(it.relay, it.subscriptionId, it.secret) }
-        val reg = PushReg(relay, random(24), random(24), token)
+        val tag = deviceTag()
+        val reg = PushReg(relay, tag + random(18), random(24), token)
         Relay.register(relay, reg.subscriptionId, token, client.session?.username ?: account, reg.secret)
         val serverId = client.createPushSubscription(reg.subscriptionId, Relay.jmapUrl(relay, reg.subscriptionId, reg.secret), TYPES)
         store(account, reg.copy(serverId = serverId))
+        // Earlier subscriptions of this phone that were left behind (a lost race, a crash).
+        runCatching {
+            val stale = client.pushSubscriptions().filter { (it.s("deviceClientId") ?: "").startsWith(tag) && it.s("id") != serverId }.mapNotNull { it.s("id") }
+            if (stale.isNotEmpty()) client.destroyPushSubscriptions(stale)
+        }
         // The server posts the code to the relay; collect it and confirm.
         repeat(15) {
             delay(1000)

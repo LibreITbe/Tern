@@ -41,6 +41,18 @@ class TernApp : Application() {
             }
         }
         scope.launch { accounts.startAll() }
+        runCatching { dev.tern.beta.push.PushRenewWorker.schedule(this) }
+        // Reconnect at once instead of waiting out the retry timer (up to 5 minutes after a long
+        // time offline): when Tern comes back on screen (Tauri: app_on_screen wakes every session)
+        // and when Android has a working network again (after the phone slept, Wi-Fi ↔ mobile).
+        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
+            override fun onStart(owner: androidx.lifecycle.LifecycleOwner) { accounts.wakeOffline() }
+        })
+        runCatching {
+            getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) { accounts.wakeOffline() }
+            })
+        }
         // Read or moved mail takes its notification (and the icon's number) with it: watch the
         // mail tables, settle at most twice a second.
         val mailChanged = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
