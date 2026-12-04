@@ -10,6 +10,13 @@ use crate::error::{JmapError, chain};
 
 const CORE: &str = "urn:ietf:params:jmap:core";
 const QUOTA: &str = "urn:ietf:params:jmap:quota";
+/// What the account's byte quota covers (Stalwart: mail, files, calendars, contacts).
+const QUOTA_KINDS: [&str; 4] = [
+    "urn:ietf:params:jmap:mail",
+    "urn:ietf:params:jmap:filenode",
+    "urn:ietf:params:jmap:calendars",
+    "urn:ietf:params:jmap:contacts",
+];
 
 /// Storage use of the account (RFC 9425, the account-wide byte quota).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -125,10 +132,18 @@ impl JmapClient {
         if self.mail_only || !self.inner.session().has_capability(QUOTA) {
             return Ok(None);
         }
+        // Stalwart v1.2.3 (verified) lists only the quotas of the data types whose
+        // capabilities are in `using` (with just core + quota: none at all), so name
+        // every kind the account quota covers that the server offers.
+        let session = self.inner.session();
+        let mut using = vec![CORE, QUOTA];
+        using.extend(
+            QUOTA_KINDS
+                .into_iter()
+                .filter(|c| session.has_capability(c)),
+        );
         let args = json!({ "accountId": self.mail_account_id, "ids": null });
-        let mut out = self
-            .raw_call(&[CORE, QUOTA], vec![("Quota/get", args)])
-            .await?;
+        let mut out = self.raw_call(&using, vec![("Quota/get", args)]).await?;
         Ok(pick_quota(&out.remove(0)))
     }
 

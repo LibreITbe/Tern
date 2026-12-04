@@ -141,7 +141,10 @@ object Files {
         if (app.accounts.status.value[account]?.state != dev.tern.beta.sync.ConnState.ONLINE) return cachedStorage(account)
         if (c.session?.has(Cap.QUOTA) != true) return null
         val s = runCatching {
-            val r = c.call("Quota/get", jsonOf("accountId" to c.accountId, "ids" to null), listOf(Cap.QUOTA))
+            // Stalwart v1.2.3 lists only the quotas of the data types named in `using`
+            // (just quota: none), so name everything the account quota covers.
+            val kinds = listOf(Cap.MAIL, Cap.FILENODE, Cap.CALENDARS, Cap.CONTACTS).filter { c.session?.has(it) == true }
+            val r = c.call("Quota/get", jsonOf("accountId" to c.accountId, "ids" to null), listOf(Cap.QUOTA) + kinds)
             r.a("list").orEmpty().mapNotNull { it.obj() }
                 .filter { it.s("resourceType") == "octets" && (it.s("scope") ?: "account") == "account" }
                 .firstNotNullOfOrNull { q -> q.l("hardLimit")?.takeIf { it > 0 }?.let { Storage(q.l("used") ?: 0, it) } }
