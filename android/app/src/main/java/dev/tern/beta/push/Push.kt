@@ -102,6 +102,47 @@ object Push {
         SyncEngine.log("push: no verification code for $account yet")
     }
 
+    /**
+     * "Stay connected" switched off by Tern because push works (value "1"), or the user turned it
+     * back on afterwards ("kept": never switched off again by Tern).
+     */
+    const val STAY_AUTO_KEY = "stay_connected_auto"
+
+    /** Push confirmed by the server for every own account. */
+    suspend fun onForAll(): Boolean {
+        if (relay().isBlank() || token() == null) return false
+        val own = app.db.accounts().list().filter { it.sharedFrom == null }
+        return own.isNotEmpty() && own.all { stored(it.key)?.verified == true }
+    }
+
+    /**
+     * With push working for every account the permanent connection (and its notification) isn't
+     * needed: switch it off once. If push stops working later, switch it back on, but only when
+     * Tern was the one that switched it off.
+     */
+    suspend fun settleStayConnected() {
+        val settings = app.db.settings()
+        val auto = settings.get(STAY_AUTO_KEY)
+        val on = onForAll()
+        val stay = dev.tern.beta.settings.Prefs.current.stayConnected
+        val want = when {
+            on && stay && auto == null -> false
+            !on && !stay && auto == "1" -> true
+            else -> return
+        }
+        withContext(Dispatchers.Main) {
+            dev.tern.beta.settings.Prefs.update { it.copy(stayConnected = want) }
+            dev.tern.beta.push.ConnectionService.setEnabled(app, want)
+        }
+        if (want) settings.delete(STAY_AUTO_KEY) else settings.put(SettingRow(STAY_AUTO_KEY, "1"))
+        SyncEngine.log(if (want) "push not working: staying connected again" else "push on for all accounts: permanent connection off")
+    }
+
+    /** The user moved the switch: Tern leaves it alone from now on (turning it on = keep it). */
+    suspend fun stayConnectedChosen(on: Boolean) {
+        if (on) app.db.settings().put(SettingRow(STAY_AUTO_KEY, "kept")) else app.db.settings().delete(STAY_AUTO_KEY)
+    }
+
     /** Sign-out: remove the subscription from the server and the relay. */
     suspend fun forget(account: String, client: JmapClient?) {
         val r = stored(account) ?: return

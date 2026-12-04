@@ -95,5 +95,6 @@
   "the PDF couldn't be loaded: connect to your mail server and try again": "de pdf kon niet geladen worden: maak verbinding met je mailserver en probeer opnieuw",
   "this attachment isn't a PDF that Tern can show: save it instead": "deze bijlage is geen pdf die Tern kan tonen: sla hem op",
   "No documents match.": "Geen documenten gevonden.",
-  "Trash": "Prullenbak"
+  "Trash": "Prullenbak",
+  "Push is on for all your accounts, so Tern switched this off: new mail still arrives within seconds, without the permanent notification. Tern turns it back on if push stops working.": "Push staat aan voor al je accounts, dus Tern heeft dit uitgezet: nieuwe mail komt nog steeds binnen enkele seconden binnen, zonder de vaste melding. Tern zet het weer aan als push niet meer werkt."
 }

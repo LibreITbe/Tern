@@ -67,12 +67,21 @@ fun NotificationsPage(nav: Nav) {
             if (Build.VERSION.SDK_INT >= 33) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) else openAppNotificationSettings(ctx)
         }
     }
+    var autoOff by remember { mutableStateOf(false) }
+    LaunchedEffect(s.stayConnected) {
+        autoOff = dev.tern.beta.TernApp.instance.db.settings().get(dev.tern.beta.push.Push.STAY_AUTO_KEY) == "1"
+    }
     SwitchLine(
         tr("Stay connected in the background"), s.stayConnected,
         hint = tr("Keeps the connection to your server open while Tern isn't on screen, so new mail is announced at once. Android shows a small \"Tern is connected\" notification for this; you can hide it in Android's settings. Uses some battery."),
     ) { v ->
         Prefs.update { it.copy(stayConnected = v) }
         dev.tern.beta.push.ConnectionService.setEnabled(ctx, v)
+        dev.tern.beta.TernApp.instance.scope.launch { dev.tern.beta.push.Push.stayConnectedChosen(v) }
+        autoOff = false
+    }
+    if (autoOff && !s.stayConnected) {
+        Hint(tr("Push is on for all your accounts, so Tern switched this off: new mail still arrives within seconds, without the permanent notification. Tern turns it back on if push stops working."))
     }
     if (s.stayConnected) {
         HintWithButton(tr("Some phones count that notification in the number on Tern's icon. Hiding it keeps Tern connected."), tr("Hide the connection notification")) {

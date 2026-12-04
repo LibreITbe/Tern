@@ -20,6 +20,7 @@ class TernPushService : FirebaseMessagingService() {
         val app = TernApp.instance
         app.scope.launch {
             for (a in app.db.accounts().list()) app.accounts.engine(a.key)?.let { runCatching { Push.ensure(it, force = true) } }
+            runCatching { Push.settleStayConnected() }
         }
     }
 }

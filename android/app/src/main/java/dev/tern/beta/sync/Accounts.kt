@@ -153,7 +153,10 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
                 // What others share with this account (added / started, gone ones forgotten).
                 scope.launch { runCatching { SharedAccounts.update(this@Accounts, row.key, sharedAccountsOf(session)) }.onFailure { SyncEngine.log("shared ${row.key}: ${it.message}") } }
                 // Push through the relay (no-op without one or without Firebase).
-                scope.launch { runCatching { dev.tern.beta.push.Push.ensure(engine) }.onFailure { SyncEngine.log("push ${row.key}: ${it.message}") } }
+                scope.launch {
+                    runCatching { dev.tern.beta.push.Push.ensure(engine) }.onFailure { SyncEngine.log("push ${row.key}: ${it.message}") }
+                    runCatching { dev.tern.beta.push.Push.settleStayConnected() }
+                }
                 backoff = 2_000L
                 coroutineScope {
                     val push = launch { pushLoop(row.key, engine, lock) }
