@@ -505,7 +505,9 @@ private fun AttachmentList(account: String, e: FullEmail) {
     }
     val filesHere = rememberFilesHere(account)
     var toFiles by remember { mutableStateOf<Attachment?>(null) }
+    var viewingPdf by remember { mutableStateOf<Attachment?>(null) }
     if (shown.isEmpty()) return
+    viewingPdf?.let { a -> PdfViewer(account, a) { viewingPdf = null } }
     ImageGallery(account, remember(shown) { galleryImages(shown) }) { a -> saving = a; save.launch(Attachments.safeName(a.name)) }
     toFiles?.let { a -> SaveToFilesDialog(account, a) { m -> toFiles = null; if (m != null) message = m } }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -537,6 +539,8 @@ private fun AttachmentList(account: String, e: FullEmail) {
                         }
                     }
                 }
+                if (!risky && Attachments.isPdf(a) && a.size <= Attachments.MAX_PDF)
+                    IconButton({ viewingPdf = a }) { TernIcon("eye", tr("View in Tern"), size = 20.dp) }
                 if (filesHere && !dev.tern.beta.crypto.CryptoOpen.isPseudo(a.blobId))
                     IconButton({ toFiles = a }) { TernIcon("cloud", tr("Save to Files"), size = 20.dp) }
                 IconButton({ if (risky) riskyAsk = a else { saving = a; save.launch(Attachments.safeName(a.name)) } }) { TernIcon("download", tr("Save"), size = 20.dp) }

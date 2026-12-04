@@ -89,5 +89,11 @@
   "Tern Beta": "Tern Beta",
   "Sharing and calendar changes": "Delen en agendawijzigingen",
   "you're offline: connect to add a team note": "je bent offline: maak verbinding om een teamnotitie toe te voegen",
-  "Pin the views you use most; press and hold a tile to remove it.": "Maak de weergaven die je het meest gebruikt vast als tegel; houd een tegel ingedrukt om hem weg te halen."
+  "Pin the views you use most; press and hold a tile to remove it.": "Maak de weergaven die je het meest gebruikt vast als tegel; houd een tegel ingedrukt om hem weg te halen.",
+  "This PDF can't be shown.": "Deze pdf kan niet getoond worden.",
+  "this PDF is too large to view here: save it instead": "deze pdf is te groot om hier te bekijken: sla hem op",
+  "the PDF couldn't be loaded: connect to your mail server and try again": "de pdf kon niet geladen worden: maak verbinding met je mailserver en probeer opnieuw",
+  "this attachment isn't a PDF that Tern can show: save it instead": "deze bijlage is geen pdf die Tern kan tonen: sla hem op",
+  "No documents match.": "Geen documenten gevonden.",
+  "Trash": "Prullenbak"
 }
