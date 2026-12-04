@@ -139,11 +139,14 @@ fun AttachmentsScreen(nav: Nav) {
     LaunchedEffect(Unit) { more(true) }
 
     val words = query.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    // Text read from inside attachments matches too (`account|blobId`).
+    var inside by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(query) { inside = dev.tern.beta.sync.AttachIndex.blobsMatching(query) }
     val shown = AttachCache.rows.sortedByDescending { it.item.receivedAt }.filter { r ->
-        (account == null || r.account == account) && (kind == null || r.item.kind == kind) && words.all { w ->
+        (account == null || r.account == account) && (kind == null || r.item.kind == kind) && ("${r.account}|${r.item.blobId}" in inside || words.all { w ->
             (r.item.name ?: "").lowercase().contains(w) || r.item.subject.lowercase().contains(w) ||
                 (r.item.from?.email ?: "").lowercase().contains(w) || (r.item.from?.name ?: "").lowercase().contains(w)
-        }
+        })
     }
     val pictures = shown.filter { it.isPicture() }
 

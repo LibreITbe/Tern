@@ -294,7 +294,7 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
 /** Deletes an account's cached data from every table. */
 suspend fun TernDb.clearAllTablesFor(key: String) {
     val tables = listOf("mailbox", "email", "email_mailbox", "thread", "body", "blob", "sync_state", "mailbox_page",
-        "op_queue", "identity", "draft", "object", "recipient", "email_fts")
+        "op_queue", "identity", "draft", "object", "recipient", "email_fts", "attachment_text", "attachment_fts")
     val w = openHelper.writableDatabase
     for (t in tables) w.execSQL("DELETE FROM $t WHERE account = ?", arrayOf(key))
     // The server logo (setting row, also "no logo").
