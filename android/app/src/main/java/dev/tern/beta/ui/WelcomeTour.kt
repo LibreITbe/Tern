@@ -107,8 +107,10 @@ fun WelcomeTourOverlay() {
     Box(
         Modifier.fillMaxSize()
             .onGloballyPositioned { origin = it.boundsInWindow().topLeft; box = it.size }
-            // Nothing under the tour takes touches (the card's buttons get them first).
-            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent().changes.forEach { it.consume() } } }
+            // Nothing under the tour takes touches: being hit here is enough (Compose doesn't pass
+            // touches on to siblings below). Don't consume them: a finger always moves a little,
+            // and consumed moves made the card's buttons cancel every real tap.
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }
             .drawBehind {
                 val dim = Color(0x8C080A12)
                 if (spot == null) { drawRect(dim); return@drawBehind }
