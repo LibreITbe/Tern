@@ -37,7 +37,14 @@ data class FoundPromise(val row: Row, val promise: Promise, val mine: Boolean, v
     val key get() = "${row.account}|${row.summary.id}|${promise.text.hashCode()}"
 }
 
-data class TouchItem(val email: String, val name: String?, val days: Int, val last: Row?, val account: String?)
+/**
+ * Keep in touch: a person (`email`) or a space (`spaceId`; `email` = who to write to, the
+ * space's person in its newest conversation, or "" when none is known).
+ */
+data class TouchItem(val email: String, val name: String?, val days: Int, val last: Row?, val account: String?, val spaceId: String? = null) {
+    /** The key "Later" remembers. */
+    val id get() = spaceId ?: email
+}
 
 /** Today's data, read from the cache (port of the commands TodayView calls). */
 internal object TodayData {
@@ -166,11 +173,13 @@ internal object TodayData {
             val terms = sp.addresses + sp.domains.map { "@$it" }
             val last = lastMail(terms)
             if (last == null || now - last.summary.receivedAt > sp.cadenceDays * DAY) {
-                val who = last?.summary?.from?.firstOrNull()
-                out += TouchItem(sp.addresses.firstOrNull() ?: who?.email ?: "", sp.name, sp.cadenceDays, last, last?.account)
+                // Who to write to: the space's person in its newest conversation (KeepInTouch `recipient`).
+                val people = last?.summary?.let { it.from + it.to }.orEmpty()
+                val who = people.firstOrNull { sp.matches(it.email) }
+                out += TouchItem(who?.email ?: "", sp.name, sp.cadenceDays, last, last?.account, spaceId = sp.id)
             }
         }
-        return out.filter { it.email.isNotEmpty() }
+        return out.filter { it.email.isNotEmpty() || it.spaceId != null }
     }
 
     /** The newest cached mail from or to any of these terms (addresses or "@domain"). */

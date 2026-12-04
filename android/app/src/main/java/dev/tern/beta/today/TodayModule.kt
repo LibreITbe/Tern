@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.sp
 import dev.tern.beta.TernApp
 import dev.tern.beta.ui.*
 import dev.tern.core.jmap.loadFilters
+import dev.tern.core.jmap.attachmentPage
+import androidx.compose.ui.graphics.graphicsLayer
 import dev.tern.core.model.Address
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -149,12 +151,12 @@ fun TodayModule(nav: Nav) {
         return
     }
     when (val s = sub) {
-        null -> TodayHome(nav, awaySince, onOpen = { sub = it }, onMeeting = openMeeting, onWelcomeDismiss = {
+        null -> TodayHome(nav, awaySince, onOpen = { sub = it }, onMeeting = openMeeting, onOpenSpace = openSpace, onWelcomeDismiss = {
             val a = awaySince
             awaySince = null
             if (a != null) TernApp.instance.scope.launch { Away.done(a) }
         })
-        "welcome" -> CatchUpScreen(inner, awaySince ?: (nowSecs() - 3 * 86_400), onMeeting = openMeeting) {
+        "welcome" -> CatchUpScreen(inner, awaySince ?: (nowSecs() - 3 * 86_400), onMeeting = openMeeting, onTriage = { sub = "triage" }) {
             awaySince?.let { a -> TernApp.instance.scope.launch { Away.done(a) } }
             awaySince = null
         }
@@ -172,9 +174,10 @@ object SpaceNav {
 }
 
 @Composable
-private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onMeeting: (String, dev.tern.core.calendar.Occurrence) -> Unit, onWelcomeDismiss: () -> Unit) {
+private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onMeeting: (String, dev.tern.core.calendar.Occurrence) -> Unit, onOpenSpace: (String) -> Unit, onWelcomeDismiss: () -> Unit) {
     val tk = LocalTokens.current
     val scope = rememberCoroutineScope()
+    val wide = radarFits()
     var loaded by remember { mutableStateOf(false) }
     var meetings by remember { mutableStateOf(emptyList<Meeting>()) }
     var tasks by remember { mutableStateOf(emptyList<DueTask>()) }
@@ -235,7 +238,7 @@ private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onMe
         !p.followed && p.key !in kept && due != null &&
             (if (p.mine) due < tomorrowEnd && due > now - 14 * 86_400 else due < now && due > now - 30 * 86_400)
     }.sortedBy { !it.mine }.take(6)
-    val shownTouch = touch.filter { t -> Db.snoozedOk(touchLater, t.email, now) }.take(4)
+    val shownTouch = touch.filter { t -> Db.snoozedOk(touchLater, t.id, now) }.take(4)
     val upcoming = meetings.filter { it.occ.allDay || it.occ.endUtc > now }
     // MoneyCard: unpaid bills due within a week (or overdue up to two months), contracts to cancel within 30 days.
     val today0 = startOfToday()
@@ -283,15 +286,44 @@ private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onMe
                 if (awaySince != null) item { WelcomeBanner(awaySince, { onOpen("welcome") }, onWelcomeDismiss) }
                 if (reviewTime()) item { ReviewBanner { onOpen("review") } }
                 item { MeetingSoonCard { onMeeting(it.account, it.occ) } }
+                // Too small to read on a phone (tablets keep it; TodayView `!compact.on`).
+                if (wide) item { InboxRadarCard(nav, onMeeting) }
                 if (!loaded) item { Loading() }
 
                 if (shownPromises.isNotEmpty()) item {
                     TodayCard(tr("Promises"), "pin", border = androidx.compose.ui.graphics.lerp(tk.border, Color(0xFFF59E0B), 0.45f)) {
                         Column(verticalArrangement = Arrangement.spacedBy(0.25.rem)) {
-                            for (p in shownPromises) PromiseLine(p, onOpen = { nav.openMail(p.row.account, p.row.summary.id, p.row.summary.threadId) }) {
+                            fun markKept(p: FoundPromise) {
                                 kept = kept + p.key
                                 scope.launch { Db.putStrings(PROMISES_DONE, kept.takeLast(500)) }
                             }
+                            for (p in shownPromises) PromiseLine(
+                                p, onOpen = { nav.openMail(p.row.account, p.row.summary.id, p.row.summary.threadId) },
+                                onKept = { markKept(p) },
+                                onNudge = {
+                                    // PromiseKeeper `nudge`: a reply with a friendly reminder.
+                                    val intro = tr("Hi {name},<br><br>Just checking in: you wrote “{promise}” Any news on that?", "name" to firstName(p.who), "promise" to p.promise.text)
+                                    scope.launch {
+                                        runCatching { startReply(nav, p.row.account, p.row.summary.id, p.row.summary.threadId, intro.replace("<br>", "\n")) }
+                                            .onFailure { nav.toast(translateMessage(it.message ?: "error")) }
+                                    }
+                                },
+                                onTask = {
+                                    // PromiseKeeper `toTask`.
+                                    scope.launch {
+                                        val account = Db.ownAccounts().firstOrNull() ?: return@launch
+                                        val due = p.promise.due?.let { java.time.Instant.ofEpochSecond(it).atZone(java.time.ZoneId.systemDefault()).toLocalDate().atStartOfDay().toString() + ":00" }
+                                        runCatching {
+                                            dev.tern.beta.calendar.CalendarData.saveTask(account, dev.tern.core.calendar.Task(
+                                                title = if (p.promise.text.length > 120) p.promise.text.take(117) + "…" else p.promise.text,
+                                                due = due,
+                                                description = tr("You promised") + ": \"" + p.promise.text + "\"\nEmail: \"" + p.row.summary.subject + "\"",
+                                            ))
+                                        }.onSuccess { markKept(p); nav.toast(tr("Added to your tasks.")) }
+                                            .onFailure { nav.toast(translateMessage(it.message ?: "error")) }
+                                    }
+                                },
+                            )
                         }
                     }
                 }
@@ -300,13 +332,20 @@ private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onMe
                         Column(verticalArrangement = Arrangement.spacedBy(0.5.rem)) {
                             for (t in shownTouch) TouchLine(t, now,
                                 onWrite = {
-                                    val name = (t.name ?: t.email.substringBefore('@')).substringBefore(' ')
-                                    nav.compose(t.account, listOf(Address(t.name, t.email)), "", tr("Hi {name},<br><br>It's been a while! How are things going?", "name" to name).replace("<br>", "\n"))
+                                    // KeepInTouch `write`: a space without a known person opens the space.
+                                    if (t.email.isEmpty()) { t.spaceId?.let(onOpenSpace); return@TouchLine }
+                                    val to = if (t.spaceId != null) t.last?.summary?.let { it.from + it.to }?.firstOrNull { it.email.equals(t.email, true) } ?: Address(null, t.email)
+                                    else Address(t.name?.takeIf { it != t.email }, t.email)
+                                    val subject = t.last?.summary?.subject?.replace(Regex("^((re|fwd?|aw|antw|tr)\\s*:\\s*)+", RegexOption.IGNORE_CASE), "")?.trim().orEmpty()
+                                    val intro = if (subject.isNotEmpty()) tr("Hi {name},<br><br>It's been a while! How are things going since “{subject}”?", "name" to firstName(to), "subject" to subject)
+                                    else tr("Hi {name},<br><br>It's been a while! How are things going?", "name" to firstName(to))
+                                    nav.compose(t.account, listOf(to), "", intro.replace("<br>", "\n"))
                                 },
                                 onLater = {
-                                    touchLater = touchLater.filterNot { it.startsWith("${t.email}|") } + "${t.email}|${now + 7 * 86_400}"
+                                    touchLater = touchLater.filterNot { it.substringBefore('|') == t.id } + "${t.id}|${now + 7 * 86_400}"
                                     scope.launch { Db.putStrings("today:touchSnoozed", touchLater) }
                                 },
+                                onOpenSpace = t.spaceId?.let { id -> { onOpenSpace(id) } },
                             )
                         }
                     }
@@ -522,7 +561,7 @@ private fun NudgeLine(who: Address, subject: String, age: String, hot: Boolean, 
 
 /** PromiseKeeper's row: a "kept" box, who promised and when, the quoted text, Nudge for theirs. */
 @Composable
-private fun PromiseLine(p: FoundPromise, onOpen: () -> Unit, onKept: () -> Unit) {
+private fun PromiseLine(p: FoundPromise, onOpen: () -> Unit, onKept: () -> Unit, onNudge: () -> Unit, onTask: () -> Unit) {
     val tk = LocalTokens.current
     val name = p.who?.display ?: ""
     val due = p.promise.due
@@ -530,7 +569,7 @@ private fun PromiseLine(p: FoundPromise, onOpen: () -> Unit, onKept: () -> Unit)
     val whenText = when {
         due == null -> ""
         !p.mine -> tr("by {day} · nothing since", "day" to moneyDay(due))
-        due < day -> tn("{n} day overdue", "{n} days overdue", ((day - due) / 86_400 + 1).toInt())
+        due < day -> tn("{n} day late", "{n} days late", ((day - due) / 86_400 + 1).toInt().coerceAtLeast(1))
         due < day + 86_400 -> tr("due today")
         else -> tr("due tomorrow")
     }
@@ -551,23 +590,47 @@ private fun PromiseLine(p: FoundPromise, onOpen: () -> Unit, onKept: () -> Unit)
                     }
                     Text("“${p.promise.text}”", maxLines = 2, overflow = TextOverflow.Ellipsis, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic)
                 }
-                if (!p.mine) Row(Modifier.padding(top = 0.25.rem)) { SecondaryButton(tr("Nudge"), "reply", onClick = onOpen) }
+                Row(Modifier.padding(top = 0.25.rem)) {
+                    if (p.mine) Ghost(tr("Make it a task"), "check", onClick = onTask)
+                    else SecondaryButton(tr("Nudge"), "reply", onClick = onNudge)
+                }
             }
         }
     }
 }
 
+/** "every 3 weeks", "every 2 months", "every 10 days" (KeepInTouch `rhythm`). */
+private fun rhythm(days: Int): String = when {
+    days > 0 && days % 30 == 0 -> tn("every month", "every {n} months", days / 30)
+    days > 0 && days % 7 == 0 -> tn("every week", "every {n} weeks", days / 7)
+    else -> tn("every day", "every {n} days", days)
+}
+
 /** KeepInTouch's row: avatar, name, how long it's been (amber), the last subject, Write / Later. */
 @Composable
-private fun TouchLine(t: TouchItem, now: Long, onWrite: () -> Unit, onLater: () -> Unit) {
+private fun TouchLine(t: TouchItem, now: Long, onWrite: () -> Unit, onLater: () -> Unit, onOpenSpace: (() -> Unit)? = null) {
     val tk = LocalTokens.current
-    val rhythm = tn("{n} day", "{n} days", t.days)
+    val rhythm = rhythm(t.days)
     val last = t.last
+    val space = t.spaceId?.let { id -> dev.tern.beta.settings.Prefs.current.spaces.firstOrNull { it.id == id } }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Avatar(t.name, t.email, 30)
+        if (space != null) {
+            // KeepInTouch's `.badge`: the space's first letter in its colour.
+            val c = if (space.color.isNotEmpty()) hex(space.color) else tk.accent
+            Box(
+                Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(c.copy(alpha = 0.16f))
+                    .border(1.dp, c.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                    .then(if (onOpenSpace != null) Modifier.clickable(onClick = onOpenSpace) else Modifier),
+                contentAlignment = Alignment.Center,
+            ) { Text(space.name.take(1).uppercase(I18n.locale), color = androidx.compose.ui.graphics.lerp(tk.fg, c, 0.75f), fontWeight = FontWeight.Bold) }
+        } else Avatar(t.name, t.email, 30)
         Spacer(Modifier.width(0.6.rem))
         Column(Modifier.weight(1f)) {
-            Text(t.name ?: t.email, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                t.name ?: t.email, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (space != null && onOpenSpace != null) tk.accent else Color.Unspecified,
+                modifier = if (space != null && onOpenSpace != null) Modifier.clickable(onClick = onOpenSpace) else Modifier,
+            )
             Text(
                 if (last == null) tr("No mail with them on this device (you wanted {rhythm})", "rhythm" to rhythm)
                 else tn("No mail for {n} day (you wanted {rhythm})", "No mail for {n} days (you wanted {rhythm})", ((now - last.summary.receivedAt) / 86_400).toInt(), "rhythm" to rhythm),
@@ -582,53 +645,163 @@ private fun TouchLine(t: TouchItem, now: Long, onWrite: () -> Unit, onLater: () 
     }
 }
 
-/** Welcome back: what came in while away, sorted into needs you / solved / for your information. */
+/** A document that came in while away (WelcomeBack's "What changed"). */
+private data class NewDocument(val account: String, val item: dev.tern.core.jmap.AttachmentItem)
+
+/**
+ * Welcome back (WelcomeBack.svelte): what came in while away, sorted into needs you /
+ * solved / for your information. One button archives the last two (Undo; "Keep" leaves a
+ * conversation in the Inbox); plus what changed: promises to you, meetings, documents.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CatchUpScreen(nav: Nav, since: Long, onMeeting: (String, dev.tern.core.calendar.Occurrence) -> Unit = { _, _ -> }, onDone: () -> Unit) {
+internal fun CatchUpScreen(
+    nav: Nav,
+    initialSince: Long,
+    onMeeting: (String, dev.tern.core.calendar.Occurrence) -> Unit = { _, _ -> },
+    onTriage: () -> Unit = {},
+    onDone: () -> Unit,
+) {
     val tk = LocalTokens.current
     val scope = rememberCoroutineScope()
+    var since by remember { mutableLongStateOf(initialSince) }
     var items by remember { mutableStateOf<List<Pair<Row, dev.tern.core.text.Verdict>>?>(null) }
-    var archived by remember { mutableStateOf(false) }
     var meetings by remember { mutableStateOf(emptyList<Meeting>()) }
     var promised by remember { mutableStateOf(emptyList<FoundPromise>()) }
-    LaunchedEffect(since) {
-        items = TodayData.catchUp(since)
-        meetings = runCatching { TodayData.changedMeetings(since) }.getOrDefault(emptyList())
-        promised = runCatching { TodayData.promises() }.getOrDefault(emptyList()).filter { !it.mine && !it.followed && it.row.summary.receivedAt >= since }.take(6)
+    var documents by remember { mutableStateOf(emptyList<NewDocument>()) }
+    var keep by remember { mutableStateOf(emptySet<String>()) }
+    /** Archived just now: how many, and the undo for them. */
+    var archived by remember { mutableStateOf<Pair<Int, UndoOffer?>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var openFyi by remember { mutableStateOf<String?>(null) }
+    var picking by remember { mutableStateOf(false) }
+    var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(since, reload) {
+        items = null
+        val s = since
+        items = TodayData.catchUp(s)
+        meetings = runCatching { TodayData.changedMeetings(s) }.getOrDefault(emptyList())
+        promised = runCatching { TodayData.promises() }.getOrDefault(emptyList()).filter { !it.mine && !it.followed && it.row.summary.receivedAt >= s }.take(6)
+        // Real documents only: no pictures, invitations or unnamed parts.
+        documents = runCatching {
+            val app = TernApp.instance
+            Db.ownAccounts().flatMap { a ->
+                val roles = Db.roles()[a].orEmpty()
+                val page = runCatching {
+                    app.accounts.engine(a)?.client?.let { c -> c.attachmentPage(listOfNotNull(roles["trash"], roles["junk"]), 0, 40) }
+                }.getOrNull()
+                page?.items.orEmpty().map { NewDocument(a, it) }
+            }.filter {
+                it.item.name != null && it.item.receivedAt >= s &&
+                    it.item.kind in setOf(dev.tern.core.jmap.AttachmentKind.PDF, dev.tern.core.jmap.AttachmentKind.DOCUMENT, dev.tern.core.jmap.AttachmentKind.SPREADSHEET)
+            }.sortedByDescending { it.item.receivedAt }.take(8)
+        }.getOrDefault(emptyList())
     }
-    ViewScaffold(tr("Welcome back"), nav, subtitle = tr("Since {day}", "day" to longDay(since))) {
+
+    if (picking) {
+        val zone = java.time.ZoneId.systemDefault()
+        val state = rememberDatePickerState(
+            initialSelectedDateMillis = java.time.Instant.ofEpochSecond(since).atZone(zone).toLocalDate().atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli(),
+            selectableDates = object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis <= System.currentTimeMillis()
+            },
+        )
+        DatePickerDialog(
+            onDismissRequest = { picking = false },
+            confirmButton = {
+                TextButton({
+                    picking = false
+                    state.selectedDateMillis?.let { ms ->
+                        since = java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneOffset.UTC).toLocalDate().atStartOfDay(zone).toEpochSecond()
+                        archived = null
+                    }
+                }) { Text(tr("Done")) }
+            },
+            dismissButton = { TextButton({ picking = false }) { Text(tr("Cancel")) } },
+        ) { DatePicker(state) }
+    }
+
+    val key = { r: Row -> "${r.account}/${r.summary.threadId}" }
+    ViewScaffold(tr("Welcome back"), nav) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 0.2.rem, bottom = 0.8.rem)) {
+                Text(tr("Since {day}", "day" to longDay(since)), color = tk.muted, modifier = Modifier.weight(1f))
+                SecondaryButton(tr("Since"), "calendar") { picking = true }
+            }
+        }
         val list = items
         if (list == null) { item { Loading(tr("Sorting what came in…")) }; return@ViewScaffold }
         if (list.isEmpty()) { item { Calm("sparkle", tr("Nothing came in while you were away. Enjoy!")) }; return@ViewScaffold }
         val needs = list.filter { it.second.bucket == dev.tern.core.text.Bucket.NEEDS }
         val solved = list.filter { it.second.bucket == dev.tern.core.text.Bucket.SOLVED }
         val fyi = list.filter { it.second.bucket == dev.tern.core.text.Bucket.FYI }
+        val toArchive = (solved + fyi).filter { key(it.first) !in keep }
         item {
-            Text(tn("{n} of {total} conversation needs you.", "{n} of {total} conversations need you.", needs.size, "total" to list.size), fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp, bottom = 10.dp))
-            val rest = solved + fyi
-            if (rest.isNotEmpty() && !archived) PrimaryButton(
-                tn("Archive the solved and FYI one ({n})", "Archive the solved and FYI ones ({n})", rest.size), "archive", Modifier.padding(bottom = 12.dp),
-            ) {
-                archived = true
-                scope.launch {
-                    for ((r, _) in rest) MailData.act(r, "archive", inboxOf(r))
-                    nav.toast(tn("{n} message archived.", "{n} messages archived.", rest.size))
+            Column(Modifier.padding(start = 4.dp, bottom = 12.dp)) {
+                Text(
+                    tn("{n} of {total} conversation needs you.", "{n} of {total} conversations need you.", needs.size, "total" to list.size),
+                    fontWeight = FontWeight.Bold, fontSize = 1.15.remSp,
+                )
+                Muted(
+                    tn("{n} got solved without you", "{n} got solved without you", solved.size) + " · " +
+                        tn("{n} was only for your information", "{n} were only for your information", fyi.size),
+                )
+                Spacer(Modifier.height(0.6.rem))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val done = archived
+                    if (done != null) {
+                        Text(tn("{n} conversation archived.", "{n} conversations archived.", done.first), modifier = Modifier.align(Alignment.CenterVertically))
+                        done.second?.let { offer ->
+                            SecondaryButton(tr("Undo")) {
+                                archived = null
+                                scope.launch { MailData.undo(offer); reload++ }
+                            }
+                        }
+                    } else if (toArchive.isNotEmpty()) {
+                        PrimaryButton(tn("Archive the solved and FYI one ({n})", "Archive the solved and FYI ones ({n})", toArchive.size), "archive") {
+                            if (busy) return@PrimaryButton
+                            busy = true
+                            scope.launch {
+                                val tokens = toArchive.mapNotNull { (r, _) -> runCatching { MailData.act(r, "archive", inboxOf(r), quiet = true) }.getOrNull() }
+                                val gone = toArchive.map { key(it.first) }.toSet()
+                                items = items?.filter { (r, v) -> v.bucket == dev.tern.core.text.Bucket.NEEDS || key(r) !in gone }
+                                archived = toArchive.size to tokens.takeIf { it.isNotEmpty() }?.let { UndoOffer(tr("Archived."), it) }
+                                busy = false
+                            }
+                        }
+                    }
+                    if (needs.isNotEmpty()) SecondaryButton(tr("Go through them one by one"), "sparkle") { onDone(); onTriage() }
                 }
             }
         }
-        fun section(title: String, icon: String, rows: List<Pair<Row, dev.tern.core.text.Verdict>>, empty: String) {
-            item {
-                TodayCard(title, icon) {
-                    if (rows.isEmpty()) Muted(empty, Modifier.padding(6.dp))
-                    for ((r, v) in rows) Column {
-                        MailLine(r) { nav.openMail(r.account, r.summary.id, r.summary.threadId) }
-                        Text(reasonText(v), color = tk.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 46.dp, bottom = 4.dp))
+        fun row(r: Row, v: dev.tern.core.text.Verdict, keepable: Boolean): @Composable () -> Unit = {
+            val kept = key(r) in keep
+            val sp = spaceFor(r.summary.from.map { it.email })
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = if (kept) 0.6f else 1f }) {
+                Column(Modifier.weight(1f)) {
+                    MailLine(r) { nav.openMail(r.account, r.summary.id, r.summary.threadId) }
+                    Row(Modifier.padding(start = 46.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (sp != null) { SpaceRowChip(sp); Spacer(Modifier.width(6.dp)) }
+                        Text(reasonText(v), color = if (v.reason == "question") tk.accent else tk.muted, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
+                if (keepable) Text(
+                    if (kept) tr("Kept") else tr("Keep"),
+                    color = if (kept) tk.accent else tk.muted, fontWeight = FontWeight.Medium, fontSize = 0.85.remSp,
+                    modifier = Modifier.clip(RoundedCornerShape(tk.radiusSm))
+                        .background(if (kept) tk.accentSoft else Color.Transparent)
+                        .clickable { keep = if (kept) keep - key(r) else keep + key(r) }
+                        .padding(horizontal = 0.6.rem, vertical = 0.35.rem),
+                )
             }
         }
-        section(tr("Needs you"), "reply", needs, tr("Nothing waits for you."))
-        if (meetings.isNotEmpty() || promised.isNotEmpty()) item {
+        item {
+            TodayCard(tr("Needs you") + " · " + needs.size, "reply") {
+                if (needs.isEmpty()) Muted(tr("Nothing waits for you."), Modifier.padding(6.dp))
+                for ((r, v) in needs) row(r, v, false)()
+            }
+        }
+        if (meetings.isNotEmpty() || promised.isNotEmpty() || documents.isNotEmpty()) item {
             TodayCard(tr("What changed"), "sparkle") {
                 for (p in promised) Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radiusSm)).clickable { nav.openMail(p.row.account, p.row.summary.id, p.row.summary.threadId) }.padding(0.4.rem),
@@ -649,11 +822,45 @@ internal fun CatchUpScreen(nav: Nav, since: Long, onMeeting: (String, dev.tern.c
                         Muted((if (m.occ.allDay) dayLabel(m.occ.startUtc) else dayLabel(m.occ.startUtc) + " " + timeLabel(m.occ.startUtc)) + " · " + tr("planned or moved"))
                     }
                 }
+                for (d in documents) Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radiusSm)).clickable { nav.openMail(d.account, d.item.emailId, d.item.threadId) }.padding(0.4.rem),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    TernIcon("paperclip", null, size = 13.dp, tint = tk.muted)
+                    Spacer(Modifier.width(6.dp))
+                    Column {
+                        Text(d.item.name ?: "", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Muted(listOfNotNull(d.item.from?.display, shortDate(d.item.receivedAt)).joinToString(" · "), maxLines = 1)
+                    }
+                }
             }
         }
-        if (!archived) {
-            section(tr("Solved without you"), "check", solved, tr("None this time."))
-            section(tr("For your information"), "mail", fyi, tr("None this time."))
+        item {
+            TodayCard(tr("Solved without you") + " · " + solved.size, "check") {
+                if (solved.isEmpty()) Muted(tr("None this time."), Modifier.padding(6.dp))
+                for ((r, v) in solved) row(r, v, true)()
+            }
+        }
+        item {
+            TodayCard(tr("For your information") + " · " + fyi.size, "inbox") {
+                if (fyi.isEmpty()) Muted(tr("None this time."), Modifier.padding(6.dp))
+                // Grouped by reason, biggest group first; a group opens to its conversations.
+                val groups = fyi.groupBy { it.second.reason }.entries.sortedByDescending { it.value.size }
+                for ((reason, group) in groups) {
+                    val open = openFyi == reason
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radiusSm)).clickable { openFyi = if (open) null else reason }
+                            .padding(horizontal = 0.5.rem, vertical = 0.5.rem),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(reasonText(group.first().second), Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                        Text(group.size.toString(), color = tk.muted, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.width(6.dp))
+                        TernIcon(if (open) "chevron" else "right", null, size = 13.dp, tint = tk.muted)
+                    }
+                    if (open) for ((r, v) in group) row(r, v, true)()
+                }
+            }
         }
         item { Muted(tr("Sorted on this device from the mail it has; nothing leaves your computer."), Modifier.padding(4.dp)) }
         item { Spacer(Modifier.height(4.dp)); Ghost(tr("Back to the inbox"), "inbox") { onDone(); nav.openPlace(Place.Inboxes) } }

@@ -158,17 +158,36 @@ fun BillsScreen(nav: Nav) {
     var showPaid by remember { mutableStateOf(false) }
     val now = nowSecs()
     suspend fun load() { hidden = Db.strings(MoneyData.HIDDEN); data = MoneyData.load() }
-    LaunchedEffect(Unit) {
-        load()
+    suspend fun lookAgain() {
         reading = true
-        MoneyData.refresh()
+        runCatching { MoneyData.refresh() }
         load()
         reading = false
+    }
+    LaunchedEffect(Unit) {
+        load()
+        lookAgain()
     }
     OnSynced { load() }
     fun hide(key: String) { hidden = hidden + key; scope.launch { Db.putStrings(MoneyData.HIDDEN, hidden.takeLast(500)) } }
 
-    ViewScaffold(tr("Bills & renewals"), nav, subtitle = tr("Read from your invoices and contracts on this device. Always check before you pay.")) {
+    fun addTask(r: RenewalItem) {
+        val subject = r.row.summary.subject.ifBlank { r.row.summary.from.firstOrNull()?.display ?: "" }
+        val by = r.renewal.cancelBy ?: r.renewal.date
+        scope.launch {
+            runCatching {
+                dev.tern.beta.calendar.CalendarData.saveTask(r.row.account, dev.tern.core.calendar.Task(
+                    title = tr("Cancel or renew: {subject}", "subject" to subject),
+                    due = "${by.take(10)}T09:00:00",
+                    description = "${r.renewal.phrase}\nEmail: \"${r.row.summary.subject}\"",
+                ))
+            }.onSuccess { nav.toast(tr("Added to your tasks.")) }.onFailure { nav.toast(translateMessage(it.message ?: "error")) }
+        }
+    }
+
+    ViewScaffold(tr("Bills & renewals"), nav, subtitle = tr("Read from your invoices and contracts on this device. Always check before you pay."), actions = {
+        if (!reading) IconAction("refresh", tr("Look again")) { scope.launch { lookAgain() } }
+    }) {
         val d = data
         if (d == null) { item { Loading() }; return@ViewScaffold }
         if (reading) item { Muted(tr("Reading new invoices and contracts…"), Modifier.padding(4.dp)) }
@@ -200,7 +219,10 @@ fun BillsScreen(nav: Nav) {
                         color = tk.muted, fontSize = 13.sp,
                     )
                     Muted("“${r.renewal.phrase}”", maxLines = 2)
-                    Ghost(tr("Not a contract"), color = tk.muted) { hide(r.key) }
+                    FlowRow(verticalArrangement = Arrangement.Center) {
+                        SecondaryButton(tr("Add task"), "check") { addTask(r) }
+                        Ghost(tr("Not a contract"), color = tk.muted) { hide(r.key) }
+                    }
                 }
             }
         }
@@ -216,7 +238,8 @@ private fun BillCard(b: BillItem, now: Long, ctx: Context, nav: Nav, onPaid: () 
             Muted(b.row.summary.subject, maxLines = 1)
             b.bill.iban?.let { Text("IBAN $it", fontSize = 13.sp) }
             b.bill.reference?.let { Text(it, fontSize = 13.sp) }
-            if (!b.bill.sure) Text(tr("Tern isn't sure about everything here: check the invoice."), color = tk.danger, fontSize = 12.sp)
+            // BillsView's `.check` tag (the full sentence is its tooltip on the desktop).
+            if (!b.bill.sure) Text(tr("check the invoice"), color = tk.amber, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
             FlowRow {
                 b.bill.iban?.let { iban -> Ghost(tr("Copy IBAN"), "copy") { copy(ctx, iban.replace(" ", "")) } }
                 b.bill.amount?.let { a -> Ghost(tr("Copy amount"), "copy") { copy(ctx, "%d.%02d".format(a / 100, a % 100)) } }
