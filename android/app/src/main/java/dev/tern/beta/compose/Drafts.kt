@@ -259,6 +259,8 @@ object Drafts {
             // Only clean when nobody edited it meanwhile.
             val now = dao.get(d.id)
             if (now != null) dao.put(now.copy(serverEmailId = newId, dirty = now.updatedAt != row.updatedAt))
+            // Sent or discarded while this copy was uploading: don't leave it in Drafts.
+            else runCatching { engine.client.destroyEmails(listOf(newId)) }
             changed = true
         }
         return changed
@@ -295,12 +297,17 @@ object Drafts {
         val ids = identities(e.account)
         val identity = ids.firstOrNull { it.id == e.draft.identityId } ?: ids.firstOrNull() ?: error("no sender address")
         val msg = outgoing(e, identity)
-        val replace = dao.get(e.draft.id)?.serverEmailId
         val hold = when { at != null -> Hold.Until(at); holdSeconds > 0 -> Hold.For(holdSeconds); else -> Hold.Now }
         val attachments = dao.attachments(e.draft.id)
-        val submitted = app.accounts.withEngine(e.account) { it.client.send(msg, identity.id, replace, hold) }
-        dao.delete(e.draft.id)
-        dao.deleteAttachments(e.draft.id)
+        // Under the account's lock: a draft sync running meanwhile could otherwise put a newer
+        // server copy up after we read the old one, which would stay behind in Drafts.
+        val submitted = app.accounts.withEngine(e.account) {
+            val replace = dao.get(e.draft.id)?.serverEmailId
+            val s = it.client.send(msg, identity.id, replace, hold)
+            dao.delete(e.draft.id)
+            dao.deleteAttachments(e.draft.id)
+            s
+        }
         recordRecipients(e.account, e.draft.to + e.draft.cc + e.draft.bcc)
         app.accounts.wake(e.account)
         return SentMessage(e.account, submitted, e.draft.copy(serverEmailId = null), attachments)

@@ -45,11 +45,12 @@ object MailMerge {
         val hold = Prefs().undoSendSecs.toLong().let { if (it > 0) Hold.For(it) else Hold.Now }
         val dao = app.db.drafts()
         val rows = dao.attachments(d.id)
-        val oldServer = dao.get(d.id)?.serverEmailId
         val sent = mutableListOf<Submitted>()
         var stopped: String? = null
         app.accounts.withEngine(e.account) { engine ->
             val c = engine.client
+            // Read under the account's lock (a draft sync may have put a newer copy up).
+            val oldServer = dao.get(d.id)?.serverEmailId
             val base = Drafts.outgoing(e, identity)
             // Upload once ("prepare"): every copy refers to the same blobs.
             suspend fun up(p: OutgoingPart) = if (p.blobId != null || p.bytes == null) p
@@ -77,10 +78,10 @@ object MailMerge {
                 }
             }
             if (stopped == null && oldServer != null) runCatching { c.destroyEmails(listOf(oldServer)) }
-        }
-        if (stopped == null) {
-            dao.delete(d.id)
-            dao.deleteAttachments(d.id)
+            if (stopped == null) {
+                dao.delete(d.id)
+                dao.deleteAttachments(d.id)
+            }
         }
         Drafts.recordRecipients(e.account, people.take(sent.size).map { it.first })
         app.accounts.wake(e.account)
