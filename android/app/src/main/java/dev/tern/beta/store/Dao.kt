@@ -52,7 +52,7 @@ interface MailDao {
     @Query("""
         SELECT e.account, e.id, e.threadId, e.summary, e.category, e.receivedAt
         FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id
-        WHERE e.account = :account AND m.mailboxId = :mailbox
+        WHERE e.account = :account AND m.mailboxId = :mailbox AND instr(e.labels, ',${'$'}tern-note,') = 0
         ORDER BY e.receivedAt DESC LIMIT :limit OFFSET :offset""")
     fun emailPage(account: String, mailbox: String, limit: Int, offset: Int): Flow<List<ListItem>>
 
@@ -90,11 +90,12 @@ interface MailDao {
     fun withKeyword(keyword: String, limit: Int, offset: Int): Flow<List<ListItem>>
 
 
+    // Team notes (`$tern-note`) aren't rows here: the reader shows them with any message of their conversation.
     // --- "Show mail as: separate messages" (Settings::threaded = false): one row per email ---
     @Query("""
         SELECT * FROM (SELECT e.account, e.id, e.threadId, e.summary, e.category, e.receivedAt
         FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id
-        WHERE e.account = :account AND m.mailboxId = :mailbox)
+        WHERE e.account = :account AND m.mailboxId = :mailbox AND instr(e.labels, ',${'$'}tern-note,') = 0)
         WHERE category = :category ORDER BY receivedAt DESC LIMIT :limit OFFSET :offset""")
     fun emailPageIn(account: String, mailbox: String, category: String, limit: Int, offset: Int): Flow<List<ListItem>>
 
@@ -102,6 +103,7 @@ interface MailDao {
         SELECT e.account, e.id, e.threadId, e.summary, e.category, e.receivedAt
         FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id
         JOIN mailbox b ON b.account = m.account AND b.id = m.mailboxId AND b.role = 'inbox'
+        WHERE instr(e.labels, ',${'$'}tern-note,') = 0
         GROUP BY e.account, e.id ORDER BY e.receivedAt DESC LIMIT :limit OFFSET :offset""")
     fun unifiedInboxEmails(limit: Int, offset: Int): Flow<List<ListItem>>
 
@@ -109,6 +111,7 @@ interface MailDao {
         SELECT * FROM (SELECT e.account, e.id, e.threadId, e.summary, e.category, e.receivedAt
         FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id
         JOIN mailbox b ON b.account = m.account AND b.id = m.mailboxId AND b.role = 'inbox'
+        WHERE instr(e.labels, ',${'$'}tern-note,') = 0
         GROUP BY e.account, e.id)
         WHERE category = :category ORDER BY receivedAt DESC LIMIT :limit OFFSET :offset""")
     fun unifiedInboxEmailsIn(category: String, limit: Int, offset: Int): Flow<List<ListItem>>
@@ -117,7 +120,7 @@ interface MailDao {
         SELECT e.account, e.id, e.threadId, e.summary, e.category, e.receivedAt
         FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id
         JOIN mailbox b ON b.account = m.account AND b.id = m.mailboxId AND b.role = 'inbox'
-        WHERE e.seen = 0
+        WHERE e.seen = 0 AND instr(e.labels, ',${'$'}tern-note,') = 0
         GROUP BY e.account, e.id ORDER BY e.receivedAt DESC LIMIT :limit OFFSET :offset""")
     fun unifiedUnreadEmails(limit: Int, offset: Int): Flow<List<ListItem>>
 
@@ -125,7 +128,7 @@ interface MailDao {
         SELECT e.account, e.id, e.threadId, e.summary, e.category, e.receivedAt
         FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id
         JOIN mailbox b ON b.account = m.account AND b.id = m.mailboxId AND (b.role IS NULL OR b.role NOT IN ('trash', 'junk'))
-        WHERE e.flagged = 1
+        WHERE e.flagged = 1 AND instr(e.labels, ',${'$'}tern-note,') = 0
         GROUP BY e.account, e.id ORDER BY e.receivedAt DESC LIMIT :limit OFFSET :offset""")
     fun unifiedFlaggedEmails(limit: Int, offset: Int): Flow<List<ListItem>>
 
@@ -133,7 +136,7 @@ interface MailDao {
         SELECT e.account, e.id, e.threadId, e.summary, e.category, e.receivedAt
         FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id
         JOIN mailbox b ON b.account = m.account AND b.id = m.mailboxId AND (b.role IS NULL OR b.role NOT IN ('trash', 'junk'))
-        WHERE instr(e.labels, :keyword) > 0
+        WHERE instr(e.labels, :keyword) > 0 AND instr(e.labels, ',${'$'}tern-note,') = 0
         GROUP BY e.account, e.id ORDER BY e.receivedAt DESC LIMIT :limit OFFSET :offset""")
     fun withKeywordEmails(keyword: String, limit: Int, offset: Int): Flow<List<ListItem>>
 

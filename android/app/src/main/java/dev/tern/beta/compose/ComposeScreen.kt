@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.tern.beta.calendar.newMeetingUrl
 import dev.tern.beta.crypto.withCrypto
@@ -495,6 +496,8 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                     { c -> editing = e.copy(draft = e.draft.withCrypto(c)) }, fresh = replyTo == null && draftId == null,
                 )
             }
+            // A colleague already replying to this conversation (team inbox).
+            if (replyTo != null) CollisionBanner(e.account, replyTo.threadId)
             error?.let { Text(translateMessage(it), color = tk.danger, fontSize = 0.88.remSp, modifier = Modifier.padding(start = 1.25.rem, end = 1.25.rem, bottom = 0.4.rem)) }
             warnings?.let { (list, at, archive) ->
                 fun settle(w: SendWarning) { val left = list - w; warnings = if (left.isEmpty()) null else Triple(left, at, archive) }
@@ -563,7 +566,12 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                         }
                     }
                 }
-                RecipientRow(tr("To"), toText, { toText = it }, trailing = {
+                // A new message (nobody in To yet) starts in To, with the keyboard up (the Tauri phone app's).
+                val toFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                LaunchedEffect(e.draft.id) {
+                    if (replyTo == null && draftId == null && e.draft.to.isEmpty()) { delay(150); runCatching { toFocus.requestFocus() } }
+                }
+                RecipientRow(tr("To"), toText, { toText = it }, focus = toFocus, trailing = {
                     if (!showCc && !e.draft.merge) Box(Modifier.clip(RoundedCornerShape(tk.radius * 0.55f)).clickable { showCc = true }.padding(horizontal = 0.5.rem, vertical = 0.2.rem)) {
                         Text("Cc / Bcc", color = tk.muted, fontWeight = FontWeight.Medium, fontSize = 0.85.remSp)
                     }
@@ -583,6 +591,8 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                 }
             }
             HorizontalDivider(color = tk.border)
+            // Recipients in a space: what's open with them.
+            SpaceHint(toText.text + " " + ccText.text)
 
             if (attachments.isNotEmpty()) {
                 FlowRow(Modifier.fillMaxWidth().padding(horizontal = 1.25.rem, vertical = 0.6.rem),
@@ -809,7 +819,7 @@ private fun FieldRow(label: String, last: Boolean = false, content: @Composable 
 
 /** RecipientInput.svelte: a plain "Name <a@b>, c@d" field that suggests the address being typed. */
 @Composable
-private fun RecipientRow(label: String, value: TextFieldValue, onChange: (TextFieldValue) -> Unit, trailing: @Composable () -> Unit = {}) {
+private fun RecipientRow(label: String, value: TextFieldValue, onChange: (TextFieldValue) -> Unit, trailing: @Composable () -> Unit = {}, focus: androidx.compose.ui.focus.FocusRequester? = null) {
     val tk = LocalTokens.current
     var suggestions by remember { mutableStateOf<List<Suggestion>>(emptyList()) }
     var focused by remember { mutableStateOf(false) }
@@ -838,7 +848,8 @@ private fun RecipientRow(label: String, value: TextFieldValue, onChange: (TextFi
                 cursorBrush = SolidColor(tk.accent), singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next, autoCorrectEnabled = false),
                 keyboardActions = KeyboardActions(onNext = { suggestions.firstOrNull()?.let { accept(it) } ?: run { onChange(value) } }),
-                modifier = Modifier.weight(1f).padding(vertical = 0.55.rem, horizontal = 0.2.rem).onFocusChanged { focused = it.isFocused },
+                modifier = Modifier.weight(1f).padding(vertical = 0.55.rem, horizontal = 0.2.rem)
+                    .let { m -> focus?.let { m.focusRequester(it) } ?: m }.onFocusChanged { focused = it.isFocused },
             )
             trailing()
         }

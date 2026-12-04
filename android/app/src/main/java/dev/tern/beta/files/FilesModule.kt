@@ -132,6 +132,15 @@ fun FilesModule(nav: Nav) {
             selectedId = null
         }
     }
+    // Another module asked to show a folder (a space's "Open in Files").
+    LaunchedEffect(fileAccounts) {
+        FilesNav.reveal.collect { r ->
+            if (r != null && fileAccounts.any { it.key == r.first }) {
+                account = r.first; folder = r.second; selectedId = null
+                FilesNav.reveal.value = null
+            }
+        }
+    }
     if (fileAccounts.isEmpty()) {
         Empty("cloud", tr("None of your accounts has file storage."), null, Modifier.fillMaxSize().statusBarsPadding())
         return
@@ -664,4 +673,9 @@ private fun decodeScaled(bytes: ByteArray): ImageBitmap? {
     var sample = 1
     while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 2048) sample *= 2
     return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+}
+
+/** A folder to show when Files opens next: account and folder id (null = the top). */
+object FilesNav {
+    val reveal = kotlinx.coroutines.flow.MutableStateFlow<Pair<String, String?>?>(null)
 }

@@ -36,7 +36,10 @@ import dev.tern.core.model.FullEmail
  * then writers by their first message, then people only addressed), messages left to right in
  * order; each message is a dot in its writer's lane with a line from the message it answers.
  * A dashed line is a fork (someone went back to an older message). Small marks show who a
- * message was addressed to. Tap a dot to open that message.
+ * message was addressed to. Tap a dot to open that message, hold it for its details.
+ * Markers from the digest: open questions to you (amber dashed ring), promises (flags: green
+ * once the promiser wrote again, red when overdue), dates mentioned (pins), attachments (clips,
+ * "v" for a new version of a document sent earlier).
  */
 
 private const val ME = "\u0000me"
@@ -70,6 +73,28 @@ fun ThreadMapDialog(oldestFirst: List<FullEmail>, own: Set<String>, openIds: Set
     val laneIndex = remember(lanes) { lanes.withIndex().associate { it.value.id to it.index } }
     val tree = remember(oldestFirst) { conversationTree(oldestFirst.map { ThreadMsg(it.id, it.messageId.firstOrNull(), it.references) }) }
     val indexOf = remember(oldestFirst) { oldestFirst.withIndex().associate { it.value.id to it.index } }
+
+    var digest by remember(oldestFirst) { mutableStateOf<dev.tern.core.text.Digest?>(null) }
+    LaunchedEffect(oldestFirst, own) {
+        digest = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { runCatching { digestOf(oldestFirst, own) }.getOrNull() }
+    }
+    val questionsBy = remember(digest) { digest?.questions.orEmpty().groupBy({ it.emailId }, { it.text }) }
+    val promiseBy = remember(digest) { digest?.promises.orEmpty().associateBy { it.emailId } }
+    val datesBy = remember(digest) { digest?.dates.orEmpty().map { it.emailId }.toSet() }
+    /** Attachments that are a newer version of one sent earlier in the conversation. */
+    val versions = remember(oldestFirst) {
+        val seen = HashSet<String>()
+        val out = HashSet<String>()
+        oldestFirst.forEach { e ->
+            for (a in e.attachments.filter(::isRealAttachment)) {
+                val k = dev.tern.core.text.documentKey(a.name ?: continue)
+                if (!seen.add(k)) out.add(e.id)
+            }
+        }
+        out
+    }
+    var held by remember(oldestFirst) { mutableStateOf<FullEmail?>(null) }
+    val nowSec = System.currentTimeMillis() / 1000
 
     val laneH = 40.dp
     val step = 56.dp
@@ -115,19 +140,24 @@ fun ThreadMapDialog(oldestFirst: List<FullEmail>, own: Set<String>, openIds: Set
                     val border = tk.border
                     val accent = tk.accent
                     val fg = tk.fg
+                    val muted = tk.muted
                     Canvas(
                         Modifier.size(width, height).pointerInput(oldestFirst, lanes) {
-                            detectTapGestures { p ->
-                                var best: String? = null
+                            fun hit(p: Offset): FullEmail? {
+                                var best: FullEmail? = null
                                 var bestD = Float.MAX_VALUE
                                 oldestFirst.forEachIndexed { i, e ->
                                     val lane = e.from.firstOrNull()?.let { laneIndex[key(it)] } ?: return@forEachIndexed
                                     val c = Offset((left + step * i).toPx(), (top + laneH * lane + laneH / 2).toPx())
                                     val d = (c - p).getDistance()
-                                    if (d < bestD) { bestD = d; best = e.id }
+                                    if (d < bestD) { bestD = d; best = e }
                                 }
-                                if (best != null && bestD < 28.dp.toPx()) onOpen(best!!)
+                                return best?.takeIf { bestD < 28.dp.toPx() }
                             }
+                            detectTapGestures(
+                                onTap = { p -> hit(p)?.let { onOpen(it.id) } },
+                                onLongPress = { p -> held = hit(p) },
+                            )
                         },
                     ) {
                         fun x(i: Int) = (left + step * i).toPx()
@@ -159,13 +189,91 @@ fun ThreadMapDialog(oldestFirst: List<FullEmail>, own: Set<String>, openIds: Set
                             val lane = e.from.firstOrNull()?.let { laneIndex[key(it)] } ?: return@forEachIndexed
                             val c = Offset(x(i), y(lane))
                             val color = lanes[lane].color
+                            if (e.id in questionsBy) drawCircle(AMBER, 12.dp.toPx(), c, style = Stroke(2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 3.5f))))
                             if (e.id in openIds) drawCircle(fg, 9.dp.toPx(), c, style = Stroke(2.dp.toPx()))
                             drawCircle(color, 6.dp.toPx(), c)
-                            if (e.attachments.any { it.cid == null || it.disposition == "attachment" }) drawCircle(color, 2.dp.toPx(), Offset(c.x + 9.dp.toPx(), c.y - 9.dp.toPx()))
+                            if (e.attachments.any(::isRealAttachment)) {
+                                // A paper clip right of the dot ("v" dot for a new version).
+                                val cx = c.x + 10.dp.toPx(); val cy = c.y
+                                val clip = Path().apply {
+                                    moveTo(cx, cy + 4.dp.toPx()); lineTo(cx, cy - 3.dp.toPx())
+                                    cubicTo(cx, cy - 6.5.dp.toPx(), cx + 4.dp.toPx(), cy - 6.5.dp.toPx(), cx + 4.dp.toPx(), cy - 3.dp.toPx())
+                                    lineTo(cx + 4.dp.toPx(), cy + 3.dp.toPx())
+                                }
+                                drawPath(clip, muted, style = Stroke(1.4.dp.toPx()))
+                                if (e.id in versions) drawCircle(accent, 2.5.dp.toPx(), Offset(cx + 7.dp.toPx(), cy + 5.dp.toPx()))
+                            }
+                            promiseBy[e.id]?.let { pr ->
+                                val fx = c.x + 5.dp.toPx(); val fy = c.y - 20.dp.toPx()
+                                drawLine(muted, Offset(fx, fy), Offset(fx, fy + 12.dp.toPx()), 1.4.dp.toPx())
+                                val fill = when {
+                                    pr.followed != null -> GREEN
+                                    pr.due != null && pr.due!! < nowSec - 86_400 -> RED
+                                    else -> AMBER
+                                }
+                                drawPath(Path().apply { moveTo(fx, fy); lineTo(fx + 9.dp.toPx(), fy + 3.dp.toPx()); lineTo(fx, fy + 6.dp.toPx()); close() }, fill)
+                            }
+                            if (e.id in datesBy) {
+                                val px = c.x - 10.dp.toPx(); val py = c.y - 20.dp.toPx()
+                                drawPath(Path().apply {
+                                    moveTo(px, py + 11.dp.toPx())
+                                    cubicTo(px - 4.dp.toPx(), py + 7.dp.toPx(), px - 4.dp.toPx(), py + 4.dp.toPx(), px - 4.dp.toPx(), py + 4.dp.toPx())
+                                    arcTo(androidx.compose.ui.geometry.Rect(px - 4.dp.toPx(), py, px + 4.dp.toPx(), py + 8.dp.toPx()), 180f, 180f, false)
+                                    cubicTo(px + 4.dp.toPx(), py + 7.dp.toPx(), px, py + 11.dp.toPx(), px, py + 11.dp.toPx())
+                                    close()
+                                }, accent.copy(alpha = 0.8f))
+                            }
                         }
                     }
                 }
             }
+            held?.let { h -> HeldDetails(h, questionsBy[h.id].orEmpty(), promiseBy[h.id], h.id in versions) { held = null } }
+            // Legend (ThreadMap.svelte's), wrapped.
+            FlowRow(Modifier.padding(top = 0.5.rem), horizontalArrangement = Arrangement.spacedBy(0.8.rem), verticalArrangement = Arrangement.spacedBy(0.2.rem)) {
+                LegendItem(tr("Answers an older message (a fork)")) { drawLine(tk.accent, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))) }
+                LegendItem(tr("Addressed (hollow: Cc)")) { drawCircle(tk.faint, 3.dp.toPx()) }
+                LegendItem(tr("Open question to you")) { drawCircle(AMBER, 5.5.dp.toPx(), style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 3f)))) }
+                LegendItem(tr("Promise (green: they wrote again)")) {
+                    drawPath(Path().apply { moveTo(size.width * 0.3f, size.height * 0.2f); lineTo(size.width * 0.9f, size.height * 0.4f); lineTo(size.width * 0.3f, size.height * 0.6f); close() }, AMBER)
+                }
+            }
         }
+    }
+}
+
+private val AMBER = Color(0xFFF59E0B)
+private val GREEN = Color(0xFF16A34A)
+private val RED = Color(0xFFEF4444)
+
+private fun isRealAttachment(a: dev.tern.core.model.Attachment) = a.cid == null || a.disposition == "attachment"
+
+@Composable
+private fun LegendItem(text: String, draw: androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit) {
+    val tk = LocalTokens.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(14.dp), onDraw = draw)
+        Spacer(Modifier.width(0.3.rem))
+        Text(text, fontSize = 0.72.remSp, color = tk.muted)
+    }
+}
+
+/** What a held dot stands for (the desktop's hover tip). */
+@Composable
+private fun HeldDetails(e: FullEmail, questions: List<String>, promise: dev.tern.core.text.DigestLine?, newVersion: Boolean, onClose: () -> Unit) {
+    val tk = LocalTokens.current
+    Column(
+        Modifier.padding(top = 0.5.rem).fillMaxWidth().clip(RoundedCornerShape(tk.radius / 2)).background(tk.surface2)
+            .border(1.dp, tk.border, RoundedCornerShape(tk.radius / 2)).clickable(onClick = onClose).padding(0.6.rem),
+        verticalArrangement = Arrangement.spacedBy(0.2.rem),
+    ) {
+        Text("${e.from.joinToString(", ") { it.display }} · ${shortDate(e.receivedAt)}", fontWeight = FontWeight.SemiBold, fontSize = 0.85.remSp)
+        if (e.preview.isNotBlank()) Text(e.preview, color = tk.muted, fontSize = 0.8.remSp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        for (q in questions) Text("? $q", color = Color(0xFFD97706), fontSize = 0.8.remSp)
+        promise?.let { p ->
+            val text = "⚑ “${p.text}”" + (p.followed?.let { " · " + tr("wrote again {date}", "date" to shortDate(it)) } ?: "")
+            Text(text, color = if (p.followed != null) GREEN else Color(0xFFD97706), fontSize = 0.8.remSp)
+        }
+        val names = e.attachments.filter(::isRealAttachment).mapNotNull { it.name }
+        if (names.isNotEmpty()) Text("📎 " + names.joinToString(", ") + (if (newVersion) " · " + tr("a new version") else ""), color = tk.muted, fontSize = 0.8.remSp)
     }
 }

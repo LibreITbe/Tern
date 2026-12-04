@@ -457,7 +457,7 @@ private fun SpacePage(s: Space, nav: Nav, onEdit: () -> Unit, onMeeting: (Meetin
                 }
                 s.folder?.let { f ->
                     item {
-                        TodayCard(f.name.ifBlank { tr("Files") }, "cloud", link = tr("Open in Files"), onLink = { nav.module(Module.FILES) }) {
+                        TodayCard(f.name.ifBlank { tr("Files") }, "cloud", link = tr("Open in Files"), onLink = { dev.tern.beta.files.FilesNav.reveal.value = f.account to f.id; nav.module(Module.FILES) }) {
                             val list = files
                             when {
                                 list == null -> Muted(tr("The folder isn't available (offline, or it was deleted)."))

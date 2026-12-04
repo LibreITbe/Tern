@@ -185,7 +185,7 @@ fun rememberOwnAddresses(): Set<String> {
     return own
 }
 
-private fun digestOf(oldestFirst: List<FullEmail>, own: Set<String>): Digest {
+internal fun digestOf(oldestFirst: List<FullEmail>, own: Set<String>): Digest {
     val msgs = oldestFirst.map { e ->
         val f = e.from.firstOrNull()
         DigestMessage(
