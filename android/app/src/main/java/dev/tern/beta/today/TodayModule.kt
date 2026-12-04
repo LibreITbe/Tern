@@ -520,7 +520,7 @@ private fun MeetingLine(m: Meeting, now: Long, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(color.value?.let(::parseColor) ?: tk.accent))
         Spacer(Modifier.width(0.6.rem))
-        Text(if (m.occ.allDay) tr("All day") else timeLabel(m.occ.startUtc), Modifier.width(3.6.rem), color = tk.muted, softWrap = false, maxLines = 1)
+        Text(if (m.occ.allDay) tr("All day") else timeLabel(m.occ.startUtc), Modifier.widthIn(min = 3.6.rem), color = tk.muted, softWrap = false, maxLines = 1)
         Spacer(Modifier.width(0.8.rem))
         Column(Modifier.weight(1f)) {
             Text(m.occ.title.ifBlank { tr("(no title)") }, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onClick))

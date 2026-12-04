@@ -1,5 +1,7 @@
 package dev.tern.beta.compose
 
+import kotlinx.coroutines.flow.first
+
 import dev.tern.beta.TernApp
 import dev.tern.beta.store.DraftAttachmentRow
 import dev.tern.beta.store.DraftRow
@@ -181,6 +183,24 @@ object Drafts {
     suspend fun removeAttachment(id: String) = dao.deleteAttachment(id)
 
     /** Discards a draft, also its server copy. */
+    /** A local draft with nothing in it (no recipients, subject, text or attachments). */
+    fun isBlank(d: Draft): Boolean =
+        d.to.isEmpty() && d.cc.isEmpty() && d.bcc.isEmpty() && d.subject.isBlank() && d.attachments.isEmpty() &&
+            dev.tern.core.render.htmlToText(d.html).isBlank()
+
+    /**
+     * Empty local drafts left behind by a composer that was left without Back (another module,
+     * the app closed): never synced, so they'd sit under "Not yet synced" forever.
+     */
+    suspend fun dropBlank(olderThanMs: Long = 3_600_000) {
+        val cutoff = System.currentTimeMillis() - olderThanMs
+        for (row in dao.all().first()) {
+            if (row.serverEmailId != null || row.updatedAt > cutoff) continue
+            val d = runCatching { TernJson.decodeFromString<Draft>(row.data) }.getOrNull() ?: continue
+            if (isBlank(d) && dao.attachments(row.id).isEmpty()) { dao.delete(row.id); dao.deleteAttachments(row.id) }
+        }
+    }
+
     suspend fun discard(e: Editing) {
         val row = dao.get(e.draft.id)
         dao.delete(e.draft.id)

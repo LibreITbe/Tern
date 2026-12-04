@@ -40,6 +40,7 @@ class TernApp : Application() {
             }
         }
         scope.launch { accounts.startAll() }
+        scope.launch { runCatching { dev.tern.beta.compose.Drafts.dropBlank() } }
         // New mail → notifications (the notifier decides what is new and whether to show it).
         scope.launch {
             accounts.events.collect { e ->

@@ -673,8 +673,8 @@ private fun MailDrawer(
                         }
                     }
                 }
+                item { UnsyncedDrafts(accounts) { account, id -> onClose(); nav?.openDraft(account, id) } }
             }
-            UnsyncedDrafts(accounts) { account, id -> onClose(); nav?.openDraft(account, id) }
             // Footer: the account button (stacked circles, or the one account) and Settings.
             HorizontalDivider(color = tk.border)
             Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(0.6.rem), verticalAlignment = Alignment.CenterVertically,

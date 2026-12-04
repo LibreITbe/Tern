@@ -247,7 +247,8 @@ fun AwayLine(onClick: () -> Unit) {
 fun UnsyncedDrafts(accounts: List<AccountRow>, onOpen: (account: String, draftId: String) -> Unit) {
     val tk = LocalTokens.current
     val drafts by TernApp.instance.db.drafts().all().collectAsState(emptyList())
-    val unsynced = drafts.filter { it.serverEmailId == null }
+    val unsynced = drafts.filter { d -> d.serverEmailId == null &&
+        runCatching { !dev.tern.beta.compose.Drafts.isBlank(TernJson.decodeFromString<Draft>(d.data)) }.getOrDefault(true) }
     if (unsynced.isEmpty()) return
     val several = accounts.size > 1
     HorizontalDivider(color = tk.border)
