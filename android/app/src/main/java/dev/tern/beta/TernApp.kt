@@ -41,6 +41,19 @@ class TernApp : Application() {
             }
         }
         scope.launch { accounts.startAll() }
+        // Read or moved mail takes its notification (and the icon's number) with it: watch the
+        // mail tables, settle at most twice a second.
+        val mailChanged = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+        db.invalidationTracker.addObserver(object : androidx.room.InvalidationTracker.Observer(arrayOf("email", "email_mailbox")) {
+            override fun onInvalidated(tables: Set<String>) { mailChanged.trySend(Unit) }
+        })
+        scope.launch {
+            dev.tern.beta.push.Notifier.retract()
+            for (u in mailChanged) {
+                runCatching { dev.tern.beta.push.Notifier.retract() }
+                kotlinx.coroutines.delay(500)
+            }
+        }
         scope.launch { runCatching { dev.tern.beta.compose.Drafts.dropBlank() } }
         // New mail → notifications (the notifier decides what is new and whether to show it).
         scope.launch {

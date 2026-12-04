@@ -137,6 +137,20 @@ fun MailScreen(
     androidx.activity.compose.BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     var refreshing by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    // New mail at the top: a lazy list keeps the row that was first in place, so the new one
+    // landed just above the screen. When the list was at its top, stay there.
+    var lastFirst by remember(place, tab) { mutableStateOf<String?>(null) }
+    val firstKey = rows?.firstOrNull()?.key
+    LaunchedEffect(firstKey) {
+        val old = lastFirst
+        lastFirst = firstKey
+        if (old == null || firstKey == null || old == firstKey) return@LaunchedEffect
+        // Where the old first row is now: the list may already show the new layout (old row
+        // anchored at its new index) or not yet (still index 0).
+        val oldAt = rows?.indexOfFirst { it.key == old } ?: -1
+        val idx = listState.firstVisibleItemIndex
+        if (listState.firstVisibleItemScrollOffset < 40 && (idx == 0 || idx == oldAt)) listState.scrollToItem(0)
+    }
     val snack = remember { SnackbarHostState() }
     val multi = accounts.size > 1
 

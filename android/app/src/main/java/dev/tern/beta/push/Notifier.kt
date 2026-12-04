@@ -90,6 +90,7 @@ object Notifier {
                 .setWhen(m.receivedAt * 1000).setShowWhen(true)
                 .setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_EMAIL)
+                .addExtras(mailExtras(account, listOf(m.id)))
                 .setContentIntent(open(ctx, account, m, id))
                 .addAction(0, tr("Archive"), action(ctx, "archive", account, m, id))
                 .addAction(0, tr("Mark as read"), action(ctx, "read", account, m, id))
@@ -106,8 +107,39 @@ object Notifier {
                 .setContentText(mails.joinToString(", ") { it.from.firstOrNull()?.display ?: "" })
                 .setStyle(NotificationCompat.InboxStyle().also { st -> mails.take(6).forEach { st.addLine("${it.from.firstOrNull()?.display ?: ""}: ${it.subject}") } })
                 .setAutoCancel(true)
+                .addExtras(mailExtras(account, mails.map { it.id }))
                 .setContentIntent(PendingIntent.getActivity(ctx, account.hashCode(), Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             nm.notify(account.hashCode(), b.build())
+        }
+    }
+
+    private const val EXTRA_IDS = "tern.mailIds"
+
+    private fun mailExtras(account: String, ids: List<String>) = android.os.Bundle().apply {
+        putString(EXTRA_ACCOUNT, account)
+        putStringArray(EXTRA_IDS, ids.toTypedArray())
+    }
+
+    /**
+     * Takes back new-mail notifications whose messages are no longer waiting: read (here, or on
+     * another device and synced), or out of the Inbox (archived, deleted). The number on Tern's
+     * icon comes from these notifications on most phones, so it drops with them.
+     */
+    suspend fun retract() = withContext(Dispatchers.IO) {
+        val nm = app.getSystemService(NotificationManager::class.java) ?: return@withContext
+        for (sbn in nm.activeNotifications) {
+            if (sbn.packageName != app.packageName || sbn.notification.channelId != CHANNEL) continue
+            val extras = sbn.notification.extras
+            val account = extras.getString(EXTRA_ACCOUNT) ?: continue
+            val ids = extras.getStringArray(EXTRA_IDS) ?: continue
+            val inbox = app.db.mail().mailboxByRole(account, "inbox")
+            val waiting = inbox != null && ids.any { id ->
+                app.db.query(androidx.sqlite.db.SimpleSQLiteQuery(
+                    "SELECT 1 FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id WHERE e.account = ? AND e.id = ? AND m.mailboxId = ? AND e.seen = 0",
+                    arrayOf<Any>(account, id, inbox.id),
+                )).use { it.moveToFirst() }
+            }
+            if (!waiting) nm.cancel(sbn.tag, sbn.id)
         }
     }
 
