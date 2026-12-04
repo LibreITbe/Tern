@@ -126,10 +126,34 @@ fun CalendarModule(nav: Nav) {
     // The window shown and its occurrences (computed off the main thread).
     val days = remember(view, anchor) { daysFor(view, anchor) }
     var occs by remember { mutableStateOf<List<Occ>>(emptyList()) }
-    LaunchedEffect(snap, days) {
+    // The Due calendar's rows from mail (promises, follow-ups, bills, renewals), from the cache.
+    var due by remember { mutableStateOf<List<DueItem>>(emptyList()) }
+    var dueLoaded by remember { mutableLongStateOf(0L) }
+    val dueHidden = DUE in snap.hidden
+    LaunchedEffect(days, dueHidden) {
+        if (dueHidden) { due = emptyList(); return@LaunchedEffect }
+        dueLoaded = System.currentTimeMillis()
+        due = withContext(Dispatchers.Default) { DueData.load(days.first(), days.last()) }
+    }
+    // New mail can bring promises or change follow-ups: at most once a minute.
+    LaunchedEffect(days, dueHidden) {
+        if (dueHidden) return@LaunchedEffect
+        TernApp.instance.accounts.events.collect { e ->
+            if (e is dev.tern.beta.sync.AppEvent.Synced && System.currentTimeMillis() - dueLoaded > 60_000) {
+                dueLoaded = System.currentTimeMillis()
+                due = withContext(Dispatchers.Default) { DueData.load(days.first(), days.last()) }
+            }
+        }
+    }
+    LaunchedEffect(snap, days, due) {
         val from = dayStart(days.first())
         val to = dayStart(days.last().plusDays(1))
-        occs = withContext(Dispatchers.Default) { CalendarData.occurrencesIn(snap, from, to) }
+        occs = withContext(Dispatchers.Default) { CalendarData.occurrencesIn(snap, from, to, due) }
+    }
+    // Due rows from mail open the conversation; everything else its details.
+    fun open(o: Occ) {
+        val m = o.mail
+        if (m != null) nav.openMail(m.account, m.emailId, m.threadId) else selected = o
     }
 
     fun move(dir: Int) {
@@ -174,9 +198,9 @@ fun CalendarModule(nav: Nav) {
                     },
             ) {
                 when (view) {
-                    CalView.MONTH -> MonthView(anchor, days, occs, onDay = { anchor = it; view = CalView.DAY }, onOpen = { selected = it })
-                    CalView.AGENDA -> AgendaView(days, occs, onOpen = { selected = it })
-                    else -> TimeGrid(days, occs, onOpen = { selected = it }, onDayHeader = { anchor = it; view = CalView.DAY },
+                    CalView.MONTH -> MonthView(anchor, days, occs, onDay = { anchor = it; view = CalView.DAY }, onOpen = ::open)
+                    CalView.AGENDA -> AgendaView(days, occs, onOpen = ::open)
+                    else -> TimeGrid(days, occs, onOpen = ::open, onDayHeader = { anchor = it; view = CalView.DAY },
                         onEmpty = { day, minutes -> newEvent(day.atStartOfDay().plusMinutes(minutes.toLong())) },
                         onEmptyAllDay = { day -> newEvent(day.atStartOfDay(), allDay = true) },
                         canDrag = { draggable(snap, it) },
@@ -199,6 +223,7 @@ fun CalendarModule(nav: Nav) {
                 onPick = { anchor = it; drawer = false },
                 onNew = { drawer = false; newEvent() },
                 onTasks = { drawer = false; screen = CalScreen.Tasks },
+                hasDue = due.isNotEmpty(),
                 onClose = { drawer = false },
             )
         }
@@ -285,7 +310,7 @@ private fun Bar(
 
 /** The list of calendars (`aside.side`, a drawer on phones): New event, a small month, calendars, world clock, import, subscribe. */
 @Composable
-private fun Drawer(snap: CalSnapshot, nav: Nav, anchor: LocalDate, onPick: (LocalDate) -> Unit, onNew: () -> Unit, onTasks: () -> Unit, onClose: () -> Unit) {
+private fun Drawer(snap: CalSnapshot, nav: Nav, anchor: LocalDate, onPick: (LocalDate) -> Unit, onNew: () -> Unit, onTasks: () -> Unit, hasDue: Boolean, onClose: () -> Unit) {
     val tk = LocalTokens.current
     val scope = rememberCoroutineScope()
     var io by remember { mutableStateOf<IoDialog?>(null) }
@@ -329,7 +354,7 @@ private fun Drawer(snap: CalSnapshot, nav: Nav, anchor: LocalDate, onPick: (Loca
                 if (snap.birthdays.isNotEmpty() || BIRTHDAYS in snap.hidden) {
                     CalToggle(BIRTHDAY_COLOR, tr("Birthdays"), BIRTHDAYS !in snap.hidden, fg, muted, onToggle = { v -> scope.launch { CalendarData.setHidden(BIRTHDAYS, !v) } })
                 }
-                if (snap.tasks.isNotEmpty() || DUE in snap.hidden) {
+                if (hasDue || snap.tasks.isNotEmpty() || DUE in snap.hidden) {
                     CalToggle(DUE_COLOR, tr("Due"), DUE !in snap.hidden, fg, muted, onToggle = { v -> scope.launch { CalendarData.setHidden(DUE, !v) } })
                 }
             }

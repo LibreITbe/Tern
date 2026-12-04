@@ -1,5 +1,9 @@
 package dev.tern.beta.settings.pages
 
+import android.content.Context
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,8 +21,12 @@ import dev.tern.core.jmap.*
 import dev.tern.core.model.Address
 import dev.tern.core.model.Identity
 import dev.tern.core.render.htmlToText
+import dev.tern.core.render.cleanHtml
 import dev.tern.core.render.sanitizeSignature
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /*
  * Settings › Sender addresses (port of IdentitySettings.svelte + the signature part of
@@ -29,6 +37,9 @@ import kotlinx.coroutines.launch
 
 /** Stalwart refuses `htmlSignature` / `textSignature` of 2048 bytes or more. */
 private const val SIGNATURE_MAX_BYTES = 2047
+
+/** Largest signature file "Import HTML file…" reads (Settings.svelte `SIGNATURE_FILE_MAX`). */
+private const val SIGNATURE_FILE_MAX = 64 * 1024
 
 private fun show(list: List<Address>) = list.joinToString(", ") { if (!it.name.isNullOrBlank()) "${it.name} <${it.email}>" else it.email }
 
@@ -217,6 +228,21 @@ private fun SignatureEditor(
         }
         dirty = false; state = "clean"; error = null
     }
+    val context = LocalContext.current
+    // Import: the file replaces the editor's content, sanitized like the desktop's `clean_html`
+    // for the signature editor (any https image kept); saved as usual.
+    val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        error = null
+        scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) { readSignatureFile(context, uri) }
+                if (text == null) { error = tr("That file is too large for a signature (at most 64 KB)."); return@launch }
+                html = withContext(Dispatchers.Default) { cleanHtml(text, emptyList(), signature = true) }
+                dirty = true; state = "dirty"
+            } catch (e: Exception) { error = errorText(e) }
+        }
+    }
 
     Label(tr("Signature"))
     if (current == null) {
@@ -268,6 +294,23 @@ private fun SignatureEditor(
                 }
             }
         }, enabled = dirty && state != "saving" && bytes <= SIGNATURE_MAX_BYTES)
+        Btn(tr("Import HTML file…"), {
+            importer.launch(arrayOf("text/html", "application/xhtml+xml", "text/*", "*/*"))
+        }, kind = Kind.GHOST, enabled = state != "saving")
         if (state == "saved") OkLine(tr("Saved."))
     }
+    Hint(tr("Importing replaces the signature above; check it before saving. Images from the web are sent as links (recipients' mail apps may ask before showing them); embedded images don't fit, since the server keeps signatures under 2 KB."))
+}
+
+/** At most 64 KB from a picked file (like Settings.svelte's `SIGNATURE_FILE_MAX`); null when larger. */
+private fun readSignatureFile(context: Context, uri: Uri): String? = context.contentResolver.openInputStream(uri)?.use { input ->
+    val out = java.io.ByteArrayOutputStream()
+    val buf = ByteArray(8192)
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        out.write(buf, 0, n)
+        if (out.size() > SIGNATURE_FILE_MAX) return null
+    }
+    out.toString(Charsets.UTF_8.name())
 }
