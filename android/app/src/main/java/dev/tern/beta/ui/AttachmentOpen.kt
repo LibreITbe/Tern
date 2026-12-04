@@ -44,6 +44,37 @@ object Attachments {
         return try { ctx.startActivity(intent); true } catch (_: ActivityNotFoundException) { false }
     }
 
+    /** "View in Tern" for PDFs (view_pdf's limit). */
+    const val MAX_PDF = 50L * 1024 * 1024
+
+    fun isPdf(a: Attachment): Boolean =
+        a.mimeType.equals("application/pdf", true) || (a.name ?: "").endsWith(".pdf", true)
+
+    /** view_pdf's check: "%PDF-" within the first 1024 bytes. */
+    fun looksLikePdf(b: ByteArray): Boolean {
+        if (b.size <= 8) return false
+        val magic = "%PDF-".toByteArray(Charsets.ISO_8859_1)
+        return (0..minOf(b.size, 1024) - magic.size).any { i -> magic.indices.all { b[i + it] == magic[it] } }
+    }
+
+    /**
+     * The PDF as a private file in the app's cache (PdfRenderer needs a file descriptor);
+     * the viewer deletes it when it closes, leftovers go after [KEEP_MS].
+     */
+    suspend fun pdfFile(ctx: Context, account: String, a: Attachment): File {
+        if (a.size > MAX_PDF) error("this PDF is too large to view here: save it instead")
+        val data = try { bytes(account, a) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {
+            error("the PDF couldn't be loaded: connect to your mail server and try again")
+        }
+        if (data.size > MAX_PDF || !looksLikePdf(data)) error("this attachment isn't a PDF that Tern can show: save it instead")
+        return withContext(Dispatchers.IO) {
+            val root = File(ctx.cacheDir, "pdf").apply { mkdirs() }
+            val now = System.currentTimeMillis()
+            root.listFiles()?.filter { now - it.lastModified() > KEEP_MS }?.forEach { it.delete() }
+            File(root, ByteArray(9).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) } + ".pdf").apply { writeBytes(data) }
+        }
+    }
+
     /** Writes into a document the user picked (ACTION_CREATE_DOCUMENT); a failure removes it. */
     suspend fun saveTo(ctx: Context, account: String, a: Attachment, target: Uri) {
         try {

@@ -102,6 +102,7 @@ fun AttachmentsScreen(nav: Nav) {
     var viewing by remember { mutableStateOf<Int?>(null) }
     var saving by remember { mutableStateOf<AttachRow?>(null) }
     var toFiles by remember { mutableStateOf<AttachRow?>(null) }
+    var viewingPdf by remember { mutableStateOf<AttachRow?>(null) }
 
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val r = saving
@@ -152,6 +153,7 @@ fun AttachmentsScreen(nav: Nav) {
 
     fun view(r: AttachRow) {
         if (r.isPicture()) { viewing = pictures.indexOf(r); return }
+        if (r.isPdf() && r.item.size <= Attachments.MAX_PDF) { viewingPdf = r; return }
         scope.launch {
             runCatching { Attachments.openWith(ctx, r.account, r.attachment) }
                 .onSuccess { if (!it) nav.toast(tr("No app on this phone opens this kind of file. Save it instead.")) }
@@ -163,6 +165,7 @@ fun AttachmentsScreen(nav: Nav) {
     viewing?.let { start ->
         PictureViewer(pictures, start, onSave = { save(it as AttachRow) }, onClose = { viewing = null })
     }
+    viewingPdf?.let { r -> PdfViewer(r.account, r.attachment) { viewingPdf = null } }
     toFiles?.let { r -> SaveToFilesDialog(r.account, r.attachment) { m -> toFiles = null; if (m != null) nav.toast(m) } }
 
     val cols = (LocalConfiguration.current.screenWidthDp / 130).coerceIn(2, 6)
@@ -252,7 +255,10 @@ private fun AttachCard(r: AttachRow, modifier: Modifier, files: Boolean, onView:
 private data class Sender(val account: String, val inbox: String, val stat: SenderStat) {
     val key get() = "$account|${stat.email}"
 }
-private data class Big(val account: String, val email: BigEmail, val inTrash: Boolean)
+/** [from] = the folder it's shown in (not Trash when it's elsewhere too); [inTrash] = only in Trash. */
+private data class Big(val account: String, val email: BigEmail, val inTrash: Boolean, val from: String?) {
+    val key get() = account + "|" + email.id
+}
 
 /** Clean up's Unsubscribe: the sender's newest message's List-Unsubscribe (true = only a page opened). */
 private suspend fun unsubscribeSender(ctx: android.content.Context, s: Sender): Boolean {
@@ -280,6 +286,10 @@ fun CleanUpScreen(nav: Nav) {
     var confirming by remember { mutableStateOf<String?>(null) }
     var unsubscribed by remember { mutableStateOf(emptySet<String>()) }
     var rule by remember { mutableStateOf<Pair<Sender, String>?>(null) }
+    /** Biggest messages: the ticked rows (BiggestMail.svelte `picked`). */
+    var picked by remember { mutableStateOf(emptySet<String>()) }
+    var confirmingRemove by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
     val app = TernApp.instance
 
     suspend fun countSenders() {
@@ -298,11 +308,20 @@ fun CleanUpScreen(nav: Nav) {
     }
     suspend fun findBig() {
         big = null
+        picked = emptySet()
+        confirmingRemove = false
         val out = ArrayList<Big>()
-        for (a in Db.ownAccounts()) {
+        val own = Db.ownAccounts()
+        several = own.size > 1
+        for (a in own) {
             val trash = app.db.mail().mailboxByRole(a, "trash")?.id
             runCatching { app.accounts.withEngine(a) { it.client.largestEmails(150) } }
-                .onSuccess { l -> out += l.map { Big(a, it, trash != null && trash in it.mailboxIds) } }.onFailure { partial = true }
+                .onSuccess { l ->
+                    out += l.map { e ->
+                        val from = e.mailboxIds.firstOrNull { it != trash } ?: e.mailboxIds.firstOrNull()
+                        Big(a, e, trash != null && from == trash, from)
+                    }
+                }.onFailure { partial = true }
         }
         big = out.sortedByDescending { it.email.size }
     }
@@ -338,6 +357,39 @@ fun CleanUpScreen(nav: Nav) {
                 }
                 .onFailure { nav.toast(translateMessage(it.message ?: "error")) }
             busy = busy - s.key
+        }
+    }
+
+    /** Biggest messages: the ticked ones to Trash (queued), or for good when they're already there. */
+    fun removePicked() {
+        confirmingRemove = false
+        val chosen = big.orEmpty().filter { it.key in picked && it.key !in gone }
+        if (chosen.isEmpty()) return
+        removing = true
+        scope.launch {
+            try {
+                for ((account, rows) in chosen.groupBy { it.account }) {
+                    val q = app.accounts.engine(account)?.queue ?: throw JmapException.Network("the account isn't connected")
+                    for (chunk in rows.filter { it.inTrash }.map { it.email.id }.chunked(250)) q.enqueue(account, EmailOp.Destroy(chunk))
+                    for ((from, moved) in rows.filterNot { it.inTrash }.groupBy { it.from }) {
+                        for (chunk in moved.map { it.email.id }.chunked(250)) q.enqueue(account, EmailOp.Move(chunk, from, Target(role = "trash")))
+                    }
+                    app.accounts.wake(account)
+                    gone = gone + rows.map { it.key }
+                }
+                val n = chosen.size
+                picked = emptySet()
+                nav.toast(
+                    if (chosen.all { it.inTrash }) tn("{n} message deleted for good.", "{n} messages deleted for good.", n)
+                    else tn("{n} message moved to Trash. Empty Trash to free the space.", "{n} messages moved to Trash. Empty Trash to free the space.", n),
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                nav.toast(translateMessage(e.message ?: "error"))
+            } finally {
+                removing = false
+            }
         }
     }
 
@@ -420,30 +472,59 @@ fun CleanUpScreen(nav: Nav) {
             item { Muted(tr("What takes the most room on your server, biggest first.") + " " + tr("Messages moved to Trash still count until Trash is emptied."), Modifier.padding(4.dp)) }
             if (list == null) { item { Loading(tr("Looking for your biggest messages…")) }; return@ViewScaffold }
             if (list.isEmpty()) { item { Calm("archive", tr("No mail found.")) }; return@ViewScaffold }
+            val rows = list.filter { it.key !in gone }
+            val chosen = rows.filter { it.key in picked }
+            val forever = chosen.count { it.inTrash }
+            // The select bar (BiggestMail.svelte `.select-bar`).
             item {
-                Pane {
-                    for (b in list.filter { it.account + it.email.id !in gone }) Row(
-                        Modifier.fillMaxWidth().clickable { nav.openMail(b.account, b.email.id, b.email.threadId) }.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(b.email.subject.ifBlank { tr("(no subject)") }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Muted((b.email.fromName ?: b.email.fromEmail) + " · " + shortDate(b.email.receivedAt), maxLines = 1)
-                            b.email.attachments.firstOrNull()?.let { a -> Muted((a.name ?: tr("attachment")) + " · " + sizeText(a.size), maxLines = 1) }
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(sizeText(b.email.size), fontWeight = FontWeight.Bold)
-                            Ghost(if (b.inTrash) tr("Delete for good") else tr("Move to Trash"), color = tk.danger) {
-                                scope.launch {
-                                    val q = app.accounts.engine(b.account)?.queue ?: return@launch
-                                    val op = if (b.inTrash) EmailOp.Destroy(listOf(b.email.id))
-                                    else EmailOp.Move(listOf(b.email.id), b.email.mailboxIds.firstOrNull(), Target(role = "trash"))
-                                    q.enqueue(b.account, op)
-                                    app.accounts.wake(b.account)
-                                    gone = gone + (b.account + b.email.id)
-                                }
+                Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        val all = rows.isNotEmpty() && chosen.size == rows.size
+                        TickBox(all, tr("Select all")) { on -> picked = if (on) rows.map { it.key }.toSet() else emptySet(); confirmingRemove = false }
+                        Text(tr("Select all"), Modifier.clickable { picked = if (all) emptySet() else rows.map { it.key }.toSet(); confirmingRemove = false })
+                        Spacer(Modifier.weight(1f))
+                        if (chosen.isNotEmpty() && !confirmingRemove) {
+                            if (removing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = tk.accent)
+                            else SmallButton(if (forever > 0) tr("Delete") else tr("Move to Trash"), "danger", icon = "trash") {
+                                if (forever > 0) confirmingRemove = true else removePicked()
                             }
                         }
+                    }
+                    if (chosen.isNotEmpty()) Text(
+                        tn("{n} message selected · {size}", "{n} messages selected · {size}", chosen.size, "size" to sizeText(chosen.sumOf { it.email.size })),
+                        fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp, top = 2.dp),
+                    )
+                    if (confirmingRemove && chosen.isNotEmpty()) FlowRow(
+                        Modifier.padding(start = 6.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(tn("Delete {n} message for good? This can't be undone.", "Delete {n} messages for good? This can't be undone.", forever), color = tk.muted,
+                            modifier = Modifier.align(Alignment.CenterVertically))
+                        SmallButton(tr("Delete for good"), "danger") { removePicked() }
+                        SmallButton(tr("Cancel"), "secondary") { confirmingRemove = false }
+                    }
+                }
+            }
+            item {
+                Pane {
+                    for (b in rows) Row(
+                        Modifier.fillMaxWidth().background(if (b.key in picked) tk.accentSoft.copy(alpha = 0.5f) else androidx.compose.ui.graphics.Color.Transparent)
+                            .clickable { nav.openMail(b.account, b.email.id, b.email.threadId) }.padding(start = 4.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TickBox(b.key in picked, tr("Select {subject}", "subject" to b.email.subject.ifBlank { tr("(no subject)") })) { on ->
+                            picked = if (on) picked + b.key else picked - b.key
+                            confirmingRemove = false
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(b.email.subject.ifBlank { tr("(no subject)") }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (several) { AccountDot(b.account); Spacer(Modifier.width(4.dp)) }
+                                Muted((b.email.fromName ?: b.email.fromEmail) + " · " + shortDate(b.email.receivedAt) + if (b.inTrash) " · " + tr("Trash") else "", maxLines = 1)
+                            }
+                            b.email.attachments.firstOrNull()?.let { a -> Muted((a.name ?: tr("attachment")) + " · " + sizeText(a.size), maxLines = 1) }
+                        }
+                        Text(sizeText(b.email.size), fontWeight = FontWeight.Bold)
                     }
                 }
             }

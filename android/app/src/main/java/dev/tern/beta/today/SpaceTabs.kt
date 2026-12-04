@@ -267,14 +267,59 @@ private fun ReplyStat(title: String, icon: String, now: Int?, before: Int?, modi
 // --- Documents ---------------------------------------------------------------------
 
 /** A space's documents (SpaceDocuments.svelte): versions of one document together. */
-internal fun LazyListScope.documentsTab(rows: List<DocRow>?, nav: Nav) {
+internal fun LazyListScope.documentsTab(rows: List<DocRow>?, nav: Nav, space: Space) {
     if (rows == null) { item { Loading(tr("Loading…")) }; return }
     val groups = groupDocuments(rows, { it.name }, { it.size }, { it.at })
     if (groups.isEmpty()) { item { Muted(tr("No attachments from them yet."), Modifier.padding(6.dp)) }; return }
-    item {
+    item(key = "documents:" + space.id) {
         val tk = LocalTokens.current
+        val scope = rememberCoroutineScope()
+        var filter by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        var notice by remember { mutableStateOf<String?>(null) }
+        val folder = space.folder?.takeIf { it.account.isNotEmpty() && it.id.isNotEmpty() }
+        val needle = filter.trim().lowercase()
+        val shown = if (needle.isEmpty()) groups else groups.filter { g -> g.versions.any { (it.name ?: "").lowercase().contains(needle) } }
+
+        /** The newest version of every document into the space's folder (same account only: the blob is reused). */
+        fun saveAll(f: dev.tern.core.settings.SpaceFolder) {
+            busy = true
+            notice = null
+            scope.launch {
+                var saved = 0
+                var skipped = 0
+                for (g in groups) {
+                    val d = g.versions.first()
+                    if (d.account != f.account) { skipped++; continue }
+                    try {
+                        dev.tern.beta.files.saveBlobToFiles(d.account, d.blobId, d.name ?: "document", d.mediaType, f.id)
+                        saved++
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        skipped++
+                    }
+                }
+                busy = false
+                notice = if (skipped > 0) tr("{saved} saved to {folder}; {skipped} couldn't be (another account, or offline).", "saved" to saved, "folder" to f.name, "skipped" to skipped)
+                else tn("{n} document saved to {folder}.", "{n} documents saved to {folder}.", saved, "folder" to f.name)
+            }
+        }
+
+        Column(Modifier.fillMaxWidth().padding(bottom = 0.5.rem)) {
+            Field(
+                filter, { filter = it }, Modifier.fillMaxWidth(), singleLine = true,
+                placeholder = { Text(tr("Find a document")) }, leadingIcon = { TernIcon("search", null, size = 16.dp, tint = tk.faint) },
+            )
+            if (folder != null) Box(Modifier.padding(top = 0.4.rem)) {
+                SecondaryButton(tr("Save the newest versions to {folder}", "folder" to folder.name), "cloud") { if (!busy) saveAll(folder) }
+            }
+            if (busy) Muted(tr("Saving…"), Modifier.padding(top = 0.3.rem))
+            notice?.let { Text(it, color = tk.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 0.3.rem)) }
+        }
         Pane {
-            for (g in groups.take(80)) {
+            if (shown.isEmpty()) Muted(tr("No documents match."), Modifier.padding(12.dp))
+            for (g in shown.take(80)) {
                 val d = g.versions.first()
                 Row(
                     Modifier.fillMaxWidth().clickable { nav.openMail(d.account, d.emailId, d.threadId) }.padding(horizontal = 12.dp, vertical = 9.dp),

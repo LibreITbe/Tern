@@ -341,7 +341,7 @@ private fun SpacePage(s: Space, nav: Nav, onEdit: () -> Unit, onMeeting: (Meetin
                 FlockView(nav, s, onOpenSpace = {}, onAddToSpace = { email -> onSave(s.copy(addresses = (s.addresses + email.lowercase()).distinct())) })
             }
             SpaceTab.PULSE -> pulseTab(pulse, pulseFailed, o?.meetings.orEmpty())
-            SpaceTab.DOCUMENTS -> documentsTab(docs, nav)
+            SpaceTab.DOCUMENTS -> documentsTab(docs, nav, s)
             SpaceTab.OVERVIEW -> {
                 if (o == null) { item { Loading(tr("Loading…")) }; return@ViewScaffold }
                 // Since you were last here.
