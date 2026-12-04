@@ -364,7 +364,10 @@ private suspend fun MainActivity.openShared(i: android.content.Intent): dev.tern
     val m = link?.let { dev.tern.core.mail.parseMailto(it) }
     val text = i.getStringExtra(android.content.Intent.EXTRA_TEXT).orEmpty()
     val subject = i.getStringExtra(android.content.Intent.EXTRA_SUBJECT).orEmpty()
-    val to = (m?.to.orEmpty()) + i.getStringArrayExtra(android.content.Intent.EXTRA_EMAIL).orEmpty().map { Address(null, it) }
+    // Shared to a person in the share sheet (push/People.kt): they're the recipient.
+    val person = dev.tern.beta.push.People.addressOf(i.getStringExtra(androidx.core.content.pm.ShortcutManagerCompat.EXTRA_SHORTCUT_ID))
+    val to = (m?.to.orEmpty()) + i.getStringArrayExtra(android.content.Intent.EXTRA_EMAIL).orEmpty().map { Address(null, it) } +
+        listOfNotNull(person?.let { Address(null, it) })
     val e = Drafts.create(null, null, null, to.distinctBy { it.email.lowercase() }, m?.subject?.ifBlank { null } ?: subject, m?.body?.ifBlank { null } ?: text)
     var draft = e.draft.copy(cc = m?.cc.orEmpty(), bcc = m?.bcc.orEmpty())
     // Shared files (content:// URIs, never our own).

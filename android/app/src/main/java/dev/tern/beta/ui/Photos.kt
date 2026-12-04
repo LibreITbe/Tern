@@ -51,6 +51,9 @@ object Photos {
         version.intValue++
     }
 
+    /** The picture for [email] outside Compose (notifications, shortcuts), or null. */
+    suspend fun bitmapFor(email: String): ImageBitmap? = email.trim().lowercase().takeIf { it.isNotEmpty() }?.let { lookup(it) }
+
     private suspend fun lookup(key: String): ImageBitmap? {
         val now = System.currentTimeMillis()
         cache[key]?.let { if (now - it.at < FRESH_MS) return it.bitmap }

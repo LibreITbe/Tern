@@ -32,7 +32,11 @@ import kotlinx.coroutines.withContext
  * the backlog, not while Tern is on screen, quiet hours / VIPs as set.
  */
 object Notifier {
+    /** Mail from people (conversation notifications). */
     const val CHANNEL = "mail"
+    /** Newsletters and automated mail: its own channel, so it can be quieter than people's mail. */
+    const val CHANNEL_OTHER = "mail_other"
+    private val CHANNELS = setOf(CHANNEL, CHANNEL_OTHER)
     const val EXTRA_ACCOUNT = "tern.account"
     const val EXTRA_EMAIL = "tern.email"
     const val EXTRA_THREAD = "tern.thread"
@@ -40,7 +44,8 @@ object Notifier {
 
     fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, tr("New mail"), NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, tr("Mail from people"), NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_OTHER, tr("Newsletters and notifications"), NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     private fun onScreen() = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
@@ -77,7 +82,9 @@ object Notifier {
             fresh = if (s.quietVips) fresh.filter(vip) else emptyList()
         }
         if (fresh.isEmpty()) return@withContext
-        show(app, account, fresh)
+        val vipOf = { e: EmailSummary -> e.from.any { f -> s.vips.any { it.equals(f.email, true) } } }
+        val several = app.db.accounts().list().count { it.sharedFrom == null } > 1
+        show(app, account, fresh, vipOf, several)
     }
 
     /**
@@ -85,28 +92,29 @@ object Notifier {
      * account under a summary ("3 new messages"), so the shade folds them like other mail apps.
      * Only the first of a batch makes a sound.
      */
-    private fun show(ctx: Context, account: String, mails: List<EmailSummary>) {
+    private suspend fun show(ctx: Context, account: String, mails: List<EmailSummary>, vip: (EmailSummary) -> Boolean, several: Boolean) {
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val nm = NotificationManagerCompat.from(ctx)
         val group = "mail:$account"
         val posted = mutableMapOf<Int, android.app.Notification>()
-        // Oldest first, so the newest ends up on top of the group.
+        val login = account.substringBeforeLast('@')
+        val me = androidx.core.app.Person.Builder().setName(tr("You")).setKey("me:$login").build()
+        // Oldest first, so the newest ends up on top.
         mails.take(8).sortedBy { it.receivedAt }.forEachIndexed { i, m ->
             val id = ("$account/${m.id}").hashCode()
-            val from = m.from.firstOrNull()?.display ?: tr("(no sender)")
+            val sender = m.from.firstOrNull()
+            val from = sender?.display ?: tr("(no sender)")
             val code = m.code
             val text = if (code != null) tr("Code: {code}", "code" to code) else m.subject
-            val b = NotificationCompat.Builder(ctx, CHANNEL)
+            // People (the People tab, VIPs) are conversations; the rest is grouped mail.
+            val person = sender != null && (m.category == dev.tern.core.model.MailCategory.PEOPLE || vip(m))
+            val b = NotificationCompat.Builder(ctx, if (person) CHANNEL else CHANNEL_OTHER)
                 .setSmallIcon(R.drawable.ic_stat_tern)
                 .setContentTitle(from)
                 .setContentText(text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(listOf(m.subject, m.preview).filter { it.isNotBlank() }.joinToString("\n")))
                 .setWhen(m.receivedAt * 1000).setShowWhen(true)
                 .setAutoCancel(true)
-                .setCategory(NotificationCompat.CATEGORY_EMAIL)
-                .setGroup(group)
-                .setSortKey("%012d".format(Long.MAX_VALUE / 1000 - m.receivedAt))
                 .addExtras(mailExtras(account, listOf(m.id)))
                 .setContentIntent(open(ctx, account, m, id))
                 .addAction(0, tr("Archive"), action(ctx, "archive", account, m, id))
@@ -114,13 +122,28 @@ object Notifier {
                 .addAction(
                     NotificationCompat.Action.Builder(0, tr("Reply"), action(ctx, "reply", account, m, id, mutable = true))
                         .addRemoteInput(replyInput(m))
+                        .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
                         .setAllowGeneratedReplies(false).build(),
                 )
+            if (person) {
+                val who = People.person(sender!!.name, sender.email)
+                val body = if (code != null) text else listOf(m.subject, m.preview).filter { it.isNotBlank() }.joinToString("\n")
+                b.setStyle(NotificationCompat.MessagingStyle(me).addMessage(body, m.receivedAt * 1000, who))
+                    .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                    .setShortcutId(People.remember(ctx, sender.name, sender.email))
+                    .addPerson(who)
+                if (several) b.setSubText(login)
+            } else {
+                b.setStyle(NotificationCompat.BigTextStyle().bigText(listOf(m.subject, m.preview).filter { it.isNotBlank() }.joinToString("\n")))
+                    .setCategory(NotificationCompat.CATEGORY_EMAIL)
+                    .setGroup(group)
+                    .setSortKey("%012d".format(Long.MAX_VALUE / 1000 - m.receivedAt))
+            }
             if (i > 0) b.setSilent(true)
             if (Prefs.current.newMailSound && i == 0) b.setDefaults(NotificationCompat.DEFAULT_SOUND)
             val n = b.build()
             nm.notify(id, n)
-            posted[id] = n
+            if (!person) posted[id] = n
         }
         summarize(ctx, account, posted)
     }
@@ -157,7 +180,7 @@ object Notifier {
             "${e.getCharSequence(android.app.Notification.EXTRA_TITLE) ?: ""}: ${e.getCharSequence(android.app.Notification.EXTRA_TEXT) ?: ""}"
         }
         val title = tn("{n} new message", "{n} new messages", children.size)
-        val b = NotificationCompat.Builder(ctx, CHANNEL)
+        val b = NotificationCompat.Builder(ctx, CHANNEL_OTHER)
             .setSmallIcon(R.drawable.ic_stat_tern)
             .setContentTitle(title)
             .setContentText(children.mapNotNull { it.extras.getCharSequence(android.app.Notification.EXTRA_TITLE) }.distinct().joinToString(", "))
@@ -184,7 +207,6 @@ object Notifier {
         nm.notify(id, NotificationCompat.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_tern)
             .setContentTitle(tr("Reply sent"))
-            .setGroup("mail:$account")
             .setSilent(true)
             .setTimeoutAfter(1500)
             .addExtras(mailExtras(account, emptyList()))
@@ -195,7 +217,7 @@ object Notifier {
     /** After a message notification went away: the summary follows its group (or goes). */
     fun resummarize(ctx: Context) {
         val sys = ctx.getSystemService(NotificationManager::class.java) ?: return
-        sys.activeNotifications.filter { it.packageName == ctx.packageName && it.notification.channelId == CHANNEL }
+        sys.activeNotifications.filter { it.packageName == ctx.packageName && it.notification.channelId in CHANNELS }
             .mapNotNull { it.notification.extras.getString(EXTRA_ACCOUNT) }.distinct()
             .forEach { summarize(ctx, it) }
     }
@@ -215,7 +237,7 @@ object Notifier {
     suspend fun retract() = withContext(Dispatchers.IO) {
         val nm = app.getSystemService(NotificationManager::class.java) ?: return@withContext
         for (sbn in nm.activeNotifications) {
-            if (sbn.packageName != app.packageName || sbn.notification.channelId != CHANNEL) continue
+            if (sbn.packageName != app.packageName || sbn.notification.channelId !in CHANNELS) continue
             val extras = sbn.notification.extras
             val account = extras.getString(EXTRA_ACCOUNT) ?: continue
             val ids = extras.getStringArray(EXTRA_IDS) ?: continue

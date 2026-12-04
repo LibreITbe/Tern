@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Long-press Tern's launcher icon: New message (a mailto: link, handled like any
-     mail link), Today and Calendar (widget/Shortcuts.kt). -->
+     mail link), Today and Calendar (widget/Shortcuts.kt). The share target makes the people
+     pushed by push/People.kt direct targets in Android's share sheet. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:shortcutId="compose"
@@ -37,4 +38,8 @@
             <extra android:name="module" android:value="calendar" />
         </intent>
     </shortcut>
+    <share-target android:targetClass="dev.tern.beta.MainActivity">
+        <data android:mimeType="*/*" />
+        <category android:name="be.libreit.tern.category.SHARE_TARGET" />
+    </share-target>
 </shortcuts>

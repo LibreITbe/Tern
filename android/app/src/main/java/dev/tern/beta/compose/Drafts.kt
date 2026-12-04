@@ -1,5 +1,6 @@
 package dev.tern.beta.compose
 
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 
 import dev.tern.beta.TernApp
@@ -309,6 +310,8 @@ object Drafts {
             s
         }
         recordRecipients(e.account, e.draft.to + e.draft.cc + e.draft.bcc)
+        // People written to become Android conversation / share-sheet shortcuts (push/People.kt).
+        app.scope.launch { for (a in e.draft.to.take(5)) runCatching { dev.tern.beta.push.People.remember(app, a.name, a.email) } }
         app.accounts.wake(e.account)
         return SentMessage(e.account, submitted, e.draft.copy(serverEmailId = null), attachments)
     }
