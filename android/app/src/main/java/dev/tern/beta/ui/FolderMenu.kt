@@ -79,6 +79,17 @@ fun FolderMenu(
     var ask by remember { mutableStateOf<FolderAsk?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    /** "Mark all as read" failed on the server: why. */
+    var readFailed by remember { mutableStateOf<String?>(null) }
+    readFailed?.let { why ->
+        AlertDialog(
+            onDismissRequest = { readFailed = null },
+            containerColor = tk.surface,
+            title = { Text(tr("Couldn't mark the folder as read")) },
+            text = { Text(why) },
+            confirmButton = { TextButton({ readFailed = null }) { Text(tr("Close")) } },
+        )
+    }
 
     fun newFolder(parent: MailboxRow?) {
         ask = FolderAsk.Name(
@@ -110,7 +121,15 @@ fun FolderMenu(
                 ask = FolderAsk.Name(tr("Rename “{name}”", "name" to name), folder.name, tr("Rename")) { n -> Folders.rename(account.key, folder.id, n) }
             }
             if (rights.maySetSeen) Item(tr("Mark all as read"), "check", folder.unreadEmails > 0) {
-                dev.tern.beta.TernApp.instance.scope.launch { MailData.markFolderRead(account.key, folder.id) }
+                dev.tern.beta.TernApp.instance.scope.launch {
+                    try {
+                        MailData.markFolderRead(account.key, folder.id)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        readFailed = translateMessage(e.message ?: e.javaClass.simpleName)
+                    }
+                }
             }
             if (folder.role == null && rights.mayDelete) Item(tr("Delete…"), "trash", up, danger = true) {
                 val below = Folders.subtree(boxes.filter { it.account == account.key }, folder.id)

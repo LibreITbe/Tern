@@ -316,21 +316,22 @@ object MailData {
 
     // --- folders ---
 
-    /** "Mark all as read": queued `$seen` for the cached unread mail, then the server for the rest. */
+    /**
+     * "Mark all as read": queued `$seen` for the cached unread mail, then the server for the
+     * rest (online only). Throws when that server step fails (the folder menu says so).
+     */
     suspend fun markFolderRead(account: String, mailboxId: String) {
-        val q = app.accounts.engine(account)?.queue ?: return
+        val q = app.accounts.engine(account)?.queue ?: throw dev.tern.core.jmap.JmapException.Network("the account isn't connected")
         mail.unreadIn(account, mailboxId).chunked(500).forEach { q.enqueue(account, EmailOp.SetKeyword(it, "\$seen", true)) }
         app.accounts.wake(account)
         // Uncached unread mail (the counter still shows some): online only.
-        if ((mail.mailbox(account, mailboxId)?.unreadEmails ?: 0) > 0) {
+        if ((mail.mailbox(account, mailboxId)?.unreadEmails ?: 0) > 0 &&
+            app.accounts.status.value[account]?.state == dev.tern.beta.sync.ConnState.ONLINE) {
             try {
                 app.accounts.engine(account)?.client?.markMailboxRead(mailboxId)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                notice(translateMessage(e.message ?: "error"))
+            } finally {
+                app.accounts.wake(account)
             }
-            app.accounts.wake(account)
         }
     }
 
