@@ -112,6 +112,7 @@ fun MailScreen(
     val accounts by app.db.accounts().all().collectAsState(emptyList())
     val boxes by app.db.mail().allMailboxes().collectAsState(emptyList())
     val status by app.accounts.status.collectAsState()
+    val outgoing = place is Place.Folder && boxes.firstOrNull { it.account == place.account && it.id == place.mailboxId }?.role in setOf("sent", "drafts", "scheduled")
     val isInbox = place == Place.Inboxes || (place is Place.Folder && boxes.firstOrNull { it.account == place.account && it.id == place.mailboxId }?.role == "inbox")
     val tabs = prefs.splitInbox && isInbox
     var tab by rememberSaveable(place) { mutableStateOf<String?>(null) }
@@ -293,6 +294,7 @@ fun MailScreen(
                                     MessageRow(
                                         r, multi && place !is Place.Folder, accounts.firstOrNull { it.key == r.account }?.color,
                                         checked = isChecked,
+                                        outgoing = outgoing,
                                         onLongClick = {
                                             haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                             checked = checked + r.key
@@ -798,14 +800,20 @@ fun MessageRow(
     checked: Boolean = false,
     /** Long press: start or extend the selection. */
     onLongClick: (() -> Unit)? = null,
+    /** Sent / Drafts / Scheduled: show who it went to (MessageList `outgoing`). */
+    outgoing: Boolean = false,
     onClick: () -> Unit,
 ) {
     val tk = LocalTokens.current
     val s = r.summary
     val unread = !s.seen
-    val who = s.from.firstOrNull()
+    val who = if (outgoing) s.to.firstOrNull() ?: s.from.firstOrNull() else s.from.firstOrNull()
     val prefs = dev.tern.beta.settings.Prefs.current
-    val vip = s.from.any { f -> prefs.vips.any { it.equals(f.email, true) } }
+    val mine = ownAddresses()
+    val notes = rememberNotesIndex()
+    val assignee = s.labels.firstOrNull { it.lowercase().startsWith(dev.tern.core.mail.ASSIGNED_PREFIX) }?.substring(dev.tern.core.mail.ASSIGNED_PREFIX.length)
+    val replying = remember(s.labels, mine) { Team.replyingBy(s.labels, mine.toList()) }
+    val vip = !outgoing && s.from.any { f -> prefs.vips.any { it.equals(f.email, true) } }
     val fresh = System.currentTimeMillis() / 1000 - s.receivedAt < 24 * 3600
     val acc = if (showAccount && accountColor != null) parseColor(accountColor) else null
     val shape = RoundedCornerShape(if (Looks.style.value == Style.GLASS) 12.dp else if (Looks.style.value == Style.AURORA) 14.dp else 10.dp)
@@ -828,7 +836,8 @@ fun MessageRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (unread) { Box(Modifier.size(0.5.rem).clip(CircleShape).background(tk.accent)); Spacer(Modifier.width(0.4.rem)) }
                 Text(
-                    s.from.joinToString(", ") { it.display }.ifBlank { tr("(no sender)") },
+                    if (outgoing) (if (s.to.isEmpty()) tr("(no recipients)") else tr("To {names}", "names" to s.to.joinToString(", ") { it.display }))
+                    else s.from.joinToString(", ") { it.display }.ifBlank { tr("(no sender)") },
                     fontWeight = if (unread) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                 )
@@ -863,7 +872,25 @@ fun MessageRow(
                     Text(tr("Follow up"), fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.border(1.dp, tk.accent, RoundedCornerShape(50)).padding(horizontal = 0.45.rem))
                 }
-                rowSpace(s.from.map { it.email }, s.to.map { it.email })?.let { sp ->
+                if (assignee != null) {
+                    Spacer(Modifier.width(0.4.rem))
+                    Row(Modifier.clip(RoundedCornerShape(50)).background(tk.accent.copy(alpha = 0.14f)).padding(horizontal = 0.45.rem), verticalAlignment = Alignment.CenterVertically) {
+                        TernIcon("user", null, size = 11.dp, tint = tk.fg)
+                        Spacer(Modifier.width(3.dp))
+                        Text(assignee.substringBefore('@'), fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
+                if (replying != null) {
+                    val amber = Color(0xFFD97706)
+                    Spacer(Modifier.width(0.4.rem))
+                    Row(Modifier.clip(RoundedCornerShape(50)).background(amber.copy(alpha = 0.18f)).padding(horizontal = 0.4.rem), verticalAlignment = Alignment.CenterVertically) {
+                        TernIcon("compose", null, size = 11.dp, tint = lerp(tk.fg, amber, 0.75f))
+                        Spacer(Modifier.width(3.dp))
+                        Text(tr("{name} is replying", "name" to replying.first.substringBefore('@')), fontSize = 10.sp, lineHeight = 14.sp,
+                            fontWeight = FontWeight.SemiBold, color = lerp(tk.fg, amber, 0.75f), maxLines = 1)
+                    }
+                }
+                rowSpace(s.from.map { it.email }, s.to.map { it.email }, outgoing)?.let { sp ->
                     Spacer(Modifier.width(0.4.rem))
                     SpaceRowChip(sp)
                 }
@@ -875,6 +902,7 @@ fun MessageRow(
                     Text(def.name, fontSize = 10.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = lerp(tk.fg, c, 0.75f), maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 7.rem).clip(RoundedCornerShape(50)).background(c.copy(alpha = 0.18f)).padding(horizontal = 0.45.rem))
                 }
+                if (r.account + "|" + s.threadId in notes) { Spacer(Modifier.width(0.4.rem)); TernIcon("note", tr("has a note"), size = 14.dp, tint = Color(0xFFCA8A04)) }
                 if (s.hasAttachment) { Spacer(Modifier.width(0.4.rem)); TernIcon("paperclip", null, size = 14.dp, tint = tk.muted) }
                 if (s.flagged) { Spacer(Modifier.width(0.4.rem)); TernIcon("star", tr("Flagged"), size = 14.dp, filled = true, tint = Color(0xFFF59E0B)) }
             }

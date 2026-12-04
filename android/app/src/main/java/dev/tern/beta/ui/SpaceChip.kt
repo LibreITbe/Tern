@@ -82,13 +82,37 @@ object OwnAddressCache {
     }
 }
 
-/** The space of a list row: the sender's, or the recipients' when the sender is me (MessageList `outgoing`). */
+/** The space of a list row: the sender's, or the recipients' for outgoing mail (MessageList `outgoing`). */
 @Composable
-fun rowSpace(from: List<String>, to: List<String>): Space? {
+fun rowSpace(from: List<String>, to: List<String>, outgoing: Boolean): Space? {
     if (Prefs.current.spaces.isEmpty()) return null
+    val mine = ownAddresses()
+    val out = outgoing || from.any { it.lowercase() in mine }
+    return spaceFor(if (out) to else from)
+}
+
+/** Conversations with a note ("account|threadId"), for the list rows' note marker. */
+object NotesIndex {
+    val value = kotlinx.coroutines.flow.MutableStateFlow<Set<String>>(emptySet())
+    suspend fun reload() {
+        value.value = runCatching { dev.tern.beta.today.Notes.all().map { it.account + "|" + it.threadId }.toSet() }.getOrDefault(value.value)
+    }
+}
+
+/** Keeps [NotesIndex] current while a list is on screen. */
+@Composable
+fun rememberNotesIndex(): Set<String> {
+    val v by NotesIndex.value.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        dev.tern.beta.today.Notes.changed.collect { NotesIndex.reload() }
+    }
+    return v
+}
+
+/** My own addresses for the row chips (empty until loaded). */
+@Composable
+fun ownAddresses(): Set<String> {
     val own by OwnAddressCache.value.collectAsState()
     androidx.compose.runtime.LaunchedEffect(Unit) { OwnAddressCache.ensure() }
-    val mine = own.orEmpty()
-    val outgoing = from.any { it.lowercase() in mine }
-    return spaceFor(if (outgoing) to else from)
+    return own.orEmpty()
 }
