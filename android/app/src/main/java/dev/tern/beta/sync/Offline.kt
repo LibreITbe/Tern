@@ -149,6 +149,7 @@ object Offline {
 object AfterSync {
     fun synced(key: String, report: SyncReport) {
         Offline.start(key)
+        dev.tern.beta.settings.StorageUse.synced(key) // Settings › Server's "Last sync"
         if (report.emails || report.mailboxes) dev.tern.beta.widget.TernWidget.refresh(TernApp.instance)
         dev.tern.beta.settings.Invoices.afterSync(key, report.emails)
     }
