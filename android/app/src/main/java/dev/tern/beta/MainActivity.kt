@@ -112,6 +112,19 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         val app = TernApp.instance
         setContent {
             TernTheme {
+                // Status and navigation bar icons follow Tern's theme, not the phone's: left to the
+                // system, some phones (Xiaomi, OPPO…) pick the icon colour from what's behind the bar
+                // and flip it back and forth over the canvas's mid-tone gradient (seen as flicker).
+                val darkLook = LocalTokens.current.dark
+                LaunchedEffect(darkLook) {
+                    val clear = android.graphics.Color.TRANSPARENT
+                    val scrimLight = android.graphics.Color.argb(0xe6, 0xff, 0xff, 0xff)
+                    val scrimDark = android.graphics.Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+                    enableEdgeToEdge(
+                        statusBarStyle = if (darkLook) androidx.activity.SystemBarStyle.dark(clear) else androidx.activity.SystemBarStyle.light(clear, clear),
+                        navigationBarStyle = if (darkLook) androidx.activity.SystemBarStyle.dark(scrimDark) else androidx.activity.SystemBarStyle.light(scrimLight, scrimDark),
+                    )
+                }
                 // The canvas behind everything: transparent bars (Glass, Aurora) show the look, not the window.
                 Surface(Modifier.fillMaxSize().canvasBackground(), color = Color.Transparent, contentColor = LocalTokens.current.fg) {
                     val accounts by app.db.accounts().all().collectAsState(null)
