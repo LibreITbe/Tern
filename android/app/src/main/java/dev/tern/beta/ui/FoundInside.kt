@@ -30,8 +30,13 @@ import dev.tern.beta.store.AttachmentHit
 fun FoundInside(hit: AttachmentHit) {
     val tk = LocalTokens.current
     val amber = Color(0xFFF59E0B)
+    // One line: line breaks (CSV, lists) become spaces, and the text starts shortly before the
+    // first match so it isn't cut off before it.
+    val flat = hit.snippet.replace(Regex("\\s+"), " ").trim()
+    val first = flat.indexOf('\u0002')
+    val shown = if (first > 24) "…" + flat.substring(first - 20).trimStart() else flat
     val snippet = buildAnnotatedString {
-        for (part in hit.snippet.split('\u0002', '\u0003').withIndex()) {
+        for (part in shown.split('\u0002', '\u0003').withIndex()) {
             // Parts alternate: text, hit, text… (split on both markers).
             if (part.index % 2 == 1) withStyle(SpanStyle(background = amber.copy(alpha = 0.35f), color = tk.fg)) { append(part.value) }
             else append(part.value)
