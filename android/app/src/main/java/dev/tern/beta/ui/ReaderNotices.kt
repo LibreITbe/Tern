@@ -564,9 +564,9 @@ private fun fmt(unix: Long, style: DateTimeFormatter): String = Instant.ofEpochS
 private fun longDate(unix: Long) = fmt(unix, DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG))
 
 /** "Email: "<subject>" from <address>": links an event back to its mail. */
-private fun mailLine(e: FullEmail) = "Email: \"${e.subject.replace('"', '\'')}\" from ${e.from.firstOrNull()?.email ?: ""}"
+internal fun mailLine(e: FullEmail) = "Email: \"${e.subject.replace('"', '\'')}\" from ${e.from.firstOrNull()?.email ?: ""}"
 
-private fun addToCalendar(nav: Nav?, hint: EventHint) {
+internal fun addToCalendar(nav: Nav?, hint: EventHint) {
     ShellRequests.event.value = hint
     nav?.module(Module.CALENDAR)
 }
@@ -727,7 +727,6 @@ private fun InviteBox(icon: String, actions: (@Composable FlowRowScope.() -> Uni
 private fun InvitationBar(account: String, i: CalendarData.Invitation, s: NoticeState) {
     val tk = LocalTokens.current
     val nav = LocalNav.current
-    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val title = i.event.title.ifBlank { tr("(no title)") }
     val cancel = i.method == "cancel"
@@ -763,9 +762,7 @@ private fun InvitationBar(account: String, i: CalendarData.Invitation, s: Notice
         }
         if (i.meeting != null && !cancel) {
             Box(Modifier.padding(vertical = 0.2.rem)) {
-                SmallButton(tr("Join"), "primary", icon = "video") {
-                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(i.meeting!!.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                }
+                JoinButton(i.meeting!!)
             }
         }
         val organizer = i.event.organizer?.let { o -> i.event.participants.firstOrNull { it.email.equals(o, true) }?.name?.ifBlank { null } ?: o }

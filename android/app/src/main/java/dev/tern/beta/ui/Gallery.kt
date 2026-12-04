@@ -72,12 +72,14 @@ fun ImageGallery(account: String, images: List<Attachment>, onSave: (Attachment)
             }.getOrNull()
         }
     }
-    val shown = images.filter { pictures[it.blobId] != null }
-    if (shown.isEmpty()) return
+    // Every image tried (the viewer steps through them; one that can't be decoded says so),
+    // thumbnails only for the ones that could be.
+    val shown = images.filter { it.blobId in pictures }
+    if (shown.none { pictures[it.blobId] != null }) return
     var open by remember { mutableStateOf<Int?>(null) }
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.forEachIndexed { i, a ->
-            Image(
+            if (pictures[a.blobId] != null) Image(
                 pictures[a.blobId]!!, tr("View {name}", "name" to (a.name ?: tr("image"))), contentScale = ContentScale.Crop,
                 modifier = Modifier.size(84.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, tk.border, RoundedCornerShape(10.dp)).clickable { open = i },
             )
@@ -89,7 +91,9 @@ fun ImageGallery(account: String, images: List<Attachment>, onSave: (Attachment)
             Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f))) {
                 HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
                     Box(Modifier.fillMaxSize().clickable { open = null }, contentAlignment = Alignment.Center) {
-                        pictures[shown[page].blobId]?.let { Image(it, shown[page].name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(8.dp)) }
+                        val picture = pictures[shown[page].blobId]
+                        if (picture != null) Image(picture, shown[page].name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(8.dp))
+                        else Text(tr("This image can't be shown."), color = Color.White.copy(alpha = 0.85f))
                     }
                 }
                 val a = shown[pager.currentPage.coerceIn(0, shown.lastIndex)]

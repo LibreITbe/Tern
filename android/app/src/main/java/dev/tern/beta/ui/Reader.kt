@@ -89,7 +89,14 @@ fun ReaderScreen(
     var person by remember { mutableStateOf<dev.tern.core.model.Address?>(null) }
     var source by remember { mutableStateOf<FullEmail?>(null) }
     var noteEditing by remember { mutableStateOf(false) }
-    var mapOpen by remember { mutableStateOf(false) }
+    /** The thread map: inline card above the conversation, or the window-wide dialog ("Bigger"). */
+    var mapOn by remember { mutableStateOf(false) }
+    var mapBig by remember { mutableStateOf(false) }
+    /** Labels of the conversation (chips under the subject), kept up to date by the label dialog. */
+    var labels by remember(row.key) { mutableStateOf<Set<String>>(emptySet()) }
+    /** Marked read here (on opening or with the toolbar button): the toolbar then offers "Mark unread". */
+    var readHere by remember(row.key) { mutableStateOf(false) }
+    var rule by remember { mutableStateOf<Pair<String, String>?>(null) }
     val own = rememberOwnAddresses()
     val scroll = rememberScrollState()
     val itemTops = remember(row.key) { HashMap<String, Int>() }
@@ -123,7 +130,11 @@ fun ReaderScreen(
             // "Separate messages": only the email that was opened (Reader shows one, actions carry emailIds).
             val one = if (!Prefs.current.threaded) list.filter { it.id == row.summary.id }.ifEmpty { list } else list
             emails = one.sortedByDescending { it.receivedAt }
-            if (list.any { !it.seen }) MailData.markReadOnOpen(row, mailbox)
+            labels = conversationLabels(one) + shownLabels(row.summary.labels)
+            if (list.any { !it.seen }) {
+                MailData.markReadOnOpen(row, mailbox)
+                if (Prefs.current.markRead != dev.tern.core.settings.MarkRead.MANUALLY) readHere = true
+            }
         } catch (e: Exception) {
             error = e.message ?: e.javaClass.simpleName
         }
@@ -134,6 +145,8 @@ fun ReaderScreen(
         if (leave) onBack()
     }
     val flagged = emails?.any { it.flagged } ?: row.summary.flagged
+    val anyUnread = !readHere && (emails?.any { !it.seen } ?: !row.summary.seen)
+    val inboxId = boxes.firstOrNull { it.role == "inbox" }?.id
 
     Canvas(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -142,16 +155,21 @@ fun ReaderScreen(
                 ToolButton(onBack) { TernIcon("left", tr("Back")) }
                 // Scheduled: moving or deleting wouldn't stop the send ("Cancel sending" does).
                 val scheduled = role == "scheduled"
-                if (!shared && !scheduled) ToolButton({ dialog = "snooze" }) { TernIcon("snooze", tr("Snooze")) }
+                if (!shared && !scheduled && !inDrafts) ToolButton({ dialog = "snooze" }) { TernIcon("snooze", tr("Snooze")) }
+                if (role == "snoozed" && inboxId != null) ToolButton({
+                    dev.tern.beta.TernApp.instance.scope.launch { MailData.act(row, "move", mailbox, target = inboxId) }
+                    onBack()
+                }) { TernIcon("inbox", tr("Back to Inbox")) }
                 if (role != "archive" && !shared && !scheduled) ToolButton({ act("archive") }) { TernIcon("archive", tr("Archive")) }
                 if (!scheduled) ToolButton({ if (role == "trash" || shared) dialog = "destroy" else act("trash") }) { TernIcon("trash", tr("Delete")) }
                 if (!scheduled) ToolButton({ dialog = "move" }) { TernIcon("move", tr("Move")) }
                 Box(Modifier.padding(horizontal = 0.3.rem).width(1.dp).height(1.4.rem).background(tk.border))
-                ToolButton({ act("unread") }) { TernIcon("mail", tr("Mark as unread")) }
+                if (anyUnread) ToolButton({ act("read", leave = false); readHere = true }) { TernIcon("check", tr("Mark read")) }
+                else ToolButton({ readHere = false; act("unread") }) { TernIcon("mail", tr("Mark unread")) }
                 ToolButton({ act(if (flagged) "unflag" else "flag", leave = false) }) {
                     TernIcon("star", tr("Flag"), filled = flagged, size = 18.dp, tint = if (flagged) Color(0xFFF59E0B) else tk.muted)
                 }
-                ToolButton({ dialog = "label" }) { TernIcon("tag", tr("Label")) }
+                if (!inDrafts && !scheduled) ToolButton({ dialog = "label" }) { TernIcon("tag", tr("Labels")) }
                 Spacer(Modifier.weight(1f))
                 Box {
                     ToolButton({ menu = true }) { TernIcon("more", tr("More")) }
@@ -165,7 +183,7 @@ fun ReaderScreen(
                             else DropdownMenuItem(text = { Text(tr("Reply later")) }, leadingIcon = { TernIcon("clock", null) }, onClick = { menu = false; act("later", leave = false) })
                         }
                         if (ownAccount && emails?.isNotEmpty() == true) DropdownMenuItem(text = { Text(tr("Note")) }, leadingIcon = { TernIcon("note", null) }, onClick = { menu = false; noteEditing = true })
-                        if ((shown?.size ?: 0) >= 3) DropdownMenuItem(text = { Text(tr("Thread map")) }, leadingIcon = { TernIcon("branches", null) }, onClick = { menu = false; mapOpen = true })
+                        if ((shown?.size ?: 0) >= 3) DropdownMenuItem(text = { Text(tr("Thread map")) }, leadingIcon = { TernIcon("branches", null) }, onClick = { menu = false; mapOn = !mapOn })
                         if (focused?.blobId != null) {
                             DropdownMenuItem(text = { Text(tr("Save as .eml…")) }, leadingIcon = { TernIcon("download", null) }, onClick = { menu = false; emlFor = focused; saveEml.launch(emlName(focused)) })
                             DropdownMenuItem(text = { Text(tr("Show original")) }, leadingIcon = { TernIcon("file", null) }, onClick = { menu = false; source = focused })
@@ -177,6 +195,13 @@ fun ReaderScreen(
                         if (plain && role !in setOf("sent", "trash", "junk")) {
                             if (muted) DropdownMenuItem(text = { Text(tr("Unmute conversation")) }, leadingIcon = { TernIcon("bell", null) }, onClick = { menu = false; act("unmute", leave = false) })
                             else DropdownMenuItem(text = { Text(tr("Mute conversation")) }, leadingIcon = { TernIcon("bell", null) }, onClick = { menu = false; act("mute", leave = true) })
+                        }
+                        // Rules for the sender (Reader.svelte ruleItems).
+                        val ruleSender = if (!shared && !inDrafts && role != "scheduled") focused?.from?.firstOrNull()?.email else null
+                        if (ruleSender != null) {
+                            DropdownMenuItem(text = { Text(tr("Rule: always move to…")) }, leadingIcon = { TernIcon("filter", null) }, onClick = { menu = false; rule = "move" to ruleSender })
+                            DropdownMenuItem(text = { Text(tr("Rule: always mark as read")) }, leadingIcon = { TernIcon("filter", null) }, onClick = { menu = false; rule = "markRead" to ruleSender })
+                            DropdownMenuItem(text = { Text(tr("Rule: always delete")) }, leadingIcon = { TernIcon("filter", null) }, onClick = { menu = false; rule = "delete" to ruleSender })
                         }
                     }
                 }
@@ -205,14 +230,21 @@ fun ReaderScreen(
                         Text(row.summary.subject.ifBlank { tr("(no subject)") }, fontSize = 1.4.remSp, fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.2).sp, lineHeight = 1.75.remSp, modifier = Modifier.padding(start = 1.rem, end = 1.rem, top = 0.9.rem))
                         val space = remember(list, Prefs.current.spaces) { spaceFor(list.flatMap { e -> (e.from + e.to).map { it.email } }) }
-                        if (space != null) Box(Modifier.padding(start = 1.rem, end = 1.rem, top = 0.45.rem)) {
-                            SpaceReaderChip(space, nav?.let { n -> { SpaceOpen.open(n, space.id) } })
-                        }
                         TeamSection(row, mailbox, list)
                         if (ownAccount) NoteBox(row.account, row.summary.threadId) { noteEditing = true }
+                        if (muted) MutedLine { act("unmute", leave = false) }
+                        val chips = shownLabels(labels)
+                        if (space != null || chips.isNotEmpty()) FlowRow(
+                            Modifier.padding(start = 1.rem, end = 1.rem, top = 0.45.rem),
+                            horizontalArrangement = Arrangement.spacedBy(0.35.rem), verticalArrangement = Arrangement.spacedBy(0.3.rem),
+                        ) {
+                            if (space != null) SpaceReaderChip(space, nav?.let { n -> { SpaceOpen.open(n, space.id) } })
+                            for (k in chips) LabelChip(k)
+                        }
                         val thread = remember(list) { list.filterNot(::isTeamNote) }
                         val oldestFirst = remember(thread) { thread.asReversed().toList() }
-                        if (thread.size >= 6) ThreadDigestCard(oldestFirst, own, ::jump)
+                        if (thread.size >= 6) ThreadDigestCard(row.account, row.summary.subject, oldestFirst, own, ::jump)
+                        if (mapOn && list.size >= 3) ThreadMapCard(list.asReversed(), own, openIds, onOpen = { id -> jump(id) }, onExpand = { mapBig = true }, onClose = { mapOn = false })
                         for (d in unsent) key("draft-" + d.id) {
                             DraftNote {
                                 scope.launch {
@@ -274,7 +306,7 @@ fun ReaderScreen(
             dev.tern.beta.TernApp.instance.scope.launch { MailData.act(row, "move", mailbox, target = id) }
             onBack()
         }, onDismiss = { dialog = null })
-        "label" -> LabelDialog(row, onDismiss = { dialog = null })
+        "label" -> LabelDialog(row, initial = labels, onChange = { labels = it }, onDismiss = { dialog = null })
         "destroy" -> AlertDialog(
             onDismissRequest = { dialog = null },
             title = { Text(tr("Delete forever?")) },
@@ -285,9 +317,10 @@ fun ReaderScreen(
     }
     person?.let { p -> PersonCard(p, nav, onOpen = { r -> nav?.openMail(r.account, r.summary.id, r.summary.threadId) }, onDismiss = { person = null }) }
     source?.let { e -> SourceDialog(row.account, e, onDismiss = { source = null }) }
-    if (mapOpen) shown?.let { s ->
-        ThreadMapDialog(s.asReversed(), own, openIds, onOpen = { id -> mapOpen = false; jump(id) }, onDismiss = { mapOpen = false })
+    if (mapBig) shown?.let { s ->
+        ThreadMapDialog(s.asReversed(), own, openIds, onOpen = { id -> mapBig = false; jump(id) }, onDismiss = { mapBig = false })
     }
+    rule?.let { (kind, sender) -> SenderRuleDialog(row.account, sender, kind, inboxId, onClose = { rule = null }) }
     if (noteEditing) {
         var initial by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(Unit) { initial = dev.tern.beta.today.Notes.get(row.account, row.summary.threadId)?.text ?: "" }
@@ -335,10 +368,9 @@ fun FolderDialog(account: String, exclude: String?, onPick: (String) -> Unit, on
 
 /** Labels on the whole conversation (the desktop's LabelMenu). */
 @Composable
-fun LabelDialog(row: Row, onDismiss: () -> Unit) {
+fun LabelDialog(row: Row, initial: Set<String> = row.summary.labels.toSet(), onChange: (Set<String>) -> Unit = {}, onDismiss: () -> Unit) {
     val prefs by Prefs.value.collectAsState()
-    val scope = rememberCoroutineScope()
-    var on by remember { mutableStateOf(row.summary.labels.toSet()) }
+    var on by remember { mutableStateOf(initial.map { it.lowercase() }.toSet()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("Labels")) },
@@ -349,6 +381,7 @@ fun LabelDialog(row: Row, onDismiss: () -> Unit) {
                     Row(Modifier.fillMaxWidth().clickable {
                         val now = k !in on
                         on = if (now) on + k else on - k
+                        onChange(on)
                         dev.tern.beta.TernApp.instance.scope.launch { MailData.act(row, if (now) "label" else "unlabel", null, target = l.keyword) }
                     }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(k in on, null)
@@ -376,7 +409,9 @@ private fun Message(
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var expanded by remember(e.id) { mutableStateOf(expandedAtStart) }
-    var darkBody by remember(e.id) { mutableStateOf(Prefs.current.darkMessages) }
+    /** Shown in dark colours (dark theme + the preference); the sun/moon switch overrides it per message. */
+    var darkBody by remember(e.id) { mutableStateOf(true) }
+    val prefs by Prefs.value.collectAsState()
     // OpenPGP / S/MIME: the decrypted message (memory only) and its badge.
     val cryptoChanges by dev.tern.beta.crypto.CryptoMemory.changes.collectAsState()
     var opened by remember(e.id) { mutableStateOf<dev.tern.beta.crypto.Opened?>(null) }
@@ -392,6 +427,9 @@ private fun Message(
     var showCheck by remember(e.id) { mutableStateOf(false) }
     // The reader's notices (ReaderNotices.kt), worked out from the message as shown.
     val notices = rememberNotices(account, shown, check?.verdict == dev.tern.core.mail.SenderVerdict.FAILED, active = expanded)
+    val body = if (expanded) rememberMailBody(account, shown, prefs.darkMessages && darkBody) else null
+    // Reader.svelte `canDarken`: only messages without colours of their own are turned dark.
+    val canDarken = tk.dark && prefs.darkMessages && body?.doc?.ownColors == false
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clickable { if (onCollapse != null) onCollapse() else expanded = !expanded }.padding(start = 1.1.rem, end = 1.1.rem, top = 1.rem, bottom = 0.8.rem), verticalAlignment = Alignment.Top) {
             val aboutSender = if (who != null && onPerson != null) Modifier.clickable { onPerson(who) } else Modifier
@@ -408,7 +446,7 @@ private fun Message(
                     if (expanded && who != null) SenderActions(account, who, notices)
                 }
                 Text(
-                    if (expanded) tr("to {who}", "who" to (e.to + e.cc).joinToString(", ") { a -> a.name?.let { "$it <${a.email}>" } ?: a.email })
+                    if (expanded) recipientsLine(e)
                     else e.preview.replace(Regex("\\s+"), " "),
                     fontSize = 0.85.remSp, lineHeight = 1.2.remSp, color = tk.muted, maxLines = if (expanded) 3 else 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -417,15 +455,18 @@ private fun Message(
             Column(horizontalAlignment = Alignment.End) {
                 Text(shortDate(e.sentAt ?: e.receivedAt), fontSize = 0.85.remSp, color = tk.muted)
             }
-            if (expanded && tk.dark) {
+            if (expanded && canDarken) {
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.size(28.dp).clip(RoundedCornerShape(50)).clickable { darkBody = !darkBody }, contentAlignment = Alignment.Center) {
-                    TernIcon(if (darkBody) "sun" else "moon", tr("Light or dark message"), size = 20.dp, tint = tk.muted)
+                    TernIcon(
+                        if (darkBody) "sun" else "moon",
+                        if (darkBody) tr("Show this message on a light background") else tr("Show this message in dark colours"),
+                        size = 20.dp, tint = tk.muted,
+                    )
                 }
             }
         }
-        if (expanded) {
-            val body = rememberMailBody(account, shown, darkBody)
+        if (expanded && body != null) {
             val links = (body.doc?.linkWarnings ?: 0) > 0
             // 1. Warnings: a forged-looking sender (with misleading links folded in), the crypto badge, the details.
             if (check?.verdict == dev.tern.core.mail.SenderVerdict.FAILED && !showCheck) ForgedBanner(check.fromDomain, links) { showCheck = true }
@@ -476,17 +517,25 @@ private fun AttachmentList(account: String, e: FullEmail) {
                     .clickable {
                         scope.launch {
                             if (risky) { riskyAsk = a; return@launch }
+                            message = tr("Opening {name}…", "name" to (a.name ?: tr("attachment")))
                             val ok = runCatching { Attachments.openWith(ctx, account, a) }.getOrElse { message = translateMessage(it.message ?: "error"); return@launch }
-                            if (!ok) message = tr("No app on this phone can open this file. Save it instead.")
+                            message = if (ok) null else tr("No app on this phone can open this file. Save it instead.")
                         }
                     }.padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TernIcon("file", null, size = 20.dp, tint = if (risky) tk.danger else tk.muted)
+                TernIcon(if (risky) "shieldAlert" else "paperclip", null, size = 18.dp, tint = if (risky) tk.danger else tk.muted)
                 Spacer(Modifier.width(8.dp))
                 Column(Modifier.widthIn(max = 200.dp)) {
                     Text(a.name ?: tr("attachment"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(dev.tern.beta.compose.humanSize(a.size), fontSize = 12.sp, color = tk.muted)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(dev.tern.beta.compose.humanSize(a.size), fontSize = 12.sp, color = tk.muted)
+                        if (risky) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(tr("Can run programs"), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = tk.danger, maxLines = 1,
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(tk.danger.copy(alpha = 0.14f)).padding(horizontal = 6.dp, vertical = 1.dp))
+                        }
+                    }
                 }
                 if (filesHere && !dev.tern.beta.crypto.CryptoOpen.isPseudo(a.blobId))
                     IconButton({ toFiles = a }) { TernIcon("cloud", tr("Save to Files"), size = 20.dp) }

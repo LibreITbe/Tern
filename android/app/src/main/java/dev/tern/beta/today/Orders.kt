@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -116,19 +117,43 @@ internal fun kindName(k: CardKind?): Pair<String, String> = when (k) {
     CardKind.ORDER, null -> tr("Order") to "archive"
 }
 
-private fun statusName(s: String?): String? = when (s?.lowercase()) {
-    null -> null
-    "intransit", "outfordelivery" -> tr("On its way")
-    "delivered" -> tr("Delivered")
-    "confirmed", "reservationconfirmed" -> tr("Confirmed")
-    "cancelled", "reservationcancelled" -> tr("Cancelled")
-    "pickupavailable" -> tr("Ready for pickup")
-    "processing", "orderprocessing" -> tr("Being prepared")
-    "pending", "reservationpending" -> tr("Not confirmed yet")
-    "problem", "deliveryproblem" -> tr("Delivery problem")
-    "ordered" -> tr("Ordered")
-    else -> null
+/** SmartCards.svelte `statusLabel`: schema.org's status, "Reservation"/"Order" prefix dropped. */
+private fun statusName(s: String?): String? {
+    s ?: return null
+    if (s.equals("Ordered", ignoreCase = true)) return tr("Ordered")
+    return when (s.replace(Regex("^(?i)(Reservation|Order)"), "").lowercase()) {
+        "confirmed" -> tr("Confirmed")
+        "cancelled" -> tr("Cancelled")
+        "pending", "hold" -> tr("Not confirmed yet")
+        "intransit" -> tr("On its way")
+        "outfordelivery" -> tr("Arrives today")
+        "delivered" -> tr("Delivered")
+        "pickupavailable" -> tr("Ready for pickup")
+        "processing" -> tr("Being prepared")
+        "problem", "deliveryproblem" -> tr("Delivery problem")
+        else -> null
+    }
 }
+
+/** SmartCards.svelte `when`: parcels and orders say when they're expected. */
+private fun cardTime(c: SmartCard): String? {
+    val zone = ZoneId.systemDefault()
+    fun day(s: String?, pattern: String) = cardStart(s)?.let {
+        Instant.ofEpochSecond(it).atZone(zone).format(DateTimeFormatter.ofPattern(android.text.format.DateFormat.getBestDateTimePattern(I18n.locale, pattern), I18n.locale))
+    }
+    return when (c.kind) {
+        CardKind.PARCEL -> day(c.end ?: c.start, "EEEdMMMyyyy")?.let { tr("Expected {when}", "when" to it) }
+        CardKind.ORDER -> {
+            val a = day(c.start, "EEEdMMM") ?: return null
+            tr("Expected {when}", "when" to (day(c.end, "EEEdMMM")?.let { "$a – $it" } ?: a))
+        }
+        else -> cardWhen(c.start)?.let { it + (cardWhen(c.end)?.let { e -> " – $e" } ?: "") } ?: cardWhen(c.end)
+    }
+}
+
+/** Orders: the shop's link is the order page, or tracking once it's on its way. */
+private fun linkLabel(c: SmartCard): String =
+    if (c.kind != CardKind.ORDER || Regex("InTransit|OutForDelivery", RegexOption.IGNORE_CASE).containsMatchIn(c.status ?: "")) tr("Track parcel") else tr("View order")
 
 /** One smart card (the reader's SmartCards look). */
 @Composable
@@ -136,8 +161,9 @@ internal fun SmartCardView(c: SmartCard, onOpen: (() -> Unit)?, onAddToCalendar:
     val tk = LocalTokens.current
     val ctx = LocalContext.current
     val (kind, icon) = kindName(c.kind)
+    val cancelled = c.status?.endsWith("Cancelled", ignoreCase = true) == true
     Column(
-        Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(RoundedCornerShape(tk.radius)).background(tk.surface.copy(alpha = tk.surface.alpha * 0.7f))
+        Modifier.fillMaxWidth().padding(bottom = 8.dp).alpha(if (cancelled) 0.7f else 1f).clip(RoundedCornerShape(tk.radius)).background(tk.surface.copy(alpha = tk.surface.alpha * 0.7f))
             .border(1.dp, tk.border, RoundedCornerShape(tk.radius)).padding(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -147,16 +173,17 @@ internal fun SmartCardView(c: SmartCard, onOpen: (() -> Unit)?, onAddToCalendar:
             statusName(c.status)?.let { Text(it, color = tk.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
         }
         val title = c.title ?: listOfNotNull(c.from, c.to).joinToString(" → ").ifBlank { null }
-        if (title != null) Text(title + if (c.moreItems > 0) "  " + tr("+{n} more", "n" to c.moreItems) else "", fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (title != null) Text(title + if (c.moreItems > 0) "  " + tr("+{n} more", "n" to c.moreItems) else "", fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            textDecoration = if (cancelled) androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
         if (c.title != null && (c.from != null || c.to != null)) Text(listOfNotNull(c.from, c.to).joinToString(" → "), fontSize = 14.sp)
-        cardWhen(c.start)?.let { Text(it + (cardWhen(c.end)?.let { e -> " – $e" } ?: ""), fontSize = 14.sp) }
+        cardTime(c)?.let { Text(it, fontSize = 14.sp) }
         c.location?.let { Muted(it, maxLines = 2) }
         c.reference?.let { Muted(if (c.kind == CardKind.ORDER) tr("Order {ref}", "ref" to it) else tr("Booking {ref}", "ref" to it)) }
         c.partySize?.takeIf { it > 1 }?.let { Muted(tr("{n} people", "n" to it)) }
         c.trackingNumber?.let { Muted(tr("Tracking number {number}", "number" to it)) }
         Row {
             c.trackingUrl?.let { url ->
-                Ghost(if (c.kind == CardKind.ORDER) tr("View order") else tr("Track parcel"), "popOut") {
+                Ghost(linkLabel(c), "popOut") {
                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                 }
             }

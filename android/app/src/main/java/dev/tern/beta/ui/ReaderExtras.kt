@@ -205,8 +205,19 @@ private const val DIGEST_OPEN = "digest_open"
  * who joined, latest documents), folded to one line until opened (remembered on this device).
  */
 @Composable
-fun ThreadDigestCard(oldestFirst: List<FullEmail>, own: Set<String>, onJump: (String) -> Unit) {
+fun ThreadDigestCard(account: String, subject: String, oldestFirst: List<FullEmail>, own: Set<String>, onJump: (String) -> Unit) {
     val tk = LocalTokens.current
+    val nav = LocalNav.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // "Save" for a document: the same save screen as the reader's attachments.
+    var saving by remember { mutableStateOf<dev.tern.core.model.Attachment?>(null) }
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val a = saving ?: return@rememberLauncherForActivityResult
+        if (uri != null) TernApp.instance.scope.launch {
+            val m = runCatching { Attachments.saveTo(ctx, account, a, uri); tr("Saved.") }.getOrElse { translateMessage(it.message ?: "error") }
+            nav?.toast(m)
+        }
+    }
     val settings = TernApp.instance.db.settings()
     var open by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { open = settings.get(DIGEST_OPEN) == "1" }
@@ -276,13 +287,32 @@ fun ThreadDigestCard(oldestFirst: List<FullEmail>, own: Set<String>, onJump: (St
                 ) { onJump(p.emailId) }
             }
             if (digest.dates.isNotEmpty()) block(tr("Dates mentioned")) {
-                for (x in digest.dates) line(day(x.at), "“${x.text}”") { onJump(x.emailId) }
+                // Chips: tapping one starts an event in the calendar (ThreadDigest.svelte `onEventFrom`).
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(0.35.rem), verticalArrangement = Arrangement.spacedBy(0.3.rem)) {
+                    for (x in digest.dates) Row(
+                        Modifier.clip(RoundedCornerShape(50)).border(1.dp, tk.border, RoundedCornerShape(50))
+                            .clickable { addToCalendar(nav, EventHint(subject, "", x.at, null, false)) }
+                            .padding(horizontal = 0.55.rem, vertical = 0.2.rem),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.3.rem),
+                    ) {
+                        TernIcon("calendar", tr("Add to calendar"), size = 12.dp, tint = tk.muted)
+                        Text(day(x.at), fontSize = 0.8.remSp, fontWeight = FontWeight.Medium)
+                        Text("“${x.text}”", fontSize = 0.8.remSp, color = tk.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 12.rem))
+                    }
+                }
             }
             if (digest.joined.isNotEmpty()) block(tr("Joined along the way")) {
                 Text(digest.joined.joinToString(", ") { "${it.name ?: it.email} (${shortDate(it.at)})" }, fontSize = 0.85.remSp)
             }
             if (documents.isNotEmpty()) block(tr("Latest documents")) {
-                for ((e, a) in documents.take(6)) line(a.name ?: "", "", tag = (e.from.firstOrNull()?.display ?: "") + " · " + shortDate(e.receivedAt)) { onJump(e.id) }
+                for ((e, a) in documents.take(6)) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        line(a.name ?: "", "", tag = (e.from.firstOrNull()?.display ?: "") + " · " + shortDate(e.receivedAt)) { onJump(e.id) }
+                    }
+                    Box(Modifier.size(30.dp).clip(RoundedCornerShape(50)).clickable { saving = a; save.launch(Attachments.safeName(a.name)) }, contentAlignment = Alignment.Center) {
+                        TernIcon("download", tr("Save"), size = 15.dp, tint = tk.muted)
+                    }
+                }
             }
             if (digest.unreadTexts > 0) Text(
                 tn("{n} message isn't on this device yet; open it to include it.", "{n} messages aren't on this device yet; open them to include them.", digest.unreadTexts),
