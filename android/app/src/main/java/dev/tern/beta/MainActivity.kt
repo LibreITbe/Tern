@@ -205,9 +205,16 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     val inc = incoming.value
                     LaunchedEffect(inc) {
                         val i = inc ?: return@LaunchedEffect
-                        incoming.value = null
-                        runCatching { openShared(i)?.let { e -> push(Screen.Compose(e.account, null, null, e.draft.id)) } }
-                            .onFailure { nav.toast(translateMessage(it.message ?: "error")) }
+                        // Clear it only when done: clearing first restarted this effect, which
+                        // cancelled the work half-way ("The coroutine was canceled…" as a toast).
+                        try {
+                            openShared(i)?.let { e -> push(Screen.Compose(e.account, null, null, e.draft.id)) }
+                        } catch (c: kotlinx.coroutines.CancellationException) {
+                            throw c
+                        } catch (t: Throwable) {
+                            nav.toast(translateMessage(t.message ?: "error"))
+                        }
+                        if (incoming.value === i) incoming.value = null
                     }
 
                     // Undo for actions (archive, delete, move, snooze, spam, mute) and plain toasts.

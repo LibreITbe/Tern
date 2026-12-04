@@ -206,7 +206,7 @@ fun CalendarModule(nav: Nav) {
                         canDrag = { draggable(snap, it) },
                         onMove = { o, s, e ->
                             scope.launch {
-                                runCatching { moveOccurrence(snap, o, s, e) }.onFailure { nav.toast(translateMessage(it.message ?: "error")) }
+                                runCatching { moveOccurrence(snap, o, s, e) }.onFailure { if (it !is kotlinx.coroutines.CancellationException) nav.toast(translateMessage(it.message ?: "error")) }
                             }
                         },
                         onRange = { day, a, b -> newEvent(day.atStartOfDay().plusMinutes(a.toLong()), end = day.atStartOfDay().plusMinutes(b.toLong())) })

@@ -176,7 +176,7 @@ fun TriageScreen(nav: Nav) {
         st.handled += r.key
         st.count.intValue++
         TernApp.instance.scope.launch {
-            runCatching { block() }.onFailure { nav.toast(translateMessage(it.message ?: "error")) }
+            runCatching { block() }.onFailure { if (it !is kotlinx.coroutines.CancellationException) nav.toast(translateMessage(it.message ?: "error")) }
         }
     }
     fun archive(r: Row) = decide(r) { MailData.act(r, "archive", inboxOf(r)) }
