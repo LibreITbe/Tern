@@ -276,14 +276,60 @@ interface ObjectDao {
     @Query("SELECT * FROM object WHERE kind = :kind AND deleted = 0 AND instr(search, :term) > 0 LIMIT :limit") suspend fun search(kind: String, term: String, limit: Int): List<ObjectRow>
 }
 
+/** Where a search matched inside an attachment; the matched words between \u0002 and \u0003. */
+data class AttachmentHit(val emailId: String, val blobId: String, val name: String?, val snippet: String)
+
+data class BodyData(val emailId: String, val data: String)
+
+/** Searching inside attachments (port of `db/attachtext.rs`). */
+@Dao
+interface AttachTextDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(row: AttachmentTextRow)
+    @Insert suspend fun putFts(row: AttachmentFts)
+    @Query("DELETE FROM attachment_fts WHERE account = :account AND emailId = :emailId AND blobId = :blobId")
+    suspend fun deleteFts(account: String, emailId: String, blobId: String)
+
+    /** The attachments of this email looked at so far (blob ids). */
+    @Query("SELECT blobId FROM attachment_text WHERE account = :account AND emailId = :emailId")
+    suspend fun done(account: String, emailId: String): List<String>
+
+    /** Of these emails, the ones with any row (their attachments were looked at). */
+    @Query("SELECT DISTINCT emailId FROM attachment_text WHERE account = :account AND emailId IN (:ids)")
+    suspend fun touched(account: String, ids: List<String>): List<String>
+
+    /** Cached bodies with attachments not all looked at yet, newest mail first. */
+    @Query("""
+        SELECT b.emailId AS emailId, b.data AS data FROM body b JOIN email e ON e.account = b.account AND e.id = b.emailId
+        WHERE b.account = :account AND instr(b.data, '"attachments":[{') > 0
+          AND NOT EXISTS (SELECT 1 FROM attachment_text t WHERE t.account = b.account AND t.emailId = b.emailId AND t.blobId = '')
+        ORDER BY e.receivedAt DESC LIMIT :limit""")
+    suspend fun toRead(account: String, limit: Int): List<BodyData>
+
+    /** Where [match] (an FTS4 query) occurs in the attachments of this email. */
+    @Query("""
+        SELECT emailId, blobId, name, snippet(attachment_fts, char(2), char(3), '…', 4, 14) AS snippet
+        FROM attachment_fts WHERE attachment_fts MATCH :match AND account = :account AND emailId = :emailId LIMIT 3""")
+    suspend fun hits(account: String, emailId: String, match: String): List<AttachmentHit>
+
+    /** Attachments whose name or text matches (the Attachments view): `account|blobId`. */
+    @Query("SELECT account || '|' || blobId FROM attachment_fts WHERE attachment_fts MATCH :match LIMIT 5000")
+    suspend fun matchingBlobs(match: String): List<String>
+
+    /** Forget what was read for emails no longer cached. */
+    @Query("DELETE FROM attachment_fts WHERE account = :account AND emailId NOT IN (SELECT id FROM email WHERE account = :account)")
+    suspend fun pruneFts(account: String)
+    @Query("DELETE FROM attachment_text WHERE account = :account AND emailId NOT IN (SELECT id FROM email WHERE account = :account)")
+    suspend fun pruneText(account: String)
+}
+
 @Database(
     entities = [
         AccountRow::class, MailboxRow::class, EmailRow::class, EmailMailboxRow::class, ThreadRow::class,
         BodyRow::class, BlobRow::class, StateRow::class, PageRow::class, OpRow::class, IdentityRow::class,
         DraftRow::class, DraftAttachmentRow::class, SettingRow::class, ObjectRow::class, RecipientRow::class,
-        EmailFts::class,
+        EmailFts::class, AttachmentTextRow::class, AttachmentFts::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class TernDb : RoomDatabase() {
@@ -292,4 +338,5 @@ abstract class TernDb : RoomDatabase() {
     abstract fun drafts(): DraftDao
     abstract fun settings(): SettingDao
     abstract fun objects(): ObjectDao
+    abstract fun attachText(): AttachTextDao
 }

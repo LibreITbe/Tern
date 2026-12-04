@@ -57,6 +57,8 @@ object Offline {
                 SyncEngine.log("offline $key: ${e.message}")
             } finally {
                 busy.remove(key)
+                // Then the attachments of cached bodies, for searching inside them.
+                AttachIndex.start(key, download = allowed() != null)
             }
         }
     }

@@ -906,6 +906,8 @@ fun MessageRow(
     onLongClick: (() -> Unit)? = null,
     /** Sent / Drafts / Scheduled: show who it went to (MessageList `outgoing`). */
     outgoing: Boolean = false,
+    /** Under the preview (search results: where the words were found inside an attachment). */
+    below: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val tk = LocalTokens.current
@@ -1014,6 +1016,7 @@ fun MessageRow(
             if (preview.isNotEmpty() && prefs.previewLines > 0) {
                 Text(preview, fontSize = 12.2.sp, color = tk.muted, maxLines = maxOf(2, prefs.previewLines), overflow = TextOverflow.Ellipsis, lineHeight = 17.sp)
             }
+            below?.invoke()
         }
     }
 }

@@ -162,3 +162,29 @@ data class EmailFts(
     val preview: String,
     val body: String,
 )
+
+/**
+ * Searching inside attachments: every attachment of a cached body that was looked at
+ * (`ok` with text in [AttachmentFts], `none`, `failed`), so nothing is read twice. A row
+ * with an empty [blobId] (status `email`) marks an email whose attachments were all looked at.
+ */
+@Entity(tableName = "attachment_text", primaryKeys = ["account", "emailId", "blobId"])
+data class AttachmentTextRow(
+    val account: String,
+    val emailId: String,
+    val blobId: String,
+    val name: String?,
+    val status: String,
+    val indexedAt: Long,
+)
+
+/** The text read from attachments (never their bytes); only name and text are searched. */
+@Fts4(tokenizer = FtsOptions.TOKENIZER_UNICODE61, tokenizerArgs = ["remove_diacritics=1"], notIndexed = ["account", "emailId", "blobId"])
+@Entity(tableName = "attachment_fts")
+data class AttachmentFts(
+    val account: String,
+    val emailId: String,
+    val blobId: String,
+    val name: String,
+    val text: String,
+)

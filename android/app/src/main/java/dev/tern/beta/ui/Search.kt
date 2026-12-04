@@ -94,10 +94,20 @@ object MailSearch {
         }.filter { it.isNotEmpty() }
         if (terms.isEmpty()) return emptyList()
         val inBox = if (mailbox != null) " AND EXISTS (SELECT 1 FROM email_mailbox m WHERE m.account = e.account AND m.emailId = e.id AND m.mailboxId = ?)" else ""
-        val sql = """SELECT e.account, e.id, e.threadId, e.summary, e.category, e.receivedAt FROM email_fts f
-            JOIN email e ON e.account = f.account AND e.id = f.emailId
-            WHERE email_fts MATCH ? AND f.account = ?$inBox ORDER BY e.receivedAt DESC LIMIT 100"""
-        val args = listOfNotNull(terms.joinToString(" "), account, mailbox).toTypedArray()
+        // An email matches by its own text, or by the plain words inside one of its
+        // attachments (from:/to:/subject: parts must still match the email itself).
+        val words = dev.tern.beta.sync.AttachIndex.wordsMatch(q)
+        val columns = dev.tern.beta.sync.AttachIndex.ftsTerms(q.subject + q.from + q.to)
+        val own = "e.id IN (SELECT emailId FROM email_fts WHERE email_fts MATCH ? AND account = ?)"
+        val inside = if (words == null) "" else " OR (e.id IN (SELECT emailId FROM attachment_fts WHERE attachment_fts MATCH ? AND account = ?)" +
+            (if (columns != null) " AND e.id IN (SELECT emailId FROM email_fts WHERE email_fts MATCH ? AND account = ?)" else "") + ")"
+        val sql = """SELECT e.account, e.id, e.threadId, e.summary, e.category, e.receivedAt FROM email e
+            WHERE e.account = ? AND ($own$inside)$inBox ORDER BY e.receivedAt DESC LIMIT 100"""
+        val args = buildList<Any> {
+            add(account); add(terms.joinToString(" ")); add(account)
+            if (words != null) { add(words); add(account); if (columns != null) { add(columns); add(account) } }
+            if (mailbox != null) add(mailbox)
+        }.toTypedArray()
         val rows = app.db.mail().rawList(androidx.sqlite.db.SimpleSQLiteQuery(sql, args))
         return rows.map { Row(it.account, TernJson.decodeFromString<EmailSummary>(it.summary)) }
             .filter { r -> (q.seen == null || r.summary.seen == q.seen) && (!q.flagged || r.summary.flagged) && (!q.hasAttachment || r.summary.hasAttachment) && q.matchesParties(r.summary.from + r.summary.to) }
@@ -163,6 +173,20 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (Row) -> Unit) {
     var scopeKey by rememberSaveable { mutableStateOf("folder") }
     val current = scopes.firstOrNull { it.key == scopeKey } ?: scopes.firstOrNull()
     LaunchedEffect(Unit) { focus.requestFocus() }
+
+    // Searching inside attachments: which attachment of a result holds the words
+    // (`account|emailId` → hits), asked once per query for results with attachments.
+    var found by remember { mutableStateOf<Map<String, List<dev.tern.beta.store.AttachmentHit>>>(emptyMap()) }
+    LaunchedEffect(results, searched) {
+        found = emptyMap()
+        val q = searched ?: return@LaunchedEffect
+        val parsed = MailSearch.query(q)
+        val perAccount = results.orEmpty().take(60).filter { it.summary.hasAttachment }.groupBy({ it.account }, { it.summary.id })
+        for ((account, ids) in perAccount) {
+            val hits = runCatching { dev.tern.beta.sync.AttachIndex.hits(account, ids, parsed) }.getOrDefault(emptyList())
+            if (hits.isNotEmpty()) found = found + hits.groupBy { "$account|${it.emailId}" }
+        }
+    }
 
     fun go(literal: Boolean = false) {
         val input = text.trim()
@@ -264,7 +288,8 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (Row) -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     items(list, key = { it.key }) { r ->
                         val color = accounts.firstOrNull { it.key == r.account }?.color
-                        MessageRow(r, several && current?.account == null, color) { onOpen(r) }
+                        val hit = found["${r.account}|${r.summary.id}"]?.firstOrNull()
+                        MessageRow(r, several && current?.account == null, color, below = hit?.let { h -> { FoundInside(h) } }) { onOpen(r) }
                     }
                 }
             }
