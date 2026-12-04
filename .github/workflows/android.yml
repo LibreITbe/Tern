@@ -69,9 +69,13 @@ jobs:
           TERN_PUSH_RELAY: ${{ vars.TERN_PUSH_RELAY }}
         run: |
           for attempt in 1 2 3; do
-            if ./gradlew --no-daemon :core:test :app:assembleRelease; then
+            if ./gradlew --no-daemon --info :core:test :app:assembleRelease > "$RUNNER_TEMP/gradle.log" 2>&1; then
+              grep -E "^(BUILD|w: )" "$RUNNER_TEMP/gradle.log" | tail -5
               exit 0
             fi
+            # What failed, with the downloads that went wrong (the full --info log is long).
+            grep -E "What went wrong|Could not|Received status|Resource missing|HTTP|SSL|refused|timed out|FAILED|e: " "$RUNNER_TEMP/gradle.log" | head -60
+            tail -40 "$RUNNER_TEMP/gradle.log"
             echo "::warning::APK build attempt $attempt failed; retrying in 60 s"
             sleep 60
           done
