@@ -10,7 +10,7 @@
         <intent
             android:action="android.intent.action.SENDTO"
             android:data="mailto:"
-            android:targetPackage="dev.tern.beta"
+            android:targetPackage="be.libreit.tern"
             android:targetClass="dev.tern.beta.MainActivity" />
     </shortcut>
     <shortcut
@@ -19,8 +19,8 @@
         android:icon="@drawable/ic_shortcut_today"
         android:shortcutShortLabel="@string/shortcut_today">
         <intent
-            android:action="dev.tern.beta.OPEN"
-            android:targetPackage="dev.tern.beta"
+            android:action="be.libreit.tern.OPEN"
+            android:targetPackage="be.libreit.tern"
             android:targetClass="dev.tern.beta.MainActivity">
             <extra android:name="module" android:value="today" />
         </intent>
@@ -31,8 +31,8 @@
         android:icon="@drawable/ic_shortcut_calendar"
         android:shortcutShortLabel="@string/shortcut_calendar">
         <intent
-            android:action="dev.tern.beta.OPEN"
-            android:targetPackage="dev.tern.beta"
+            android:action="be.libreit.tern.OPEN"
+            android:targetPackage="be.libreit.tern"
             android:targetClass="dev.tern.beta.MainActivity">
             <extra android:name="module" android:value="calendar" />
         </intent>

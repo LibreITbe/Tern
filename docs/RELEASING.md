@@ -167,36 +167,39 @@ Each release then needs a PR to the Flathub repo updating those two lines.
 
 ## 7. Android (APK)
 
-`release.yml` calls `.github/workflows/android.yml`, which builds a release-signed APK for 64-bit
-ARM (`Tern_<version>_android-arm64.apk`) and adds it to the draft. The website's download page
-links the newest published APK (from any release, see below).
+The phone app is the native Kotlin app in `android/` (app id **`be.libreit.tern`**, from 0.2.0;
+it replaces the Tauri phone app `dev.tern.app`, whose last release was 0.1.29). It has its own
+version (`versionName` / `versionCode` in `android/app/build.gradle.kts`, versionCode =
+major·1000000 + minor·1000 + patch, so 0.2.0 → 2000) and its own tags:
 
-- **Android alone** (a phone fix without rebuilding Linux/Windows): bump the version as in step 2
-  (Cargo.toml + ui/package.json + lockfiles; the Flatpak metainfo only gets entries for desktop
-  releases), then tag `android-v<version>` instead of `v<version>`:
-  `git tag -a android-v0.1.23 -F notes.md && git push origin main android-v0.1.23`.
-  The workflow builds only the APK into a draft named "Tern for Android <version>". Publish it
-  **without** marking it latest: `gh release edit android-v0.1.23 --draft=false --latest=false`.
+- **Release:** bump `versionName` and `versionCode`, commit, then
+  `git tag -a android-v0.2.0 -F notes.md && git push origin main android-v0.2.0`.
+  `release.yml` checks the tag against `versionName` and calls `.github/workflows/android.yml`,
+  which builds (`:core:test :app:assembleRelease`, unsigned) and signs
+  `Tern_<version>_android-arm64.apk` into a draft named "Tern for Android <version>". Publish it
+  **without** marking it latest: `gh release edit android-v0.2.0 --draft=false --latest=false`.
   `releases/latest` (desktop `latest.json`, the website's version) must stay on the newest
-  desktop release; the next desktop release simply skips the Android-only version numbers.
-  Tern on Android (from 0.1.23) finds updates in GitHub's release list (newest published release
-  with an APK), so it sees both kinds; 0.1.22 and older only read `latest.json` and see the APK
-  with the next desktop release. Obtainium follows every release with an APK.
-
+  desktop release. Desktop `v…` tags no longer build an APK.
+- **Updates:** the app reads GitHub's release list and offers the newest published APK named
+  `Tern_<version>_android….apk` from 0.2.0 on (older ones are the Tauri app's). The Tauri phone
+  app (0.1.23 and later) reads the same list, so its users are offered 0.2.0; because the app id
+  differs, Android installs it **next to** the old app (sign in once, then uninstall the old
+  one), not over it. Obtainium follows every release with an APK.
+- **Push:** relay push needs the Firebase project's `google-services.json` with an Android app
+  for `be.libreit.tern` (GitHub secret `GOOGLE_SERVICES_JSON`, base64) and the relay URL
+  (repository variable `TERN_PUSH_RELAY`). Without them the APK is built without relay push
+  (a warning in the build); a file without `be.libreit.tern` is ignored. Locally the file lives
+  in `android/app/` (gitignored).
 - **Signing key:** `~/.tauri/tern-android-release.jks` (PKCS12, alias `tern`, RSA 4096, valid 30
   years) with its password in `~/.tauri/tern-android-release.pass`. GitHub secrets:
   `ANDROID_KEYSTORE` (the `.jks` as base64) and `ANDROID_KEYSTORE_PASSWORD`. **Keep a backup of
   both files** (password manager): every update must be signed with the same key, or Android
   refuses to install it over the old version and people have to uninstall first.
   SHA-256 of the certificate: `1B:40:3F:64:BC:56:33:B4:88:DA:D4:D1:A1:A2:70:77:48:87:E5:30:8D:05:F1:D5:92:2C:71:71:AB:5A:7D:40`.
+  Local release builds sign with it via `TERN_KEYSTORE`, `TERN_KEYSTORE_PASSWORD`,
+  `TERN_KEY_ALIAS=tern` (else the test key).
 - **Try the build without a release:** Actions › Android › Run workflow (a branch); the signed APK
   is kept as the workflow artifact `tern-android`.
-- **Version:** `tauri.conf.json` has no version, so `android.yml` passes the one from `Cargo.toml`
-  (`--config '{"version":"…"}'`); Tauri derives `versionCode` from it (0.1.3 → 1003), so every
-  release counts as newer. Without it the APK would be 1.0 / versionCode 1 every time. Local
-  APKs: pass the same `--config`.
-- **Updates:** Tern's updater doesn't run on Android (an app may not install itself). People
-  install the new APK over the old one, or use Obtainium (follows GitHub releases).
 - **Test builds:** `~/Android/tern-test.jks` is only for local test APKs; an APK signed with it
   can't be updated by a release APK (uninstall first).
 - F-Droid and Google Play sign with their own keys: an APK from GitHub and one from a store can't

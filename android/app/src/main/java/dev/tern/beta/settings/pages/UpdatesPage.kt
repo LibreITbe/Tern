@@ -86,7 +86,7 @@ fun UpdatesPage() {
     }
     LaunchedEffect(Unit) { if (s.checkUpdates) check() }
 
-    SettingRow(tr("Version")) { Text("Tern Beta ${BuildConfig.VERSION_NAME}", color = tk.fg, fontWeight = FontWeight(550)) }
+    SettingRow(tr("Version")) { Text("Tern ${BuildConfig.VERSION_NAME}", color = tk.fg, fontWeight = FontWeight(550)) }
     SettingRow(tr("Updates"), divider = false) {
         CheckLine(tr("Check for updates automatically"), s.checkUpdates) { v -> Prefs.update { it.copy(checkUpdates = v) } }
     }
@@ -102,7 +102,7 @@ fun UpdatesPage() {
     when {
         error != null -> ErrorLine(error)
         r is BetaUpdates.Result.Available -> Text(tr("Version {version} is available.", "version" to r.release.version), color = tk.fg)
-        r is BetaUpdates.Result.NoChannel -> Text(tr("No update channel yet: Tern Beta isn't published as a release. Updates come with each new test build."), color = tk.muted)
+        r is BetaUpdates.Result.NoChannel -> Text(tr("No update channel yet: this version of Tern isn't published as a release yet."), color = tk.muted)
         r is BetaUpdates.Result.UpToDate -> Text(tr("Tern is up to date (checked {when}).", "when" to fmtDateTime(r.at)), color = tk.muted)
     }
     if (notes && r is BetaUpdates.Result.Available) {
@@ -110,7 +110,7 @@ fun UpdatesPage() {
     }
     Spacer(Modifier.height(0.6.rem))
     Hint(tr("Tern asks github.com for the newest release; nothing about you or your mail is sent. Updates are signed and checked before they are installed."))
-    Label(tr("Tern Beta"))
+    Label(tr("Tern"))
     Hint(tr("The native Android version of Tern, a mail client for Stalwart."))
     // Settings › Help on the desktop (Android has no Help tab).
     Label(tr("Help"))

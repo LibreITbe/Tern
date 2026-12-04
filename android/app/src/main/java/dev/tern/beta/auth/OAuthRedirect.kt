@@ -5,9 +5,9 @@ import android.content.Intent
 import android.os.Bundle
 import kotlinx.coroutines.CompletableDeferred
 
-/** The browser's sign-in redirect (`dev.tern.beta:/oauth/callback?...`): handed to the waiting sign-in. */
+/** The browser's sign-in redirect (`be.libreit.tern:/oauth/callback?...`): handed to the waiting sign-in. */
 object OAuthRedirect {
-    const val URI = "dev.tern.beta:/oauth/callback"
+    const val URI = "be.libreit.tern:/oauth/callback"
     @Volatile var waiting: CompletableDeferred<Map<String, String>>? = null
 }
 

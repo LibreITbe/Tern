@@ -14,7 +14,7 @@ import dev.tern.core.model.FullEmail
 @Composable
 private fun Pending(title: String, onBack: () -> Unit) {
     Scaffold(topBar = { TopAppBar(title = { Text(title) }, navigationIcon = { IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) } }) }) { pad ->
-        Text(tr("Coming in the next beta."), Modifier.padding(pad).padding(16.dp))
+        Text(tr("Coming in a next version."), Modifier.padding(pad).padding(16.dp))
     }
 }
 

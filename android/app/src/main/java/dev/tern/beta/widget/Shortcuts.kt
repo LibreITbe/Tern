@@ -10,7 +10,7 @@ import dev.tern.beta.ui.Module
  * MainActivity hands to [read] and the UI takes from [requested].
  */
 object Shortcuts {
-    const val ACTION_OPEN = "dev.tern.beta.OPEN"
+    const val ACTION_OPEN = "be.libreit.tern.OPEN"
 
     /** A module asked for by a shortcut, consumed by the UI. */
     val requested = mutableStateOf<Module?>(null)

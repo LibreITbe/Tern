@@ -7,8 +7,12 @@ plugins {
 
 // Firebase (push through the relay) needs the project's google-services.json, which is kept
 // out of the repository. Without it the app builds without push.
-if (file("google-services.json").exists()) {
+// The file must also list this app id (a file made for another id would fail the build).
+val googleServices = file("google-services.json")
+if (googleServices.exists() && googleServices.readText().contains("\"be.libreit.tern\"")) {
     apply(plugin = "com.google.gms.google-services")
+} else if (googleServices.exists()) {
+    logger.warn("google-services.json has no Android app be.libreit.tern: building without push")
 }
 
 android {
@@ -17,11 +21,11 @@ android {
         version = release(37) { minorApiLevel = 1 }
     }
     defaultConfig {
-        applicationId = "dev.tern.beta"
+        applicationId = "be.libreit.tern"
         minSdk = 26
         targetSdk = 37
-        versionCode = 19
-        versionName = "0.1.0-beta19"
+        versionCode = 2000
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The push relay this build uses by default (Settings › Notifications can change it).
         val relay = (project.findProperty("ternPushRelay") as String?) ?: System.getenv("TERN_PUSH_RELAY") ?: ""
@@ -43,7 +47,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("release")
+            // CI builds unsigned (TERN_UNSIGNED=1) and signs with apksigner, like the Tauri APK.
+            if (System.getenv("TERN_UNSIGNED") != "1") signingConfig = signingConfigs.getByName("release")
         }
     }
     buildFeatures {

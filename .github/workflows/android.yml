@@ -1,9 +1,10 @@
 name: Android
 
-# Builds Tern for Android: a release-signed APK for 64-bit ARM phones
-# (practically every phone from the last years). Called by release.yml for a
-# tag (the APK goes into that draft release), or run by hand on a branch to try
-# the build (the APK is kept as a workflow artifact). See docs/RELEASING.md.
+# Builds Tern for Android: the native app in android/ (app id be.libreit.tern;
+# it replaced the Tauri phone app dev.tern.app from 0.2.0), a release-signed APK.
+# Called by release.yml for a tag (the APK goes into that draft release), or run
+# by hand on a branch to try the build (the APK is kept as a workflow artifact).
+# See docs/RELEASING.md.
 on:
   workflow_call:
     inputs:
@@ -25,12 +26,9 @@ permissions:
   contents: write
 
 env:
-  CARGO_TERM_COLOR: always
-  TAURI_CLI_VERSION: "^2.12.6"
-  # The versions used in development (CLAUDE.md, Android).
-  ANDROID_PLATFORM: "platforms;android-36"
+  # The versions used in development (CLAUDE.md, Tern for Android).
+  ANDROID_PLATFORM: "platforms;android-37.1"
   ANDROID_BUILD_TOOLS: "37.0.0"
-  ANDROID_NDK: "29.0.14206865"
 
 jobs:
   apk:
@@ -41,44 +39,37 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
-      - name: Java 17 and the Android SDK, NDK and build tools
+      - name: Java 17 and the Android SDK
         run: |
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           export JAVA_HOME="$JAVA_HOME_17_X64"
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$sdk" --licenses > /dev/null
-          "$sdk" --install "$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS" "ndk;$ANDROID_NDK" > /dev/null
-          echo "NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK" >> "$GITHUB_ENV"
+          "$sdk" --install "$ANDROID_PLATFORM" "build-tools;$ANDROID_BUILD_TOOLS" > /dev/null
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: android
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
-      - name: Install UI dependencies
-        run: npm --prefix ui ci --no-audit --no-fund
-
-      - name: Install the Tauri CLI
-        run: cargo install tauri-cli --locked --version "${{ env.TAURI_CLI_VERSION }}"
-
-      # tauri.conf.json has no version (desktop takes it from Cargo.toml), but the
-      # Android build needs one: versionName and versionCode (major·1000000 +
-      # minor·1000 + patch, so every release counts as newer) come from it.
-      # Gradle fetches its plugins from Maven Central, which sometimes refuses
-      # (HTTP 429) or answers half: try again after a pause instead of failing the
-      # release (the Rust part is cached after the first attempt).
-      - name: Build the APK
+      # Push through the relay needs the Firebase file for be.libreit.tern
+      # (secret GOOGLE_SERVICES_JSON, base64) and the relay URL (variable
+      # TERN_PUSH_RELAY). Without them the APK is built without relay push.
+      - name: Firebase configuration
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
-          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf %s "$GOOGLE_SERVICES_JSON" | base64 -d > android/app/google-services.json
+          else
+            echo "::warning::no GOOGLE_SERVICES_JSON secret: building without relay push"
+          fi
+
+      # Maven Central sometimes refuses (HTTP 429) or answers half: try again
+      # after a pause instead of failing the release.
+      - name: Build the APK
+        working-directory: android
+        env:
+          TERN_UNSIGNED: "1"
+          TERN_PUSH_RELAY: ${{ vars.TERN_PUSH_RELAY }}
+        run: |
           for attempt in 1 2 3; do
-            if cargo tauri android build --apk --target aarch64 --config "{\"version\":\"$version\"}"; then
+            if ./gradlew --no-daemon :core:test :app:assembleRelease; then
               exit 0
             fi
             echo "::warning::APK build attempt $attempt failed; retrying in 60 s"
@@ -93,13 +84,13 @@ jobs:
           ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          version=$(grep -m1 'versionName = ' android/app/build.gradle.kts | cut -d'"' -f2)
           tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
           ks="$RUNNER_TEMP/release.jks"
           pw="$RUNNER_TEMP/release.pass"
           printf %s "$ANDROID_KEYSTORE" | base64 -d > "$ks"
           printf %s "$ANDROID_KEYSTORE_PASSWORD" | tr -d '\r\n' > "$pw"
-          unsigned=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+          unsigned=android/app/build/outputs/apk/release/app-release-unsigned.apk
           "$tools/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
           out="Tern_${version}_android-arm64.apk"
           "$tools/apksigner" sign --ks "$ks" --ks-pass "file:$pw" --out "$out" "$RUNNER_TEMP/aligned.apk"

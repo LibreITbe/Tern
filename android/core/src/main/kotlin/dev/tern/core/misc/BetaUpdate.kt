@@ -8,10 +8,11 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 
 /**
- * Updates for Tern Beta (like src-tauri updates.rs `newest_apk`, for app id dev.tern.beta):
- * the newest GitHub release (drafts left out; pre-releases count, a beta is one) with an APK
- * asset named `Tern-Beta_<version>[_…].apk`. Desktop and Tauri Android releases have no such
- * asset, so until a beta is published there is no update channel.
+ * Updates for the Tern phone app (like src-tauri updates.rs `newest_apk`; app id be.libreit.tern):
+ * the newest GitHub release (drafts left out) with an APK asset named
+ * `Tern_<version>_android….apk`, from 0.2.0 on. Older APKs with that name are the Tauri phone
+ * app's (dev.tern.app), never offered here; that app's own update check does find these, which
+ * is how its users learn about this one.
  */
 
 const val RELEASES_API = "https://api.github.com/repos/LibreITbe/Tern/releases?per_page=30"
@@ -21,11 +22,15 @@ data class BetaRelease(val version: String, val apk: String, val notes: String?,
 
 private fun JsonElement?.text(): String? = (this as? JsonPrimitive)?.contentOrNull?.trim()?.ifEmpty { null }
 
-/** The version in a beta APK's file name, or null for any other asset. */
+/** The first version of this app (earlier `Tern_…_android` APKs are the Tauri app's). */
+const val FIRST_NATIVE_VERSION = "0.2.0"
+
+/** The version in this app's APK file name, or null for any other asset. */
 fun betaApkVersion(name: String): String? {
-    if (!name.startsWith("Tern-Beta_") || !name.endsWith(".apk")) return null
-    val v = name.removePrefix("Tern-Beta_").removeSuffix(".apk").substringBefore('_')
-    return v.takeIf { it.isNotEmpty() && it[0].isDigit() }
+    if (!name.startsWith("Tern_") || !name.endsWith(".apk") || !name.contains("_android")) return null
+    val v = name.removePrefix("Tern_").substringBefore('_')
+    if (v.isEmpty() || !v[0].isDigit()) return null
+    return v.takeIf { compareVersions(it, FIRST_NATIVE_VERSION) >= 0 }
 }
 
 /** The newest release that carries a beta APK, or null (no update channel yet). */

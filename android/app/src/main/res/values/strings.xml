@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Tern Beta</string>
+    <string name="app_name">Tern</string>
     <!-- Launcher shortcuts (xml/shortcuts.xml) and the home-screen widget (widget/TernWidget.kt). -->
     <string name="shortcut_compose">New message</string>
     <string name="shortcut_today">Today</string>

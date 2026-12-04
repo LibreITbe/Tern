@@ -2,11 +2,11 @@ name: Release
 
 # Push a tag like v0.2.0 (see docs/RELEASING.md). Builds Linux (AppImage, .deb,
 # .rpm) and Windows (MSI, signed with SSL.com eSigner), creates a DRAFT GitHub
-# release with every file plus latest.json for the in-app updater, builds the
-# Flatpak from the .deb and the Android APK (android.yml). Nothing is published
-# until you publish the draft.
+# release with every file plus latest.json for the in-app updater, and builds the
+# Flatpak from the .deb. Nothing is published until you publish the draft.
 #
-# A tag like android-v0.2.1 releases Android alone: only the APK is built, and
+# A tag like android-v0.2.1 releases the phone app (android/, android.yml): only
+# the APK is built (the tag must match its versionName), and
 # the release must be published WITHOUT "latest" (gh release edit … --latest=false),
 # so latest.json and the download page keep pointing at the newest desktop release.
 on:
@@ -54,13 +54,23 @@ jobs:
           esac
       - name: Check that the tag matches the app version
         run: |
-          app=$(node -p "require('./src-tauri/tauri.conf.json').version || ''")
-          cargo_version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
-          want="${TAG#android-}"
-          want="${want#v}"
-          echo "tag $want, Cargo.toml $cargo_version, tauri.conf.json ${app:-(from Cargo.toml)}"
-          test "$cargo_version" = "$want"
-          test -z "$app" || test "$app" = "$want"
+          case "$TAG" in
+            android-v*)
+              # Android alone: the native app's own version (android/app/build.gradle.kts).
+              want="${TAG#android-v}"
+              have=$(grep -m1 'versionName = ' android/app/build.gradle.kts | cut -d'"' -f2)
+              echo "tag $want, android/app/build.gradle.kts $have"
+              test "$have" = "$want"
+              ;;
+            *)
+              app=$(node -p "require('./src-tauri/tauri.conf.json').version || ''")
+              cargo_version=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+              want="${TAG#v}"
+              echo "tag $want, Cargo.toml $cargo_version, tauri.conf.json ${app:-(from Cargo.toml)}"
+              test "$cargo_version" = "$want"
+              test -z "$app" || test "$app" = "$want"
+              ;;
+          esac
       # The annotated tag's message is the release notes ("What's new" in Tern,
       # via latest.json): git tag -a v0.2.0 -F notes.md
       - name: Release notes from the tag message
@@ -184,9 +194,11 @@ jobs:
           path: target/release/bundle/deb/*.deb
           if-no-files-found: error
 
+  # Only for android-v tags: the phone app (android/) has its own version since 0.2.0.
   android:
     name: Android
     needs: create-release
+    if: needs.create-release.outputs.desktop == 'false'
     uses: ./.github/workflows/android.yml
     with:
       ref: ${{ github.event.inputs.tag || github.ref_name }}

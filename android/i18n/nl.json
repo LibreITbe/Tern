@@ -8,7 +8,6 @@
   "Always": "Altijd",
   "Cc/Bcc": "Cc/Bcc",
   "Code: {code}": "Code: {code}",
-  "Coming in the next beta.": "Komt in de volgende bèta.",
   "Couldn't do that: {reason}": "Dat lukte niet: {reason}",
   "Forwarded message": "Doorgestuurd bericht",
   "From {from} to {to}": "Van {from} tot {to}",
@@ -85,8 +84,6 @@
   "Replying to {name}": "Antwoord aan {name}",
   "Stay connected": "Verbonden blijven",
   "Keeps the connection open so new mail is announced at once, with a quiet notification. Uses a little more battery.": "Houdt de verbinding open zodat nieuwe mail meteen gemeld wordt, met een stille melding. Gebruikt iets meer batterij.",
-  "No update channel yet: Tern Beta isn't published as a release. Updates come with each new test build.": "Nog geen updatekanaal: Tern Beta wordt nog niet als release gepubliceerd. Updates komen met elke nieuwe testversie.",
-  "Tern Beta": "Tern Beta",
   "Sharing and calendar changes": "Delen en agendawijzigingen",
   "you're offline: connect to add a team note": "je bent offline: maak verbinding om een teamnotitie toe te voegen",
   "Pin the views you use most; press and hold a tile to remove it.": "Maak de weergaven die je het meest gebruikt vast als tegel; houd een tegel ingedrukt om hem weg te halen.",
@@ -96,5 +93,7 @@
   "this attachment isn't a PDF that Tern can show: save it instead": "deze bijlage is geen pdf die Tern kan tonen: sla hem op",
   "No documents match.": "Geen documenten gevonden.",
   "Trash": "Prullenbak",
-  "Push is on for all your accounts, so Tern switched this off: new mail still arrives within seconds, without the permanent notification. Tern turns it back on if push stops working.": "Push staat aan voor al je accounts, dus Tern heeft dit uitgezet: nieuwe mail komt nog steeds binnen enkele seconden binnen, zonder de vaste melding. Tern zet het weer aan als push niet meer werkt."
+  "Push is on for all your accounts, so Tern switched this off: new mail still arrives within seconds, without the permanent notification. Tern turns it back on if push stops working.": "Push staat aan voor al je accounts, dus Tern heeft dit uitgezet: nieuwe mail komt nog steeds binnen enkele seconden binnen, zonder de vaste melding. Tern zet het weer aan als push niet meer werkt.",
+  "Coming in a next version.": "Komt in een volgende versie.",
+  "No update channel yet: this version of Tern isn't published as a release yet.": "Nog geen updatekanaal: deze versie van Tern is nog niet als release gepubliceerd."
 }

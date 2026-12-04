@@ -78,7 +78,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="dev.tern.beta" android:path="/oauth/callback" />
+                <data android:scheme="be.libreit.tern" android:path="/oauth/callback" />
             </intent-filter>
         </activity>
         <!-- Push via the relay (Firebase Cloud Messaging): data messages only. -->
