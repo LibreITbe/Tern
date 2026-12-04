@@ -557,12 +557,11 @@ class BodyState(val account: String, val e: FullEmail) {
 fun rememberMailBody(account: String, e: FullEmail, darkBody: Boolean = true): BodyState {
     val tk = LocalTokens.current
     val dark = tk.dark && darkBody
-    val saved = TernApp.instance.db.settings()
     val sender = e.from.firstOrNull()?.email?.lowercase() ?: ""
     // Keyed on the email itself: a decrypted message has the same id as its encrypted form.
     val state = remember(e) { BodyState(account, e) }
     LaunchedEffect(e.id) {
-        state.allowed = saved.get("remote:sender:$sender") == "1" || saved.get("remote:message:${e.id}") == "1"
+        state.allowed = RemoteAllow.allowed(account, sender, e.id)
     }
     val glass = Looks.style.value == Style.AURORA
     val allowed = state.allowed

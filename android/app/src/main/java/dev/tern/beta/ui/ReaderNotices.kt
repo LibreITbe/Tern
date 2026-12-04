@@ -482,12 +482,12 @@ fun RemoteImagesBanner(state: BodyState) {
     val d = state.doc ?: return
     if (d.remoteBlocked <= 0 || state.allowed) return
     val scope = rememberCoroutineScope()
-    val saved = TernApp.instance.db.settings()
     val sender = state.e.from.firstOrNull()?.email
+    // Per account, like the desktop's remote_allow.
     Banner(null, actions = {
-        SmallButton(tr("Load images"), "secondary") { scope.launch { saved.put(SettingRow("remote:message:${state.e.id}", "1")); state.allowed = true } }
+        SmallButton(tr("Load images"), "secondary") { scope.launch { RemoteAllow.allowMessage(state.account, state.e.id); state.allowed = true } }
         if (sender != null) SmallButton(tr("Always from {sender}", "sender" to sender), "secondary") {
-            scope.launch { saved.put(SettingRow("remote:sender:${sender.lowercase()}", "1")); state.allowed = true }
+            scope.launch { RemoteAllow.allowSender(state.account, sender); state.allowed = true }
         }
     }) {
         Text(tn("{n} remote image was blocked to protect your privacy.", "{n} remote images were blocked to protect your privacy.", d.remoteBlocked))

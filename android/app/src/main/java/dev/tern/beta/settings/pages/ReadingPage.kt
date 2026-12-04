@@ -126,19 +126,13 @@ fun ReadingPage() {
     }
 }
 
-/** "These senders are always allowed": the reader's "Always" for remote images (setting rows `remote:sender:<address>`). */
+/** "These senders are always allowed": the reader's "Always" for remote images, per account ([RemoteAllow]). */
 @Composable
 private fun RemoteSenders() {
-    val db = TernApp.instance.db
     val scope = rememberCoroutineScope()
-    var senders by remember { mutableStateOf<List<String>?>(null) }
-    suspend fun load() {
-        senders = withContext(Dispatchers.IO) {
-            db.query(androidx.sqlite.db.SimpleSQLiteQuery("SELECT key FROM setting WHERE key LIKE 'remote:sender:%' AND value = '1' ORDER BY key")).use { c ->
-                buildList { while (c.moveToNext()) add(c.getString(0).removePrefix("remote:sender:")) }
-            }.filter { it.isNotBlank() }
-        }
-    }
+    var senders by remember { mutableStateOf<List<RemoteAllow.Sender>?>(null) }
+    val accounts by TernApp.instance.db.accounts().all().collectAsState(emptyList())
+    suspend fun load() { senders = RemoteAllow.senders() }
     LaunchedEffect(Unit) { load() }
     Hint(tr("Images from the internet are blocked until you allow them, so senders can't see when you read their mail. These senders are always allowed:"))
     val list = senders ?: return
@@ -147,8 +141,11 @@ private fun RemoteSenders() {
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        list.forEach { sender ->
-            EntryLine(sender, tr("Remove")) { scope.launch { db.settings().delete("remote:sender:$sender"); load() } }
+        list.forEach { s ->
+            // With several accounts, say which one the sender is allowed in.
+            val acc = s.account?.let { a -> accounts.firstOrNull { it.key == a } }
+            val shown = if (acc != null && accounts.size > 1) "${s.address} (${accountLabel(acc)})" else s.address
+            EntryLine(shown, tr("Remove")) { scope.launch { RemoteAllow.remove(s); load() } }
         }
     }
 }
