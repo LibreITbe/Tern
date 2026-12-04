@@ -204,6 +204,10 @@ fun ReaderScreen(
                     else -> Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                         Text(row.summary.subject.ifBlank { tr("(no subject)") }, fontSize = 1.4.remSp, fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.2).sp, lineHeight = 1.75.remSp, modifier = Modifier.padding(start = 1.rem, end = 1.rem, top = 0.9.rem))
+                        val space = remember(list, Prefs.current.spaces) { spaceFor(list.flatMap { e -> (e.from + e.to).map { it.email } }) }
+                        if (space != null) Box(Modifier.padding(start = 1.rem, end = 1.rem, top = 0.45.rem)) {
+                            SpaceReaderChip(space, nav?.let { n -> { SpaceOpen.open(n, space.id) } })
+                        }
                         TeamSection(row, mailbox, list)
                         if (ownAccount) NoteBox(row.account, row.summary.threadId) { noteEditing = true }
                         val thread = remember(list) { list.filterNot(::isTeamNote) }

@@ -863,6 +863,10 @@ fun MessageRow(
                     Text(tr("Follow up"), fontSize = 10.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.border(1.dp, tk.accent, RoundedCornerShape(50)).padding(horizontal = 0.45.rem))
                 }
+                rowSpace(s.from.map { it.email }, s.to.map { it.email })?.let { sp ->
+                    Spacer(Modifier.width(0.4.rem))
+                    SpaceRowChip(sp)
+                }
                 val shown = s.labels.filter { k -> prefs.labels.any { it.keyword.equals(k, true) } }
                 shown.take(3).forEach { k ->
                     val def = prefs.labels.first { it.keyword.equals(k, true) }

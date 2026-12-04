@@ -106,6 +106,10 @@ fun TodayModule(nav: Nav) {
         }
         while (true) { Away.stamp(); delay(5 * 60_000L) }
     }
+    // A space chip in mail asked for a space: show Spaces (SpacesScreen takes the id).
+    LaunchedEffect(Unit) {
+        SpaceNav.pending.collect { id -> if (id != null && sub != "spaces") { meeting = null; plan = null; sub = "spaces" } }
+    }
     LaunchedEffect(Unit) {
         MeetingHost.pending.collect { p ->
             if (p != null) { meeting = p.ref; meetingBack = p.from; plan = null; MeetingHost.pending.value = null }

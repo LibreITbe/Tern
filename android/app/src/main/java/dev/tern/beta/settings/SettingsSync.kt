@@ -34,10 +34,37 @@ object SettingsSync {
     private suspend fun account(s: Settings): String? {
         val own = app.db.accounts().list().filter { it.sharedFrom == null }
         s.syncAccount?.let { k -> own.firstOrNull { it.key == k }?.let { return it.key } }
+        // No account chosen here: the one that already holds the file (another device put it
+        // there; the account order differs between devices), the most recently changed first.
+        // When several hold one (this phone may have written its own before), prefer the one
+        // another device wrote last.
+        val holders = own.mapNotNull { a -> settingsFile(a.key)?.let { a.key to it } }
+        if (holders.size == 1) return holders[0].first
+        if (holders.size > 1) {
+            val device = meta().device
+            val read = holders.mapNotNull { (k, f) ->
+                val engine = app.accounts.engine(k) ?: return@mapNotNull null
+                val b = f.blobId ?: return@mapNotNull null
+                runCatching { SettingsFile.parse(engine.client.download(b, FILE, "application/json")) }.getOrNull()?.let { k to it }
+            }
+            (read.filter { it.second.device != device }.maxByOrNull { it.second.updated } ?: read.maxByOrNull { it.second.updated })
+                ?.let { return it.first }
+            return holders.maxBy { it.second.modified }.first
+        }
         return own.firstOrNull { a ->
             val session = app.accounts.engine(a.key)?.client?.session
             session?.primary(Cap.FILENODE) != null || session?.accounts?.values?.any { Cap.FILENODE in it.capabilities } == true
         }?.key
+    }
+
+    private suspend fun fileNodes(account: String): List<FileNode> =
+        app.db.objects().list(account, "file").mapNotNull { r -> r.data?.let { runCatching { FileNode.fromJson(TernJson.parseToJsonElement(it)) }.getOrNull() } }
+
+    /** `.tern/settings.json` in an account's cached Files tree. */
+    private suspend fun settingsFile(account: String): FileNode? {
+        val nodes = fileNodes(account)
+        val folder = nodes.firstOrNull { it.parentId == null && it.isFolder && it.name == SETTINGS_FOLDER } ?: return null
+        return nodes.firstOrNull { it.parentId == folder.id && it.name == FILE && !it.isFolder }
     }
 
     /** A local change of synced fields: stamp it and upload after 3 s quiet. */
