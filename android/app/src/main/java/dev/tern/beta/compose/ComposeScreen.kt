@@ -347,7 +347,8 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
         if (askClose) { askClose = false; closeSaved(); return }
         scope.launch {
             val e = runCatching { persist() }.getOrNull()
-            if (!touched && draftId == null && e != null) { Drafts.discard(e); onClose() } else askClose = true
+            // Nothing written (also when it came from a mail link or the widget's pencil): just close.
+            if (e != null && (Drafts.isBlank(e.draft) || !touched && draftId == null)) { Drafts.discard(e); onClose() } else askClose = true
         }
     }
     androidx.activity.compose.BackHandler { requestClose() }
