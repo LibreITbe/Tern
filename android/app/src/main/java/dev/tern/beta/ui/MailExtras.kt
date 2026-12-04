@@ -301,7 +301,7 @@ fun AccountMenu(
                 horizontalArrangement = Arrangement.spacedBy(0.7.rem),
             ) {
                 Box(Modifier.padding(top = 3.dp).size(1.2.rem)) {
-                    Box(Modifier.fillMaxSize().clip(CircleShape).background(parseColor(a.color)))
+                    AccountIcon(a, 1.2.rem) { Box(Modifier.fillMaxSize().clip(CircleShape).background(parseColor(a.color))) }
                     val dot = when (st) {
                         ConnState.ONLINE -> Color(0xFF16A34A)
                         ConnState.OFFLINE -> tk.faint

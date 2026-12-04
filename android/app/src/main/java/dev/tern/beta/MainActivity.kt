@@ -178,6 +178,15 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         }
                     }
 
+                    // The welcome tour: once per device when the main view shows with accounts
+                    // (shortly, like App.svelte), and from Settings › Updates; it shows Mail.
+                    LaunchedEffect(Unit) {
+                        if (dev.tern.beta.settings.Prefs.current.tourSeen) return@LaunchedEffect
+                        kotlinx.coroutines.delay(800)
+                        if (!dev.tern.beta.settings.Prefs.current.tourSeen && stack.isEmpty()) Tour.start()
+                    }
+                    LaunchedEffect(Tour.open) { if (Tour.open) { stack.clear(); module = Module.MAIL } }
+
                     // A launcher shortcut (Today, Calendar) opens its module.
                     val wanted = dev.tern.beta.widget.Shortcuts.requested.value
                     LaunchedEffect(wanted) { wanted?.let { dev.tern.beta.widget.Shortcuts.requested.value = null; nav.module(it) } }
@@ -312,6 +321,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             is Screen.Settings -> SettingsScreen(nav, top.page, onBack = ::pop, onAddAccount = { push(Screen.AddAccount) })
                             Screen.Search -> SearchScreen(onBack = ::pop, onOpen = { r -> scope.launch { push(Screen.Read(r, MailData.mailboxFor(r))) } })
                         }
+                        if (top == null) WelcomeTourOverlay()
                         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp)) { TernSnackbar(it) }
                         if (AppLock.locked.value) LockScreen { AppLock.unlock(this@MainActivity) }
                     } }
@@ -368,7 +378,7 @@ private fun ModuleBar(current: Module, onPick: (Module?) -> Unit) {
         tk.dark -> dev.tern.beta.ui.hex("#12141a")
         else -> dev.tern.beta.ui.hex("#eceef2")
     }
-    Column(Modifier.background(barBg)) {
+    Column(Modifier.tourTarget("modules").background(barBg)) {
         HorizontalDivider(color = if (tk.ink != null) Color.White.copy(alpha = 0.08f) else tk.border)
         Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 0.2.rem, vertical = 0.3.rem),
             horizontalArrangement = Arrangement.SpaceAround) {
@@ -386,7 +396,7 @@ private fun ModuleBar(current: Module, onPick: (Module?) -> Unit) {
                     else -> tk.navSelectedBg
                 }
                 Column(
-                    Modifier.weight(1f).widthIn(max = 5.5.rem)
+                    Modifier.weight(1f).widthIn(max = 5.5.rem).then(if (m == null) Modifier.tourTarget("settings") else Modifier)
                         .then(if (on && !tk.dark && tk.ink == null) Modifier.shadow(3.dp, RoundedCornerShape(tk.radius * 0.55f), clip = false, ambientColor = Color(0x22101828), spotColor = Color(0x22101828)) else Modifier)
                         .clip(RoundedCornerShape(tk.radius * 0.55f)).background(selBg)
                         .clickable { onPick(m) }.padding(start = 0.15.rem, end = 0.15.rem, top = 0.4.rem, bottom = 0.35.rem),

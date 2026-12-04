@@ -295,4 +295,6 @@ suspend fun TernDb.clearAllTablesFor(key: String) {
         "op_queue", "identity", "draft", "object", "recipient", "email_fts")
     val w = openHelper.writableDatabase
     for (t in tables) w.execSQL("DELETE FROM $t WHERE account = ?", arrayOf(key))
+    // The server logo (setting row, also "no logo").
+    settings().delete("logo:$key")
 }

@@ -95,4 +95,9 @@ fun UpdatesPage() {
     Hint(tr("Tern asks github.com for the newest release; nothing about you or your mail is sent. Updates are signed and checked before they are installed."))
     Label(tr("Tern Beta"))
     Hint(tr("The native Android version of Tern, a mail client for Stalwart."))
+    // Settings › Help on the desktop (Android has no Help tab).
+    Label(tr("Help"))
+    SettingRow(tr("Welcome tour"), divider = false) {
+        Btn(tr("Show the tour again"), { Tour.start() }, kind = Kind.SECONDARY)
+    }
 }

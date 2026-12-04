@@ -220,7 +220,7 @@ fun MailScreen(
                 containerColor = Color.Transparent,
                 contentColor = LocalTokens.current.fg,
                 contentWindowInsets = WindowInsets.statusBars,
-                floatingActionButton = { if (checked.isEmpty()) ComposeFab(onCompose) },
+                floatingActionButton = { if (checked.isEmpty()) Box(Modifier.tourTarget("compose")) { ComposeFab(onCompose) } },
                 bottomBar = bottomBar,
                 snackbarHost = { SnackbarHost(snack) },
             ) { pad ->
@@ -241,7 +241,7 @@ fun MailScreen(
                     } else {
                     // Search pill, then the title row (MailView's phone layout: all inside the list pane).
                     Row(
-                        Modifier.padding(start = 0.75.rem, end = 0.75.rem, top = 0.75.rem, bottom = 0.2.rem).fillMaxWidth().height(36.dp)
+                        Modifier.padding(start = 0.75.rem, end = 0.75.rem, top = 0.75.rem, bottom = 0.2.rem).fillMaxWidth().height(36.dp).tourTarget("search")
                             .clip(RoundedCornerShape(50)).background(tk.surface2).border(1.dp, tk.border, RoundedCornerShape(50))
                             .clickable(onClick = onSearch).padding(start = 0.75.rem, end = 0.4.rem),
                         verticalAlignment = Alignment.CenterVertically,
@@ -251,7 +251,7 @@ fun MailScreen(
                         Text(if (multi) tr("Search all accounts") else tr("Search"), color = tk.faint)
                     }
                     Row(Modifier.fillMaxWidth().padding(start = 0.7.rem, end = 0.75.rem, top = 0.55.rem, bottom = 0.4.rem), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(32.dp).clip(RoundedCornerShape(tk.radius / 2)).clickable { scope.launch { drawer.open() } }, contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(32.dp).tourTarget("menu").clip(RoundedCornerShape(tk.radius / 2)).clickable { scope.launch { drawer.open() } }, contentAlignment = Alignment.Center) {
                             TernIcon("menu", tr("Folders"), size = 20.dp, tint = tk.fg)
                         }
                         Spacer(Modifier.width(0.5.rem))
@@ -265,7 +265,7 @@ fun MailScreen(
                         }
                     }
                     }
-                    if (tabs) InboxTabs(tab, counts, onRead = { onPlace(Place.Smart("newsletters", tr("Newsletters"))) }) { tab = it }
+                    if (tabs) Box(Modifier.tourTarget("tabs")) { InboxTabs(tab, counts, onRead = { onPlace(Place.Smart("newsletters", tr("Newsletters"))) }) { tab = it } }
                     OfflineBanner(accounts, status)
                     if (place is Place.Search && searchOffline) {
                         Text(tr("Some results come from mail saved on this device only."), color = tk.muted, fontSize = 0.88.remSp,
@@ -603,7 +603,7 @@ private fun MailDrawer(
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.45.rem),
                         ) {
                             TernIcon("chevron", null, size = 13.dp, tint = tk.muted, modifier = Modifier.rotate(if (collapsed[a.key] == true) -90f else 0f))
-                            Box(Modifier.size(0.55.rem).clip(CircleShape).background(parseColor(a.color)))
+                            AccountIcon(a, 0.95.rem) { Box(Modifier.size(0.55.rem).clip(CircleShape).background(parseColor(a.color))) }
                             Text(accountLabel(a).uppercase(), fontSize = (0.78 * 14).sp, fontWeight = FontWeight.Bold, letterSpacing = (0.78 * 14 * 0.03).sp,
                                 color = tk.muted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (a.sharedFrom != null) Text(tr("shared"), fontSize = (0.72 * 14).sp, fontWeight = FontWeight.SemiBold, color = tk.muted,

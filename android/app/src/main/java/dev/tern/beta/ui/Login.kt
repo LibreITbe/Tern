@@ -55,6 +55,10 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)? = null, prefill: Str
     var showServer by remember { mutableStateOf(false) }
     /** The domain discovery failed for (the hint under the Server field). */
     var notFoundFor by remember { mutableStateOf<String?>(null) }
+    /** The browser sign-in in progress (cancel_login on the desktop): cancelled by Cancel. */
+    var signInJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    /** True while the browser is open and Tern waits for the redirect. */
+    var browserWaiting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
 
@@ -78,7 +82,7 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)? = null, prefill: Str
     // Browser sign-in (Stalwart's OAuth; also for accounts with two-factor sign-in).
     fun browserSignIn() {
         busy = true; error = null
-        scope.launch {
+        signInJob = scope.launch {
             try {
                 val url = serverUrl(); server = url
                 val meta = dev.tern.core.oauth.discoverStalwart(url)
@@ -87,6 +91,7 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)? = null, prefill: Str
                 val p = dev.tern.core.oauth.beginRedirect(meta, clientId, redirect)
                 val waiting = kotlinx.coroutines.CompletableDeferred<Map<String, String>>()
                 dev.tern.beta.auth.OAuthRedirect.waiting = waiting
+                browserWaiting = true
                 androidx.browser.customtabs.CustomTabsIntent.Builder().setShowTitle(true).build()
                     .launchUrl(context, android.net.Uri.parse(p.authorizeUrl))
                 val params = kotlinx.coroutines.withTimeoutOrNull(5 * 60_000L) { waiting.await() }
@@ -98,10 +103,25 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)? = null, prefill: Str
                 onDone()
             } catch (e: ServerNotFound) {
                 error = null
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                error = null
             } catch (e: Exception) {
                 error = e.message ?: e.javaClass.simpleName
-            } finally { busy = false; dev.tern.beta.auth.OAuthRedirect.waiting = null }
+            } finally {
+                // A cancelled attempt finishes after Cancel: leave a newer attempt alone.
+                if (signInJob == null || signInJob === coroutineContext[kotlinx.coroutines.Job]) {
+                    busy = false; browserWaiting = false; signInJob = null
+                    dev.tern.beta.auth.OAuthRedirect.waiting = null
+                }
+            }
         }
+    }
+
+    /** Stops waiting for the browser at once (desktop `cancel`): the form is usable again. */
+    fun cancelBrowserSignIn() {
+        dev.tern.beta.auth.OAuthRedirect.waiting?.cancel()
+        signInJob?.cancel()
+        signInJob = null; busy = false; browserWaiting = false; error = null
     }
 
     fun passwordSignIn() {
@@ -155,7 +175,10 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)? = null, prefill: Str
                         Modifier.weight(1f)
                             .then(if (on) Modifier.shadow(1.dp, shape, ambientColor = Color(0x1A101828), spotColor = Color(0x1A101828)) else Modifier)
                             .clip(shape).background(if (on) tk.surface else Color.Transparent)
-                            .clickable(enabled = !busy) { browserMode = browser; error = null }.padding(0.4.rem),
+                            .clickable(enabled = !busy || browserWaiting) {
+                                if (browserWaiting && !browser) cancelBrowserSignIn()
+                                browserMode = browser; error = null
+                            }.padding(0.4.rem),
                         contentAlignment = Alignment.Center,
                     ) { Text(tr(label), fontWeight = FontWeight.Medium, color = if (on) tk.fg else tk.muted) }
                 }
@@ -186,7 +209,16 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)? = null, prefill: Str
                 Hint(tr("Your browser opens your mail server's sign-in page. Two-factor codes are entered there."))
             }
             error?.let { Text(translateMessage(it), color = tk.danger) }
-            if (busy && browserMode) Text(tr("Waiting for you to finish signing in in your browser…"), color = tk.muted)
+            if (browserWaiting) {
+                Text(tr("Waiting for you to finish signing in in your browser…"), color = tk.muted)
+                // `button.secondary` (Login.svelte's Cancel while waiting).
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(tk.radius * 0.55f)).background(tk.surface)
+                        .border(1.dp, tk.border, RoundedCornerShape(tk.radius * 0.55f)).clickable { cancelBrowserSignIn() }
+                        .padding(horizontal = 1.rem, vertical = 0.5.rem),
+                    contentAlignment = Alignment.Center,
+                ) { Text(tr("Cancel"), color = tk.fg, fontWeight = FontWeight.Medium) }
+            } else {
             // Submit: full width, the primary gradient, padding 0.65rem 1rem.
             val ready = if (browserMode) email.contains('@') else email.isNotBlank() && password.isNotBlank()
             Box(
@@ -209,6 +241,7 @@ fun LoginScreen(onDone: () -> Unit, onCancel: (() -> Unit)? = null, prefill: Str
                         .padding(horizontal = 1.rem, vertical = 0.5.rem),
                     contentAlignment = Alignment.Center,
                 ) { Text(tr("Cancel"), color = tk.fg, fontWeight = FontWeight.Medium) }
+            }
             }
         }
     }
