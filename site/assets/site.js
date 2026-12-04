@@ -53,6 +53,8 @@
     });
   }
 
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
   // Feature tour: highlight the section being read.
   const links = [...document.querySelectorAll(".toc a")];
   if (links.length && "IntersectionObserver" in window) {
@@ -63,6 +65,14 @@
         for (const en of entries) en.isIntersecting ? seen.add(en.target.id) : seen.delete(en.target.id);
         const first = [...byId.keys()].find((id) => seen.has(id));
         for (const [id, a] of byId) a.classList.toggle("active", id === first);
+        // Keep the highlighted entry visible in a list that scrolls on its own.
+        const active = first && byId.get(first);
+        const toc = active && active.closest(".toc");
+        if (toc && toc.scrollHeight > toc.clientHeight) {
+          const top = active.offsetTop - toc.offsetTop;
+          if (top < toc.scrollTop || top + active.offsetHeight > toc.scrollTop + toc.clientHeight)
+            toc.scrollTo({ top: top - toc.clientHeight / 3, behavior: still ? "auto" : "smooth" });
+        }
       },
       { rootMargin: "-20% 0px -60% 0px" },
     );
@@ -71,7 +81,6 @@
       if (el) io.observe(el);
     }
   }
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   // Hero: switch the screenshot between looks, light and dark.
   const sw = document.querySelector(".switcher");
