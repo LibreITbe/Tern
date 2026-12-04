@@ -37,8 +37,11 @@ class TernWidget : AppWidgetProvider() {
         }
     }
 
-    /** What the widget shows: the count and up to four (sender, subject) lines. */
-    data class Content(val unread: Int, val items: List<Pair<String, String>>)
+    /** One unread message line: who, what, and which message tapping it opens. */
+    data class Item(val sender: String, val subject: String, val account: String, val emailId: String, val threadId: String)
+
+    /** What the widget shows: the count and up to four message lines. */
+    data class Content(val unread: Int, val items: List<Item>)
 
     companion object {
         private val ROWS = intArrayOf(R.id.widget_row1, R.id.widget_row2, R.id.widget_row3, R.id.widget_row4)
@@ -62,6 +65,7 @@ class TernWidget : AppWidgetProvider() {
             val own = db.accounts().list().filter { it.sharedFrom == null }.map { it.key }
             var unread = 0
             val inboxes = mutableListOf<Pair<String, String>>()
+
             for (a in own) {
                 val inbox = db.mail().mailboxByRole(a, "inbox") ?: continue
                 unread += inbox.unreadEmails
@@ -72,14 +76,14 @@ class TernWidget : AppWidgetProvider() {
                 val where = inboxes.joinToString(" OR ") { "(m.account = ? AND m.mailboxId = ?)" }
                 val args = inboxes.flatMap { listOf(it.first, it.second) }.toTypedArray<Any>()
                 db.query(androidx.sqlite.db.SimpleSQLiteQuery(
-                    "SELECT e.summary FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id " +
+                    "SELECT e.summary, e.account FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id " +
                         "WHERE e.seen = 0 AND ($where) ORDER BY e.receivedAt DESC LIMIT 4", args,
                 )).use { c ->
                     buildList {
                         while (c.moveToNext()) {
                             val s = runCatching { TernJson.decodeFromString<EmailSummary>(c.getString(0)) }.getOrNull() ?: continue
                             val f = s.from.firstOrNull()
-                            add(clip(f?.name?.ifBlank { null } ?: f?.email ?: "", 60) to clip(s.subject, 120))
+                            add(Item(clip(f?.name?.ifBlank { null } ?: f?.email ?: "", 60), clip(s.subject, 120), c.getString(1), s.id, s.threadId))
                         }
                     }
                 }
@@ -103,11 +107,19 @@ class TernWidget : AppWidgetProvider() {
             for ((i, row) in ROWS.withIndex()) {
                 val item = data?.items?.getOrNull(i)
                 if (item == null) { v.setViewVisibility(row, View.GONE); continue }
-                val text = SpannableStringBuilder(item.first)
-                text.setSpan(StyleSpan(Typeface.BOLD), 0, item.first.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                text.append("  ").append(item.second)
+                val text = SpannableStringBuilder(item.sender)
+                text.setSpan(StyleSpan(Typeface.BOLD), 0, item.sender.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                text.append("  ").append(item.subject)
                 v.setTextViewText(row, text)
                 v.setViewVisibility(row, View.VISIBLE)
+                // Tapping a line opens that message (as a notification tap does).
+                val openOne = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .setData(Uri.parse("tern-widget://open/$i"))
+                    .putExtra(dev.tern.beta.push.Notifier.EXTRA_ACCOUNT, item.account)
+                    .putExtra(dev.tern.beta.push.Notifier.EXTRA_EMAIL, item.emailId)
+                    .putExtra(dev.tern.beta.push.Notifier.EXTRA_THREAD, item.threadId)
+                v.setOnClickPendingIntent(row,
+                    PendingIntent.getActivity(context, 10 + i, openOne, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             }
             val open = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             v.setOnClickPendingIntent(R.id.widget_root,

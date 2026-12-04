@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -232,7 +233,22 @@ internal fun TimeGrid(
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     val hourPx = with(density) { HOUR.toPx() }
-    LaunchedEffect(Unit) { scroll.scrollTo((hourPx * 7f).toInt()) }
+    // Open where it matters: the current time (a third from the top) when today is shown, else
+    // the first timed event of these days, else 7:00.
+    val showsToday = today in days
+    LaunchedEffect(showsToday, days.firstOrNull()) {
+        snapshotFlow { scroll.maxValue }.first { it > 0 && it < Int.MAX_VALUE }
+        val view = scroll.viewportSize.toFloat()
+        val target = if (showsToday) {
+            val now = java.time.LocalTime.now()
+            (now.hour + now.minute / 60f) * hourPx - view / 3f
+        } else {
+            val first = days.flatMap { d -> onDay(occs, d).filter { !it.o.allDay } }
+                .minOfOrNull { o -> java.time.Instant.ofEpochSecond(o.o.startUtc).atZone(java.time.ZoneId.systemDefault()).toLocalTime().let { it.hour + it.minute / 60f } }
+            (minOf(first ?: 7f, 7f) * hourPx) - hourPx / 2f
+        }
+        scroll.scrollTo(target.toInt().coerceIn(0, scroll.maxValue))
+    }
     val gutter = 3.5.rem
     val line = tk.border.copy(alpha = tk.border.alpha * 0.7f)
     Column(Modifier.fillMaxSize()) {

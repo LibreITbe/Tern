@@ -1,6 +1,7 @@
 package dev.tern.beta.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -360,3 +361,43 @@ fun SignInAgainDialog(account: AccountRow, onClose: () -> Unit) {
 
 /** Does this own account offer "Recover deleted items" (Stalwart management objects)? */
 fun recoverable(a: AccountRow?): Boolean = a != null && a.sharedFrom == null && a.hasCap(Cap.STALWART)
+
+/**
+ * Offline, seen from anywhere: a small pill above the bottom bar on the screens without the
+ * mail list's [OfflineBanner] ("Offline · 3 changes waiting"), and once the connection is back
+ * with changes that waited, a short "Back online" note when they're sent.
+ */
+@Composable
+fun OfflinePill(modifier: Modifier, show: Boolean, nav: Nav) {
+    val tk = LocalTokens.current
+    val app = TernApp.instance
+    val status by app.accounts.status.collectAsState()
+    val accounts by app.db.accounts().all().collectAsState(emptyList())
+    val pending by app.db.mail().opCount().collectAsState(0)
+    val own = accounts.filter { it.sharedFrom == null }
+    val offline = own.isNotEmpty() && own.all { status[it.key]?.state == ConnState.OFFLINE }
+    // Changes that waited while offline: say so when they've gone out.
+    var waited by remember { mutableStateOf(false) }
+    LaunchedEffect(offline, pending) {
+        if (offline && pending > 0) waited = true
+        if (!offline && waited && pending == 0) {
+            waited = false
+            nav.toast(tr("Back online. Your changes are sent."))
+        }
+    }
+    androidx.compose.animation.AnimatedVisibility(show && offline, modifier,
+        enter = androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { it / 2 },
+        exit = androidx.compose.animation.fadeOut()) {
+        Row(
+            Modifier.clip(RoundedCornerShape(50)).background(tk.surface).border(1.dp, tk.border, RoundedCornerShape(50))
+                .padding(horizontal = 0.8.rem, vertical = 0.35.rem),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.4.rem),
+        ) {
+            TernIcon("offline", null, size = 14.dp, tint = tk.muted)
+            Text(
+                if (pending > 0) tn("Offline · {n} change waiting", "Offline · {n} changes waiting", pending) else tr("Offline"),
+                color = tk.fg, fontSize = 0.85.remSp, maxLines = 1,
+            )
+        }
+    }
+}

@@ -168,6 +168,34 @@ fun TodayModule(nav: Nav) {
 /** A new event to plan (prefilled editor). */
 data class PlanRequest(val title: String, val description: String, val participants: List<dev.tern.core.calendar.Participant>)
 
+/** What Today showed last (this run of the app), so coming back to it is instant. */
+private object TodayMemory {
+    var loaded = false
+    var meetings = emptyList<Meeting>()
+    var tasks = emptyList<DueTask>()
+    var people = emptyList<Row>()
+    var peopleTotal = 0
+    var followUps = emptyList<Row>()
+    var flagged = emptyList<Row>()
+    var nudges = Nudges(emptyList(), emptyList())
+    var dismissed = emptyList<String>()
+    var promises = emptyList<FoundPromise>()
+    var kept = emptyList<String>()
+    var touch = emptyList<TouchItem>()
+    var touchLater = emptyList<String>()
+    var money: Money? = null
+    var moneyHidden = emptyList<String>()
+    fun remember(
+        meetings: List<Meeting>, tasks: List<DueTask>, people: List<Row>, peopleTotal: Int, followUps: List<Row>, flagged: List<Row>,
+        nudges: Nudges, dismissed: List<String>, promises: List<FoundPromise>, kept: List<String>, touch: List<TouchItem>,
+        touchLater: List<String>, money: Money?, moneyHidden: List<String>,
+    ) {
+        this.meetings = meetings; this.tasks = tasks; this.people = people; this.peopleTotal = peopleTotal; this.followUps = followUps
+        this.flagged = flagged; this.nudges = nudges; this.dismissed = dismissed; this.promises = promises; this.kept = kept
+        this.touch = touch; this.touchLater = touchLater; this.money = money; this.moneyHidden = moneyHidden; loaded = true
+    }
+}
+
 /** Opens a space's page from elsewhere in Today (week in review, the meeting page). */
 object SpaceNav {
     val pending = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
@@ -178,21 +206,23 @@ private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onMe
     val tk = LocalTokens.current
     val scope = rememberCoroutineScope()
     val wide = radarFits()
-    var loaded by remember { mutableStateOf(false) }
-    var meetings by remember { mutableStateOf(emptyList<Meeting>()) }
-    var tasks by remember { mutableStateOf(emptyList<DueTask>()) }
-    var people by remember { mutableStateOf(emptyList<Row>()) }
-    var peopleTotal by remember { mutableIntStateOf(0) }
-    var followUps by remember { mutableStateOf(emptyList<Row>()) }
-    var flagged by remember { mutableStateOf(emptyList<Row>()) }
-    var nudges by remember { mutableStateOf(Nudges(emptyList(), emptyList())) }
-    var dismissed by remember { mutableStateOf(emptyList<String>()) }
-    var promises by remember { mutableStateOf(emptyList<FoundPromise>()) }
-    var kept by remember { mutableStateOf(emptyList<String>()) }
-    var touch by remember { mutableStateOf(emptyList<TouchItem>()) }
-    var touchLater by remember { mutableStateOf(emptyList<String>()) }
-    var money by remember { mutableStateOf<Money?>(null) }
-    var moneyHidden by remember { mutableStateOf(emptyList<String>()) }
+    // Today shows what it found last time at once (TodayMemory) and refreshes in the background.
+    val c = TodayMemory
+    var loaded by remember { mutableStateOf(c.loaded) }
+    var meetings by remember { mutableStateOf(c.meetings) }
+    var tasks by remember { mutableStateOf(c.tasks) }
+    var people by remember { mutableStateOf(c.people) }
+    var peopleTotal by remember { mutableIntStateOf(c.peopleTotal) }
+    var followUps by remember { mutableStateOf(c.followUps) }
+    var flagged by remember { mutableStateOf(c.flagged) }
+    var nudges by remember { mutableStateOf(c.nudges) }
+    var dismissed by remember { mutableStateOf(c.dismissed) }
+    var promises by remember { mutableStateOf(c.promises) }
+    var kept by remember { mutableStateOf(c.kept) }
+    var touch by remember { mutableStateOf(c.touch) }
+    var touchLater by remember { mutableStateOf(c.touchLater) }
+    var money by remember { mutableStateOf(c.money) }
+    var moneyHidden by remember { mutableStateOf(c.moneyHidden) }
     var now by remember { mutableLongStateOf(nowSecs()) }
     var refreshing by remember { mutableStateOf(false) }
 
@@ -206,20 +236,21 @@ private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onMe
     suspend fun load() {
         now = nowSecs()
         val day = startOfToday()
-        step("meetings") { meetings = TodayData.meetings(day, day + 86_400) }
-        step("tasks") { tasks = TodayData.dueTasks() }
-        step("people") { TodayData.unreadPeople(8).let { people = it.first; peopleTotal = it.second } }
-        step("followUps") { followUps = TodayData.followUps() }
-        step("flagged") { flagged = TodayData.flagged() }
-        step("nudges") { nudges = TodayData.nudges() }
-        step("dismissed") { dismissed = Db.strings("today:nudgesDismissed") }
-        step("kept") { kept = Db.strings(PROMISES_DONE) }
-        step("promises") { promises = TodayData.promises() }
-        step("touchLater") { touchLater = Db.strings("today:touchSnoozed") }
-        step("touch") { touch = TodayData.keepInTouch() }
-        step("moneyHidden") { moneyHidden = Db.strings(MoneyData.HIDDEN) }
-        step("money") { money = runCatching { MoneyData.load() }.getOrNull() }
+        // All at once: the quick cache reads show while the slower ones (promises, bills) still work.
+        kotlinx.coroutines.coroutineScope {
+            launch { step("meetings") { meetings = TodayData.meetings(day, day + 86_400) } }
+            launch { step("tasks") { tasks = TodayData.dueTasks() } }
+            launch { step("people") { TodayData.unreadPeople(8).let { people = it.first; peopleTotal = it.second } } }
+            launch { step("followUps") { followUps = TodayData.followUps() } }
+            launch { step("flagged") { flagged = TodayData.flagged() } }
+            launch { step("nudges") { nudges = TodayData.nudges() } }
+            launch { step("lists") { dismissed = Db.strings("today:nudgesDismissed"); kept = Db.strings(PROMISES_DONE); touchLater = Db.strings("today:touchSnoozed"); moneyHidden = Db.strings(MoneyData.HIDDEN) } }
+            launch { step("promises") { promises = TodayData.promises() } }
+            launch { step("touch") { touch = TodayData.keepInTouch() } }
+            launch { step("money") { money = runCatching { MoneyData.load() }.getOrNull() } }
+        }
         loaded = true
+        c.remember(meetings, tasks, people, peopleTotal, followUps, flagged, nudges, dismissed, promises, kept, touch, touchLater, money, moneyHidden)
         dev.tern.beta.sync.SyncEngine.log("today loaded")
     }
     LaunchedEffect(Unit) { load() }

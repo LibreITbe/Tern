@@ -223,6 +223,18 @@ fun ReaderScreen(
                     list == null -> Column(Modifier.fillMaxSize()) {
                         Text(row.summary.subject.ifBlank { tr("(no subject)") }, fontSize = 1.4.remSp, fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.2).sp, lineHeight = 1.75.remSp, modifier = Modifier.padding(start = 1.rem, end = 1.rem, top = 0.9.rem))
+                        // Not cached yet: after a moment (cached mail opens before it shows), say it's coming.
+                        val slow by produceState(false, row.key) { kotlinx.coroutines.delay(350); value = true }
+                        androidx.compose.animation.AnimatedVisibility(slow, enter = androidx.compose.animation.fadeIn()) {
+                            Column(Modifier.fillMaxWidth().padding(horizontal = 1.rem, vertical = 0.9.rem), verticalArrangement = Arrangement.spacedBy(0.6.rem)) {
+                                androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp).clip(RoundedCornerShape(1.dp)),
+                                    color = tk.accent, trackColor = tk.border)
+                                Text(tr("Loading the message…"), color = tk.muted, fontSize = 0.9.remSp)
+                                row.summary.preview.takeIf { it.isNotBlank() }?.let {
+                                    Text(it, color = tk.faint, fontSize = 0.95.remSp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
                     }
                     // A plain scrolling column: a WebView inside a lazy list made the list re-anchor
                     // while the body grew, painting the body over the whole reader for a moment.

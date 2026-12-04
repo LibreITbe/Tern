@@ -453,6 +453,23 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
     if (later) WhenDialog(tr("Send later"), onPick = { t -> later = false; send(t) }, onDismiss = { later = false }, extra = morning, pickLabel = tr("Schedule"))
 
     fun js(cmd: String) = web?.evaluateJavascript(cmd, null)
+    // Dictation: Android's own speech input (whatever the phone uses; nothing of Tern's own
+    // leaves the device). The words go in at the caret, like typed text.
+    val dictate = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val words = r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+        if (r.resultCode == android.app.Activity.RESULT_OK && !words.isNullOrEmpty()) {
+            js("window.__ternText&&window.__ternText(${JsonPrimitive("$words ")})")
+            edited()
+        }
+    }
+    fun startDictation() {
+        val i = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, dev.tern.beta.ui.I18n.locale.toLanguageTag())
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, tr("Speak your message"))
+        try { dictate.launch(i) } catch (_: android.content.ActivityNotFoundException) { error = tr("This phone has no speech input.") }
+    }
+
     /** Puts [i]'s signature in place of the current one (or at the end when there is none). */
     fun swapSignature(i: Identity) {
         val sig = Drafts.signatureHtml(i)
@@ -737,7 +754,8 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                 }
             }, onCancel = { pickingFiles = false })
 
-            FormatBar(::js, onImage = { pickImage.launch("image/*") }, onAttach = { pick.launch(arrayOf("*/*")) }, onError = { error = it })
+            FormatBar(::js, onImage = { pickImage.launch("image/*") }, onAttach = { pick.launch(arrayOf("*/*")) }, onError = { error = it },
+                onDictate = ::startDictation)
 
             val dark = tk.dark && Prefs.current.darkMessages
             // Own signatures' web images stay (sent as links, like the desktop); identities are loaded
@@ -1002,7 +1020,7 @@ private fun RecipientRow(label: String, value: TextFieldValue, onChange: (TextFi
 
 /** RichEditor.svelte's toolbar in `compact` mode: B I U S A | •≡ 1≡ 🔗 🖼 Tx | attach. */
 @Composable
-internal fun FormatBar(run: (String) -> Unit, onImage: (() -> Unit)?, onAttach: (() -> Unit)?, onError: (String) -> Unit) {
+internal fun FormatBar(run: (String) -> Unit, onImage: (() -> Unit)?, onAttach: (() -> Unit)?, onError: (String) -> Unit, onDictate: (() -> Unit)? = null) {
     val tk = LocalTokens.current
     fun exec(cmd: String, arg: String? = null) = run("document.execCommand('$cmd', false, ${if (arg == null) "null" else JsonPrimitive(arg)})")
     var linkUrl by remember { mutableStateOf<String?>(null) }
@@ -1011,6 +1029,10 @@ internal fun FormatBar(run: (String) -> Unit, onImage: (() -> Unit)?, onAttach: 
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 0.6.rem, vertical = 0.35.rem),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.15.rem),
     ) {
+        if (onDictate != null) {
+            Tool(tr("Dictate"), onDictate) { c -> TernIcon("mic", null, size = 17.dp, tint = c) }
+            Sep()
+        }
         Tool(tr("Bold"), { exec("bold") }) { Text("B", fontWeight = FontWeight.Bold, color = it) }
         Tool(tr("Italic"), { exec("italic") }) { Text("I", fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium, color = it) }
         Tool(tr("Underline"), { exec("underline") }) { Text("U", textDecoration = TextDecoration.Underline, fontWeight = FontWeight.Medium, color = it) }

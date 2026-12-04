@@ -27,9 +27,13 @@ class NotificationActions : BroadcastReceiver() {
                 val summary = app.db.mail().email(account, emailId)?.let { app.accounts.store.summaryOf(it) } ?: EmailSummary(emailId, threadId)
                 val row = Row(account, summary)
                 val inbox = app.db.mail().mailboxByRole(account, "inbox")?.id
+                val nm = NotificationManagerCompat.from(context)
+                // The notification goes as soon as its job is done (Android may freeze Tern in the
+                // background before the slower bookkeeping after it finishes).
+                fun done() { nm.cancel(id); Notifier.resummarize(context) }
                 when (intent.action) {
-                    "archive" -> MailData.act(row, "archive", inbox)
-                    "read" -> MailData.act(row, "read", inbox)
+                    "archive" -> { done(); MailData.act(row, "archive", inbox) }
+                    "read" -> { done(); MailData.act(row, "read", inbox) }
                     "reply" -> {
                         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY_TEXT)?.toString()?.trim()
                         if (!text.isNullOrEmpty()) {
@@ -39,12 +43,14 @@ class NotificationActions : BroadcastReceiver() {
                                 val e = Drafts.create(account, original, "reply")
                                 val html = "<p>" + org.jsoup.nodes.Entities.escape(text).replace("\n", "<br>") + "</p>" + e.draft.html.removePrefix("<p><br></p>")
                                 Drafts.send(e.copy(draft = e.draft.copy(html = html)), Prefs.current.undoSendSecs.toLong())
+                                Notifier.replied(context, account, id)
+                                done()
                                 MailData.act(row, "read", inbox)
                             }
                         }
                     }
                 }
-                NotificationManagerCompat.from(context).cancel(id)
+                done()
             } catch (e: Exception) {
                 dev.tern.beta.sync.SyncEngine.log("notification action: ${e.message}")
             } finally {

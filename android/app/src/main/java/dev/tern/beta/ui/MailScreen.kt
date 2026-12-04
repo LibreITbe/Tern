@@ -26,6 +26,7 @@ import androidx.compose.material.icons.automirrored.outlined.*
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
+import kotlinx.coroutines.flow.map
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -127,7 +128,13 @@ fun MailScreen(
     val tabs = prefs.splitInbox && isInbox
     var tab by rememberSaveable(place) { mutableStateOf<String?>(null) }
     var limit by remember(place, tab) { mutableIntStateOf(60) }
-    val rows by remember(place, limit, tab, prefs.threaded) { MailData.rows(place, limit, prefs.threaded, if (tabs) tab else null) }.collectAsState(null)
+    // Rows carry the place they were read for: right after switching folders the previous
+    // folder's rows (or an empty list) must not show for a moment.
+    val listKey = Triple(place, if (tabs) tab else null, prefs.threaded)
+    val keyed by remember(place, limit, tab, prefs.threaded) {
+        MailData.rows(place, limit, prefs.threaded, if (tabs) tab else null).map { listKey to it }
+    }.collectAsState(null)
+    val rows = keyed?.takeIf { it.first == listKey }?.second
     val counts by remember(place) {
         app.db.mail().inboxCounts((place as? Place.Folder)?.account)
     }.collectAsState(emptyList())
@@ -208,7 +215,7 @@ fun MailScreen(
         )
     }
     snoozeFor?.let { r ->
-        WhenDialog(tr("Snooze until"), onPick = { t -> snoozeFor = null; dev.tern.beta.TernApp.instance.scope.launch { MailData.snooze(r, rowMailbox(r), t) } }, onDismiss = { snoozeFor = null })
+        SnoozeSheet(r.summary.subject, onPick = { t -> snoozeFor = null; dev.tern.beta.TernApp.instance.scope.launch { MailData.snooze(r, rowMailbox(r), t) } }, onDismiss = { snoozeFor = null })
     }
     LaunchedEffect(Unit) {
         app.accounts.events.collect { e ->
@@ -299,7 +306,13 @@ fun MailScreen(
                             return@PullToRefreshBox
                         }
                         val list = visible
-                        if (list != null && list.isEmpty()) {
+                        // A folder the server says has mail, but nothing cached yet: its first page is on its way.
+                        val coming = list != null && list.isEmpty() && place is Place.Folder && tab == null &&
+                            (boxes.firstOrNull { it.account == place.account && it.id == place.mailboxId }?.totalEmails ?: 0) > 0
+                        if (coming) LaunchedEffect(place) { MailData.ensure(place, 60) }
+                        if (coming) Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 3.rem), contentAlignment = Alignment.TopCenter) {
+                            CircularProgressIndicator(Modifier.size(28.dp), color = tk.accent, strokeWidth = 2.5.dp)
+                        } else if (list != null && list.isEmpty()) {
                             // Scrollable, so pull to refresh works on an empty list too.
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 when {

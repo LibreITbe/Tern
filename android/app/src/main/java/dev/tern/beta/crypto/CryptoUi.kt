@@ -21,6 +21,7 @@ import dev.tern.beta.ui.LocalTokens
 import dev.tern.beta.ui.rem
 import dev.tern.beta.ui.TernIcon
 import dev.tern.beta.ui.tr
+import dev.tern.beta.ui.tn
 import dev.tern.beta.ui.translateMessage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -226,6 +227,7 @@ fun CryptoToggles(
     var unlock by remember { mutableStateOf<String?>(null) }
     var defaulted by remember { mutableStateOf(false) }
     var refreshTick by remember { mutableIntStateOf(0) }
+    var showMissing by remember { mutableStateOf(false) }
     val current by rememberUpdatedState(choice)
     val changes by CryptoMemory.changes.collectAsState()
     val emails = recipients.map { it.trim().lowercase() }.filter { it.contains('@') }.distinct()
@@ -271,11 +273,20 @@ fun CryptoToggles(
                 Spacer(Modifier.width(4.dp))
                 Text(tr("Encrypt"), color = tk.fg, style = MaterialTheme.typography.bodyMedium)
             }
+            // Not encrypting: who lacks a key is a short note in this row (a list below it made the
+            // composer jump as addresses were added); the list shows once Encrypt is on.
+            if (!choice.encrypt && own && missing.isNotEmpty()) {
+                Text(tn("No key for {n} recipient", "No key for {n} recipients", missing.size).let {
+                    if (choice.smime) tn("No certificate for {n} recipient", "No certificate for {n} recipients", missing.size) else it
+                }, color = tk.accent, fontSize = 12.sp, maxLines = 1,
+                    modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                        .clickable { showMissing = !showMissing }.padding(horizontal = 6.dp, vertical = 4.dp))
+            }
             if (!choice.smime && choice.any && pgp?.locked == true && pgp?.ownKey != null) {
                 Btn(tr("Unlock"), { unlock = pgp?.ownKey }, kind = Kind.SECONDARY, small = true, icon = "key")
             }
         }
-        if ((choice.encrypt || (own && emails.isNotEmpty())) && missing.isNotEmpty()) {
+        if ((choice.encrypt || showMissing) && missing.isNotEmpty()) {
             Text(if (choice.smime) tr("No certificate for:") else tr("No key for:"), color = tk.muted, fontSize = 13.sp)
             missing.forEach { m ->
                 Row(verticalAlignment = Alignment.CenterVertically) {

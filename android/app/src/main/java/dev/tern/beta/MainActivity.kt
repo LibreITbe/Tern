@@ -142,6 +142,20 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     if (list.isEmpty()) { LoginScreen(onDone = {}); return@Surface }
 
                     fun push(s: Screen) { stack.add(s) }
+                    // Opening a message: one at a time (a second tap while the first is on its way
+                    // is ignored), and the folder lookup never holds the reader back for long.
+                    var openBusy by remember { mutableStateOf(false) }
+                    fun openRow(r: Row, mailbox: (suspend () -> String?)? = null) {
+                        if (openBusy) return
+                        openBusy = true
+                        scope.launch {
+                            try {
+                                val box = kotlinx.coroutines.withTimeoutOrNull(400) { (mailbox ?: { MailData.mailboxFor(r) })() }
+                                    ?: r.summary.mailboxIds.firstOrNull()
+                                push(Screen.Read(r, box))
+                            } finally { openBusy = false }
+                        }
+                    }
                     fun pop() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
                     BackHandler(stack.isNotEmpty() || module != Module.MAIL) { if (stack.isNotEmpty()) pop() else module = Module.MAIL }
 
@@ -285,13 +299,13 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                                         runCatching { Drafts.fromServer(r.account, r.summary.id) }
                                                             .onSuccess { e -> push(Screen.Compose(e.account, null, null, e.draft.id)) }
                                                             .onFailure { nav.toast(translateMessage(it.message ?: "error")) }
-                                                    } else push(Screen.Read(r, folder?.mailboxId ?: MailData.mailboxFor(r)))
+                                                    } else openRow(r) { folder?.mailboxId ?: MailData.mailboxFor(r) }
                                                 }
                                             },
                                             onCompose = { push(Screen.Compose(null, null, null)) },
                                             onAddAccount = { push(Screen.AddAccount) },
                                             onSettings = { push(Screen.Settings()) },
-                                            onSearch = { push(Screen.Search) },
+                                            onSearch = { SearchMemory.clear(); push(Screen.Search) },
                                             smart = { sp ->
                                                 // A smart view is a place inside Mail, not a screen on the stack:
                                                 // its back arrow and the system Back return to the previous place.
@@ -326,12 +340,15 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                             is Screen.Compose -> key(top) { ComposeScreen(top.account, top.replyTo, top.mode, top.draftId, onClose = ::pop) }
                             Screen.AddAccount -> LoginScreen(onDone = ::pop, onCancel = ::pop)
                             is Screen.Settings -> SettingsScreen(nav, top.page, onBack = ::pop, onAddAccount = { push(Screen.AddAccount) })
-                            Screen.Search -> SearchScreen(onBack = ::pop, onOpen = { r -> scope.launch { push(Screen.Read(r, MailData.mailboxFor(r))) } })
+                            Screen.Search -> SearchScreen(onBack = ::pop, onOpen = { r -> openRow(r) })
                         }
                         // A newer beta (UpdateBanner.svelte): main screens only, above the bottom bar.
                         if (top == null) dev.tern.beta.settings.pages.UpdateBanner(
                             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 72.dp))
                         if (top == null) WelcomeTourOverlay()
+                        // Offline, on screens without the mail list's own banner.
+                        OfflinePill(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp), nav = nav,
+                            show = ((top == null && module != Module.MAIL) || top is Screen.Read) && snack.currentSnackbarData == null)
                         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp)) { TernSnackbar(it) }
                         if (AppLock.locked.value) LockScreen { AppLock.unlock(this@MainActivity) }
                     } }

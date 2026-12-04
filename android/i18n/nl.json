@@ -95,5 +95,17 @@
   "Trash": "Prullenbak",
   "Push is on for all your accounts, so Tern switched this off: new mail still arrives within seconds, without the permanent notification. Tern turns it back on if push stops working.": "Push staat aan voor al je accounts, dus Tern heeft dit uitgezet: nieuwe mail komt nog steeds binnen enkele seconden binnen, zonder de vaste melding. Tern zet het weer aan als push niet meer werkt.",
   "Coming in a next version.": "Komt in een volgende versie.",
-  "No update channel yet: this version of Tern isn't published as a release yet.": "Nog geen updatekanaal: deze versie van Tern is nog niet als release gepubliceerd."
+  "No update channel yet: this version of Tern isn't published as a release yet.": "Nog geen updatekanaal: deze versie van Tern is nog niet als release gepubliceerd.",
+  "Loading the message…": "Het bericht wordt geladen…",
+  "No key for {n} recipient": "Geen sleutel voor {n} ontvanger",
+  "No key for {n} recipients": "Geen sleutel voor {n} ontvangers",
+  "No certificate for {n} recipient": "Geen certificaat voor {n} ontvanger",
+  "No certificate for {n} recipients": "Geen certificaat voor {n} ontvangers",
+  "Dictate": "Dicteren",
+  "Speak your message": "Spreek je bericht in",
+  "This phone has no speech input.": "Deze telefoon heeft geen spraakinvoer.",
+  "Back online. Your changes are sent.": "Weer online. Je wijzigingen zijn verstuurd.",
+  "Offline · {n} change waiting": "Offline · {n} wijziging wacht",
+  "Offline · {n} changes waiting": "Offline · {n} wijzigingen wachten",
+  "Reply sent": "Antwoord verstuurd"
 }

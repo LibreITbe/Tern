@@ -54,12 +54,20 @@ object Notifier {
         val since = app.db.settings().get(key)?.toLongOrNull()
         if (since == null) { app.db.settings().put(SettingRow(key, now.toString())); return@withContext } // never the backlog
         val inbox = app.db.mail().mailboxByRole(account, "inbox") ?: return@withContext
+        // From the watermark's own second on (two messages can arrive within one second and be
+        // synced apart), leaving out the ones of that second already announced.
+        val edgeKey = "notifiedEdge:$account"
+        val edge = app.db.settings().get(edgeKey)?.split(',')?.toSet().orEmpty()
         val rows = app.db.query(androidx.sqlite.db.SimpleSQLiteQuery(
-            "SELECT e.summary FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id WHERE e.account = ? AND m.mailboxId = ? AND e.seen = 0 AND e.receivedAt > ? ORDER BY e.receivedAt DESC LIMIT 50",
+            "SELECT e.summary FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id WHERE e.account = ? AND m.mailboxId = ? AND e.seen = 0 AND e.receivedAt >= ? ORDER BY e.receivedAt DESC LIMIT 50",
             arrayOf<Any>(account, inbox.id, since),
         )).use { c -> buildList { while (c.moveToNext()) add(TernJson.decodeFromString<EmailSummary>(c.getString(0))) } }
+            .filterNot { it.receivedAt == since && it.id in edge }
         val newest = rows.maxOfOrNull { it.receivedAt } ?: return@withContext
-        app.db.settings().put(SettingRow(key, maxOf(newest, since).toString()))
+        val mark = maxOf(newest, since)
+        val atMark = rows.filter { it.receivedAt == mark }.map { it.id } + (if (mark == since) edge else emptySet())
+        app.db.settings().put(SettingRow(key, mark.toString()))
+        app.db.settings().put(SettingRow(edgeKey, atMark.distinct().takeLast(50).joinToString(",")))
         if (!s.notifyNewMail || onScreen()) return@withContext
         val own = (app.db.mail().identities(account).map { TernJson.decodeFromString<Identity>(it.data).email } + account.substringBeforeLast('@')).map { it.lowercase() }.toSet()
         var fresh = rows.filter { now - it.receivedAt <= 600 && it.from.none { f -> f.email.lowercase() in own } }
@@ -72,12 +80,19 @@ object Notifier {
         show(app, account, fresh)
     }
 
+    /**
+     * One notification per message (each with Archive / Mark as read / Reply), grouped per
+     * account under a summary ("3 new messages"), so the shade folds them like other mail apps.
+     * Only the first of a batch makes a sound.
+     */
     private fun show(ctx: Context, account: String, mails: List<EmailSummary>) {
         if (android.os.Build.VERSION.SDK_INT >= 33 &&
             ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val nm = NotificationManagerCompat.from(ctx)
-        if (mails.size == 1) {
-            val m = mails.first()
+        val group = "mail:$account"
+        val posted = mutableMapOf<Int, android.app.Notification>()
+        // Oldest first, so the newest ends up on top of the group.
+        mails.take(8).sortedBy { it.receivedAt }.forEachIndexed { i, m ->
             val id = ("$account/${m.id}").hashCode()
             val from = m.from.firstOrNull()?.display ?: tr("(no sender)")
             val code = m.code
@@ -90,27 +105,99 @@ object Notifier {
                 .setWhen(m.receivedAt * 1000).setShowWhen(true)
                 .setAutoCancel(true)
                 .setCategory(NotificationCompat.CATEGORY_EMAIL)
+                .setGroup(group)
+                .setSortKey("%012d".format(Long.MAX_VALUE / 1000 - m.receivedAt))
                 .addExtras(mailExtras(account, listOf(m.id)))
                 .setContentIntent(open(ctx, account, m, id))
                 .addAction(0, tr("Archive"), action(ctx, "archive", account, m, id))
                 .addAction(0, tr("Mark as read"), action(ctx, "read", account, m, id))
                 .addAction(
                     NotificationCompat.Action.Builder(0, tr("Reply"), action(ctx, "reply", account, m, id, mutable = true))
-                        .addRemoteInput(RemoteInput.Builder(NotificationActions.REPLY_TEXT).setLabel(tr("Reply")).build()).build(),
+                        .addRemoteInput(replyInput(m))
+                        .setAllowGeneratedReplies(false).build(),
                 )
-            if (Prefs.current.newMailSound) b.setDefaults(NotificationCompat.DEFAULT_SOUND)
-            nm.notify(id, b.build())
-        } else {
-            val b = NotificationCompat.Builder(ctx, CHANNEL)
-                .setSmallIcon(R.drawable.ic_stat_tern)
-                .setContentTitle(tn("{n} new message", "{n} new messages", mails.size))
-                .setContentText(mails.joinToString(", ") { it.from.firstOrNull()?.display ?: "" })
-                .setStyle(NotificationCompat.InboxStyle().also { st -> mails.take(6).forEach { st.addLine("${it.from.firstOrNull()?.display ?: ""}: ${it.subject}") } })
-                .setAutoCancel(true)
-                .addExtras(mailExtras(account, mails.map { it.id }))
-                .setContentIntent(PendingIntent.getActivity(ctx, account.hashCode(), Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            nm.notify(account.hashCode(), b.build())
+            if (i > 0) b.setSilent(true)
+            if (Prefs.current.newMailSound && i == 0) b.setDefaults(NotificationCompat.DEFAULT_SOUND)
+            val n = b.build()
+            nm.notify(id, n)
+            posted[id] = n
         }
+        summarize(ctx, account, posted)
+    }
+
+    /**
+     * The Reply field, with short suggested answers as chips ([dev.tern.core.mail.quickReplies]);
+     * a chip opens the field with that text, so it can be changed before it's sent.
+     */
+    private fun replyInput(m: EmailSummary): RemoteInput {
+        val choices = dev.tern.core.mail.quickReplies(
+            m.subject, m.preview, m.category, m.from.firstOrNull()?.email.orEmpty(), m.code, I18n.locale.language == "nl",
+        )
+        return RemoteInput.Builder(NotificationActions.REPLY_TEXT).setLabel(tr("Reply"))
+            .setChoices(choices.toTypedArray<CharSequence>())
+            .setEditChoicesBeforeSending(RemoteInput.EDIT_CHOICES_BEFORE_SENDING_ENABLED)
+            .build()
+    }
+
+    /** The group's summary: shown by Android once two or more of the account's messages wait. */
+    private fun summarize(ctx: Context, account: String, posted: Map<Int, android.app.Notification> = emptyMap()) {
+        val group = "mail:$account"
+        val sys = ctx.getSystemService(NotificationManager::class.java) ?: return
+        // What's showing plus what was just posted (the list may not hold those yet).
+        val children = (sys.activeNotifications.filter {
+            it.packageName == ctx.packageName && it.notification.group == group &&
+                (it.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY) == 0
+        }.associate { it.id to it.notification } + posted).values.sortedByDescending { it.`when` }
+        val summaryId = account.hashCode()
+        val nm = NotificationManagerCompat.from(ctx)
+        if (children.size < 2) { nm.cancel(summaryId); return }
+        val ids = children.flatMap { it.extras.getStringArray(EXTRA_IDS)?.toList().orEmpty() }
+        val lines = children.take(6).map { n ->
+            val e = n.extras
+            "${e.getCharSequence(android.app.Notification.EXTRA_TITLE) ?: ""}: ${e.getCharSequence(android.app.Notification.EXTRA_TEXT) ?: ""}"
+        }
+        val title = tn("{n} new message", "{n} new messages", children.size)
+        val b = NotificationCompat.Builder(ctx, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_tern)
+            .setContentTitle(title)
+            .setContentText(children.mapNotNull { it.extras.getCharSequence(android.app.Notification.EXTRA_TITLE) }.distinct().joinToString(", "))
+            .setStyle(NotificationCompat.InboxStyle().setSummaryText(account.substringBeforeLast('@')).also { st -> lines.forEach { st.addLine(it) } }.setBigContentTitle(title))
+            .setGroup(group).setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setSilent(true)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_EMAIL)
+            .addExtras(mailExtras(account, ids))
+            .setContentIntent(PendingIntent.getActivity(ctx, summaryId, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+        nm.notify(summaryId, b.build())
+    }
+
+    /**
+     * After an inline reply: Android keeps the answered notification ("lifetime extended by
+     * direct reply") until the app posts it again, and ignores a plain cancel. So it is posted
+     * once more, quietly, saying the reply went, and then taken away.
+     */
+    fun replied(ctx: Context, account: String, id: Int) {
+        val nm = NotificationManagerCompat.from(ctx)
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        nm.notify(id, NotificationCompat.Builder(ctx, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_tern)
+            .setContentTitle(tr("Reply sent"))
+            .setGroup("mail:$account")
+            .setSilent(true)
+            .setTimeoutAfter(1500)
+            .addExtras(mailExtras(account, emptyList()))
+            .build())
+        nm.cancel(id)
+    }
+
+    /** After a message notification went away: the summary follows its group (or goes). */
+    fun resummarize(ctx: Context) {
+        val sys = ctx.getSystemService(NotificationManager::class.java) ?: return
+        sys.activeNotifications.filter { it.packageName == ctx.packageName && it.notification.channelId == CHANNEL }
+            .mapNotNull { it.notification.extras.getString(EXTRA_ACCOUNT) }.distinct()
+            .forEach { summarize(ctx, it) }
     }
 
     private const val EXTRA_IDS = "tern.mailIds"
@@ -141,6 +228,7 @@ object Notifier {
             }
             if (!waiting) nm.cancel(sbn.tag, sbn.id)
         }
+        resummarize(app)
     }
 
     private fun open(ctx: Context, account: String, m: EmailSummary, id: Int): PendingIntent =

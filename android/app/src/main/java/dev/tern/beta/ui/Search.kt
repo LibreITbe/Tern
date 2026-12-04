@@ -138,16 +138,39 @@ object MailSearch {
 /** Where a search looks (MailView `searchScopes`). */
 private data class Scope(val key: String, val label: String, val account: String?, val mailbox: String?)
 
+/**
+ * What the search screen showed, kept while a result is open: Back from the reader returns to the
+ * same results and place in the list. Cleared when search is opened anew ([SearchMemory.clear]).
+ */
+object SearchMemory {
+    var text = ""
+    var understood: String? = null
+    var searched: String? = null
+    var results: List<Row>? = null
+    var offline = false
+    var scopeKey = "folder"
+    var firstItem = 0
+    var firstOffset = 0
+    fun clear() { text = ""; understood = null; searched = null; results = null; offline = false; scopeKey = "folder"; firstItem = 0; firstOffset = 0 }
+}
+
 /** The search screen, in the phone list's look: the search field, "Results" + scope, message rows. */
 @Composable
 fun SearchScreen(onBack: () -> Unit, onOpen: (Row) -> Unit) {
     val app = TernApp.instance
     val tk = LocalTokens.current
-    var text by rememberSaveable { mutableStateOf("") }
-    var understood by remember { mutableStateOf<String?>(null) }
-    var searched by remember { mutableStateOf<String?>(null) }
-    var results by remember { mutableStateOf<List<Row>?>(null) }
-    var offline by remember { mutableStateOf(false) }
+    val mem = SearchMemory
+    var text by remember { mutableStateOf(mem.text) }
+    var understood by remember { mutableStateOf(mem.understood) }
+    var searched by remember { mutableStateOf(mem.searched) }
+    var results by remember { mutableStateOf(mem.results) }
+    var offline by remember { mutableStateOf(mem.offline) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState(mem.firstItem, mem.firstOffset)
+    // Remember everything as it changes, so a result opened from here comes back to it.
+    LaunchedEffect(text, understood, searched, results, offline) {
+        mem.text = text; mem.understood = understood; mem.searched = searched; mem.results = results; mem.offline = offline
+    }
+    DisposableEffect(Unit) { onDispose { mem.firstItem = listState.firstVisibleItemIndex; mem.firstOffset = listState.firstVisibleItemScrollOffset } }
     var busy by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -170,9 +193,11 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (Row) -> Unit) {
             } else add(Scope("all", tr("All mail"), null, null))
         }
     }
-    var scopeKey by rememberSaveable { mutableStateOf("folder") }
+    var scopeKey by remember { mutableStateOf(mem.scopeKey) }
+    LaunchedEffect(scopeKey) { mem.scopeKey = scopeKey }
     val current = scopes.firstOrNull { it.key == scopeKey } ?: scopes.firstOrNull()
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    // The keyboard comes up for a new search, not when coming back to results.
+    LaunchedEffect(Unit) { if (mem.results == null) focus.requestFocus() }
 
     // Searching inside attachments: which attachment of a result holds the words
     // (`account|emailId` → hits), asked once per query for results with attachments.
@@ -284,7 +309,7 @@ fun SearchScreen(onBack: () -> Unit, onOpen: (Row) -> Unit) {
                         "operators" to "from: to: subject: has:attachment is:unread is:read is:flagged before:YYYY-MM-DD after:YYYY-MM-DD"),
                     color = tk.muted, fontSize = 0.88.remSp, modifier = Modifier.padding(horizontal = 1.1.rem, vertical = 0.75.rem),
                 )
-                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 0.15.rem, end = 0.15.rem, top = 0.2.rem, bottom = 24.dp),
+                else -> LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 0.15.rem, end = 0.15.rem, top = 0.2.rem, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     items(list, key = { it.key }) { r ->
                         val color = accounts.firstOrNull { it.key == r.account }?.color
