@@ -57,6 +57,7 @@ import dev.tern.core.model.Address
 import dev.tern.core.model.FullEmail
 import dev.tern.core.model.Identity
 import dev.tern.core.render.cleanHtml
+import dev.tern.core.render.remoteImageUrls
 import dev.tern.core.render.toChunk
 import dev.tern.core.mail.SendWarning
 import kotlinx.coroutines.delay
@@ -728,7 +729,11 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
             FormatBar(::js, onImage = { pickImage.launch("image/*") }, onAttach = { pick.launch(arrayOf("*/*")) }, onError = { error = it })
 
             val dark = tk.dark && Prefs.current.darkMessages
-            val initial = remember(e.draft.id) { cleanHtml(e.draft.html, emptyList()) }
+            // Own signatures' web images stay (sent as links, like the desktop); identities are loaded
+            // before the draft, so they're here when the editor opens.
+            val initial = remember(e.draft.id) {
+                cleanHtml(e.draft.html, identities.flatMap { remoteImageUrls(Drafts.signatureHtml(it.second)) }.distinct())
+            }
             val page = remember(e.draft.id) { editorPage(initial, dark, css(tk.surface), css(tk.fg), css(tk.muted), Prefs.current.spellCheck) }
             AndroidView(
                 // Its own clipped layer: without it, resizing the WebView (the Sign / Encrypt row

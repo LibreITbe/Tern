@@ -242,6 +242,17 @@ class Accounts(private val context: Context, val db: TernDb, val secrets: Secret
         for (child in db.accounts().list().filter { it.sharedFrom == key }) forget(child.key)
         if (db.accounts().get(key)?.sharedFrom != null) { forget(key); _events.tryEmit(AppEvent.AccountsChanged); return }
         runCatching { dev.tern.beta.push.Push.forget(key, engine(key)?.client) }
+        // OAuth: revoke the refresh token (RFC 7009, best effort, 5 s) so the server no longer
+        // lists Tern as signed in (the desktop's sign-out does the same).
+        runCatching {
+            val row = db.accounts().get(key)
+            val m = row?.let { TernJson.decodeFromString<AuthMethod>(it.auth) }
+            if (m is AuthMethod.OAuth) {
+                val token = (synchronized(auths) { auths[key] } as? OAuthCredentials)?.currentRefresh() ?: secrets.get(secretName(key))
+                if (token != null) kotlinx.coroutines.withTimeoutOrNull(5_000) { dev.tern.core.oauth.revoke(m.revocationEndpoint, m.clientId, token) }
+            }
+        }
+        synchronized(auths) { auths.remove(key) }
         stop(key)
         secrets.delete(secretName(key))
         db.accounts().delete(key)
