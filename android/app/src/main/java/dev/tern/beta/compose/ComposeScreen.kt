@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.tern.beta.calendar.newMeetingUrl
 import dev.tern.beta.crypto.withCrypto
@@ -629,7 +630,9 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
             val initial = remember(e.draft.id) { cleanHtml(e.draft.html, emptyList()) }
             val page = remember(e.draft.id) { editorPage(initial, dark, css(tk.surface), css(tk.fg), css(tk.muted), Prefs.current.spellCheck) }
             AndroidView(
-                modifier = Modifier.fillMaxWidth().weight(1f),
+                // Its own clipped layer: without it, resizing the WebView (the Sign / Encrypt row
+                // appearing above it) blanked the whole window for a frame, canvas included.
+                modifier = Modifier.fillMaxWidth().weight(1f).graphicsLayer { clip = true },
                 factory = { c ->
                     WebView(c).apply {
                         settings.javaScriptEnabled = true // only for evaluateJavascript formatting; the page has no scripts (CSP)
