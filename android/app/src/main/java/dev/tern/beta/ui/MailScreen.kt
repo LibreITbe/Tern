@@ -7,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawBehind
@@ -112,7 +113,16 @@ fun MailScreen(
     val accounts by app.db.accounts().all().collectAsState(emptyList())
     val boxes by app.db.mail().allMailboxes().collectAsState(emptyList())
     val status by app.accounts.status.collectAsState()
-    val outgoing = place is Place.Folder && boxes.firstOrNull { it.account == place.account && it.id == place.mailboxId }?.role in setOf("sent", "drafts", "scheduled")
+    val currentBox = (place as? Place.Folder)?.let { p -> boxes.firstOrNull { it.account == p.account && it.id == p.mailboxId } }
+    val outgoing = currentBox?.role in setOf("sent", "drafts", "scheduled")
+    /** The Screener folder (top level, no role, by name like the drawer): one row per sender. */
+    val screenerHere = currentBox != null && currentBox.parentId == null && currentBox.role == null &&
+        currentBox.name.equals(dev.tern.core.filters.SCREENER_FOLDER, ignoreCase = true)
+    /** An own Stalwart account's Trash: the header offers "Recover deleted items". */
+    val recoverHere = if (currentBox?.role == "trash") accounts.firstOrNull { it.key == currentBox.account }?.takeIf(::recoverable)?.key else null
+    var recoverFor by remember { mutableStateOf<String?>(null) }
+    recoverFor?.let { dev.tern.beta.settings.pages.RecoverDialog(it) { recoverFor = null } }
+    RefreshAccountInfo(accounts, status)
     val isInbox = place == Place.Inboxes || (place is Place.Folder && boxes.firstOrNull { it.account == place.account && it.id == place.mailboxId }?.role == "inbox")
     val tabs = prefs.splitInbox && isInbox
     var tab by rememberSaveable(place) { mutableStateOf<String?>(null) }
@@ -201,6 +211,7 @@ fun MailScreen(
                 onCompose = { onCompose(); scope.launch { drawer.close() } },
                 onAddAccount = { onAddAccount(); scope.launch { drawer.close() } },
                 onSettings = { onSettings(); scope.launch { drawer.close() } },
+                onClose = { scope.launch { drawer.close() } },
             )
         },
     ) {
@@ -245,10 +256,17 @@ fun MailScreen(
                         }
                         Spacer(Modifier.width(0.5.rem))
                         Text(title, fontSize = tk.titleSize, fontWeight = FontWeight(750), letterSpacing = (tk.titleSize.value * -0.02f).sp,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis, style = androidx.compose.ui.text.TextStyle(brush = if (Looks.style.value == Style.AURORA) auroraTitleBrush() else null))
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                            style = androidx.compose.ui.text.TextStyle(brush = if (Looks.style.value == Style.AURORA) auroraTitleBrush() else null))
+                        if (recoverHere != null) {
+                            Box(Modifier.size(32.dp).clip(RoundedCornerShape(tk.radius / 2)).clickable { recoverFor = recoverHere }, contentAlignment = Alignment.Center) {
+                                TernIcon("undo", tr("Recover deleted items"), size = 16.dp, tint = tk.muted)
+                            }
+                        }
                     }
                     }
-                    if (tabs) InboxTabs(tab, counts) { tab = it }
+                    if (tabs) InboxTabs(tab, counts, onRead = { onPlace(Place.Smart("newsletters", tr("Newsletters"))) }) { tab = it }
+                    OfflineBanner(accounts, status)
                     if (place is Place.Search && searchOffline) {
                         Text(tr("Some results come from mail saved on this device only."), color = tk.muted, fontSize = 0.88.remSp,
                             modifier = Modifier.padding(horizontal = 0.75.rem, vertical = 0.3.rem))
@@ -262,14 +280,19 @@ fun MailScreen(
                         },
                         modifier = Modifier.fillMaxSize(),
                     ) {
+                        if (screenerHere && currentBox != null) {
+                            ScreenerView(currentBox.account, currentBox.id, onOpen)
+                            return@PullToRefreshBox
+                        }
                         val list = visible
                         if (list != null && list.isEmpty()) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(when {
-                                    place is Place.Search -> tr("Nothing found")
-                                    isInbox -> tr("Inbox zero. Nicely done.")
-                                    else -> tr("No messages here.")
-                                }, color = tk.muted)
+                            // Scrollable, so pull to refresh works on an empty list too.
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                when {
+                                    place is Place.Search -> NothingHere(tr("Nothing found"))
+                                    isInbox -> InboxZero()
+                                    else -> NothingHere()
+                                }
                             }
                         }
                         val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -316,12 +339,13 @@ fun MailScreen(
 
 /** The inbox split: All / People / Newsletters / Notifications, with counts (InboxTabs.svelte). */
 @Composable
-private fun InboxTabs(tab: String?, counts: List<dev.tern.beta.store.CategoryCount>, onTab: (String?) -> Unit) {
+private fun InboxTabs(tab: String?, counts: List<dev.tern.beta.store.CategoryCount>, onRead: () -> Unit, onTab: (String?) -> Unit) {
     val tk = LocalTokens.current
     val all = counts.sumOf { it.unread }
     val items = listOf(null to "All", "people" to "People", "newsletters" to "Newsletters", "notifications" to "Notifications")
     Column(Modifier.fillMaxWidth().padding(start = 0.75.rem, end = 0.75.rem, bottom = 0.4.rem)) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.1.rem)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(0.1.rem), verticalAlignment = Alignment.CenterVertically) {
+          Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.1.rem)) {
             for ((key, label) in items) {
                 val n = if (key == null) all else counts.firstOrNull { it.category == key }?.unread ?: 0
                 val on = tab == key
@@ -330,11 +354,18 @@ private fun InboxTabs(tab: String?, counts: List<dev.tern.beta.store.CategoryCou
                         Text(tr(label), fontSize = 0.88.remSp, fontWeight = FontWeight(if (on) 650 else 550), color = if (on) tk.fg else tk.muted, maxLines = 1)
                         if (n > 0) {
                             Spacer(Modifier.width(4.dp))
-                            Text(n.toString(), fontSize = 9.2.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) tk.fg else tk.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            Text(if (n > 999) "999+" else n.toString(), fontSize = 9.2.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold, color = if (on) tk.fg else tk.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 modifier = Modifier.widthIn(min = 14.dp).clip(RoundedCornerShape(50)).background(tk.accent.copy(alpha = 0.16f)).padding(horizontal = 3.7.dp))
                         }
                     }
                     if (on) Box(Modifier.align(Alignment.BottomCenter).padding(horizontal = 0.4.rem).fillMaxWidth().height(2.dp).clip(RoundedCornerShape(2.dp)).background(tk.accent))
+                }
+            }
+          }
+            // Newsletters: read them one after another (NewsletterView).
+            if (tab == "newsletters") {
+                Box(Modifier.size(32.dp).clip(RoundedCornerShape(tk.radius / 2)).clickable(onClick = onRead), contentAlignment = Alignment.Center) {
+                    TernIcon("book", tr("Read as a list"), size = 15.dp, tint = tk.accent)
                 }
             }
         }
@@ -367,9 +398,6 @@ fun parseColor(hex: String): Color = runCatching { Color(android.graphics.Color.
 
 /** A view in the drawer (Sidebar.svelte `views`): a tile when pinned, else a row under "More". */
 private class DrawerView(val id: String, val label: String, val icon: String, val count: Int, val active: Boolean, val open: () -> Unit)
-
-/** The desktop's default tiles (localStorage `tern.pinnedViews`). */
-private val PINNED_VIEWS = listOf("inboxes", "unread", "flagged", "replyLater", "orders")
 
 /** Business: the drawer is part of the ink column, light text on ink (app.css `aside.sidebar` rule). */
 private fun drawerTokens(t: Tokens): Tokens {
@@ -406,7 +434,9 @@ private fun MailDrawer(
     onCompose: () -> Unit,
     onAddAccount: () -> Unit,
     onSettings: () -> Unit,
+    onClose: () -> Unit,
 ) {
+    val nav = LocalNav.current
     val outer = LocalTokens.current
     val tk = drawerTokens(outer)
     val bg = outer.ink ?: outer.surface
@@ -414,6 +444,15 @@ private fun MailDrawer(
     val inboxUnread = boxes.filter { it.role == "inbox" }.sumOf { it.unreadEmails }
     var moreOpen by remember { mutableStateOf(false) }
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
+    val pinnedIds by PinnedViews.value.collectAsState()
+    LaunchedEffect(Unit) { PinnedViews.load() }
+    val storage by StorageState.value.collectAsState()
+    val away by AwayState.value.collectAsState()
+    val notes = rememberNotesIndex()
+    var accountsOpen by remember { mutableStateOf(false) }
+    var signInFor by remember { mutableStateOf<dev.tern.beta.store.AccountRow?>(null) }
+    signInFor?.let { a -> SignInAgainDialog(a) { signInFor = null } }
+    val cleanUp = { onPlace(Place.Smart("cleanup", tr("Clean up"))) }
     // Width: min(86vw, 21rem) (MailView's compact sidebar).
     val width = minOf(androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp * 0.86f, 21f * 14f).dp
 
@@ -423,18 +462,24 @@ private fun MailDrawer(
             add(DrawerView("unread", "Unread", "mail", 0, place == Place.Unread) { onPlace(Place.Unread) })
             add(DrawerView("flagged", "Flagged", "star", 0, place == Place.Flagged) { onPlace(Place.Flagged) })
         }
+        if (prefs.vips.isNotEmpty()) add(DrawerView("vip", "VIP", "star", 0, (place as? Place.Search)?.query == "is:vip") {
+            onPlace(Place.Search("is:vip", null, tr("VIP")))
+        })
         add(DrawerView("replyLater", "Reply later", "clock", 0, (place as? Place.Keyword)?.keyword == "\$replylater") {
             onPlace(Place.Keyword("\$replylater", tr("Reply later")))
         })
         // Team inbox: conversations assigned to me (when a shared account exists).
         assignedToMeKeyword(accounts)?.let { k -> add(DrawerView("assigned", "Assigned to me", "user", 0, (place as? Place.Keyword)?.keyword == k) { onPlace(Place.Keyword(k, tr("Assigned to me"))) }) }
         for (v in dev.tern.beta.today.SmartViews.all) {
-            add(DrawerView(v.key, v.title, v.icon, 0, (place as? Place.Smart)?.id == v.key) { onPlace(Place.Smart(v.key, v.title)) })
+            // Notes only when there are some, with their count.
+            if (v.key == "notes" && notes.isEmpty()) continue
+            add(DrawerView(v.key, v.title, v.icon, if (v.key == "notes") notes.size else 0, (place as? Place.Smart)?.id == v.key) { onPlace(Place.Smart(v.key, v.title)) })
         }
     }
-    val pinned = PINNED_VIEWS.mapNotNull { id -> views.firstOrNull { it.id == id } }
+    // Pinned tiles in the order they were pinned.
+    val pinned = pinnedIds.mapNotNull { id -> views.firstOrNull { it.id == id } }
     val activeView = views.firstOrNull { it.active }
-    val moreActive = activeView != null && activeView.id !in PINNED_VIEWS
+    val moreActive = activeView != null && activeView.id !in pinnedIds
 
     CompositionLocalProvider(LocalTokens provides tk, LocalContentColor provides tk.fg) {
     ModalDrawerSheet(Modifier.width(width), drawerContainerColor = bg, drawerContentColor = tk.fg, drawerShape = RoundedCornerShape(0.dp)) {
@@ -461,13 +506,29 @@ private fun MailDrawer(
                             Modifier.fillMaxWidth().padding(start = 0.6.rem, end = 0.6.rem, top = 0.2.rem, bottom = if (moreOpen) 0.3.rem else 0.6.rem),
                             horizontalArrangement = Arrangement.spacedBy(0.3.rem), verticalArrangement = Arrangement.spacedBy(0.3.rem), maxItemsInEachRow = 4,
                         ) {
-                            for (v in tiles) {
+                            for (v in tiles) key(v.id) {
                                 // "More" carries the open view when that has no tile.
                                 val carry = v === more && moreActive && !moreOpen && activeView != null
-                                ViewTile(
-                                    if (carry) activeView!!.icon else v.icon, tr(if (carry) activeView!!.label else v.label),
-                                    v.count, v.active, Modifier.weight(1f), v.open,
-                                )
+                                // Long press on a tile: Open / Remove from the tiles / More views….
+                                var tileMenu by remember { mutableStateOf(false) }
+                                Box(Modifier.weight(1f)) {
+                                    ViewTile(
+                                        if (carry) activeView!!.icon else v.icon, tr(if (carry) activeView!!.label else v.label),
+                                        v.count, v.active, Modifier.fillMaxWidth(), onLongClick = if (v === more) null else ({ tileMenu = true }), onClick = v.open,
+                                    )
+                                    DropdownMenu(tileMenu, { tileMenu = false }, containerColor = outer.surface) {
+                                        CompositionLocalProvider(LocalTokens provides outer, LocalContentColor provides outer.fg) {
+                                            Text(tr(v.label), color = outer.muted, fontSize = 0.8.remSp, fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 1.rem, vertical = 0.3.rem))
+                                            DropdownMenuItem({ Text(tr("Open")) }, { tileMenu = false; v.open() },
+                                                leadingIcon = { TernIcon(v.icon, null, size = 16.dp, tint = outer.muted) })
+                                            DropdownMenuItem({ Text(tr("Remove from the tiles")) }, { tileMenu = false; PinnedViews.toggle(v.id) },
+                                                leadingIcon = { TernIcon("close", null, size = 16.dp, tint = outer.muted) })
+                                            DropdownMenuItem({ Text(tr("More views…")) }, { tileMenu = false; moreOpen = true },
+                                                leadingIcon = { TernIcon("more", null, size = 16.dp, tint = outer.muted) })
+                                        }
+                                    }
+                                }
                             }
                             // Empty cells keep the last row's tiles as wide as the others.
                             repeat((4 - tiles.size % 4) % 4) { Spacer(Modifier.weight(1f)) }
@@ -477,7 +538,23 @@ private fun MailDrawer(
                 }
                 if (moreOpen) item(key = "more") {
                     NavList {
-                        for (v in views) NavRow(v.icon, tr(v.label), v.active, v.count) { moreOpen = false; v.open() }
+                        for (v in views) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.weight(1f)) { NavRow(v.icon, tr(v.label), v.active, v.count) { moreOpen = false; v.open() } }
+                            // The pin: show as a tile, or take the tile away.
+                            val on = v.id in pinnedIds
+                            Box(
+                                Modifier.size(34.dp).clip(RoundedCornerShape(tk.radiusSm)).clickable { PinnedViews.toggle(v.id) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                TernIcon(
+                                    "pin",
+                                    if (on) tr("Remove {view} from the tiles", "view" to tr(v.label)) else tr("Add {view} to the tiles", "view" to tr(v.label)),
+                                    size = 14.dp, filled = on, tint = if (on) tk.accent else tk.faint,
+                                )
+                            }
+                        }
+                        Text(tr("Pin the views you use most; press and hold a tile to remove it."), color = tk.muted, fontSize = 0.78.remSp,
+                            modifier = Modifier.padding(horizontal = 0.7.rem, vertical = 0.35.rem))
                     }
                 }
                 if (prefs.labels.isNotEmpty()) {
@@ -494,8 +571,20 @@ private fun MailDrawer(
                     item(key = "saved-head") { SectionHeader(tr("Saved searches"), collapsed, "saved") }
                     if (collapsed["saved"] != true) item(key = "saved") {
                         NavList {
-                            for (s in prefs.savedSearches) NavRow("search", s.name, (place as? Place.Search)?.query == s.query, iconSize = 16.dp) {
-                                onPlace(Place.Search(s.query, s.account, s.name))
+                            for (s in prefs.savedSearches) key(s.name + "|" + s.query) {
+                                // Long press: "Remove saved search".
+                                var menu by remember { mutableStateOf(false) }
+                                Box {
+                                    NavRow("search", s.name, (place as? Place.Search)?.query == s.query, iconSize = 16.dp, onLongClick = { menu = true }) {
+                                        onPlace(Place.Search(s.query, s.account, s.name))
+                                    }
+                                    DropdownMenu(menu, { menu = false }, containerColor = outer.surface) {
+                                        DropdownMenuItem({ Text(tr("Remove saved search"), color = outer.fg) }, {
+                                            menu = false
+                                            dev.tern.beta.settings.Prefs.update { st -> st.copy(savedSearches = st.savedSearches.filterNot { it == s }) }
+                                        }, leadingIcon = { TernIcon("trash", null, size = 16.dp, tint = outer.muted) })
+                                    }
+                                }
                             }
                         }
                     }
@@ -528,17 +617,22 @@ private fun MailDrawer(
                             }
                         }
                     }
+                    val quota = storage[a.key]
+                    if (quota != null && a.sharedFrom == null) item(key = "quota-${a.key}") { StorageBar(quota, cleanUp) }
                     if (st == ConnState.AUTH_FAILED) item(key = "signin-${a.key}") {
                         Column(
                             Modifier.padding(horizontal = 0.9.rem, vertical = 0.3.rem).fillMaxWidth().clip(RoundedCornerShape(tk.radiusSm))
                                 .background(tk.danger.copy(alpha = 0.1f)).padding(horizontal = 0.7.rem, vertical = 0.55.rem),
                             verticalArrangement = Arrangement.spacedBy(0.4.rem),
                         ) {
-                            Text(tr("Sign-in expired."), fontSize = (0.85 * 14).sp)
+                            Text(if (several) tr("Sign-in expired.") else translateMessage(status[a.key]?.message ?: "sign in again"), fontSize = (0.85 * 14).sp)
                             Text(tr("Sign in again"), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (0.88 * 14).sp,
-                                modifier = Modifier.clip(RoundedCornerShape(tk.radiusSm)).background(primaryBrush()).clickable(onClick = onAddAccount)
+                                modifier = Modifier.clip(RoundedCornerShape(tk.radiusSm)).background(primaryBrush()).clickable { signInFor = a }
                                     .padding(horizontal = 0.65.rem, vertical = 0.25.rem))
                         }
+                    }
+                    if (away[a.key] == true && a.sharedFrom == null) item(key = "away-${a.key}") {
+                        AwayLine { onClose(); nav?.openSettings("vacation") }
                     }
                     if (!several || collapsed[a.key] != true) {
                         // The Screener folder (top level, no role) gets its own entry first, counting what waits.
@@ -580,12 +674,21 @@ private fun MailDrawer(
                     }
                 }
             }
+            UnsyncedDrafts(accounts) { account, id -> onClose(); nav?.openDraft(account, id) }
             // Footer: the account button (stacked circles, or the one account) and Settings.
             HorizontalDivider(color = tk.border)
             Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(0.6.rem), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(0.25.rem)) {
+                if (accountsOpen) CompositionLocalProvider(LocalTokens provides outer, LocalContentColor provides outer.fg) {
+                    AccountMenu(
+                        accounts, status, storage,
+                        onAccount = { a -> boxes.firstOrNull { it.account == a.key && it.role == "inbox" }?.let { onPlace(Place.Folder(a.key, it.id)) } },
+                        onSignInAgain = { signInFor = it },
+                        onAddAccount = onAddAccount, onSettings = onSettings, onDismiss = { accountsOpen = false },
+                    )
+                }
                 Row(
-                    Modifier.weight(1f).clip(RoundedCornerShape(tk.radiusSm)).clickable(onClick = onAddAccount).padding(horizontal = 0.5.rem, vertical = 0.35.rem),
+                    Modifier.weight(1f).clip(RoundedCornerShape(tk.radiusSm)).clickable { accountsOpen = true }.padding(horizontal = 0.5.rem, vertical = 0.35.rem),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.6.rem),
                 ) {
                     if (several) {
@@ -625,12 +728,13 @@ val SMART_PLACES = listOf(
 
 /** A view tile (Sidebar.svelte `.tile`): icon + count on top, the name (≤ 2 lines) at the bottom. */
 @Composable
-private fun ViewTile(icon: String, label: String, count: Int, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun ViewTile(icon: String, label: String, count: Int, selected: Boolean, modifier: Modifier, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val tk = LocalTokens.current
     val shape = RoundedCornerShape(tk.radiusSm)
     Column(
         modifier.height(62.5.dp).navSelectedShadow(tk, selected, shape).clip(shape)
-            .background(if (selected) tk.navSelectedBg else tk.fgMix(0.04f)).clickable(onClick = onClick)
+            .background(if (selected) tk.navSelectedBg else tk.fgMix(0.04f)).combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(start = 0.55.rem, end = 0.55.rem, top = 0.45.rem, bottom = 0.4.rem),
     ) {
         Row(Modifier.fillMaxWidth().heightIn(min = 1.3.rem), verticalAlignment = Alignment.CenterVertically) {
