@@ -127,6 +127,7 @@ fn data_url(c: &CachedAvatar) -> Option<String> {
 
 /// The cached Gravatar picture of one address (raster bytes), only while the setting
 /// is on and the address is eligible; nothing is fetched. For notifications.
+#[cfg(target_os = "linux")]
 pub async fn cached_bytes(svc: &AccountService, address: &str) -> Option<Vec<u8>> {
     let a = address.to_lowercase();
     let c = with_db(svc.db(), move |s| {

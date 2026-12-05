@@ -203,6 +203,7 @@ fn check_photo_url(url: &str) -> Result<(), CommandError> {
 /// The stored photo of the first contact (any account) with this address: raster
 /// bytes from the blob cache or a `data:` URI; never fetched from a link. For the
 /// new-mail notification's picture.
+#[cfg(target_os = "linux")]
 pub async fn photo_for_address(svc: &AccountService, address: &str) -> Option<Vec<u8>> {
     let a = address.to_lowercase();
     let found = with_db(svc.db(), move |s| s.contacts_by_address(&[a]))
