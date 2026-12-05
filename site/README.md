@@ -22,6 +22,16 @@ without dependencies. English is at the root, Dutch under `/nl/`.
   geometry). The "New in" badge names its release by hand. Birds, take-off and every other
   motion stop with `prefers-reduced-motion`; without JavaScript all content is still there.
   A local build accepts `?to=<section id>` to start there (for screenshots).
+- The Android page (`android.html`): `home/android.<lang>.html`, built like the home page
+  (`TEMPLATED` in `build.mjs`; `{{symbols}}` = the home template's icons), same `home.css`/`home.js`
+  (home-only code in `home.js` runs only on `body.page-index`). Phones are drawn in CSS (`.device`);
+  screenshots `img/<lang>/phone-*.webp` (720×1600, from the emulator in dark mode with a clean status
+  bar: `adb shell cmd uimode night yes` and SystemUI demo mode). A templated page missing in one
+  language is left out of that language's menu.
+- Birds: `data-flight` draws a route with a tern; `data-flock="n"` adds n more, a moment apart;
+  `data-flight-tall` gives a non-hero section the hero's tall route.
+- Font: Inter (variable, `assets/fonts/InterVariable.woff2`, SIL OFL in `Inter-LICENSE.txt`),
+  served from the site itself and preloaded; no font service.
 - Menu bar, buttons and footer: `assets/chrome.css` (all pages); the other pages keep
   `assets/style.css` and `assets/site.js` (lightbox, "on this page").
 - Share card for LinkedIn, Mastodon, Slack… (`og:image`, also the GitHub social preview):

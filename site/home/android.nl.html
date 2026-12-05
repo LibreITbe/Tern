@@ -1,0 +1,143 @@
+<!-- De Android-pagina (Nederlands). build.mjs voegt <head>, de iconen ({{symbols}}), de menubalk
+     ({{nav}}) en de voettekst ({{footer}}) toe en vult {{img}} {{version}} in. Houd android.en.html gelijk. -->
+{{symbols}}
+<div class="bg" aria-hidden="true">
+  <div class="glow g1"></div><div class="glow g2"></div><div class="glow g3"></div>
+  <div class="gridlines"></div>
+</div>
+
+{{nav}}
+
+<main id="top" class="android-page">
+
+<!-- ================================================================ HERO -->
+<section class="a-hero" data-flight="M-40 420 C 260 300, 420 90, 700 140 S 1040 330, 1260 70" data-flight-h="560" data-flight-dur="17s" data-flight-size="30" data-flight-tall data-flock="4">
+  <div class="a-hero-copy">
+    <p class="eyebrow rise">Tern voor Android</p>
+    <h1 class="rise">Je mail,<br><span class="grad">in je broekzak.</span></h1>
+    <p class="lead rise">De Tern die je van je computer kent, echt gebouwd voor Android. Mensen komen binnen als gesprekken, antwoorden schrijven zichzelf en je hele dag past op één scherm.</p>
+    <div class="cta rise">
+      <a class="btn btn-lg" href="#install" data-apk-link><svg class="i"><use href="#i-download"/></svg><span>Download voor Android</span></a>
+      <a class="btn btn-lg btn-ghost" href="#features">Bekijk wat het doet</a>
+    </div>
+    <p class="meta rise" data-apk-meta>Android 8 of nieuwer · Gratis en open source · Geen account bij ons</p>
+  </div>
+  <div class="trio rise" aria-label="Tern op een telefoon">
+    <figure class="device d-left"><img src="{{img}}phone-today.webp" alt="Vandaag: het weekoverzicht, een afspraak die zo begint, facturen en afspraken" width="720" height="1600"></figure>
+    <figure class="device d-mid"><img src="{{img}}phone-inbox.webp" alt="Alle inboxen met de tabbladen Personen, Nieuwsbrieven en Meldingen" width="720" height="1600" fetchpriority="high"></figure>
+    <figure class="device d-right"><img src="{{img}}phone-smart-reply.webp" alt="Antwoord opstellen: Ja, Nee of Ik kijk het na voor de vraag in het bericht" width="720" height="1600"></figure>
+  </div>
+</section>
+
+<!-- ================================================================ PEOPLE -->
+<section id="features" class="block a-row">
+  <div class="copy reveal">
+    <p class="eyebrow">Meldingen</p>
+    <h2>Mensen, geen piepjes.</h2>
+    <p class="sub">Mail van iemand die je kent komt binnen als een Android-gesprek, met hun foto. Antwoord met één tik, archiveer of markeer als gelezen zonder Tern te openen.</p>
+    <ul class="checks">
+      <li><svg class="i"><use href="#i-check"/></svg><span>Zet wie ertoe doet bij je voorrangsgesprekken</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>Nieuwsbrieven en robots wachten stil in hun eigen kanaal</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>Nieuwe afzenders blijven in de Screener tot je ze binnenlaat</span></li>
+    </ul>
+  </div>
+  <div class="a-visual reveal">
+    <div class="shade">
+      <img src="{{img}}phone-notification.webp" alt="Een melding van Carol de Boer met de antwoorden Past mij en Kunnen we het verzetten?, en daaronder een afspraak die zo begint met 5, 10 of 15 min later" width="1000" height="1430" loading="lazy">
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ SMART REPLY -->
+<section class="block a-row flip">
+  <div class="copy reveal">
+    <p class="eyebrow">Antwoord opstellen</p>
+    <h2>Vier vragen? Vier tikken.</h2>
+    <p class="sub">Tern ziet wat een bericht vraagt. Kies per vraag ja, nee of "ik kijk het na" en Tern schrijft het antwoord, met aanhef en al, in hun taal. Jij leest het na en verstuurt.</p>
+    <ul class="checks">
+      <li><svg class="i"><use href="#i-check"/></svg><span>Uitgerekend op je telefoon; geen AI-dienst leest je mail</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>De antwoordcoach vinkt elke beantwoorde vraag af</span></li>
+    </ul>
+  </div>
+  <div class="a-visual reveal">
+    <figure class="device solo"><img src="{{img}}phone-smart-reply.webp" alt="" width="720" height="1600" loading="lazy"></figure>
+  </div>
+</section>
+
+<!-- ================================================================ TODAY -->
+<section class="block a-row">
+  <div class="copy reveal">
+    <p class="eyebrow">Vandaag</p>
+    <h2>Je dag, vóór je inbox.</h2>
+    <p class="sub">Afspraken met een knop om deel te nemen, taken die moeten, facturen om te betalen en wie op je antwoord wacht. Tien minuten voor een afspraak telt een kaart af, met Deelnemen en de route.</p>
+    <div class="late reveal">
+      <p class="late-title"><svg class="i"><use href="#i-clock"/></svg>Ben je later?</p>
+      <p>Met één tik laat je iedereen in de afspraak weten dat je 5, 10 of 15 minuten later bent, vanaf het adres waarop ze je uitnodigden. Toch niet? Ongedaan maken.</p>
+      <div class="late-chips" aria-hidden="true"><span>5 min later</span><span>10 min later</span><span>15 min later</span></div>
+    </div>
+  </div>
+  <div class="a-visual reveal">
+    <figure class="device solo"><img src="{{img}}phone-today.webp" alt="" width="720" height="1600" loading="lazy"></figure>
+  </div>
+</section>
+
+<!-- ================================================================ CALENDAR -->
+<section class="block a-row flip">
+  <div class="copy reveal">
+    <p class="eyebrow">Agenda</p>
+    <h2>Typ het zoals je het zegt.</h2>
+    <p class="sub">"Lunch met Carol vrijdag 12u30" wordt een afspraak. Dag, week, maand en agenda, uitnodigingen die je vanuit het bericht beantwoordt, herinneringen op tijd en verjaardagen uit je contacten.</p>
+  </div>
+  <div class="a-visual reveal">
+    <figure class="device solo"><img src="{{img}}phone-agenda.webp" alt="De agenda: een verjaardag, afspraken met een videogesprek, twee uitnodigingen" width="720" height="1600" loading="lazy"></figure>
+  </div>
+</section>
+
+<!-- ================================================================ GRID -->
+<section class="block">
+  <div class="section-head reveal">
+    <p class="eyebrow">En de rest</p>
+    <h2>Alles wat Tern doet, onderweg.</h2>
+    <p class="sub">Mail, agenda, contacten en bestanden van je eigen Stalwart-server, met dezelfde regels als op je computer.</p>
+  </div>
+  <div class="a-grid">
+    <article class="tile span2 widget-tile reveal">
+      <div class="tile-text">
+        <span class="tile-ic"><svg class="i"><use href="#i-inbox"/></svg></span>
+        <h3>Op je startscherm</h3>
+        <p>Je nieuwste ongelezen mail in één oogopslag, één tik om te schrijven. Met de app-vergrendeling aan toont het alleen het aantal.</p>
+      </div>
+      <img class="widget-img" src="{{img}}phone-widget.webp" alt="De Tern-widget: 12 ongelezen berichten en de vier nieuwste" width="960" height="600" loading="lazy">
+    </article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-bell"/></svg></span><h3>Meteen, niet om het kwartier</h3><p>Je server meldt wijzigingen via een relay op het moment dat ze gebeuren. De relay weet dát er iets veranderde, nooit wat.</p></article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-lock"/></svg></span><h3>Op slot met je vingerafdruk</h3><p>Vingerafdruk, gezicht of pincode als je Tern opent. Je mail blijft ook uit het overzicht van recente apps en uit schermafbeeldingen.</p></article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-cloud"/></svg></span><h3>Werkt zonder bereik</h3><p>De mail van de laatste maand staat op je telefoon, bijlagen inbegrepen, en zoeken vindt ze offline. Als je wilt alleen opgehaald via wifi.</p></article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-paperclip"/></svg></span><h3>Delen met Tern</h3><p>Deel foto's en bestanden vanuit elke app, open maillinks met Tern en open bijlagen in de app die erbij past.</p></article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-archive"/></svg></span><h3>Veeg zoals jij wilt</h3><p>Kies wat vegen naar links of rechts doet: archiveren, verwijderen, uitstellen, later beantwoorden, markeren of gelezen. Knijp om brede mail te zoomen.</p></article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-shieldCheck"/></svg></span><h3>Ondertekend en versleuteld</h3><p>OpenPGP en S/MIME, afzendercontrole, phishingwaarschuwingen en geblokkeerde trackers, net als op je computer.</p></article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-palette"/></svg></span><h3>Jouw uiterlijk, overal</h3><p>Vijf uiterlijken, licht of donker, de kleuren van je telefoon. Labels, VIP's en bewaarde zoekopdrachten volgen je vanaf je computer.</p></article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-contacts"/></svg></span><h3>Contacten en bestanden</h3><p>Je adresboek met groepen en verjaardagen, en de Bestanden van je server: bladeren, uploaden en er meteen uit bijvoegen.</p></article>
+  </div>
+</section>
+
+<!-- ================================================================ INSTALL -->
+<section id="install" class="final">
+  <div class="final-inner reveal">
+    <span class="final-logo" data-takeoff><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#tern"/></svg></span>
+    <h2>Zet Tern op je telefoon.</h2>
+    <p class="sub">Download de APK op je telefoon en open hem. Android vraagt één keer of je browser apps mag installeren.</p>
+    <div class="dl" data-downloads>
+      <div class="dl-card mine" data-os="android"><h3>Android</h3><ul data-files="android"></ul></div>
+    </div>
+    <div class="a-notes">
+      <div><h3>Updates</h3><p>Tern kijkt zelf of er een nieuwe versie is en biedt die aan. Je kunt ook <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> de versies van Tern laten volgen.</p></div>
+      <div><h3>Echt van ons?</h3><p>Elke APK is ondertekend met dezelfde sleutel. De SHA-256-vingerafdruk:<br><code class="fp">1B:40:3F:64:BC:56:33:B4:88:DA:D4:D1:A1:A2:70:77:48:87:E5:30:8D:05:F1:D5:92:2C:71:71:AB:5A:7D:40</code></p></div>
+      <div><h3>Wat je nodig hebt</h3><p>Android 8 of nieuwer en een mailaccount op een Stalwart-server. Je computer en telefoon delen je instellingen via je eigen server.</p></div>
+    </div>
+    <p class="faint dl-more"><a href="download.html">Tern voor Linux en Windows</a> · <a href="https://github.com/LibreITbe/Tern/releases">Versie-informatie op GitHub</a></p>
+  </div>
+</section>
+
+</main>
+
+{{footer}}

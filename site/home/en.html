@@ -54,14 +54,14 @@
 <main id="top">
 
 <!-- ================================================================ HERO -->
-<section class="hero" data-flight="M-40 470 C 220 380, 330 120, 600 150 S 980 360, 1260 90" data-flight-h="600" data-flight-top="60" data-flight-hero>
+<section class="hero" data-flight="M-40 470 C 220 380, 330 120, 600 150 S 980 360, 1260 90" data-flight-h="600" data-flight-top="60" data-flight-hero data-flock="3">
   <svg class="flight" viewBox="0 0 1200 600" preserveAspectRatio="none" aria-hidden="true">
     <path d="M-40 470 C 220 380, 330 120, 600 150 S 980 360, 1260 90"/>
   </svg>
   <span class="bird" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#tern"/></svg></span>
 
   <div class="hero-copy">
-    <a class="announce rise" href="features.html#ai"><span class="tag">New in 0.1.19</span> Ask Claude or Copilot about your mail <svg class="i"><use href="#i-right"/></svg></a>
+    <a class="announce rise" href="android.html"><span class="tag">New</span> Tern for Android, rebuilt natively <svg class="i"><use href="#i-right"/></svg></a>
     <h1 class="rise">Mail that <span class="grad">flies.</span></h1>
     <p class="lead rise">Mail, calendar, contacts and files for <b>Stalwart</b>. Instant, ready for offline, and private by default.</p>
     <div class="cta rise">
@@ -92,6 +92,8 @@
       <span class="note-icon green"><svg class="i"><use href="#i-key"/></svg></span>
       <div><p class="note-top"><b>Code 482913</b><time>copied</time></p><p>Delete the message?</p></div>
     </div>
+    <figure class="device hero-phone" aria-hidden="true"><img src="{{img}}phone-inbox.webp" alt="" width="720" height="1600"></figure>
+
     <div class="note n3" aria-hidden="true">
       <span class="note-icon pink"><svg class="i"><use href="#i-shieldCheck"/></svg></span>
       <div><p class="note-top"><b>3 trackers blocked</b></p><p>The sender can't see that you opened it.</p></div>
@@ -420,7 +422,11 @@
       <button class="tile-img" data-zoom="spaces" aria-label="Spaces, full size"><img src="{{img}}c/spaces.webp" alt="The page of a client" loading="lazy"></button>
     </article>
     <article class="tile reveal" data-glow>
-      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-sparkle"/></svg></span><h3>Today</h3><p>Meetings, tasks due, unread mail from people and who's waiting for your answer, on one calm page.</p></div>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-reply"/></svg></span><h3>Draft a reply</h3><p>Tern sees what a message asks. Pick yes, no or "I'll check" and it writes the reply, in their language, for you to check.</p></div>
+      <button class="tile-img" data-zoom="smart-reply" aria-label="Draft a reply, full size"><img src="{{img}}c/smart-reply.webp" alt="Draft a reply under a message: Yes, No or I'll check, then Write reply" loading="lazy"></button>
+    </article>
+    <article class="tile reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-sparkle"/></svg></span><h3>Today</h3><p>Meetings, tasks due, unread mail from people and who's waiting for your answer. Late for a meeting? One click tells them.</p></div>
       <button class="tile-img" data-zoom="today" aria-label="Today, full size"><img src="{{img}}c/today.webp" alt="The Today page" loading="lazy"></button>
     </article>
     <article class="tile reveal" data-glow>
@@ -478,21 +484,22 @@
 </section>
 
 <!-- ================================================================ ANDROID -->
-<section id="android" class="block two" data-flight="M-40 60 C 240 160, 460 30, 700 90 S 1060 260, 1260 60" data-flight-h="420" data-flight-dur="19s" data-flight-delay="-2s" data-flight-size="22">
+<section id="android" class="block two" data-flight="M-40 60 C 240 160, 460 30, 700 90 S 1060 260, 1260 60" data-flight-h="420" data-flight-dur="19s" data-flight-delay="-2s" data-flight-size="22" data-flock="2">
   <div class="copy reveal">
-    <p class="eyebrow">New · Android</p>
+    <p class="eyebrow">New · Tern for Android</p>
     <h2>Now it fits in your pocket.</h2>
-    <p class="sub">The same Tern on your phone. Share photos and files to it, open mail links with it, lock it with your fingerprint. New mail is announced the moment it lands.</p>
+    <p class="sub">Rebuilt natively for Android. Mail from people arrives as a conversation you can answer from the notification, replies write themselves, and Today tells you when you're running late.</p>
     <ul class="checks">
-      <li><svg class="i"><use href="#i-check"/></svg><span>Upright and sideways, with the back gesture</span></li>
-      <li><svg class="i"><use href="#i-check"/></svg><span>Attach from and save to your phone</span></li>
-      <li><svg class="i"><use href="#i-check"/></svg><span>Fingerprint, face or screen lock</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>Instant push, a home-screen widget and an app lock</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>A month of mail kept on the phone, searchable offline</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>Your settings follow you from the desktop</span></li>
     </ul>
+    <p><a class="more" href="android.html">Everything Tern does on a phone <svg class="i"><use href="#i-right"/></svg></a></p>
   </div>
-  <div class="phones" data-fan aria-label="Tern on Android">
-    <figure class="phone p1"><img src="{{img}}android-today.webp" alt="Today on a phone" width="720" height="1600" loading="lazy"></figure>
-    <figure class="phone p3"><img src="{{img}}android-message.webp" alt="A message on a phone" width="720" height="1600" loading="lazy"></figure>
-    <figure class="phone p2"><img src="{{img}}android-mail.webp" alt="The inbox on a phone" width="720" height="1600" loading="lazy"></figure>
+  <div class="trio reveal" aria-label="Tern on Android">
+    <figure class="device d-left"><img src="{{img}}phone-today.webp" alt="Today on a phone" width="720" height="1600" loading="lazy"></figure>
+    <figure class="device d-mid"><img src="{{img}}phone-message.webp" alt="A message with Draft a reply, a date and its space" width="720" height="1600" loading="lazy"></figure>
+    <figure class="device d-right"><img src="{{img}}phone-smart-reply.webp" alt="Draft a reply with Yes, No and I'll check" width="720" height="1600" loading="lazy"></figure>
   </div>
 </section>
 

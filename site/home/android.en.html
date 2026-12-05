@@ -1,0 +1,143 @@
+<!-- The Android page body (English). build.mjs adds <head>, the icons ({{symbols}}), the menu bar
+     ({{nav}}), the footer ({{footer}}), and fills {{img}} {{version}}. Keep android.nl.html in step. -->
+{{symbols}}
+<div class="bg" aria-hidden="true">
+  <div class="glow g1"></div><div class="glow g2"></div><div class="glow g3"></div>
+  <div class="gridlines"></div>
+</div>
+
+{{nav}}
+
+<main id="top" class="android-page">
+
+<!-- ================================================================ HERO -->
+<section class="a-hero" data-flight="M-40 420 C 260 300, 420 90, 700 140 S 1040 330, 1260 70" data-flight-h="560" data-flight-dur="17s" data-flight-size="30" data-flight-tall data-flock="4">
+  <div class="a-hero-copy">
+    <p class="eyebrow rise">Tern for Android</p>
+    <h1 class="rise">Your mail,<br><span class="grad">in your pocket.</span></h1>
+    <p class="lead rise">The Tern you know from your desktop, built natively for Android. People arrive as conversations, replies write themselves, and your whole day fits on one screen.</p>
+    <div class="cta rise">
+      <a class="btn btn-lg" href="#install" data-apk-link><svg class="i"><use href="#i-download"/></svg><span>Download for Android</span></a>
+      <a class="btn btn-lg btn-ghost" href="#features">See what it does</a>
+    </div>
+    <p class="meta rise" data-apk-meta>Android 8 or newer · Free and open source · No account with us</p>
+  </div>
+  <div class="trio rise" aria-label="Tern on a phone">
+    <figure class="device d-left"><img src="{{img}}phone-today.webp" alt="Today: the week in review, a meeting about to start, bills and meetings" width="720" height="1600"></figure>
+    <figure class="device d-mid"><img src="{{img}}phone-inbox.webp" alt="All inboxes with People, Newsletters and Notifications tabs" width="720" height="1600" fetchpriority="high"></figure>
+    <figure class="device d-right"><img src="{{img}}phone-smart-reply.webp" alt="Draft a reply: Yes, No or I'll check for the question in the message" width="720" height="1600"></figure>
+  </div>
+</section>
+
+<!-- ================================================================ PEOPLE -->
+<section id="features" class="block a-row">
+  <div class="copy reveal">
+    <p class="eyebrow">Notifications</p>
+    <h2>People, not pings.</h2>
+    <p class="sub">Mail from someone you know arrives as an Android conversation, with their photo. Answer with a tap, archive it or mark it read without opening Tern.</p>
+    <ul class="checks">
+      <li><svg class="i"><use href="#i-check"/></svg><span>Put the people who matter in your priority conversations</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>Newsletters and robots wait quietly in their own channel</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>First-time senders stay in the Screener until you let them in</span></li>
+    </ul>
+  </div>
+  <div class="a-visual reveal">
+    <div class="shade">
+      <img src="{{img}}phone-notification.webp" alt="A notification from Carol de Boer with the reply chips Works for me and Can we move it?, and Archive, Mark as read, Reply" width="1000" height="690" loading="lazy">
+    </div>
+  </div>
+</section>
+
+<!-- ================================================================ SMART REPLY -->
+<section class="block a-row flip">
+  <div class="copy reveal">
+    <p class="eyebrow">Draft a reply</p>
+    <h2>Four questions? Four taps.</h2>
+    <p class="sub">Tern spots what a message asks. Pick yes, no or "I'll check" for each, and it writes the reply, greeting and all, in their language. You read it over and send.</p>
+    <ul class="checks">
+      <li><svg class="i"><use href="#i-check"/></svg><span>Worked out on your phone; no AI service reads your mail</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>The reply coach ticks off every question you answered</span></li>
+    </ul>
+  </div>
+  <div class="a-visual reveal">
+    <figure class="device solo"><img src="{{img}}phone-smart-reply.webp" alt="" width="720" height="1600" loading="lazy"></figure>
+  </div>
+</section>
+
+<!-- ================================================================ TODAY -->
+<section class="block a-row">
+  <div class="copy reveal">
+    <p class="eyebrow">Today</p>
+    <h2>Your day, before your inbox.</h2>
+    <p class="sub">Meetings with a Join button, tasks that are due, bills to pay and who is waiting for your answer. Ten minutes before a meeting a card counts down, with Join and directions.</p>
+    <div class="late reveal">
+      <p class="late-title"><svg class="i"><use href="#i-clock"/></svg>Running late?</p>
+      <p>One tap tells everyone in the meeting you'll be 5, 10 or 15 minutes late, from the address they invited. Changed your mind? Undo.</p>
+      <div class="late-chips" aria-hidden="true"><span>5 min late</span><span>10 min late</span><span>15 min late</span></div>
+    </div>
+  </div>
+  <div class="a-visual reveal">
+    <figure class="device solo"><img src="{{img}}phone-today.webp" alt="" width="720" height="1600" loading="lazy"></figure>
+  </div>
+</section>
+
+<!-- ================================================================ CALENDAR -->
+<section class="block a-row flip">
+  <div class="copy reveal">
+    <p class="eyebrow">Calendar</p>
+    <h2>Type it the way you'd say it.</h2>
+    <p class="sub">"Lunch with Carol friday 12:30" becomes an event. Day, week, month and agenda, invitations you answer from the message, reminders on time, and birthdays from your contacts.</p>
+  </div>
+  <div class="a-visual reveal">
+    <figure class="device solo"><img src="{{img}}phone-agenda.webp" alt="The agenda: a birthday, meetings with a video call, two invitations" width="720" height="1600" loading="lazy"></figure>
+  </div>
+</section>
+
+<!-- ================================================================ GRID -->
+<section class="block">
+  <div class="section-head reveal">
+    <p class="eyebrow">And the rest</p>
+    <h2>Everything Tern does, on the go.</h2>
+    <p class="sub">Mail, calendar, contacts and files from your own Stalwart server, with the same rules as on your desktop.</p>
+  </div>
+  <div class="a-grid">
+    <article class="tile span2 widget-tile reveal">
+      <div class="tile-text">
+        <span class="tile-ic"><svg class="i"><use href="#i-inbox"/></svg></span>
+        <h3>On your home screen</h3>
+        <p>The newest unread mail at a glance, one tap to write. With the app lock on, it shows only the count.</p>
+      </div>
+      <img class="widget-img" src="{{img}}phone-widget.webp" alt="The Tern widget: 12 unread messages and the four newest" width="960" height="600" loading="lazy">
+    </article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-bell"/></svg></span><h3>Instant, not every 15 minutes</h3><p>Your server pushes changes through a relay the moment they happen. The relay learns that something changed, never what.</p></article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-lock"/></svg></span><h3>Locked with your fingerprint</h3><p>Fingerprint, face or PIN when you open Tern. It also hides your mail from the recent-apps screen and screenshots.</p></article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-cloud"/></svg></span><h3>Works without a signal</h3><p>The last month of mail is kept on your phone, attachments included, and search finds it offline. Fetched on Wi-Fi only, if you like.</p></article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-paperclip"/></svg></span><h3>Share to Tern</h3><p>Share photos and files from any app, open mail links with Tern, and open attachments in the app that fits.</p></article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-archive"/></svg></span><h3>Swipe your way</h3><p>Choose what a swipe left or right does: archive, delete, snooze, reply later, flag or read. Pinch to zoom wide mail.</p></article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-shieldCheck"/></svg></span><h3>Signed and encrypted</h3><p>OpenPGP and S/MIME, sender checks, phishing warnings and blocked trackers, exactly as on your desktop.</p></article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-palette"/></svg></span><h3>Your look, everywhere</h3><p>Five looks, light or dark, your phone's own colours. Labels, VIPs and saved searches follow you from your desktop.</p></article>
+    <article class="tile reveal"><span class="tile-ic"><svg class="i"><use href="#i-contacts"/></svg></span><h3>Contacts and files</h3><p>Your address book with groups and birthdays, and your server's Files: browse, upload and attach straight from them.</p></article>
+  </div>
+</section>
+
+<!-- ================================================================ INSTALL -->
+<section id="install" class="final">
+  <div class="final-inner reveal">
+    <span class="final-logo" data-takeoff><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#tern"/></svg></span>
+    <h2>Install Tern on your phone.</h2>
+    <p class="sub">Download the APK on your phone and open it. Android asks once whether your browser may install apps.</p>
+    <div class="dl" data-downloads>
+      <div class="dl-card mine" data-os="android"><h3>Android</h3><ul data-files="android"></ul></div>
+    </div>
+    <div class="a-notes">
+      <div><h3>Updates</h3><p>Tern checks for a new version itself and offers it. You can also let <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> follow Tern's releases.</p></div>
+      <div><h3>Is it really from us?</h3><p>Every APK is signed with the same key. Its SHA-256 fingerprint:<br><code class="fp">1B:40:3F:64:BC:56:33:B4:88:DA:D4:D1:A1:A2:70:77:48:87:E5:30:8D:05:F1:D5:92:2C:71:71:AB:5A:7D:40</code></p></div>
+      <div><h3>What you need</h3><p>Android 8 or newer and a mail account on a Stalwart server. Your desktop and phone share your settings through your own server.</p></div>
+    </div>
+    <p class="faint dl-more"><a href="download.html">Tern for Linux and Windows</a> · <a href="https://github.com/LibreITbe/Tern/releases">Release notes on GitHub</a></p>
+  </div>
+</section>
+
+</main>
+
+{{footer}}

@@ -9,8 +9,12 @@ export default {
     description:
       "Tern is a fast, private mail client for Linux, Windows and Android, built for Stalwart and JMAP: mail, calendar, contacts and files in one app.",
   },
+  android: {
+    title: "Tern for Android: your mail, calendar and contacts on your phone",
+  },
   nav: {
     features: "Features",
+    android: "Android",
     stalwart: "Stalwart",
     privacy: "Privacy",
     faq: "FAQ",
@@ -26,7 +30,7 @@ export default {
     next: "Next",
   },
   footer: {
-    tagline: "A desktop mail client for Stalwart. Free software, GPL-3.0-or-later.",
+    tagline: "A mail client for Stalwart, on your computer and your phone. Free software, GPL-3.0-or-later.",
     source: "Source code",
     releases: "Releases",
     issues: "Report a problem",
@@ -59,7 +63,7 @@ export default {
     },
     android: {
       title: "Android",
-      items: [["APK", "For phones and tablets with Android 7 or newer (64-bit). Your browser or file manager asks once whether it may install apps."]],
+      items: [["APK", "For phones and tablets with Android 8 or newer (64-bit). Your browser or file manager asks once whether it may install apps."]],
       note: 'Updates: install a new APK over the old one, or let <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> (a free app) follow Tern\'s releases on GitHub and offer each update. Tern for Android is new: tell us on GitHub what works and what doesn\'t.',
     },
     updates: {

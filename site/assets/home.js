@@ -55,6 +55,9 @@ function countUp(el) {
   requestAnimationFrame(step);
 }
 
+// Everything up to the birds belongs to the home page only (other pages in its look,
+// such as the Android page, share the birds, reveal, downloads and take-off).
+if (document.body.classList.contains("page-index")) {
 // ---------------------------------------------------------------- hero window: settles as you scroll, leans to the pointer
 const showcase = $("[data-tilt]");
 const frame = $(".frame", showcase);
@@ -430,8 +433,6 @@ if (fine)
   );
 
 // ---------------------------------------------------------------- phones
-const fan = $("[data-fan]");
-new IntersectionObserver(([e]) => e.isIntersecting && fan.classList.add("fanned"), { threshold: 0.3 }).observe(fan);
 
 // ---------------------------------------------------------------- lightbox (full-size screenshots)
 const lb = $("[data-lightbox]");
@@ -730,6 +731,8 @@ $$("[data-swatches] button").forEach((b) =>
   }),
 );
 
+}
+
 // ---------------------------------------------------------------- birds
 // Dotted flight routes with a tern on each (the hero's and more down the page).
 // Routes are written for a 1200-wide box and scaled to the section's real width,
@@ -755,7 +758,18 @@ const flights = [...document.querySelectorAll("[data-flight]")].map((sec) => {
     bird.style.setProperty("--delay", d.flightDelay);
     bird.style.setProperty("--size", `${d.flightSize}px`);
   }
-  return { sec, svg, bird, hero, d: sec.dataset.flight, h: +sec.dataset.flightH, top: +(sec.dataset.flightTop || 0) };
+  // data-flock="n": n more terns on the same route, a moment apart and fanned out a little.
+  const birds = [bird];
+  for (let i = 1; i <= (+sec.dataset.flock || 0); i++) {
+    const b = bird.cloneNode(true);
+    const lag = `${(i * 0.32).toFixed(2)}s`;
+    b.style.animationDelay = hero ? lag : `calc(${sec.dataset.flightDelay || "0s"} + ${lag})`;
+    b.style.translate = `${-i * 6}px ${(i % 2 ? -1 : 1) * (8 + i * 5)}px`;
+    b.style.scale = String(1 - i * 0.1);
+    birds[birds.length - 1].after(b);
+    birds.push(b);
+  }
+  return { sec, svg, birds, hero, d: sec.dataset.flight, h: +sec.dataset.flightH, top: +(sec.dataset.flightTop || 0) };
 });
 function layFlights() {
   for (const f of flights) {
@@ -763,7 +777,8 @@ function layFlights() {
     if (!w) continue;
     // Narrow screens: a flatter route, so the bird keeps some sky.
     // Down the page the routes stay in the heading band (open sky beside the title).
-    const hgt = f.hero ? Math.min(f.h, Math.max(260, w * 0.75)) : Math.min(320, Math.max(200, w * 0.4));
+    const tall = f.hero || f.sec.hasAttribute("data-flight-tall");
+    const hgt = tall ? Math.min(f.h, Math.max(260, w * 0.75)) : Math.min(320, Math.max(200, w * 0.4));
     const top = f.hero ? f.top : 0;
     const path = scalePath(f.d, w / 1200, hgt / f.h);
     f.svg.setAttribute("viewBox", `0 0 ${w} ${hgt}`);
@@ -771,8 +786,10 @@ function layFlights() {
     f.svg.style.top = `${top}px`;
     f.svg.style.height = `${hgt}px`;
     f.svg.querySelector("path").setAttribute("d", path);
-    f.bird.style.offsetPath = `path("${path}")`;
-    f.bird.style.top = `${top}px`;
+    for (const b of f.birds) {
+      b.style.offsetPath = `path("${path}")`;
+      b.style.top = `${top}px`;
+    }
   }
 }
 layFlights();
@@ -780,7 +797,7 @@ addEventListener("resize", layFlights);
 addEventListener("load", layFlights);
 // Down the page, birds fly only while their section is on screen.
 const flightSeen = new IntersectionObserver((es) =>
-  es.forEach((e) => e.target.querySelector(":scope > .flyer")?.classList.toggle("on", e.isIntersecting)),
+  es.forEach((e) => e.target.querySelectorAll(":scope > .flyer").forEach((b) => b.classList.toggle("on", e.isIntersecting))),
 );
 flights.filter((f) => !f.hero).forEach((f) => flightSeen.observe(f.sec));
 
@@ -826,7 +843,7 @@ const FILES = {
     [/-setup\.exe$/, T("Installer", "Installatieprogramma"), T("Signed, no admin rights needed", "Ondertekend, geen beheerdersrechten nodig")],
     [/\.msi$/, "MSI", T("Signed, for companies and Intune", "Ondertekend, voor bedrijven en Intune")],
   ],
-  android: [[/_android-arm64\.apk$/, "APK", T("Android 7 and newer, 64-bit", "Android 7 en nieuwer, 64-bit")]],
+  android: [[/_android-arm64\.apk$/, "APK", T("Android 8 and newer, 64-bit", "Android 8 en nieuwer, 64-bit")]],
 };
 const release = window.TERN_RELEASE;
 const mb = (n) => `${Math.max(1, Math.round(n / 1048576))} MB`;
@@ -850,7 +867,22 @@ for (const [osName, kinds] of Object.entries(FILES)) {
   if (items.length) ul.replaceChildren(...items);
   else ul.replaceChildren(h(`<li><a class="file" href="https://github.com/LibreITbe/Tern/releases/latest"><span class="fl"><b>${T("See the release page", "Bekijk de versiepagina")}</b></span></a></li>`));
 }
-if (release?.version) $("[data-version]").textContent = `${T("Version", "Versie")} ${release.version}.`;
+if (release?.version && $("[data-version]")) $("[data-version]").textContent = `${T("Version", "Versie")} ${release.version}.`;
+
+// ---------------------------------------------------------------- the Android page's button and version line
+const apk = fileFor(FILES.android[0][0]);
+const apkLink = $("[data-apk-link]");
+if (apk && apkLink) {
+  const v = /_([\d.]+)_android/.exec(apk.name)?.[1];
+  const meta = $("[data-apk-meta]");
+  if (meta && v) meta.textContent = `${T("Version", "Versie")} ${v} · ${mb(apk.size)} · ${meta.textContent}`;
+  // On a phone the button fetches the APK at once; elsewhere it goes to the install notes.
+  if (/Android/i.test(navigator.userAgent)) {
+    apkLink.href = apk.url;
+    apkLink.setAttribute("download", "");
+    apkLink.title = `${apk.name} · ${mb(apk.size)}`;
+  }
+}
 
 // ---------------------------------------------------------------- your system
 const ua = navigator.userAgent;

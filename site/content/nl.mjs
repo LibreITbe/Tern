@@ -9,8 +9,12 @@ export default {
     description:
       "Tern is een snel, privé mailprogramma voor Linux, Windows en Android, gemaakt voor Stalwart en JMAP: mail, agenda, contacten en bestanden in één app.",
   },
+  android: {
+    title: "Tern voor Android: je mail, agenda en contacten op je telefoon",
+  },
   nav: {
     features: "Functies",
+    android: "Android",
     stalwart: "Stalwart",
     privacy: "Privacy",
     faq: "Vragen",
@@ -26,7 +30,7 @@ export default {
     next: "Volgende",
   },
   footer: {
-    tagline: "Een mailprogramma voor Stalwart. Vrije software, GPL-3.0-or-later.",
+    tagline: "Een mailprogramma voor Stalwart, op je computer en je telefoon. Vrije software, GPL-3.0-or-later.",
     source: "Broncode",
     releases: "Versies",
     issues: "Probleem melden",
@@ -59,7 +63,7 @@ export default {
     },
     android: {
       title: "Android",
-      items: [["APK", "Voor telefoons en tablets met Android 7 of nieuwer (64-bit). Je browser of bestandsbeheer vraagt één keer of het apps mag installeren."]],
+      items: [["APK", "Voor telefoons en tablets met Android 8 of nieuwer (64-bit). Je browser of bestandsbeheer vraagt één keer of het apps mag installeren."]],
       note: 'Updates: installeer een nieuwe APK over de oude, of laat <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> (een gratis app) de versies van Tern op GitHub volgen en elke update aanbieden. Tern voor Android is nieuw: laat ons op GitHub weten wat werkt en wat niet.',
     },
     updates: {

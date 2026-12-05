@@ -16,7 +16,9 @@ const OUT = join(ROOT, "dist");
 const SITE = "https://tern.libreit.be";
 const REPO = "https://github.com/LibreITbe/Tern";
 const LANGS = [en, nl];
-const PAGES = ["index", "features", "download", "stalwart", "privacy", "faq", "about"];
+const PAGES = ["index", "android", "features", "download", "stalwart", "privacy", "faq", "about"];
+// Pages built from a template in site/home/ (the home page look) instead of the shared layout.
+const TEMPLATED = { index: (c) => `${c.lang}.html`, android: (c) => `android.${c.lang}.html` };
 // The latest published release (version, files and sizes) for the download links. Asked
 // from GitHub at build time; without an answer the page links to the releases page only.
 // Cargo.toml's version is only a fallback for the version shown (it may be ahead of a release).
@@ -102,7 +104,9 @@ const GITHUB_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="cur
 // The tern mark as a symbol (the home template has its own, with the icons).
 const TERN_SYMBOL = `<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true"><symbol id="tern" viewBox="0 0 24 24"><path fill="currentColor" d="M12 4 C12.28 4.7 12.5 5.35 12.63 6.05 C12.73 6.6 12.78 7.15 12.8 7.7 C14.2 6.5 16 5.95 17.9 6.15 C19.9 6.4 21.6 7.6 23.2 9.9 C21.3 8.95 19.3 8.75 17.4 9.05 C15.7 9.35 14.2 10.05 13.35 11.2 L13.3 12.9 L15.35 19.6 L14.55 19.75 L12 15.4 L9.45 19.75 L8.65 19.6 L10.7 12.9 L10.65 11.2 C9.8 10.05 8.3 9.35 6.6 9.05 C4.7 8.75 2.7 8.95 0.8 9.9 C2.4 7.6 4.1 6.4 6.1 6.15 C8 5.95 9.8 6.5 11.2 7.7 C11.22 7.15 11.27 6.6 11.37 6.05 C11.5 5.35 11.72 4.7 12 4 Z"/></symbol></svg>`;
 const MARK = `<span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#tern"/></svg></span>`;
-const NAV_PAGES = ["features", "stalwart", "privacy", "faq", "about"];
+const NAV_PAGES = ["features", "android", "stalwart", "privacy", "faq", "about"];
+/** A templated page exists only when its template does (a language may not have it yet). */
+const available = (c, p) => !TEMPLATED[p] || existsSync(join(ROOT, "home", TEMPLATED[p](c)));
 
 /** The menu bar of every page (links fold into a menu on phones). */
 function menuBar(c, page) {
@@ -114,9 +118,9 @@ function menuBar(c, page) {
     <input type="checkbox" id="menu" class="menu-toggle" aria-label="${esc(c.nav.menu)}">
     <label for="menu" class="menu-button" aria-hidden="true"><span></span></label>
     <nav aria-label="${esc(c.nav.menu)}">
-      ${NAV_PAGES.map((p) => `<a href="${pageHref(p)}"${p === page ? ' aria-current="page"' : ""}>${esc(c.nav[p])}</a>`).join("\n      ")}
+      ${NAV_PAGES.filter((p) => available(c, p)).map((p) => `<a href="${pageHref(p)}"${p === page ? ' aria-current="page"' : ""}>${esc(c.nav[p])}</a>`).join("\n      ")}
     </nav>
-    <a class="lang" href="${up(c)}${other.dir}${home || page === "404" ? "" : pageFile(page)}" hreflang="${other.lang}" lang="${other.lang}">${esc(c.nav.language)}</a>
+    <a class="lang" href="${up(c)}${other.dir}${home || page === "404" || !available(other, page) ? "" : pageFile(page)}" hreflang="${other.lang}" lang="${other.lang}">${esc(c.nav.language)}</a>
     <a class="gh" href="${REPO}" aria-label="${esc(c.nav.github)}" title="${esc(c.nav.github)}">${GITHUB_ICON}</a>
     <a class="btn btn-sm" href="${home ? "#download" : pageHref("download")}"${page === "download" ? ' aria-current="page"' : ""}>${esc(c.nav.download)}</a>
   </div>
@@ -127,7 +131,7 @@ function menuBar(c, page) {
 function footer(c, page) {
   const other = LANGS.find((l) => l !== c);
   const links = [
-    ...["features", "download", "stalwart", "privacy", "faq", "about"].map((p) => [pageHref(p), c.nav[p]]),
+    ...["features", "android", "download", "stalwart", "privacy", "faq", "about"].filter((p) => available(c, p)).map((p) => [pageHref(p), c.nav[p]]),
     [REPO, c.footer.source],
     [`${REPO}/releases`, c.footer.releases],
     [`${REPO}/issues`, c.footer.issues],
@@ -137,7 +141,7 @@ function footer(c, page) {
     <a class="brand" href="${page === "index" ? "#top" : pageHref("index")}">${MARK}<span>Tern</span></a>
     <ul class="foot-links">
       ${links.map(([href, label]) => `<li><a href="${href}">${esc(label)}</a></li>`).join("\n      ")}
-      <li><a href="${up(c)}${other.dir}${page === "index" || page === "404" ? "" : pageFile(page)}" hreflang="${other.lang}" lang="${other.lang}">${esc(c.nav.language)}</a></li>
+      <li><a href="${up(c)}${other.dir}${page === "index" || page === "404" || !available(other, page) ? "" : pageFile(page)}" hreflang="${other.lang}" lang="${other.lang}">${esc(c.nav.language)}</a></li>
     </ul>
     <p class="foot-note">${esc(c.footer.tagline)} ${esc(c.footer.made)} ${esc(c.footer.shots)}</p>
   </div>
@@ -171,6 +175,7 @@ function head(c, page, title, extra) {
   <link rel="canonical" href="${SITE}/${c.dir}${page === "index" ? "" : pageFile(page)}">
   ${alt}
   <link rel="icon" href="${up(c)}img/tern.svg" type="image/svg+xml">
+  <link rel="preload" href="${up(c)}assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
   ${extra}
 </head>`;
 }
@@ -201,28 +206,32 @@ ${footer(c, page)}
 `;
 }
 
-/** The home page: site/home/<lang>.html, with the release files and the tour inlined. */
-function homePage(c) {
-  const tpl = readFileSync(join(ROOT, "home", `${c.lang}.html`), "utf8").replace(/^<!--[\s\S]*?-->\n/, "");
+/** The icons of the home template (its first <svg>), shared with the other templated pages. */
+const SYMBOLS = readFileSync(join(ROOT, "home", "en.html"), "utf8").match(/<svg xmlns[\s\S]*?<\/svg>/)[0];
+
+/** A page in the home page's look: site/home/<template>, with the release files and the tour inlined. */
+function templatePage(c, page) {
+  const tpl = readFileSync(join(ROOT, "home", TEMPLATED[page](c)), "utf8").replace(/^<!--[\s\S]*?-->\n/, "");
   const groups = c.features.groups.map((g) => ({ id: g.id, title: g.title, intro: g.intro, shots: g.shots.filter(([n]) => shotPath(c, n)) }));
   const shots = groups.reduce((n, g) => n + g.shots.length, 0);
   const data = { version: VERSION, assets: RELEASE?.assets ?? [] };
   const json = (v) => JSON.stringify(v).replace(/</g, "\\u003c");
   const body = tpl
-    .replace("{{nav}}", menuBar(c, "index"))
-    .replace("{{footer}}", footer(c, "index"))
+    .replace("{{symbols}}", SYMBOLS)
+    .replace("{{nav}}", menuBar(c, page))
+    .replace("{{footer}}", footer(c, page))
     .replaceAll("{{img}}", `${up(c)}img/${c.lang}/`)
     .replaceAll("{{version}}", esc(VERSION))
     .replaceAll("{{shots}}", String(shots));
   const left = body.match(/\{\{\w+\}\}/);
-  if (left) throw new Error(`home/${c.lang}.html: ${left[0]} not filled`);
+  if (left) throw new Error(`home/${TEMPLATED[page](c)}: ${left[0]} not filled`);
   return `<!doctype html>
 <html lang="${c.lang}" data-img="${up(c)}img/${c.lang}/">
-${head(c, "index", c.home.title, `<link rel="stylesheet" href="${up(c)}assets/home.css?v=${V.homeCss}">
+${head(c, page, TITLE(c, page), `<link rel="stylesheet" href="${up(c)}assets/home.css?v=${V.homeCss}">
   <link rel="stylesheet" href="${up(c)}assets/chrome.css?v=${V.chrome}">
   <script>document.documentElement.classList.add("js");window.TERN_RELEASE=${json(data)};window.TERN_GALLERY=${json(groups)};</script>
   <script src="${up(c)}assets/home.js?v=${V.homeJs}" defer></script>`)}
-<body class="page-index">
+<body class="page-${page}">
 <a class="skip" href="#top">${esc(c.nav.skip)}</a>
 ${body}
 </body>
@@ -446,7 +455,13 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 for (const c of LANGS) {
   mkdirSync(join(OUT, c.dir), { recursive: true });
-  for (const p of PAGES) writeFileSync(join(OUT, c.dir, pageFile(p)), p === "index" ? homePage(c) : layout(c, p, TITLE(c, p), RENDER[p](c)));
+  for (const p of PAGES) {
+    if (!available(c, p)) {
+      warnings.push(`${c.lang}: no home/${TEMPLATED[p](c)}, page left out`);
+      continue;
+    }
+    writeFileSync(join(OUT, c.dir, pageFile(p)), TEMPLATED[p] ? templatePage(c, p) : layout(c, p, TITLE(c, p), RENDER[p](c)));
+  }
 }
 cpSync(join(ROOT, "img"), join(OUT, "img"), { recursive: true });
 cpSync(join(ROOT, "assets"), join(OUT, "assets"), { recursive: true });

@@ -54,14 +54,14 @@
 <main id="top">
 
 <!-- ================================================================ HERO -->
-<section class="hero" data-flight="M-40 470 C 220 380, 330 120, 600 150 S 980 360, 1260 90" data-flight-h="600" data-flight-top="60" data-flight-hero>
+<section class="hero" data-flight="M-40 470 C 220 380, 330 120, 600 150 S 980 360, 1260 90" data-flight-h="600" data-flight-top="60" data-flight-hero data-flock="3">
   <svg class="flight" viewBox="0 0 1200 600" preserveAspectRatio="none" aria-hidden="true">
     <path d="M-40 470 C 220 380, 330 120, 600 150 S 980 360, 1260 90"/>
   </svg>
   <span class="bird" aria-hidden="true"><svg viewBox="0 0 24 24"><use href="#tern"/></svg></span>
 
   <div class="hero-copy">
-    <a class="announce rise" href="features.html#ai"><span class="tag">Nieuw in 0.1.19</span> Vraag Claude of Copilot naar je mail <svg class="i"><use href="#i-right"/></svg></a>
+    <a class="announce rise" href="android.html"><span class="tag">Nieuw</span> Tern voor Android, opnieuw gebouwd <svg class="i"><use href="#i-right"/></svg></a>
     <h1 class="rise">Mail die <span class="grad">vliegt.</span></h1>
     <p class="lead rise">Mail, agenda, contacten en bestanden voor <b>Stalwart</b>. Meteen bij, klaar voor offline, en standaard privé.</p>
     <div class="cta rise">
@@ -92,6 +92,8 @@
       <span class="note-icon green"><svg class="i"><use href="#i-key"/></svg></span>
       <div><p class="note-top"><b>Code 482913</b><time>gekopieerd</time></p><p>Bericht verwijderen?</p></div>
     </div>
+    <figure class="device hero-phone" aria-hidden="true"><img src="{{img}}phone-inbox.webp" alt="" width="720" height="1600"></figure>
+
     <div class="note n3" aria-hidden="true">
       <span class="note-icon pink"><svg class="i"><use href="#i-shieldCheck"/></svg></span>
       <div><p class="note-top"><b>3 trackers geblokkeerd</b></p><p>De afzender ziet niet dat je het opende.</p></div>
@@ -420,7 +422,11 @@
       <button class="tile-img" data-zoom="spaces" aria-label="Dossiers, volle grootte"><img src="{{img}}c/spaces.webp" alt="De pagina van een klant" loading="lazy"></button>
     </article>
     <article class="tile reveal" data-glow>
-      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-sparkle"/></svg></span><h3>Vandaag</h3><p>Afspraken, taken, ongelezen mail van mensen en wie op je antwoord wacht, op één rustige pagina.</p></div>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-reply"/></svg></span><h3>Antwoord opstellen</h3><p>Tern ziet wat een bericht vraagt. Kies ja, nee of "ik kijk het na" en Tern schrijft het antwoord, in hun taal, voor jou om na te lezen.</p></div>
+      <button class="tile-img" data-zoom="smart-reply" aria-label="Antwoord opstellen, volle grootte"><img src="{{img}}c/smart-reply.webp" alt="Antwoord opstellen onder een bericht: Ja, Nee of Ik kijk het na, dan Antwoord schrijven" loading="lazy"></button>
+    </article>
+    <article class="tile reveal" data-glow>
+      <div class="tile-text"><span class="tile-ic"><svg class="i"><use href="#i-sparkle"/></svg></span><h3>Vandaag</h3><p>Afspraken, taken, ongelezen mail van mensen en wie op je antwoord wacht. Te laat voor een afspraak? Eén klik en ze weten het.</p></div>
       <button class="tile-img" data-zoom="today" aria-label="Vandaag, volle grootte"><img src="{{img}}c/today.webp" alt="De pagina Vandaag" loading="lazy"></button>
     </article>
     <article class="tile reveal" data-glow>
@@ -478,21 +484,22 @@
 </section>
 
 <!-- ================================================================ ANDROID -->
-<section id="android" class="block two" data-flight="M-40 60 C 240 160, 460 30, 700 90 S 1060 260, 1260 60" data-flight-h="420" data-flight-dur="19s" data-flight-delay="-2s" data-flight-size="22">
+<section id="android" class="block two" data-flight="M-40 60 C 240 160, 460 30, 700 90 S 1060 260, 1260 60" data-flight-h="420" data-flight-dur="19s" data-flight-delay="-2s" data-flight-size="22" data-flock="2">
   <div class="copy reveal">
-    <p class="eyebrow">Nieuw · Android</p>
+    <p class="eyebrow">Nieuw · Tern voor Android</p>
     <h2>Nu past het in je broekzak.</h2>
-    <p class="sub">Dezelfde Tern op je telefoon. Deel er foto's en bestanden mee, open er maillinks mee, vergrendel hem met je vingerafdruk. Nieuwe mail wordt gemeld zodra hij binnen is.</p>
+    <p class="sub">Opnieuw gebouwd, echt voor Android. Mail van mensen komt binnen als een gesprek dat je vanuit de melding beantwoordt, antwoorden schrijven zichzelf en Vandaag laat weten als je later bent.</p>
     <ul class="checks">
-      <li><svg class="i"><use href="#i-check"/></svg><span>Rechtop en liggend, met het terug-gebaar</span></li>
-      <li><svg class="i"><use href="#i-check"/></svg><span>Bijlagen van en naar je telefoon</span></li>
-      <li><svg class="i"><use href="#i-check"/></svg><span>Vingerafdruk, gezicht of schermvergrendeling</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>Meteen nieuwe mail, een widget en een app-vergrendeling</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>Een maand mail op je telefoon, ook offline doorzoekbaar</span></li>
+      <li><svg class="i"><use href="#i-check"/></svg><span>Je instellingen volgen je vanaf je computer</span></li>
     </ul>
+    <p><a class="more" href="android.html">Alles wat Tern op je telefoon doet <svg class="i"><use href="#i-right"/></svg></a></p>
   </div>
-  <div class="phones" data-fan aria-label="Tern op Android">
-    <figure class="phone p1"><img src="{{img}}android-today.webp" alt="Vandaag op een telefoon" width="720" height="1600" loading="lazy"></figure>
-    <figure class="phone p3"><img src="{{img}}android-message.webp" alt="Een bericht op een telefoon" width="720" height="1600" loading="lazy"></figure>
-    <figure class="phone p2"><img src="{{img}}android-mail.webp" alt="De inbox op een telefoon" width="720" height="1600" loading="lazy"></figure>
+  <div class="trio reveal" aria-label="Tern op Android">
+    <figure class="device d-left"><img src="{{img}}phone-today.webp" alt="Vandaag op een telefoon" width="720" height="1600" loading="lazy"></figure>
+    <figure class="device d-mid"><img src="{{img}}phone-message.webp" alt="Een bericht met Antwoord opstellen, een datum en het dossier" width="720" height="1600" loading="lazy"></figure>
+    <figure class="device d-right"><img src="{{img}}phone-smart-reply.webp" alt="Antwoord opstellen met Ja, Nee en Ik kijk het na" width="720" height="1600" loading="lazy"></figure>
   </div>
 </section>
 

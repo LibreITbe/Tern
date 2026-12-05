@@ -1,5 +1,8 @@
 /* Tern website: the parts every page shares (menu bar, buttons, footer).
    Loaded after home.css on the home page and after style.css on the other pages. */
+/* Inter (variable, with optical sizes: big headings get the Display cut by themselves), served
+   from this site: no font service is asked. SIL Open Font License, fonts/Inter-LICENSE.txt. */
+@font-face { font-family: "Inter"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("fonts/InterVariable.woff2") format("woff2"); }
 /* ---------------------------------------------------------------- nav */
 .nav { position: fixed; top: 14px; left: 0; right: 0; z-index: 50; display: flex; justify-content: center; padding: 0 16px; }
 .nav-pill { display: flex; align-items: center; gap: 22px; width: min(var(--wrap), 100%); padding: 8px 8px 8px 16px; border-radius: 16px; border: 1px solid transparent; transition: background 0.4s, border-color 0.4s, backdrop-filter 0.4s; }

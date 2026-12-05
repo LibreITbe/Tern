@@ -57,16 +57,6 @@ export const home = {
       ["look-business-light", "Zakelijk, licht"],
     ],
   },
-  android: {
-    title: "Tern op je telefoon",
-    text: "Dezelfde Tern op Android: je mail, agenda, contacten en bestanden in een indeling voor je telefoon, en nieuwe mail wordt op de achtergrond gemeld. Gratis, net als op je computer.",
-    link: "Downloaden voor Android",
-    shots: [
-      ["android-mail", "Je inboxen op Android"],
-      ["android-message", "Een uitnodiging met Deelnemen en Ja, Misschien, Nee"],
-      ["android-today", "Vandaag: afspraken, taken en mail van mensen"],
-    ],
-  },
   privacy: {
     title: "Niemand ziet wanneer je leest",
     text: "Trackingpixels worden herkend en nooit geladen, trackingparameters verdwijnen uit links en externe afbeeldingen blijven uit tot jij ze toestaat. Elk bericht wordt opgeschoond voor het getoond wordt, en scripts in mail draaien nooit.",
