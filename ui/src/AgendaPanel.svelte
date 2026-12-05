@@ -337,7 +337,7 @@
                 <span class="what">{r.title || t("(no title)")}{#if r.location}<small>{r.location}</small>{/if}</span>
               </button>
               {#if r.meeting && joinable(r, now.getTime() / 1000)}
-                <div class="join-row"><JoinButton meeting={r.meeting} small /></div>
+                <div class="join-row"><JoinButton meeting={r.meeting} small short /></div>
               {/if}
             </li>
           {/each}

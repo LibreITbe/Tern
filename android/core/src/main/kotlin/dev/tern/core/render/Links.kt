@@ -198,6 +198,9 @@ private fun marker(issue: LinkIssue): String {
         "text-decoration:none;vertical-align:baseline\">⚠︎ → $host</span>"
 }
 
+/** Whether sanitized HTML has a link whose text names another place than it goes to. */
+fun hasMisleadingLinks(html: String): Boolean = markLinks(html).second > 0
+
 /** Mark suspicious links in sanitized HTML. Returns the new HTML and the number marked. */
 internal fun markLinks(html: String): Pair<String, Int> {
     if (!html.contains("<a ")) return html to 0

@@ -51,6 +51,9 @@ object Prefs {
         Looks.accent.value = s.accent
         Looks.textScale.value = s.textScale / 100f
         Looks.compact.value = s.density == dev.tern.core.settings.Density.COMPACT
+        val before = I18n.lang.value
         I18n.setLanguage(s.language)
+        // The home-screen widget is worded in Tern's language: redraw it after a switch.
+        if (I18n.lang.value != before) runCatching { dev.tern.beta.widget.TernWidget.refresh(dev.tern.beta.TernApp.instance) }
     }
 }

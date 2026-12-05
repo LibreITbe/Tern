@@ -58,13 +58,20 @@ private fun answerLabel(a: AnswerKind) = when (a) {
 fun SmartReplyLine(target: FullEmail, own: Set<String>, onWrite: (String) -> Unit) {
     val tk = LocalTokens.current
     val sender = target.from.firstOrNull()
-    val mine = sender == null || sender.email.lowercase() in own || dev.tern.core.mail.isAutomatedSender(sender.email)
+    // Never for own or automated mail, nor for suspicious mail (failed sender check, spam,
+    // misleading links): Tern shouldn't suggest answering a phishing message.
+    val suspicious = remember(target.id) {
+        dev.tern.core.mail.senderCheck(target.authResults, sender?.email)?.verdict == dev.tern.core.mail.SenderVerdict.FAILED ||
+            dev.tern.core.mail.spamInfo(target.spamStatus, target.spamScore, target.spamResult)?.spam == true
+    }
+    val mine = sender == null || suspicious || sender.email.lowercase() in own || dev.tern.core.mail.isAutomatedSender(sender.email)
     // Quick (the reply coach's text scan): worked out with the message, so the line is there
     // from the first frame.
     val found = remember(target.id, mine) {
         if (mine) null else runCatching {
             val quoted = dev.tern.core.render.quoteBody(target.body.map { it.toChunk() })
             if (quoted.length > 512 * 1024) null else {
+                if (dev.tern.core.render.hasMisleadingLinks(quoted)) return@runCatching null
                 val text = dev.tern.core.render.htmlToText(quoted)
                 dev.tern.core.text.asksToAnswer(target.subject, text, 6) to
                     dev.tern.core.mail.looksDutch(target.subject + "\n" + text, I18n.locale.language == "nl")

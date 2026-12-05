@@ -5,15 +5,17 @@
   import Icon from "./Icon.svelte";
   import { joinMeeting, serviceName } from "./meeting";
 
-  let { meeting, small = false }: { meeting: MeetingLink; small?: boolean } = $props();
-  const label = $derived(t("Join {service}", { service: serviceName(meeting) }));
+  // `short`: just "Join" (narrow places such as the side panel); the service is in the tooltip.
+  let { meeting, small = false, short = false }: { meeting: MeetingLink; small?: boolean; short?: boolean } = $props();
+  const full = $derived(t("Join {service}", { service: serviceName(meeting) }));
+  const label = $derived(short ? t("Join") : full);
 </script>
 
 <button
   type="button"
   class="join"
   class:small
-  title={`${label} — ${meeting.url}`}
+  title={`${full} — ${meeting.url}`}
   onclick={(e) => {
     e.stopPropagation();
     joinMeeting(meeting);

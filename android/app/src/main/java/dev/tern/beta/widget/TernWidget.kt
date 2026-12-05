@@ -96,12 +96,16 @@ class TernWidget : AppWidgetProvider() {
         private fun views(context: Context, data: Content?): RemoteViews {
             val v = RemoteViews(context.packageName, R.layout.tern_widget)
             val unread = data?.unread ?: 0
+            // Tern's own language (Settings › Language), not the phone's: the app may differ.
+            val res = context.createConfigurationContext(
+                android.content.res.Configuration(context.resources.configuration).apply { setLocale(dev.tern.beta.ui.I18n.locale) },
+            ).resources
             v.setTextViewText(
                 R.id.widget_count,
                 when {
-                    data == null -> context.getString(R.string.widget_open)
-                    unread > 0 -> context.resources.getQuantityString(R.plurals.widget_unread, unread, unread)
-                    else -> context.getString(R.string.widget_none)
+                    data == null -> res.getString(R.string.widget_open)
+                    unread > 0 -> res.getQuantityString(R.plurals.widget_unread, unread, unread)
+                    else -> res.getString(R.string.widget_none)
                 },
             )
             for ((i, row) in ROWS.withIndex()) {

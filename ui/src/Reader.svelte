@@ -1406,7 +1406,9 @@
           </div>
         {/if}
         <!-- 4. Quiet information, one line each -->
-        {#if smartReplies && !inDrafts && !inScheduled && !open.isDraft && !open.teamNote && !open.unsubscribe && !open.code && !open.bounce && !open.isReceipt}
+        <!-- Never offered on suspicious mail (failed sender check, misleading links, spam):
+             Tern shouldn't suggest answering a phishing message. -->
+        {#if smartReplies && !inDrafts && !inScheduled && !open.isDraft && !open.teamNote && !open.unsubscribe && !open.code && !open.bounce && !open.isReceipt && open.senderCheck?.verdict !== "failed" && !open.linkWarnings && !open.spam?.spam}
           {@const mail = open}
           <SmartReply {account} email={mail} onWrite={(html) => onAction({ kind: "compose", compose: "reply", emailId: mail.id, intro: html })} />
         {/if}
