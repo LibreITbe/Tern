@@ -137,6 +137,9 @@ pub struct Settings {
     pub vips: Vec<String>,
     /// New-mail notifications only for VIPs.
     pub vip_notify_only: bool,
+    /// New-mail notifications only for mail from people (the People tab), not
+    /// newsletters or automated mail. VIPs always count.
+    pub notify_people_only: bool,
     /// Batched delivery: new mail shows and notifies only at these times (`HH:MM`); empty = off.
     pub delivery_times: Vec<String>,
     /// Do not disturb: no new-mail notifications from `quiet_from` to `quiet_to`
@@ -265,6 +268,7 @@ impl Default for Settings {
             swipe_right: "snooze".into(),
             vips: Vec::new(),
             vip_notify_only: false,
+            notify_people_only: false,
             delivery_times: Vec::new(),
             quiet_hours: false,
             quiet_from: "22:00".into(),

@@ -50,6 +50,7 @@ const defaults: Settings = {
   swipeRight: "snooze",
   vips: [],
   vipNotifyOnly: false,
+  notifyPeopleOnly: false,
   quietHours: false,
   quietFrom: "22:00",
   quietTo: "07:00",

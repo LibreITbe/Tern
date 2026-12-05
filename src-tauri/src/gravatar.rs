@@ -125,6 +125,22 @@ fn data_url(c: &CachedAvatar) -> Option<String> {
     Some(tern_render::data_url(mime, data))
 }
 
+/// The cached Gravatar picture of one address (raster bytes), only while the setting
+/// is on and the address is eligible; nothing is fetched. For notifications.
+pub async fn cached_bytes(svc: &AccountService, address: &str) -> Option<Vec<u8>> {
+    let a = address.to_lowercase();
+    let c = with_db(svc.db(), move |s| {
+        if !s.settings()?.gravatar || s.gravatar_eligible(std::slice::from_ref(&a))?.is_empty() {
+            return Ok(None);
+        }
+        Ok(s.gravatars(&[hash(&a)])?.into_values().next())
+    })
+    .await
+    .ok()??;
+    let (_, data) = c.image?;
+    crate::remote::sniff_image(&data).map(|_| data)
+}
+
 /// Gravatar pictures for these addresses (lower-cased address → `data:` URL)
 /// from the cache. Eligible addresses never asked, or asked over a week ago,
 /// are fetched in the background; `AvatarsChanged` is sent if that found new

@@ -279,6 +279,27 @@ fn main_window_focused(app: &AppHandle) -> bool {
         .is_some_and(|w| w.is_focused().unwrap_or(false) && w.is_visible().unwrap_or(true))
 }
 
+/// The sender's picture as a file the notification server can read
+/// (`<cache>/notify-photos/<sha256 of the address>`), rewritten each time.
+#[cfg(target_os = "linux")]
+async fn sender_picture(app: &AppHandle, svc: &AccountService, address: &str) -> Option<String> {
+    let bytes = match crate::contacts::photo_for_address(svc, address).await {
+        Some(b) => b,
+        None => crate::gravatar::cached_bytes(svc, address).await?,
+    };
+    let ext = match crate::remote::sniff_image(&bytes)? {
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/gif" => "gif",
+        _ => "webp",
+    };
+    let dir = app.path().app_cache_dir().ok()?.join("notify-photos");
+    std::fs::create_dir_all(&dir).ok()?;
+    let file = dir.join(format!("{}.{ext}", crate::gravatar::hash(address)));
+    std::fs::write(&file, &bytes).ok()?;
+    Some(format!("file://{}", file.display()))
+}
+
 /// A notification with Tern's look on Android: the status bar icon
 /// (res/drawable/ic_stat_tern in the Android project). Desktop uses the app icon.
 /// Our look and the text of a notification. Android: the text also as the long text,
@@ -430,6 +451,11 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
                     Vec::new()
                 } else if snap.settings.vip_notify_only || quiet {
                     new.into_iter().filter(|e| is_vip(e)).collect()
+                } else if snap.settings.notify_people_only {
+                    // Newsletters and automated mail stay quiet (known senders are people).
+                    new.into_iter()
+                        .filter(|e| is_vip(e) || e.category == tern_core::MailCategory::People)
+                        .collect()
                 } else {
                     new
                 };
@@ -446,6 +472,15 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
                     [one] => Some((one.id.clone(), one.thread_id.clone())),
                     _ => None,
                 };
+                // Linux: the sender's picture (contact photo, else a cached Gravatar) as
+                // the icon. Windows toasts ignore it (the plugin sets no image there).
+                #[cfg(target_os = "linux")]
+                if let [one] = new.as_slice()
+                    && let Some(from) = one.from.first()
+                    && let Some(path) = sender_picture(&app, &svc, &from.email).await
+                {
+                    note = note.icon(path);
+                }
                 // One message in a known inbox: the buttons.
                 if one.is_some() && snap.inbox_id.is_some() {
                     note = note.action_type_id(register_actions(&app, lang, id));

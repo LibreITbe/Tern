@@ -200,6 +200,39 @@ fn check_photo_url(url: &str) -> Result<(), CommandError> {
     }
 }
 
+/// The stored photo of the first contact (any account) with this address: raster
+/// bytes from the blob cache or a `data:` URI; never fetched from a link. For the
+/// new-mail notification's picture.
+pub async fn photo_for_address(svc: &AccountService, address: &str) -> Option<Vec<u8>> {
+    let a = address.to_lowercase();
+    let found = with_db(svc.db(), move |s| s.contacts_by_address(&[a]))
+        .await
+        .ok()?;
+    for (account, contact) in found {
+        let Some(photo) = contact.photo else { continue };
+        let bytes = if let Some(blob) = &photo.blob_id {
+            let k = require(svc, &account).await.ok()?;
+            let mime = photo
+                .media_type
+                .as_deref()
+                .unwrap_or("application/octet-stream");
+            crate::mail::cached_blob(svc, &account, &k, blob, mime).await
+        } else {
+            photo
+                .uri
+                .as_deref()
+                .and_then(tern_render::decode_data_image)
+                .map(|(_, b)| b)
+        };
+        if let Some(b) =
+            bytes.filter(|b| b.len() <= MAX_PHOTO && crate::remote::sniff_image(b).is_some())
+        {
+            return Some(b);
+        }
+    }
+    None
+}
+
 /// The contact's photo as a `data:` URL (downloaded once and cached). Only
 /// raster images; `http(s)` photo links are never fetched (privacy).
 pub async fn photo(

@@ -810,6 +810,11 @@
           <input type="checkbox" checked={p.newMailSound} disabled={!p.notifyNewMail} onchange={(e) => set({ newMailSound: e.currentTarget.checked })} />
           {t("Play a sound with it")}
         </label>
+        <label class="check">
+          <input type="checkbox" checked={p.notifyPeopleOnly} disabled={!p.notifyNewMail} onchange={(e) => set({ notifyPeopleOnly: e.currentTarget.checked })} />
+          {t("Only for mail from people")}
+        </label>
+        <p class="hint">{t("Newsletters and automated mail (the inbox's other tabs) arrive without a notification. VIPs always notify.")}</p>
         {#if isAndroid}
           {#if !androidState.notifications}
             <p class="hint">
