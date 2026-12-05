@@ -153,6 +153,18 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     val scope = rememberCoroutineScope()
                     val list = accounts ?: return@Surface
                     if (list.isEmpty()) { LoginScreen(onDone = {}); return@Surface }
+                    // A folder or search of an account that was removed falls back to All inboxes
+                    // (the list otherwise showed "Nothing here" without a title).
+                    LaunchedEffect(list) {
+                        val keys = list.map { it.key }.toSet()
+                        fun gone(p: Place) = when (p) {
+                            is Place.Folder -> p.account !in keys
+                            is Place.Search -> p.account != null && p.account !in keys
+                            else -> false
+                        }
+                        if (gone(place)) place = Place.Inboxes
+                        if (gone(placeBefore)) placeBefore = Place.Inboxes
+                    }
 
                     fun push(s: Screen) { stack.add(s) }
                     // Opening a message: one at a time (a second tap while the first is on its way
