@@ -455,7 +455,9 @@
   }
   .meeting {
     display: flex;
-    gap: 0.8rem;
+    /* A long Join label ("Deelnemen via Zoom") goes under the title instead of squeezing it. */
+    flex-wrap: wrap;
+    gap: 0.35rem 0.8rem;
     padding-left: 0.6rem;
     border-left: 3px solid var(--acc, var(--accent));
   }
@@ -483,6 +485,7 @@
   }
   .what {
     display: grid;
+    flex: 1 1 9rem;
     min-width: 0;
   }
   .what > * {

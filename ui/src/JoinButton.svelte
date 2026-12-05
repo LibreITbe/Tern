@@ -17,7 +17,7 @@
   onclick={(e) => {
     e.stopPropagation();
     joinMeeting(meeting);
-  }}><Icon name="video" size={small ? 14 : 16} />{label}</button
+  }}><Icon name="video" size={small ? 14 : 16} /><span class="label">{label}</span></button
 >
 
 <style>
@@ -33,7 +33,16 @@
     font-weight: 600;
     font-size: 0.85rem;
     white-space: nowrap;
-    flex: none;
+    /* Never wider than its column: a long label ("Deelnemen via Zoom") ends in "…"
+       (the title shows it whole). */
+    flex: 0 1 auto;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .join:hover {
     filter: brightness(1.08);
