@@ -24,6 +24,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import dev.tern.beta.TernApp
 import dev.tern.beta.files.Files
+import dev.tern.beta.settings.StorageUse
 import dev.tern.beta.files.fileSize
 import dev.tern.beta.store.AccountRow
 import dev.tern.beta.store.SettingRow
@@ -189,11 +190,12 @@ object AwayState {
 
 /** Storage per account, refreshed from [Files.storage] (at most every 5 minutes there). */
 object StorageState {
-    private val _value = MutableStateFlow<Map<String, Files.Storage>>(emptyMap())
-    val value: StateFlow<Map<String, Files.Storage>> = _value
+    private val _value = MutableStateFlow<Map<String, StorageUse.Usage>>(emptyMap())
+    val value: StateFlow<Map<String, StorageUse.Usage>> = _value
 
+    /** The server's limit when set, else Tern's estimate (mail + files), like the desktop. */
     suspend fun refresh(account: String) {
-        val s = runCatching { Files.storage(account) }.getOrNull() ?: return
+        val s = runCatching { StorageUse.of(account) }.getOrNull() ?: return
         _value.value = _value.value + (account to s)
     }
 }
@@ -211,10 +213,18 @@ fun RefreshAccountInfo(accounts: List<AccountRow>, status: Map<String, AccountSt
     }
 }
 
-/** A storage bar under an account (Sidebar `.quota`): tap = Clean up. */
+/**
+ * A storage bar under an account (Sidebar `.quota`): tap = Clean up. Without a limit only
+ * "1.2 MB used" (mail and files added up), as on the desktop.
+ */
 @Composable
-fun StorageBar(s: Files.Storage, onClick: () -> Unit) {
+fun StorageBar(s: StorageUse.Usage, onClick: () -> Unit) {
     val tk = LocalTokens.current
+    if (s.limit == null || s.limit <= 0) {
+        Text(tr("{usage} used", "usage" to fileSize(s.used)), color = tk.muted, fontSize = 0.72.remSp,
+            modifier = Modifier.padding(horizontal = 1.1.rem, vertical = 0.35.rem))
+        return
+    }
     val share = (s.used.toFloat() / s.limit).coerceIn(0f, 1f)
     Column(
         Modifier.padding(horizontal = 1.1.rem, vertical = 0.15.rem).fillMaxWidth().clip(RoundedCornerShape(4.dp)).clickable(onClick = onClick)
@@ -281,7 +291,7 @@ fun UnsyncedDrafts(accounts: List<AccountRow>, onOpen: (account: String, draftId
 fun AccountMenu(
     accounts: List<AccountRow>,
     status: Map<String, AccountStatus>,
-    storage: Map<String, Files.Storage>,
+    storage: Map<String, StorageUse.Usage>,
     onAccount: (AccountRow) -> Unit,
     onSignInAgain: (AccountRow) -> Unit,
     onAddAccount: () -> Unit,
@@ -318,9 +328,11 @@ fun AccountMenu(
                         accountName(a) != a.username -> Text(a.username, color = tk.muted, fontSize = 0.82.remSp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (failed) Text(tr("Sign in again"), color = tk.danger, fontSize = 0.82.remSp, fontWeight = FontWeight.SemiBold)
-                    else if (q != null) {
+                    else if (q != null && (q.limit == null || q.limit <= 0)) {
+                        Text(tr("{usage} used", "usage" to fileSize(q.used)), color = tk.muted, fontSize = 0.78.remSp)
+                    } else if (q != null) {
                         Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(tk.fg.copy(alpha = 0.1f))) {
-                            Box(Modifier.fillMaxWidth((q.used.toFloat() / q.limit).coerceIn(0.015f, 1f)).fillMaxHeight().clip(RoundedCornerShape(50)).background(tk.accent))
+                            Box(Modifier.fillMaxWidth((q.used.toFloat() / q.limit!!).coerceIn(0.015f, 1f)).fillMaxHeight().clip(RoundedCornerShape(50)).background(tk.accent))
                         }
                         Text(usageText(q.used, q.limit), color = tk.muted, fontSize = 0.78.remSp)
                     }
