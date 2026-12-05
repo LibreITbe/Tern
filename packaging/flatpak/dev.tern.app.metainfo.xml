@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.31" date="2026-12-05">
+      <description>
+        <p>When a message asks you things, "Draft a reply" lets you pick an answer per question and writes the reply for you. "Running late" on the meeting card tells the others you'll be 5, 10 or 15 minutes late. Notifications can be limited to mail from people, and show the sender's photo. The calendar opens at the current time.</p>
+      </description>
+    </release>
     <release version="0.1.30" date="2026-12-04">
       <description>
         <p>The storage bar shows your limit again with Stalwart 1.2.3 and newer. Choose what swiping a message left or right on the touchpad does. A new message starts in the To field. One specially made message could make the reader crash; it no longer can.</p>
