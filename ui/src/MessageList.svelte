@@ -7,7 +7,7 @@
 
 <script lang="ts">
   import type { AttachmentHit, Row } from "./api";
-  import { accounts } from "./accounts.svelte";
+  import { accounts, accountLabel } from "./accounts.svelte";
   import { haptic } from "./android.svelte";
   import { compact as phone } from "./compact.svelte";
   import Avatar from "./Avatar.svelte";
@@ -233,6 +233,7 @@
   }
 
   const colors = $derived(Object.fromEntries(accounts.list.map((a) => [a.key, a.color])));
+  const accountName = (key: string) => accountLabel(accounts.list.find((a) => a.key === key));
   const isSelected = (e: Row) =>
     !!selected && e.account === selected.account && e.threadId === selected.threadId && (!selected.emailId || e.id === selected.emailId);
 
@@ -417,9 +418,10 @@
         oncontextmenu={(ev) => rowMenu(ev, e)}
         onkeydown={(ev) => rowKey(ev, e)}
       >
-        {#if !compact}<span class="ava"><Avatar address={outgoing ? (e.to[0] ?? e.from[0]) : e.from[0]} size={36} />{#if isChecked(e)}<span class="tick" role="img" aria-label={t("Selected")}><Icon name="check" size={14} /></span>{/if}</span>{:else if isChecked(e)}<span class="tick small" role="img" aria-label={t("Selected")}><Icon name="check" size={12} /></span>{/if}
+        {#if !compact}<span class="ava"><Avatar address={outgoing ? (e.to[0] ?? e.from[0]) : e.from[0]} size={36} />{#if showAccount}<span class="acct" title={accountName(e.account)}></span>{/if}{#if isChecked(e)}<span class="tick" role="img" aria-label={t("Selected")}><Icon name="check" size={14} /></span>{/if}</span>{:else if isChecked(e)}<span class="tick small" role="img" aria-label={t("Selected")}><Icon name="check" size={12} /></span>{/if}
         <span class="body">
           <span class="top">
+            {#if compact && showAccount}<span class="acct inline" title={accountName(e.account)}></span>{/if}
             {#if !e.seen}<span class="dot" aria-label={t("unread")}></span>{/if}
             <span class="from">{senders(e)}</span>
             {#if !outgoing && rowIsVip(e)}<span class="vip" title={t("VIP")}>VIP</span>{/if}
@@ -711,11 +713,32 @@
       inset var(--tag-bar) 0 0 var(--acc),
       inset 0 0 0 1px var(--row-selected-ring);
   }
-  /* Other looks: a thin ring in the account's colour around the avatar. */
-  .row.tagged :global(.avatar) {
-    box-shadow:
-      0 0 0 calc(var(--tag-ring) * 0.57) var(--surface),
-      0 0 0 var(--tag-ring) var(--acc);
+  /* The account's colour in mixed lists (All inboxes, searches…), in every look: a dot on the
+     avatar's corner (Classic also keeps its bar), or before the sender in compact rows, which
+     have no avatar (there a short bar). Hovering it names the account. */
+  .acct {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 0.62rem;
+    height: 0.62rem;
+    border-radius: 50%;
+    background: var(--acc);
+    box-shadow: 0 0 0 2px var(--surface);
+  }
+  /* Compact: a short upright bar, so it never looks like the round unread dot beside it. */
+  .acct.inline,
+  :global(:root[data-style="business"]) .acct.inline {
+    position: static;
+    flex-shrink: 0;
+    width: 4px;
+    height: 0.9rem;
+    border-radius: 2px;
+    box-shadow: none;
+  }
+  /* Business is angular: a rounded square. */
+  :global(:root[data-style="business"]) .acct {
+    border-radius: 30%;
   }
   /* Wrapper for looks that decorate the avatar (Aurora: unread ring, account badge). */
   .ava {

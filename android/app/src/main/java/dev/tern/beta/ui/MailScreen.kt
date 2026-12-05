@@ -886,7 +886,7 @@ private fun SwipeRow(r: Row, left: String, right: String, onSwipe: (String) -> U
 /**
  * Avatar.svelte: initials on a hue hashed from the address (a soft gradient with white
  * initials in Glass and Aurora). [ring] = the account's colour when several accounts are
- * shown: a ring (Glass, Minimal), Aurora's badge; Classic and Business mark the row instead.
+ * shown: a mark on the avatar's corner in every look (Classic also keeps its bar on the row).
  */
 @Composable
 fun Avatar(name: String?, email: String, size: Int = 36, ring: Color? = null, unreadRing: Boolean = false) {
@@ -899,10 +899,7 @@ fun Avatar(name: String?, email: String, size: Int = 36, ring: Color? = null, un
         t.dark -> Color.hsl(h, 0.70f, 0.85f)
         else -> Color.hsl(h, 0.45f, 0.32f)
     }
-    val showRing = ring != null && (style == Style.GLASS || style == Style.MINIMAL)
-    val outerSize = if (showRing) size + 7 else size
-    Box(Modifier.size(outerSize.dp), contentAlignment = Alignment.Center) {
-        if (showRing) Box(Modifier.fillMaxSize().clip(CircleShape).background(ring!!).padding(1.5.dp).clip(CircleShape).background(t.surface))
+    Box(Modifier.size(size.dp), contentAlignment = Alignment.Center) {
         if (unreadRing && style == Style.AURORA) {
             Box(Modifier.size((size + 6).dp).clip(CircleShape).background(Brush.sweepGradient(listOf(t.accent, hex("#22d3ee"), hex("#e879f9"), t.accent))))
             Box(Modifier.size((size + 2).dp).clip(CircleShape).background(t.surface.copy(alpha = if (t.dark) 0.9f else 1f)))
@@ -916,8 +913,11 @@ fun Avatar(name: String?, email: String, size: Int = 36, ring: Color? = null, un
             if (photo != null) androidx.compose.foundation.Image(photo, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
             else Text(initials(name, email), color = fg, fontSize = Math.round(size * 0.38f).sp, lineHeight = Math.round(size * 0.38f).sp, fontWeight = FontWeight.SemiBold)
         }
-        if (ring != null && style == Style.AURORA) {
-            Box(Modifier.align(Alignment.BottomEnd).size(11.dp).clip(CircleShape).background(t.surface).padding(2.dp).clip(CircleShape).background(ring))
+        // The account's colour in mixed lists, in every look (MessageList `.acct`): a dot on the
+        // corner; Business is angular, so a rounded square there.
+        if (ring != null) {
+            val mark = if (style == Style.BUSINESS) RoundedCornerShape(30) else CircleShape
+            Box(Modifier.align(Alignment.BottomEnd).offset(1.dp, 1.dp).size(11.dp).clip(mark).background(t.surface).padding(2.dp).clip(mark).background(ring))
         }
     }
 }

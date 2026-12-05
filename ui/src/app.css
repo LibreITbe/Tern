@@ -43,7 +43,6 @@
   --row-selected-bg: var(--selected);
   --row-selected-ring: color-mix(in srgb, var(--accent) 25%, transparent);
   --tag-bar: 3px;
-  --tag-ring: 0px;
   --primary-bg: var(--accent);
   --primary-hover: var(--accent-strong);
   --primary-glow: 0 4px 14px color-mix(in srgb, var(--accent) 30%, transparent);
@@ -105,7 +104,6 @@
   --row-selected-bg: linear-gradient(100deg, color-mix(in srgb, var(--accent) 15%, white), color-mix(in srgb, var(--accent) 6%, white));
   --row-selected-ring: transparent;
   --tag-bar: 0px;
-  --tag-ring: 3.5px;
   --primary-bg: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 55%, #a855f7));
   --primary-hover: linear-gradient(135deg, var(--accent-strong), color-mix(in srgb, var(--accent-strong) 55%, #9333ea));
   --primary-glow: 0 8px 24px color-mix(in srgb, var(--accent) 38%, transparent);
@@ -179,7 +177,6 @@
   --row-selected-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.9), color-mix(in srgb, var(--accent) 9%, rgba(255, 255, 255, 0.6)));
   --row-selected-ring: rgba(255, 255, 255, 0.7);
   --tag-bar: 0px;
-  --tag-ring: 0px;
   --primary-bg: linear-gradient(135deg, color-mix(in srgb, var(--accent) 90%, #22d3ee), var(--accent) 45%, color-mix(in srgb, var(--accent) 45%, #d946ef));
   --primary-hover: linear-gradient(135deg, color-mix(in srgb, var(--accent) 80%, #22d3ee), var(--accent-strong) 45%, color-mix(in srgb, var(--accent) 40%, #c026d3));
   --primary-glow: 0 10px 30px -6px color-mix(in srgb, var(--accent) 60%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.35);
@@ -290,17 +287,6 @@
   /* Sized to the circle (closest-side) with a 1px soft edge inside and out: smooth at any scale. */
   -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 3.5px), #000 calc(100% - 2.5px), #000 calc(100% - 1px), transparent 100%);
   mask: radial-gradient(closest-side, transparent calc(100% - 3.5px), #000 calc(100% - 2.5px), #000 calc(100% - 1px), transparent 100%);
-}
-:root[data-style="aurora"] .row.tagged .ava::after {
-  content: "";
-  position: absolute;
-  right: -1px;
-  bottom: -1px;
-  width: 0.62rem;
-  height: 0.62rem;
-  border-radius: 50%;
-  background: var(--acc);
-  box-shadow: 0 0 0 2px var(--surface);
 }
 
 /* "New message": a light sweep on hover (a transition, not a loop). */
@@ -416,7 +402,6 @@
   --row-selected-bg: color-mix(in srgb, var(--accent) 7%, #ffffff);
   --row-selected-ring: transparent;
   --tag-bar: 0px;
-  --tag-ring: 0px;
   --primary-bg: var(--accent);
   --primary-hover: var(--accent-strong);
   --primary-glow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 6px 18px -8px color-mix(in srgb, var(--accent) 80%, transparent);
@@ -600,7 +585,6 @@
   --row-selected-bg: var(--surface-2);
   --row-selected-ring: transparent;
   --tag-bar: 0px;
-  --tag-ring: 3.5px;
   --primary-glow: none;
   --title-size: 1.6rem;
 }
