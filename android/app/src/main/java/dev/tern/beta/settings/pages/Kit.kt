@@ -211,7 +211,9 @@ internal fun Btn(
         Kind.GHOST -> tk.muted
     }
     Row(
-        modifier.clip(shape).then(bg).alpha(if (enabled) 1f else 0.55f)
+        // Dimmed only while disabled: a layer that changes from 0.55 to 1 lost the gradient
+        // background on some devices (seen on the emulator in a bottom sheet).
+        modifier.then(if (enabled) Modifier else Modifier.alpha(0.55f)).clip(shape).then(bg)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = if (small) 0.6.rem else if (kind == Kind.GHOST) 0.7.rem else 1.rem, vertical = if (small) 0.25.rem else 0.5.rem),
         verticalAlignment = Alignment.CenterVertically,
