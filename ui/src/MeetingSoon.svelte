@@ -3,8 +3,8 @@
   // right) from 10 minutes before a meeting with other people until 5 minutes after
   // it began. Dismissed per meeting for this session. From the cache only.
   import { onDestroy } from "svelte";
-  import { getEvent, listOccurrences, type OccurrenceRow } from "./api";
-  import { t, tn } from "./i18n.svelte";
+  import { cancelSend, discardDraft, getEvent, listOccurrences, runningLate, toCommandError, translateMessage, type OccurrenceRow, type SendResult } from "./api";
+  import { lang, t, tn } from "./i18n.svelte";
   import Icon from "./Icon.svelte";
   import JoinButton from "./JoinButton.svelte";
 
@@ -47,6 +47,42 @@
     soon = null;
   }
   const minutes = $derived(soon ? Math.round((soon.startUtc - now) / 60) : 0);
+
+  // "Running late": 5 / 10 / 15 minutes → a note to everyone else, held for undo send.
+  let lateOpen = $state(false);
+  let lateBusy = $state(false);
+  let lateError = $state<string | null>(null);
+  /** The note sent for a meeting (by card id): Undo while held. */
+  let late = $state<{ id: string; account: string; sent: SendResult; people: number } | null>(null);
+  let tick = $state(Date.now());
+  const ticker = setInterval(() => (tick = Date.now()), 1000);
+  onDestroy(() => clearInterval(ticker));
+  const held = $derived(!!late && late.sent.sendAt !== null && late.sent.sendAt * 1000 > tick);
+
+  async function sendLate(r: OccurrenceRow, n: number) {
+    lateBusy = true;
+    lateError = null;
+    try {
+      const res = await runningLate(r.account, r.eventId, n, lang.value === "nl");
+      late = { id: id(r), ...res };
+      lateOpen = false;
+    } catch (e) {
+      lateError = translateMessage(toCommandError(e).message);
+    } finally {
+      lateBusy = false;
+    }
+  }
+  async function undoLate() {
+    const l = late;
+    if (!l) return;
+    late = null;
+    try {
+      const draft = await cancelSend(l.account, l.sent.emailId, l.sent.threadId, l.sent.submissionId);
+      await discardDraft(l.account, draft.id);
+    } catch (e) {
+      lateError = translateMessage(toCommandError(e).message);
+    }
+  }
 </script>
 
 {#if soon}
@@ -59,8 +95,25 @@
     <div class="buttons">
       <button class="small" onclick={() => (dismiss(), onOpen(r))}><Icon name="note" size={14} />{t("Open the meeting page")}</button>
       {#if r.meeting}<JoinButton meeting={r.meeting} small />{/if}
+      {#if late?.id !== id(r)}
+        <button class="small secondary" aria-expanded={lateOpen} onclick={() => ((lateOpen = !lateOpen), (lateError = null))}><Icon name="clock" size={14} />{t("Running late")}</button>
+      {/if}
       <button class="ghost small" aria-label={t("Dismiss")} title={t("Dismiss")} onclick={dismiss}><Icon name="close" size={14} /></button>
     </div>
+    {#if lateOpen && late?.id !== id(r)}
+      <div class="buttons" role="group" aria-label={t("Running late")}>
+        {#each [5, 10, 15] as n (n)}
+          <button class="small secondary" disabled={lateBusy} onclick={() => void sendLate(r, n)}>{t("{n} min late", { n })}</button>
+        {/each}
+      </div>
+    {/if}
+    {#if late?.id === id(r)}
+      <div class="late">
+        <span>{tn("Late note sent to {n} person.", "Late note sent to {n} people.", late.people)}</span>
+        {#if held}<button class="ghost small" onclick={() => void undoLate()}>{t("Undo")}</button>{/if}
+      </div>
+    {/if}
+    {#if lateError}<p class="error">{lateError}</p>{/if}
   </aside>
 {/if}
 
@@ -91,6 +144,18 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.4rem;
+  }
+  .late {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    color: var(--muted);
+    font-size: 0.88em;
+  }
+  .error {
+    margin: 0;
+    color: var(--danger, #dc2626);
+    font-size: 0.88em;
   }
   .buttons button {
     display: inline-flex;

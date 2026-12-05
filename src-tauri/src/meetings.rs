@@ -203,3 +203,88 @@ pub async fn context(
             .collect(),
     })
 }
+
+/// "Running late": a short note to everyone else in the meeting ("I'm running about
+/// 10 minutes late for Design sync. See you soon."), from the identity that is my
+/// participant address (else the default one), sent like any message: held for undo
+/// send, so the Sent toast's Undo stops it. `dutch` words it in Dutch. Returns the
+/// send result and how many people it goes to.
+pub async fn running_late(
+    svc: &AccountService,
+    account: &str,
+    event_id: &str,
+    minutes: u32,
+    dutch: bool,
+) -> Result<(crate::compose::SendResult, usize, String), CommandError> {
+    let Some(event) = crate::calendar::get(svc, account, event_id).await? else {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            "that event is gone",
+        ));
+    };
+    let own = own_addresses(svc, account).await?;
+    let mine = |e: &str| own.iter().any(|o| o.eq_ignore_ascii_case(e));
+    let mut to: Vec<tern_core::Address> = Vec::new();
+    let mut add = |name: Option<String>, email: &str| {
+        if !mine(email) && !to.iter().any(|a| a.email.eq_ignore_ascii_case(email)) {
+            to.push(tern_core::Address {
+                name: name.filter(|n| !n.trim().is_empty()),
+                email: email.to_owned(),
+            });
+        }
+    };
+    for p in &event.participants {
+        add(Some(p.name.clone()), &p.email);
+    }
+    if let Some(o) = &event.organizer {
+        add(None, o);
+    }
+    if to.is_empty() {
+        return Err(CommandError::new(
+            ErrorKind::InvalidInput,
+            "nobody else is in this meeting",
+        ));
+    }
+    let title = if event.title.trim().is_empty() {
+        if dutch {
+            "de afspraak".to_owned()
+        } else {
+            "the meeting".to_owned()
+        }
+    } else {
+        event.title.trim().to_owned()
+    };
+    let (subject, text) = if dutch {
+        (
+            format!("Later: {title}"),
+            format!("Ik ben ongeveer {minutes} minuten later voor {title}. Tot zo."),
+        )
+    } else {
+        (
+            format!("Running late: {title}"),
+            format!("I'm running about {minutes} minutes late for {title}. See you soon."),
+        )
+    };
+    let mut nd = crate::compose::new_draft(svc, account, None, None, None).await?;
+    // Write from the address the invitation went to, when it is one of my identities.
+    let me = event
+        .participants
+        .iter()
+        .find(|p| mine(&p.email))
+        .map(|p| p.email.to_lowercase());
+    if let Some(me) = me {
+        let ids = crate::compose::identities(svc, &nd.account)
+            .await
+            .unwrap_or_default();
+        if let Some(i) = ids.iter().find(|i| i.email.eq_ignore_ascii_case(&me)) {
+            nd.draft.identity_id = Some(i.id.clone());
+        }
+    }
+    nd.draft.html = crate::compose::text_with_signature(svc, &nd, &text).await;
+    let n = to.len();
+    nd.draft.to = to;
+    nd.draft.subject = subject;
+    let saved = crate::compose::save_draft(svc, &nd.account, nd.draft).await?;
+    let sent = crate::compose::send_draft(svc, &nd.account, &saved.id, None).await?;
+    Ok((sent, n, nd.account))
+}

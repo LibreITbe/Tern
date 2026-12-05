@@ -1099,6 +1099,10 @@ export const undoMerge = (account: string, token: string): Promise<Draft> => inv
 export const sendDraft = (account: string, id: string, sendAt: number | null = null): Promise<SendResult> =>
   invoke<SendResult>("send_draft", { account, id, sendAt });
 
+/** "Running late": a note to everyone else in the meeting, held for undo send (`sent.sendAt`). */
+export const runningLate = (account: string, eventId: string, minutes: number, dutch: boolean): Promise<{ account: string; sent: SendResult; people: number }> =>
+  invoke<{ account: string; sent: SendResult; people: number }>("running_late", { account, eventId, minutes, dutch });
+
 /** Stop a held message (undo, or a scheduled one) and reopen it as a draft. */
 export const cancelSend = (account: string, emailId: string, threadId: string, submissionId: string | null = null): Promise<Draft> =>
   invoke<Draft>("cancel_send", { account, emailId, threadId, submissionId });

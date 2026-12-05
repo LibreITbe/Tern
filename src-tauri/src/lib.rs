@@ -375,6 +375,32 @@ async fn meeting_context(
     meetings::context(&svc, &account, &event_id).await
 }
 
+/// "Running late" for a meeting: a note to everyone else, held for undo send.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LateNote {
+    account: String,
+    sent: compose::SendResult,
+    people: usize,
+}
+
+#[tauri::command]
+async fn running_late(
+    svc: State<'_, AccountService>,
+    account: String,
+    event_id: String,
+    minutes: u32,
+    dutch: bool,
+) -> CmdResult<LateNote> {
+    let (sent, people, account) =
+        meetings::running_late(&svc, &account, &event_id, minutes.clamp(1, 120), dutch).await?;
+    Ok(LateNote {
+        account,
+        sent,
+        people,
+    })
+}
+
 /// Spaces: everything about one client or project (cache only).
 #[tauri::command]
 async fn space_overview(
@@ -2469,6 +2495,7 @@ pub fn run() {
             nudges,
             space_overview,
             meeting_context,
+            running_late,
             flock,
             space_pulse,
             space_promises,
