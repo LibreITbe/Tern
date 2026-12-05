@@ -13,12 +13,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -238,7 +240,7 @@ fun ReaderScreen(
                     }
                     // A plain scrolling column: a WebView inside a lazy list made the list re-anchor
                     // while the body grew, painting the body over the whole reader for a moment.
-                    else -> Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+                    else -> CompositionLocalProvider(LocalBodyScroll provides scroll) { Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
                         Text(row.summary.subject.ifBlank { tr("(no subject)") }, fontSize = 1.4.remSp, fontWeight = FontWeight.Bold,
                             letterSpacing = (-0.2).sp, lineHeight = 1.75.remSp, modifier = Modifier.padding(start = 1.rem, end = 1.rem, top = 0.9.rem))
                         val space = remember(list, Prefs.current.spaces) { spaceFor(list.flatMap { e -> (e.from + e.to).map { it.email } }) }
@@ -289,7 +291,7 @@ fun ReaderScreen(
                             }
                         }
                         Spacer(Modifier.height(24.dp))
-                    }
+                    } }
                 }
             }
             // Reply bar: answers the message opened last (the newest until another is opened).
@@ -577,7 +579,13 @@ private fun AttachmentList(account: String, e: FullEmail) {
 class BodyState(val account: String, val e: FullEmail) {
     var doc by mutableStateOf<RenderedBody?>(null)
     var allowed by mutableStateOf(false)
+    /** The reader's pinch zoom on top of fit-to-width (1–3), kept while the message is open. */
+    var zoom by mutableStateOf(1f)
 }
+
+/** The body document at the reader's zoom (`body{zoom}` multiplies with fit-to-width's `html{zoom}`). */
+private fun zoomed(html: String, zoom: Float): String =
+    if (zoom == 1f) html else html.replaceFirst("</head>", "<style>body{zoom:$zoom}</style></head>")
 
 @Composable
 fun rememberMailBody(account: String, e: FullEmail, darkBody: Boolean = true): BodyState {
@@ -626,20 +634,57 @@ fun MailBodyView(state: BodyState) {
     // Shown (faded in from Compose, not View visibility) once the page is laid out and painted:
     // a WebView still settling its height painted over the reader (the "flash" on opening).
     var ready by remember { mutableStateOf(false) }
+    // Pinch zoom (ZoomWebView): the live stretch while the fingers move, around where they
+    // started; on release the page is laid out at `state.zoom` and this goes back to 1 once
+    // the new layout is there. `anchor`: what to keep under the fingers across that reload.
+    var pinch by remember { mutableStateOf(1f) }
+    var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val anchor = remember { arrayOfNulls<FloatArray>(1) }
+    val scroll = LocalBodyScroll.current
+    val scope = rememberCoroutineScope()
+    // The stretched body stays inside its own area (it would cover the lines above it).
+    Box(Modifier.fillMaxWidth().clipToBounds()) {
     AndroidView(
-        modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = if (ready) 1f else 0f; clip = true },
+        modifier = Modifier.fillMaxWidth().graphicsLayer {
+            alpha = if (ready) 1f else 0f
+            clip = true
+            scaleX = pinch
+            scaleY = pinch
+            if (size.width > 0f && size.height > 0f)
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(origin.x / size.width, origin.y / size.height)
+        },
         factory = { ctx ->
-            WebView(ctx).apply {
+            ZoomWebView(ctx).apply {
                 settings.javaScriptEnabled = false
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 settings.blockNetworkLoads = true
                 settings.loadWithOverviewMode = true
                 settings.useWideViewPort = false
-                // Pinch to zoom the message (no on-screen buttons).
-                settings.setSupportZoom(true)
-                settings.builtInZoomControls = true
+                // Pinch zoom is Tern's own (see ZoomWebView); the built-in one fought the reader's scrolling.
+                settings.setSupportZoom(false)
+                settings.builtInZoomControls = false
                 settings.displayZoomControls = false
+                onPinch = { phase, s, x, y ->
+                    when (phase) {
+                        ZoomWebView.Phase.START -> { origin = androidx.compose.ui.geometry.Offset(x, y); pinch = 1f }
+                        ZoomWebView.Phase.MOVE -> pinch = s
+                        ZoomWebView.Phase.END -> {
+                            val old = state.zoom
+                            val new = (old * s).coerceIn(1f, 3f)
+                            if (kotlin.math.abs(new - old) < 0.03f) pinch = 1f
+                            else {
+                                // The point under the fingers, in page units at zoom 1 (sideways) and
+                                // in view pixels from the top (the reader scrolls for that).
+                                anchor[0] = floatArrayOf((scrollX + x) / old, x, y, new / old)
+                                // Until the page is laid out again: stretched to what it becomes (a pinch
+                                // past 1× or 3× springs back to the limit).
+                                pinch = new / old
+                                state.zoom = new
+                            }
+                        }
+                    }
+                }
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 isVerticalScrollBarEnabled = false
                 // Taking focus made the reader scroll the body to the top ("bring into view"),
@@ -648,6 +693,11 @@ fun MailBodyView(state: BodyState) {
                 isFocusableInTouchMode = false
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String?) {
+                        // A zoom reload: once the view has its new height, put the point that was
+                        // under the fingers back there (sideways in the page, up/down by scrolling
+                        // the reader) and drop the live stretch (the page is that size now).
+                        val zoomAnchor = anchor[0]
+                        anchor[0] = null
                         // Reveal once the view's height matches its content (its first frames,
                         // drawn before that, landed over the reader) and the page is painted.
                         val token = view.tag
@@ -656,6 +706,12 @@ fun MailBodyView(state: BodyState) {
                             if (view.tag !== token) return
                             val content = (view.contentHeight * view.resources.displayMetrics.density).toInt()
                             if ((content > 0 && kotlin.math.abs(view.height - content) <= 2) || tries++ > 20) {
+                                if (zoomAnchor != null) {
+                                    val (pageX, x, y, ratio) = zoomAnchor
+                                    view.scrollTo(kotlin.math.max(0f, pageX * state.zoom - x).toInt(), 0)
+                                    pinch = 1f
+                                    scroll?.let { sc -> scope.launch { sc.scrollBy(y * (ratio - 1f)) } }
+                                }
                                 view.postOnAnimation { view.postOnAnimation { if (view.tag === token) ready = true } }
                             } else view.postDelayed({ check() }, 30)
                         }
@@ -673,13 +729,16 @@ fun MailBodyView(state: BodyState) {
         },
         update = { w ->
             // Only when the document changed (update runs on every recomposition).
-            if (w.tag != d.html) {
-                w.tag = d.html
-                ready = false
-                w.loadDataWithBaseURL(null, d.html, "text/html", "utf-8", null)
+            val html = zoomed(d.html, state.zoom)
+            if (w.tag != html) {
+                // A new zoom of the same document stays visible (stretched) while it reloads.
+                if (anchor[0] == null) ready = false
+                w.tag = html
+                w.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
             }
         },
     )
+    }
 }
 
 /** A toolbar button sized like the desktop phone toolbar (nine fit on a phone). */
