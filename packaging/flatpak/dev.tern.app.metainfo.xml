@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.33" date="2026-12-05">
+      <description>
+        <p>With several accounts, every look now shows which account a message belongs to: a small mark in the account's colour on the avatar (Classic keeps its bar too). "Draft a reply" is no longer offered for suspicious mail. Join buttons in the side panel fit in every language.</p>
+      </description>
+    </release>
     <release version="0.1.32" date="2026-12-05">
       <description>
         <p>"Draft a reply" quotes a question the way the message asks it, not the subject line, and the reply coach counts it once. Long Join buttons (in Dutch) no longer squeeze meeting titles on Today or run past the side panel.</p>
