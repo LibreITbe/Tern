@@ -19,10 +19,10 @@ export default {
   "Address or domain": "Adres of domein",
   Rules: "Regels",
   "First-time senders wait here. Let them in to get their mail in your Inbox, or block them.":
-    "Nieuwe afzenders wachten hier. Laat ze toe om hun mail in je Postvak IN te krijgen, of blokkeer ze.",
+    "Nieuwe afzenders wachten hier. Laat ze toe om hun mail in je Inbox te krijgen, of blokkeer ze.",
   "Connect to let senders in or block them.": "Maak verbinding om afzenders toe te laten of te blokkeren.",
   "Nobody is waiting.": "Er wacht niemand.",
-  "{sender} can now reach your Inbox.": "{sender} komt nu in je Postvak IN.",
+  "{sender} can now reach your Inbox.": "{sender} komt nu in je Inbox.",
   "{sender} is blocked.": "{sender} is geblokkeerd.",
   "{n} message waiting": "{n} bericht wacht",
   "{n} messages waiting": "{n} berichten wachten",

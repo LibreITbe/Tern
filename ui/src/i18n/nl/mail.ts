@@ -192,7 +192,7 @@ export default {
   "Label…": "Label…",
   "Labels (l)": "Labels (l)",
   "Reported as spam.": "Gemeld als spam.",
-  "Not spam: moved to the Inbox.": "Geen spam: naar het Postvak IN verplaatst.",
+  "Not spam: moved to the Inbox.": "Geen spam: naar de Inbox verplaatst.",
   "Not spam": "Geen spam",
   "Report spam": "Spam melden",
   "Quick actions": "Snelle acties",

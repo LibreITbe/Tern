@@ -2,16 +2,16 @@
 // unsubscribing from mailing lists (Reader, Rust messages from unsubscribe.rs).
 export default {
   // InboxTabs
-  "Inbox tabs": "Tabbladen van Postvak IN",
+  "Inbox tabs": "Tabbladen van de Inbox",
   All: "Alles",
   People: "Personen",
   Newsletters: "Nieuwsbrieven",
   "{label}: {n} unread": "{label}: {n} ongelezen",
   // Settings › Reading
   "Sort the inbox into People, Newsletters and Notifications":
-    "Postvak IN verdelen over Personen, Nieuwsbrieven en Meldingen",
+    "De Inbox verdelen over Personen, Nieuwsbrieven en Meldingen",
   "Tabs above the inbox list. Mail from your contacts and people you've written to always counts as People.":
-    "Tabbladen boven de lijst van Postvak IN. Mail van je contacten en van mensen aan wie je hebt geschreven valt altijd onder Personen.",
+    "Tabbladen boven de lijst van de Inbox. Mail van je contacten en van mensen aan wie je hebt geschreven valt altijd onder Personen.",
   // Reader: unsubscribe
   "This message comes from a mailing list.": "Dit bericht komt van een mailinglijst.",
   Unsubscribe: "Afmelden",

@@ -217,7 +217,16 @@
     const name = r.name ?? "";
     const ext = name.includes(".") ? name.split(".").pop()!.toUpperCase() : "";
     if (ext && ext.length <= 5) return ext;
-    return r.mediaType.split("/").pop()?.toUpperCase().slice(0, 5) ?? "";
+    // No extension: a known type's usual one ("text/calendar" → ICS, not "CALEN"), else the
+    // subtype when it fits.
+    const KNOWN: Record<string, string> = {
+      "text/calendar": "ICS", "text/vcard": "VCF", "text/x-vcard": "VCF", "text/plain": "TXT", "text/html": "HTML",
+      "message/rfc822": "EML", "application/pdf": "PDF", "application/zip": "ZIP", "application/ics": "ICS",
+    };
+    const known = KNOWN[r.mediaType.toLowerCase()];
+    if (known) return known;
+    const sub = r.mediaType.split("/").pop()?.replace(/^(x-|vnd\.)/, "").toUpperCase() ?? "";
+    return sub.length <= 5 ? sub : "";
   }
 
   // --- keyboard: one Tab stop for the grid, arrows move ------------------------

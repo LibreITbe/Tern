@@ -188,6 +188,15 @@
       height 0.25s var(--ease);
     pointer-events: none;
   }
+  /* Dark themes: a dark veil at 55 % hardly shows over a dark app; dim harder there. */
+  :global(:root[data-resolved-theme="dark"]) .dim {
+    background: rgba(0, 0, 0, 0.72);
+  }
+  :global(:root[data-resolved-theme="dark"]) .spot {
+    box-shadow:
+      0 0 0 3px color-mix(in srgb, var(--accent) 70%, white),
+      0 0 0 9999px rgba(0, 0, 0, 0.72);
+  }
   .card {
     position: fixed;
     width: min(26rem, calc(100vw - 2rem));

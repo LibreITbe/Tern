@@ -204,6 +204,11 @@
   }
   let moreOpen = $state(false);
 
+  /** A tile has room for about ten letters a line: long compound words get a break point
+      ("Nieuws-brieven") instead of being split anywhere. Only the shown text changes. */
+  const SOFT_BREAKS: Record<string, string> = { Nieuwsbrieven: "Nieuws\u00adbrieven" };
+  const tileName = (s: string) => s.replace(/\p{L}{11,}/gu, (w) => SOFT_BREAKS[w] ?? w);
+
   const views = $derived.by((): View[] => {
     const out: Omit<View, "pinned">[] = [];
     const placeIs = (kind: string) => place?.kind === kind;
@@ -218,7 +223,9 @@
           label,
           icon: icon as IconName,
           count: view === "inboxes" ? unreadInboxes : 0,
-          active: place?.kind === "unified" && place.view === view,
+          // A titled search (Reply later, VIP, Assigned to me…) runs inside All inboxes: then
+          // that view is the active one, not All inboxes.
+          active: place?.kind === "unified" && place.view === view && !searchTitle,
           open: () => onPlace({ kind: "unified", view }),
         });
       }
@@ -480,7 +487,7 @@
               <Icon name={v.icon} size={17} filled={v.id === "flagged" && v.active} />
               {#if v.count}<span class="count">{v.count}</span>{/if}
             </span>
-            <span class="name">{t(v.label)}</span>
+            <span class="name">{tileName(t(v.label))}</span>
           </button>
         </li>
       {/each}
@@ -494,7 +501,7 @@
           onclick={() => (moreOpen = !moreOpen)}
         >
           <span class="tile-top"><Icon name={moreActive && !moreOpen ? activeView!.icon : "more"} size={17} /></span>
-          <span class="name">{moreActive && !moreOpen ? t(activeView!.label) : t("More")}</span>
+          <span class="name">{moreActive && !moreOpen ? tileName(t(activeView!.label)) : t("More")}</span>
         </button>
       </li>
     </ul>
@@ -861,6 +868,7 @@
     line-height: 1.2;
     text-align: start;
     overflow-wrap: anywhere;
+    hyphens: manual;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;

@@ -8,7 +8,7 @@ export default {
   "Write a message": "Een bericht schrijven",
   "Start a new message here, or press C anywhere in Mail.": "Begin hier een nieuw bericht, of druk ergens in Mail op C.",
   "In the Inbox, tabs sort mail into People, Newsletters and Notifications, so the mail from people stays on top. You can switch them off in Settings › Reading.":
-    "In Postvak IN sorteren tabbladen je mail in Personen, Nieuwsbrieven en Meldingen, zodat mail van mensen bovenaan blijft. Je zet ze uit in Instellingen › Lezen.",
+    "In de Inbox sorteren tabbladen je mail in Personen, Nieuwsbrieven en Meldingen, zodat mail van mensen bovenaan blijft. Je zet ze uit in Instellingen › Lezen.",
   "The Screener": "De Screener",
   "The Screener is off by default. When you switch it on (Settings › Filters), mail from people you've never written to waits in a Screener folder until you let them in or block them.":
     "De Screener staat standaard uit. Zet je hem aan (Instellingen › Filters), dan wacht mail van mensen naar wie je nog nooit hebt geschreven in een Screener-map tot je ze toelaat of blokkeert.",

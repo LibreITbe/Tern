@@ -17,7 +17,7 @@ export default {
   "Your mail server does this for new mail, on all your devices. You can change it in Settings › Filters.":
     "Je mailserver doet dit voor nieuwe mail, op al je apparaten. Je kunt het wijzigen in Instellingen › Filters.",
   "Also mark their unread mail as read": "Ook hun ongelezen mail als gelezen markeren",
-  "Also apply to their mail in the Inbox": "Ook toepassen op hun mail in Postvak IN",
+  "Also apply to their mail in the Inbox": "Ook toepassen op hun mail in de Inbox",
   "Create rule": "Regel maken",
   "Rule created.": "Regel gemaakt.",
   "This rule already exists.": "Deze regel bestaat al.",
@@ -37,7 +37,7 @@ export default {
   // Errors from Rust (see errors.ts)
   "couldn't undo": "ongedaan maken lukte niet",
   "it's too late": "het is te laat",
-  "this account has no Inbox": "dit account heeft geen Postvak IN",
+  "this account has no Inbox": "dit account heeft geen Inbox",
   // Short menu labels (the full sentence with the sender is the tooltip)
   "Rule: always move to…": "Regel: altijd verplaatsen naar…",
   "Rule: always mark as read": "Regel: altijd als gelezen markeren",

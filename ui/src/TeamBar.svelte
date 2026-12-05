@@ -82,7 +82,7 @@
       <textarea bind:value={note} rows="3" use:focusNow placeholder={t("A note for your team (everyone with access to this folder sees it)…")} aria-label={t("Team note")}></textarea>
       <div class="actions">
         <button class="small" disabled={busy || !note.trim()} onclick={() => void saveNote()}>{t("Add note")}</button>
-        <button class="small secondary" onclick={() => (writing = false)}>{t("Cancel")}</button>
+        <button class="small secondary" onclick={() => ((writing = false), (note = ""))}>{t("Cancel")}</button>
         <span class="hint">{t("Other mail programs show it as a message from you.")}</span>
       </div>
     </div>

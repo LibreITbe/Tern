@@ -8,7 +8,7 @@ export default {
   "Snooze (b)": "Uitstellen (b)",
   "Conversation actions": "Acties voor gesprek",
   "Edit draft": "Concept bewerken",
-  "Back to Inbox": "Terug naar Postvak IN",
+  "Back to Inbox": "Terug naar de Inbox",
   Archive: "Archiveren",
   "Archive (e)": "Archiveren (e)",
   "Delete forever?": "Definitief verwijderen?",

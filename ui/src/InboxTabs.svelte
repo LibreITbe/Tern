@@ -59,6 +59,7 @@
      and one row even with longer translations — a tab that doesn't fit shrinks
      with an ellipsis, the row never wraps. */
   .tabs {
+    container-type: inline-size;
     display: flex;
     gap: 0.1rem;
     margin: 0 0.75rem 0.4rem;
@@ -80,6 +81,20 @@
     font-weight: 550;
     white-space: nowrap;
     box-shadow: none;
+  }
+  /* "All" and the open tab keep their whole name; the others give way first. */
+  .tabs button:first-child,
+  .tabs button[aria-pressed="true"] {
+    flex-shrink: 0;
+  }
+  /* A narrow list: only the open tab shows its count (the title still tells every tab's). */
+  @container (max-width: 26rem) {
+    .tabs button:not([aria-pressed="true"]) .count {
+      display: none;
+    }
+    .tabs button {
+      padding-inline: 0.45rem;
+    }
   }
   .tabs button:hover {
     background: var(--hover);

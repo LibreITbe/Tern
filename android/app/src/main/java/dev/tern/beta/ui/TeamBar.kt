@@ -193,7 +193,7 @@ fun TeamSection(row: Row, mailbox: String?, emails: List<FullEmail>) {
                             }
                         }
                     }, enabled = !busy && note.isNotBlank(), small = true)
-                    Btn(tr("Cancel"), { writing = false }, kind = Kind.SECONDARY, small = true)
+                    Btn(tr("Cancel"), { writing = false; note = "" }, kind = Kind.SECONDARY, small = true)
                     Text(tr("Other mail programs show it as a message from you."), color = tk.muted, fontSize = 0.82.remSp)
                 }
             }

@@ -21,7 +21,7 @@ export default {
   connected: "verbonden",
   "Recent activity": "Recente activiteit",
   "Searched mail": "Zocht in de mail",
-  "Looked at the inbox": "Bekeek Postvak IN",
+  "Looked at the inbox": "Bekeek de Inbox",
   "Read a conversation": "Las een gesprek",
   "Looked at the agenda": "Bekeek de agenda",
   "Looked up contacts": "Zocht contacten op",
