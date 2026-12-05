@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.32" date="2026-12-05">
+      <description>
+        <p>"Draft a reply" quotes a question the way the message asks it, not the subject line, and the reply coach counts it once. Long Join buttons (in Dutch) no longer squeeze meeting titles on Today or run past the side panel.</p>
+      </description>
+    </release>
     <release version="0.1.31" date="2026-12-05">
       <description>
         <p>When a message asks you things, "Draft a reply" lets you pick an answer per question and writes the reply for you. "Running late" on the meeting card tells the others you'll be 5, 10 or 15 minutes late. Notifications can be limited to mail from people, and show the sender's photo. The calendar opens at the current time.</p>
