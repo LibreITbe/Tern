@@ -434,23 +434,19 @@ pub fn find_asks_in(subject: &str, text: &str, max: usize) -> Vec<Ask> {
     out
 }
 
-/// What a reply draft should answer: [`find_asks_in`], except that the subject's
-/// question is dropped when the text asks it again in its own words ("Sunday
-/// dinner?" + "Are you coming on Sunday?"): one answer, not two.
+/// What a reply draft should answer: the text's asks, with the subject's question
+/// first unless the text asks it again in its own words ("Workshop on Thursday?" +
+/// "Could we move the workshop to Thursday at 10:00?"): one answer, not two, and the
+/// question quoted as the sender wrote it in the message.
 pub fn asks_to_answer(subject: &str, text: &str, max: usize) -> Vec<Ask> {
-    let mut asks = find_asks_in(subject, text, max);
-    let from_subject = asks.first().is_some_and(|a| {
-        subject
-            .to_lowercase()
-            .contains(&a.text.trim_end_matches(['?', '.', '!']).to_lowercase())
-    });
-    if asks.len() >= 2 && from_subject {
-        let first = asks[0].keywords.clone();
-        if asks[1..]
+    let mut asks = find_asks_in("", text, max);
+    if let Some(s) = find_asks_in(subject, "", 1).into_iter().next() {
+        let echoed = asks
             .iter()
-            .any(|a| a.keywords.iter().any(|k| first.contains(k)))
-        {
-            asks.remove(0);
+            .any(|a| a.keywords.iter().any(|k| s.keywords.contains(k)));
+        if !echoed {
+            asks.insert(0, s);
+            asks.truncate(max);
         }
     }
     asks
@@ -609,6 +605,22 @@ mod tests {
         // A different question in the subject stays.
         let asks = asks_to_answer("Budget approved?", "Can you send me the slides?", 6);
         assert_eq!(asks.len(), 2);
+        // Asked again with two shared words: the message's own wording is quoted.
+        let asks = asks_to_answer(
+            "Workshop on Thursday?",
+            "Hi Alice, could we move the workshop to Thursday at 10:00? Frank can join then too.",
+            6,
+        );
+        assert_eq!(asks.len(), 1, "{asks:?}");
+        assert!(asks[0].text.starts_with("Could we move"), "{asks:?}");
+        // Only a subject question.
+        let asks = asks_to_answer(
+            "Re: Can you review my PR before 3pm?",
+            "It's the one fixing the paging cursor.",
+            6,
+        );
+        assert_eq!(asks.len(), 1);
+        assert!(asks[0].text.starts_with("Can you review"), "{asks:?}");
     }
 
     #[test]

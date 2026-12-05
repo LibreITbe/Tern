@@ -87,4 +87,19 @@ class AsksTest {
         assertTrue(texts("I'm pleased with the result.").isEmpty())
         assertTrue(texts("We will scan your documents today.").isEmpty())
     }
+
+    @Test
+    fun subjectEchoQuotesTheMessage() {
+        var asks = asksToAnswer("Workshop on Thursday?", "Hi Alice, could we move the workshop to Thursday at 10:00? Frank can join then too.", 6)
+        assertEquals(1, asks.size)
+        assertTrue(asks[0].text.startsWith("Could we move"), asks.toString())
+        asks = asksToAnswer("Sunday dinner?", "Hi! Are you joining us on Sunday? Can you bring dessert?", 6)
+        assertEquals(2, asks.size)
+        assertTrue(asks[0].text.startsWith("Are you joining"), asks.toString())
+        asks = asksToAnswer("Budget approved?", "Can you send me the slides?", 6)
+        assertEquals(2, asks.size)
+        asks = asksToAnswer("Re: Can you review my PR before 3pm?", "It's the one fixing the paging cursor.", 6)
+        assertEquals(1, asks.size)
+        assertTrue(asks[0].text.startsWith("Can you review"), asks.toString())
+    }
 }

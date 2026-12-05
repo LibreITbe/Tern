@@ -415,6 +415,22 @@ fun findAsksIn(subject: String, text: String, max: Int): List<Ask> {
     return out
 }
 
+/**
+ * What a reply should answer (tern_calendar::asks_to_answer): the text's asks, with the
+ * subject's question first unless the text asks it again in its own words ("Workshop on
+ * Thursday?" + "Could we move the workshop to Thursday at 10:00?"): one answer, not two,
+ * and the question quoted as the sender wrote it in the message.
+ */
+fun asksToAnswer(subject: String, text: String, max: Int): List<Ask> {
+    val asks = findAsksIn("", text, max).toMutableList()
+    val s = findAsksIn(subject, "", 1).firstOrNull() ?: return asks
+    if (asks.none { a -> a.keywords.any { it in s.keywords } }) {
+        asks.add(0, s)
+        while (asks.size > max) asks.removeAt(asks.size - 1)
+    }
+    return asks
+}
+
 private fun asciiLower(s: String): String = buildString {
     for (c in s) append(if (c in 'A'..'Z') c + 32 else c)
 }

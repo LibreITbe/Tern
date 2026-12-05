@@ -226,7 +226,7 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
             asks = runCatching {
                 val original = dev.tern.beta.crypto.CryptoMemory.decrypted(e.account, replyTo.id) ?: replyTo
                 val quoted = dev.tern.core.render.quoteBody(original.body.map { it.toChunk() })
-                if (quoted.length > 512 * 1024) emptyList() else dev.tern.core.text.findAsksIn(replyTo.subject, dev.tern.core.render.htmlToText(quoted), 8)
+                if (quoted.length > 512 * 1024) emptyList() else dev.tern.core.text.asksToAnswer(replyTo.subject, dev.tern.core.render.htmlToText(quoted), 8)
             }.getOrDefault(emptyList())
         }
     }

@@ -36,17 +36,6 @@ object ReplyIntro {
     fun take(emailId: String?): String? = pending?.takeIf { it.first == emailId }?.second?.also { pending = null }
 }
 
-/**
- * The subject's question is dropped when the message asks it again in its own words
- * ("Sunday dinner?" + "Are you coming on Sunday?"): one answer, not two.
- */
-private fun withoutSubjectEcho(asks: List<Ask>, subject: String): List<Ask> {
-    val first = asks.firstOrNull() ?: return asks
-    if (asks.size < 2 || !subject.contains(first.text.trimEnd('?', '.', '!'), ignoreCase = true)) return asks
-    val k = first.keywords.toSet()
-    return if (asks.drop(1).any { a -> a.keywords.any { it in k } }) asks.drop(1) else asks
-}
-
 private fun esc(s: String) = org.jsoup.nodes.Entities.escape(s)
 
 private fun answerLabel(a: AnswerKind) = when (a) {
@@ -77,7 +66,7 @@ fun SmartReplyLine(target: FullEmail, own: Set<String>, onWrite: (String) -> Uni
             val quoted = dev.tern.core.render.quoteBody(target.body.map { it.toChunk() })
             if (quoted.length > 512 * 1024) null else {
                 val text = dev.tern.core.render.htmlToText(quoted)
-                withoutSubjectEcho(dev.tern.core.text.findAsksIn(target.subject, text, 6), target.subject) to
+                dev.tern.core.text.asksToAnswer(target.subject, text, 6) to
                     dev.tern.core.mail.looksDutch(target.subject + "\n" + text, I18n.locale.language == "nl")
             }
         }.getOrNull()
