@@ -24,8 +24,8 @@ android {
         applicationId = "be.libreit.tern"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2004
-        versionName = "0.2.4"
+        versionCode = 2005
+        versionName = "0.2.5"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The push relay this build uses by default (Settings › Notifications can change it).
         val relay = (project.findProperty("ternPushRelay") as String?) ?: System.getenv("TERN_PUSH_RELAY") ?: ""
