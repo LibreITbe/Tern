@@ -196,6 +196,7 @@
   {#if error}<p class="error pad" role="alert">{error}</p>{/if}
   {#if thread}
     <Reader
+      smartReplies={false}
       bind:this={reader}
       {account}
       emails={thread}

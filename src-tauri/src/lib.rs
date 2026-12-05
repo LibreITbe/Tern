@@ -478,7 +478,19 @@ fn reply_asks(html: String, subject: String) -> Vec<tern_calendar::Ask> {
     if html.len() > 512 * 1024 {
         return Vec::new();
     }
-    tern_calendar::find_asks_in(&subject, &tern_render::html_to_text(&html), 8)
+    tern_calendar::asks_to_answer(&subject, &tern_render::html_to_text(&html), 8)
+}
+
+/// Smart reply drafts: what the open message asks (see `compose::message_asks`).
+#[tauri::command]
+async fn message_asks(
+    svc: State<'_, AccountService>,
+    account: String,
+    email_id: String,
+    thread_id: String,
+    dutch: bool,
+) -> CmdResult<compose::MessageAsks> {
+    compose::message_asks(&svc, &account, &email_id, &thread_id, dutch).await
 }
 
 /// The inbox radar: what needs you, scored by urgency (cache only).
@@ -2468,6 +2480,7 @@ pub fn run() {
             catch_up,
             radar,
             reply_asks,
+            message_asks,
             space_handover,
             space_suggestions,
             system_accent,

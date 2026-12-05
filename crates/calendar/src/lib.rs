@@ -33,7 +33,7 @@ mod renewals;
 mod task;
 
 pub use alerts::{DueAlert, due_alerts};
-pub use asks::{Ask, AskKind, find_asks, find_asks_in};
+pub use asks::{Ask, AskKind, asks_to_answer, find_asks, find_asks_in, looks_dutch};
 pub use batch::{
     is_quiet, last_slot, local_hm_date, parse_slot, their_morning, utc_offset_minutes, week_starts,
     year_start_local,

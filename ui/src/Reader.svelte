@@ -1,7 +1,7 @@
 <script lang="ts" module>
   import type { Address as Recipient } from "./api";
   export type ReaderAction =
-    | { kind: "compose"; compose: "reply" | "replyAll" | "forward"; emailId: string }
+    | { kind: "compose"; compose: "reply" | "replyAll" | "forward"; emailId: string; intro?: string }
     | { kind: "editDraft"; emailId: string }
     | { kind: "resend"; emailId: string; threadId: string; to: Recipient[] }
     | { kind: "openEmail"; emailId: string; threadId: string; role: string }
@@ -27,6 +27,7 @@
   import { modal } from "./dialog";
   import TeamBar from "./TeamBar.svelte";
   import ImageGallery from "./ImageGallery.svelte";
+  import SmartReply from "./SmartReply.svelte";
   import {
     addToContacts,
     getContact,
@@ -111,6 +112,7 @@
     onBack,
     onBodyLoad,
     backLabel,
+    smartReplies = true,
   }: {
     /** The account the conversation belongs to. */
     account: string;
@@ -138,6 +140,8 @@
     /** The open message's body has loaded (the swipe shows the next message then). */
     onBodyLoad?: () => void;
     backLabel?: string;
+    /** Offer "Draft a reply" (smart reply drafts); off where replies open elsewhere. */
+    smartReplies?: boolean;
   } = $props();
   /** Phone layout: no card around the message, reply buttons in a bar at the bottom,
       fewer toolbar buttons (the rest go to the "…" menu). */
@@ -1402,6 +1406,10 @@
           </div>
         {/if}
         <!-- 4. Quiet information, one line each -->
+        {#if smartReplies && !inDrafts && !inScheduled && !open.isDraft && !open.teamNote && !open.unsubscribe && !open.code && !open.bounce && !open.isReceipt}
+          {@const mail = open}
+          <SmartReply {account} email={mail} onWrite={(html) => onAction({ kind: "compose", compose: "reply", emailId: mail.id, intro: html })} />
+        {/if}
         {#if open.unsubscribe && !inDrafts && !inScheduled && !unsubStep}
           <div class="quiet-line" role="status">
             <Icon name="mail" size={15} />

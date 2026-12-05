@@ -434,6 +434,54 @@ pub fn find_asks_in(subject: &str, text: &str, max: usize) -> Vec<Ask> {
     out
 }
 
+/// What a reply draft should answer: [`find_asks_in`], except that the subject's
+/// question is dropped when the text asks it again in its own words ("Sunday
+/// dinner?" + "Are you coming on Sunday?"): one answer, not two.
+pub fn asks_to_answer(subject: &str, text: &str, max: usize) -> Vec<Ask> {
+    let mut asks = find_asks_in(subject, text, max);
+    let from_subject = asks.first().is_some_and(|a| {
+        subject
+            .to_lowercase()
+            .contains(&a.text.trim_end_matches(['?', '.', '!']).to_lowercase())
+    });
+    if asks.len() >= 2 && from_subject {
+        let first = asks[0].keywords.clone();
+        if asks[1..]
+            .iter()
+            .any(|a| a.keywords.iter().any(|k| first.contains(k)))
+        {
+            asks.remove(0);
+        }
+    }
+    asks
+}
+
+/// Written in Dutch rather than English (common small words counted); a tie gives
+/// `fallback` (the app's language).
+pub fn looks_dutch(text: &str, fallback: bool) -> bool {
+    const NL: &[&str] = &[
+        "de", "het", "een", "en", "ik", "je", "jij", "niet", "voor", "met", "van", "op", "dat",
+        "wat", "kan", "kun", "wil", "is", "zijn", "graag", "ook", "nog", "maar", "bedankt",
+        "groeten", "hoi", "hallo",
+    ];
+    const EN: &[&str] = &[
+        "the", "a", "an", "and", "i", "you", "not", "for", "with", "of", "on", "that", "what",
+        "can", "could", "will", "would", "are", "please", "also", "still", "but", "thanks",
+        "regards", "hi", "hello",
+    ];
+    let lower = text.to_lowercase();
+    let (mut nl, mut en) = (0, 0);
+    for w in lower.split(|c: char| !(c.is_alphabetic() || c == '\'')) {
+        if NL.contains(&w) {
+            nl += 1;
+        }
+        if EN.contains(&w) {
+            en += 1;
+        }
+    }
+    if nl == en { fallback } else { nl > en }
+}
+
 /// The same thing asked twice ("Please confirm you received the NDA" in the
 /// subject, "please confirm you got the NDA" in the text): mostly the same
 /// telling words.
@@ -546,5 +594,27 @@ mod tests {
         // "pleased" isn't "please"; "scan you" isn't "can you".
         assert!(texts("I'm pleased with the result.").is_empty());
         assert!(texts("We will scan your documents today.").is_empty());
+    }
+
+    #[test]
+    fn subject_echo_is_answered_once() {
+        let asks = asks_to_answer(
+            "Sunday dinner?",
+            "Hi! Are you joining us on Sunday? Can you bring dessert?",
+            6,
+        );
+        let texts: Vec<_> = asks.iter().map(|a| a.text.as_str()).collect();
+        assert_eq!(texts.len(), 2, "{texts:?}");
+        assert!(texts[0].starts_with("Are you joining"), "{texts:?}");
+        // A different question in the subject stays.
+        let asks = asks_to_answer("Budget approved?", "Can you send me the slides?", 6);
+        assert_eq!(asks.len(), 2);
+    }
+
+    #[test]
+    fn language_guess() {
+        assert!(looks_dutch("Kun je de offerte nog sturen? Groeten", false));
+        assert!(!looks_dutch("Could you send the quote? Thanks", true));
+        assert!(looks_dutch("Okay", true));
     }
 }

@@ -115,6 +115,60 @@ async fn original(
         .ok_or_else(|| CommandError::new(ErrorKind::Internal, "the message no longer exists"))
 }
 
+/// Smart reply drafts: what the open message asks (the reply coach's questions and
+/// requests, the subject's echo merged) and whether it is written in Dutch. Nothing
+/// for own mail, automated senders or very large bodies.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageAsks {
+    pub asks: Vec<tern_calendar::Ask>,
+    pub dutch: bool,
+}
+
+pub async fn message_asks(
+    svc: &AccountService,
+    account: &str,
+    email_id: &str,
+    thread_id: &str,
+    dutch_app: bool,
+) -> Result<MessageAsks, CommandError> {
+    let none = MessageAsks {
+        asks: Vec::new(),
+        dutch: dutch_app,
+    };
+    let email = original(svc, account, email_id, thread_id).await?;
+    let Some(sender) = email.from.first().map(|a| a.email.to_lowercase()) else {
+        return Ok(none);
+    };
+    if tern_core::is_automated_sender(&sender) {
+        return Ok(none);
+    }
+    // Own addresses: the account's identities and login (also through a shared account's parent).
+    let own_account = svc
+        .require(account)
+        .await?
+        .shared_from
+        .map(|p| p.as_str().to_owned());
+    let mine = own_account.as_deref().unwrap_or(account);
+    let ids = identities(svc, mine).await.unwrap_or_default();
+    let k = key(svc, mine).await?;
+    if ids.iter().any(|i| i.email.eq_ignore_ascii_case(&sender))
+        || k.rsplit_once('@')
+            .is_some_and(|(u, _)| u.eq_ignore_ascii_case(&sender))
+    {
+        return Ok(none);
+    }
+    let quoted = tern_render::quote_body(&chunks(&email));
+    if quoted.len() > 512 * 1024 {
+        return Ok(none);
+    }
+    let text = tern_render::html_to_text(&quoted);
+    Ok(MessageAsks {
+        asks: tern_calendar::asks_to_answer(&email.subject, &text, 6),
+        dutch: tern_calendar::looks_dutch(&format!("{}\n{}", email.subject, text), dutch_app),
+    })
+}
+
 fn chunks(email: &FullEmail) -> Vec<BodyChunk> {
     email
         .body

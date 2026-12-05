@@ -230,6 +230,7 @@
       {#key key(open)}
         <div class="column">
           <Reader
+            smartReplies={false}
             account={open.account}
             emails={thread}
             mailboxes={accounts.mailboxes[open.account] ?? []}

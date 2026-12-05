@@ -987,7 +987,7 @@
     return placeAccount ?? accounts.list[0]?.key;
   }
 
-  async function startCompose(kind: ComposeKind | null, account = composeAccount(), emailId?: string, threadId = open?.threadId) {
+  async function startCompose(kind: ComposeKind | null, account = composeAccount(), emailId?: string, threadId = open?.threadId, intro?: string) {
     if (!account) return;
     try {
       const nd = await newDraft(account, kind ?? undefined, emailId, emailId ? threadId : undefined);
@@ -1006,7 +1006,7 @@
           : undefined;
       // Someone else already replying here (team inbox)?
       const collision = threadId && openRow?.threadId === threadId ? replyingBy(openRow.labels, myAddresses) : null;
-      await openDraft(nd.account, nd.draft, nd.context, kind);
+      await openDraft(nd.account, nd.draft, nd.context, kind, intro);
       if (compose && compose.draft.id === nd.draft.id) {
         compose.archive = archive;
         compose.collision = collision;
@@ -1185,9 +1185,9 @@
   });
 
   /** Show a draft in the inline composer, unless another window is writing it (that one comes to the front). */
-  async function openDraft(account: string, draft: Draft, context: ComposeContext | null = null, kind: ComposeKind | null = null) {
+  async function openDraft(account: string, draft: Draft, context: ComposeContext | null = null, kind: ComposeKind | null = null, intro?: string) {
     if (!(await claimDraft(draft.id).catch(() => true))) return;
-    compose = { account, draft, context, kind };
+    compose = { account, draft, context, kind, intro };
   }
 
   // The inline composer gives up its draft when it closes or switches to another one.
@@ -1316,7 +1316,7 @@
       return;
     }
     const { account, threadId } = target;
-    if (a.kind === "compose") return startCompose(a.compose, account, a.emailId, threadId);
+    if (a.kind === "compose") return startCompose(a.compose, account, a.emailId, threadId, a.intro);
     if (a.kind === "cancelScheduled") return unsend(account, a.emailId, threadId, null);
     if (a.kind === "resend") {
       try {

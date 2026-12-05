@@ -338,15 +338,28 @@
           : monthTitle(anchor),
   );
 
-  // Scroll the time grid to the morning when it appears.
+  // Where the time grid opens: around the current time when today is shown (a third from the
+  // top, so the rest of the day is in view), else the morning.
+  function startScroll(g: HTMLElement): number {
+    const n = new Date();
+    if (!days.some((d) => sameDay(d, n))) return 7 * HOUR;
+    return Math.max(0, (n.getHours() + n.getMinutes() / 60) * HOUR - g.clientHeight / 3);
+  }
+  // "Today" also brings the grid back to the current time.
+  function goToday() {
+    anchor = startOfDay(new Date());
+    const g = grid;
+    if (g) requestAnimationFrame(() => requestAnimationFrame(() => (g.scrollTop = startScroll(g))));
+  }
+  // Scroll the time grid when it appears.
   $effect(() => {
     const g = grid;
-    if (g && (view === "week" || view === "day")) requestAnimationFrame(() => (g.scrollTop = 7 * HOUR));
+    if (g && (view === "week" || view === "day")) requestAnimationFrame(() => (g.scrollTop = startScroll(g)));
   });
   // Built while the module was hidden, that scroll didn't take: do it once shown.
   $effect(() => {
     const g = grid;
-    if (g && active && (view === "week" || view === "day")) requestAnimationFrame(() => g.scrollTop === 0 && (g.scrollTop = 7 * HOUR));
+    if (g && active && (view === "week" || view === "day")) requestAnimationFrame(() => g.scrollTop === 0 && (g.scrollTop = startScroll(g)));
   });
 
   // The time grid's scrollbar narrows its columns; the header and all-day rows leave the same
@@ -372,7 +385,7 @@
     const el = e.target as HTMLElement;
     if (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
     const keys: Record<string, () => void> = {
-      t: () => (anchor = startOfDay(new Date())),
+      t: goToday,
       j: () => move(1),
       n: () => move(1),
       k: () => move(-1),
@@ -1108,7 +1121,7 @@
           <Icon name="menu" size={20} />
         </button>
       {/if}
-      <button class="secondary today-button" onclick={() => (anchor = startOfDay(new Date()))} title={t("Today (t)")}>{t("Today")}</button>
+      <button class="secondary today-button" onclick={goToday} title={t("Today (t)")}>{t("Today")}</button>
       <button class="ghost" aria-label={t("Previous")} title={t("Previous (k)")} onclick={() => move(-1)}><Icon name="left" /></button>
       <button class="ghost" aria-label={t("Next")} title={t("Next (j)")} onclick={() => move(1)}><Icon name="right" /></button>
       <h1>{title}</h1>

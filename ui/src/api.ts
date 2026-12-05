@@ -420,6 +420,9 @@ export interface Ask {
   /** Telling words (lower case): a reply using them probably covers it. */
   keywords: string[];
 }
+/** Smart reply drafts: what the open message asks, and whether it is written in Dutch. */
+export const messageAsks = (account: string, emailId: string, threadId: string, dutch: boolean): Promise<{ asks: Ask[]; dutch: boolean }> =>
+  invoke<{ asks: Ask[]; dutch: boolean }>("message_asks", { account, emailId, threadId, dutch });
 export const replyAsks = (html: string, subject: string): Promise<Ask[]> => invoke<Ask[]>("reply_asks", { html, subject });
 export const radar = (): Promise<Blip[]> => invoke<Blip[]>("radar");
 export const catchUp = (since: number): Promise<CatchUp> => invoke<CatchUp>("catch_up", { since });
