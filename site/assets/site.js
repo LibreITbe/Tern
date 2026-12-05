@@ -194,4 +194,15 @@
       });
     }
   }
+
+  // Download page: the card for this system stands out ("Your system").
+  {
+    const ua = navigator.userAgent;
+    const os = /Android/i.test(ua) ? "android" : /Windows/i.test(ua) ? "windows" : /Linux|X11/i.test(ua) ? "linux" : null;
+    const card = os && document.querySelector(`.card[data-os="${os}"]`);
+    if (card) {
+      card.classList.add("mine");
+      card.dataset.mine = document.documentElement.lang === "nl" ? "Jouw systeem" : "Your system";
+    }
+  }
 })();

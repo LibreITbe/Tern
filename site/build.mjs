@@ -189,6 +189,7 @@ ${head(c, page, title, `<link rel="stylesheet" href="${up(c)}assets/style.css?v=
   <script src="${up(c)}assets/site.js?v=${V.js}" defer></script>`)}
 <body class="page-${page}">
 ${TERN_SYMBOL}
+<div class="page-bg" aria-hidden="true"><i></i><i></i><i></i></div>
 <a class="skip" href="#main">${esc(c.nav.skip)}</a>
 ${menuBar(c, page)}
 <main id="main">
@@ -357,12 +358,12 @@ function download(c) {
 </section>
 <section>
   <div class="wrap narrow cards2">
-    <div class="card"><h2>${esc(d.linux.title)}</h2>${list(d.linux.items, PACKAGES.linux)}</div>
-    <div class="card"><h2>${esc(d.windows.title)}</h2>${list(d.windows.items, PACKAGES.windows)}</div>
+    <div class="card" data-os="linux"><h2>${esc(d.linux.title)}</h2>${list(d.linux.items, PACKAGES.linux)}</div>
+    <div class="card" data-os="windows"><h2>${esc(d.windows.title)}</h2>${list(d.windows.items, PACKAGES.windows)}</div>
     ${
       // Only once a release has an APK.
       asset(PACKAGES.android[0])
-        ? `<div class="card wide" id="android"><h2>${esc(d.android.title)}</h2>${list(d.android.items, PACKAGES.android)}<p class="note">${d.android.note}</p></div>`
+        ? `<div class="card wide" id="android" data-os="android"><h2>${esc(d.android.title)}</h2>${list(d.android.items, PACKAGES.android)}<p class="note">${d.android.note}</p></div>`
         : ""
     }
   </div>

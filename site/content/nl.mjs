@@ -64,7 +64,7 @@ export default {
     android: {
       title: "Android",
       items: [["APK", "Voor telefoons en tablets met Android 8 of nieuwer (64-bit). Je browser of bestandsbeheer vraagt één keer of het apps mag installeren."]],
-      note: 'Updates: installeer een nieuwe APK over de oude, of laat <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> (een gratis app) de versies van Tern op GitHub volgen en elke update aanbieden. Tern voor Android is nieuw: laat ons op GitHub weten wat werkt en wat niet.',
+      note: 'Tern kijkt zelf of er een nieuwe versie is en biedt die aan; je kunt ook <a href="https://github.com/ImranR98/Obtainium">Obtainium</a> de versies van Tern laten volgen. <a href="android.html">Wat Tern op je telefoon doet →</a>',
     },
     updates: {
       title: "Updates",

@@ -339,3 +339,55 @@ p { margin: 0 0 1em; }
   .seg button { padding: 6px 9px; font-size: 0.78rem; }
   .mode { width: 34px; height: 34px; }
 }
+
+/* ---------------------------------------------------------------- the home page's look on every page (2026-12) */
+/* The same night sky as the home page: soft glows and a fading grid, fixed behind the page. */
+.page-bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.page-bg i { position: absolute; border-radius: 50%; filter: blur(120px); }
+.page-bg i:nth-child(1) { width: 900px; height: 560px; left: 50%; top: -340px; transform: translateX(-50%); background: radial-gradient(closest-side, rgba(124, 108, 255, 0.55), transparent); }
+.page-bg i:nth-child(2) { width: 560px; height: 560px; right: -260px; top: 45vh; background: radial-gradient(closest-side, rgba(155, 63, 214, 0.32), transparent); }
+.page-bg i:nth-child(3) { width: 640px; height: 560px; left: -300px; top: 110vh; background: radial-gradient(closest-side, rgba(14, 122, 201, 0.26), transparent); }
+.page-bg::after { content: ""; position: absolute; inset: 0; background-image: linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 64px 64px; mask-image: radial-gradient(ellipse 80% 50% at 50% 0%, #000 15%, transparent 70%); }
+
+/* Headings as on the home page: tighter, heavier, a gradient on the page title. */
+h1, h2, h3 { letter-spacing: -0.03em; font-weight: 720; }
+.page-head { padding: 96px 0 40px; }
+.page-head h1 { font-size: clamp(2.6rem, 6vw, 4.6rem); line-height: 1.02; background: linear-gradient(180deg, #fff 30%, #c9c3ff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.page-head .lead { font-size: clamp(1.1rem, 1.8vw, 1.3rem); line-height: 1.55; }
+.page-head > .wrap > * { animation: page-rise 1s var(--ease) both; }
+.page-head > .wrap > :nth-child(2) { animation-delay: 0.08s; }
+.page-head > .wrap > :nth-child(3) { animation-delay: 0.16s; }
+@keyframes page-rise { from { opacity: 0; transform: translateY(18px); filter: blur(6px); } }
+
+/* Cards, packages, FAQ and "what Tern uses" share the home page's tiles. */
+.card, .uses div, .faq details {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.015));
+  border: 1px solid var(--line); border-radius: 20px; transition: border-color 0.3s, transform 0.4s var(--ease), box-shadow 0.4s;
+}
+.card:hover, .uses div:hover { border-color: var(--line-2); }
+.uses div { border-radius: 14px; }
+.card.mine { border-color: rgba(139, 123, 255, 0.6); background: linear-gradient(180deg, rgba(139, 123, 255, 0.16), rgba(139, 123, 255, 0.04)); box-shadow: 0 30px 70px -30px rgba(139, 123, 255, 0.6); position: relative; }
+.card.mine::after { content: attr(data-mine); position: absolute; top: 24px; right: 24px; padding: 2px 9px; border-radius: 7px; font-size: 0.74rem; font-weight: 650; color: #fff; background: rgba(139, 123, 255, 0.6); }
+/* In the wide card (Android) the button sits beside the text; the narrow ones keep it below. */
+.card.wide .pkgs li { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.card.wide .pkgs li > div { flex: 1; min-width: 0; }
+.card.wide .button.get { margin-top: 0; flex: none; }
+.faq details { margin-bottom: 10px; border-radius: 16px; }
+.faq details[open] { border-color: rgba(139, 123, 255, 0.4); }
+.faq summary { transition: color 0.2s; }
+.faq summary:hover { color: #c9c3ff; }
+.faq summary::after { transition: transform 0.3s var(--ease); }
+
+/* Prose pages: each section title gets the home page's eyebrow line. */
+.prose h2 { position: relative; padding-top: 18px; }
+.prose h2::before { content: ""; position: absolute; top: 0; left: 0; width: 28px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #8b7bff, #e879f9); }
+
+/* Feature tour: section titles as on the home page, screenshots in softer frames. */
+.group h2 { font-size: clamp(1.9rem, 3.2vw, 2.6rem); }
+.group + .group { border-top: 0; position: relative; }
+.group + .group::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--line-2), transparent); }
+.shot .frame { border-radius: 14px; box-shadow: 0 30px 70px -30px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.06) inset; }
+.toc a.active { background: linear-gradient(90deg, rgba(139, 123, 255, 0.22), rgba(139, 123, 255, 0.05)); }
+@media (max-width: 760px) { .card.wide .pkgs li { flex-direction: column; align-items: stretch; } .card.wide .button.get { align-self: flex-start; } }
+@media (prefers-reduced-motion: reduce) { .page-head > .wrap > * { animation: none; } }
