@@ -10,8 +10,16 @@
         <item quantity="other">%d ongelezen berichten</item>
     </plurals>
     <string name="widget_people">Personen</string>
-    <string name="widget_all">Alle mail</string>
+    <string name="widget_all">Alles</string>
     <string name="widget_none_people">Geen ongelezen mail van personen</string>
     <string name="widget_mark_read">Markeren als gelezen</string>
-    <string name="widget_filter">Alle mail of alleen mail van personen tonen</string>
+    <string name="widget_show_all">Alle ongelezen mail tonen</string>
+    <string name="widget_show_people">Alleen mail van personen tonen</string>
+    <string name="widget_selected">%1$s (gekozen)</string>
+    <plurals name="widget_none_people_more">
+        <item quantity="one">Geen ongelezen mail van personen.
+Nog %d onder Alles.</item>
+        <item quantity="other">Geen ongelezen mail van personen.
+Nog %d onder Alles.</item>
+    </plurals>
 </resources>

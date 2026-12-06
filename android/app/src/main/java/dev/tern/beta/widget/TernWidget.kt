@@ -36,7 +36,7 @@ class TernWidget : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == ACTION_FILTER) {
-            setPeopleOnly(context, !peopleOnly(context))
+            setPeopleOnly(context, intent.getBooleanExtra(EXTRA_PEOPLE, false))
             refresh(context)
             return
         }
@@ -51,11 +51,12 @@ class TernWidget : AppWidgetProvider() {
         val members: List<String>, val count: Int,
     )
 
-    /** What the widget shows. */
-    data class Content(val unread: Int, val items: List<Item>, val locked: Boolean)
+    /** What the widget shows; [allUnread] = every unread inbox message (People shows fewer). */
+    data class Content(val unread: Int, val items: List<Item>, val locked: Boolean, val allUnread: Int = unread)
 
     companion object {
         const val ACTION_FILTER = "be.libreit.tern.WIDGET_FILTER"
+        private const val EXTRA_PEOPLE = "people"
         private const val PREFS = "tern_widget"
         private const val MAX_ROWS = 30
 
@@ -87,6 +88,7 @@ class TernWidget : AppWidgetProvider() {
             val own = db.accounts().list().filter { it.sharedFrom == null }
             val colors = if (own.size > 1) own.associate { it.key to it.color.ifBlank { null } } else emptyMap()
             var unread = 0
+            var allUnread = 0
             val inboxes = mutableListOf<Pair<String, String>>()
             for (a in own) {
                 val inbox = db.mail().mailboxByRole(a.key, "inbox") ?: continue
@@ -97,6 +99,7 @@ class TernWidget : AppWidgetProvider() {
             if (inboxes.isEmpty()) return@withContext Content(unread, emptyList(), locked)
             val where = inboxes.joinToString(" OR ") { "(m.account = ? AND m.mailboxId = ?)" }
             val args = inboxes.flatMap { listOf(it.first, it.second) }
+            allUnread = unread
             val people = if (peopleOnly) " AND e.category = '${MailCategory.PEOPLE.key}'" else ""
             if (peopleOnly) {
                 unread = db.query(androidx.sqlite.db.SimpleSQLiteQuery(
@@ -104,7 +107,7 @@ class TernWidget : AppWidgetProvider() {
                         "WHERE e.seen = 0 AND ($where)$people", args.toTypedArray<Any>(),
                 )).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
             }
-            if (locked) return@withContext Content(unread, emptyList(), true)
+            if (locked) return@withContext Content(unread, emptyList(), true, allUnread)
             val summaries = db.query(androidx.sqlite.db.SimpleSQLiteQuery(
                 "SELECT e.summary, e.account FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id " +
                     "WHERE e.seen = 0 AND ($where)$people ORDER BY e.receivedAt DESC LIMIT 200", args.toTypedArray<Any>(),
@@ -116,7 +119,7 @@ class TernWidget : AppWidgetProvider() {
                     }
                 }
             }
-            Content(unread, group(summaries, colors), false)
+            Content(unread, group(summaries, colors), false, allUnread)
         }
 
         /** Newest first: one row per conversation, then rows with the same sender and subject merged. */
@@ -161,16 +164,25 @@ class TernWidget : AppWidgetProvider() {
             )
             v.setTextViewText(R.id.widget_empty, when {
                 data == null || data.locked -> ""
+                people && data.allUnread > 0 -> res.getQuantityString(R.plurals.widget_none_people_more, data.allUnread, data.allUnread)
                 people -> res.getString(R.string.widget_none_people)
                 else -> res.getString(R.string.widget_none)
             })
+            // All | People: the highlighted side is what the list shows; each side sets its mode.
             v.setViewVisibility(R.id.widget_filter, if (data?.locked == true) View.GONE else View.VISIBLE)
-            v.setTextViewText(R.id.widget_filter, res.getString(if (people) R.string.widget_people else R.string.widget_all))
-            v.setContentDescription(R.id.widget_filter, res.getString(R.string.widget_filter))
-            v.setOnClickPendingIntent(R.id.widget_filter, PendingIntent.getBroadcast(
-                context, 2, Intent(context, TernWidget::class.java).setAction(ACTION_FILTER),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            ))
+            for ((id, mode) in listOf(R.id.widget_filter_all to false, R.id.widget_filter_people to true)) {
+                val on = mode == people
+                v.setInt(id, "setBackgroundResource", if (on) R.drawable.widget_chip else 0)
+                v.setTextColor(id, context.getColor(if (on) R.color.widget_on_chip else R.color.widget_muted))
+                v.setTextViewText(id, res.getString(if (mode) R.string.widget_people else R.string.widget_all))
+                val what = res.getString(if (mode) R.string.widget_show_people else R.string.widget_show_all)
+                v.setContentDescription(id, if (on) res.getString(R.string.widget_selected, what) else what)
+                v.setOnClickPendingIntent(id, PendingIntent.getBroadcast(
+                    context, if (mode) 5 else 4,
+                    Intent(context, TernWidget::class.java).setAction(ACTION_FILTER).putExtra(EXTRA_PEOPLE, mode),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ))
+            }
 
             // The list: rows from WidgetService (a data URI per widget, so each gets its own adapter).
             val adapter = Intent(context, WidgetService::class.java)

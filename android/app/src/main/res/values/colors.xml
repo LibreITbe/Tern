@@ -7,4 +7,5 @@
     <color name="widget_accent">#FF4F46E5</color>
     <color name="widget_chip">#FFE0E7FF</color>
     <color name="widget_on_chip">#FF3730A3</color>
+    <color name="widget_track">#FFECEEF5</color>
 </resources>
