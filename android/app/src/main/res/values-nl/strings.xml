@@ -29,4 +29,19 @@ Nog %d onder Alles.</item>
     <string name="widget_sample_3">Kwartaalcijfers</string>
     <string name="widget_sample_4">Foto\'s van het weekend</string>
     <string name="widget_preview_date">4 dec</string>
+    <string name="widget_unflag">Ster verwijderen</string>
+    <string name="widget_later_done">Klaar: uit Later beantwoorden halen</string>
+    <plurals name="widget_flagged">
+        <item quantity="one">%d gemarkeerd gesprek</item>
+        <item quantity="other">%d gemarkeerde gesprekken</item>
+    </plurals>
+    <string name="widget_none_flagged">Niets gemarkeerd</string>
+    <plurals name="widget_later">
+        <item quantity="one">%d later te beantwoorden</item>
+        <item quantity="other">%d later te beantwoorden</item>
+    </plurals>
+    <string name="widget_none_later">Niets om later te beantwoorden</string>
+    <string name="widget_now">Nu</string>
+    <string name="widget_join">Deelnemen</string>
+    <string name="widget_meeting_desc">%1$s, %2$s. De afspraak openen</string>
 </resources>

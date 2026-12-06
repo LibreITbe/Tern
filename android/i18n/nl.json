@@ -146,5 +146,9 @@
   "Compact": "Compact",
   "Mark as read button on each row": "Knop Markeren als gelezen op elke rij",
   "Cancel": "Annuleren",
-  "Save": "Opslaan"
+  "Save": "Opslaan",
+  "The tick on a row takes it off the list.": "Met het vinkje op een rij haal je hem van de lijst.",
+  "Next meeting": "Volgende afspraak",
+  "From an hour before until it ends, with Join for video calls.": "Vanaf een uur ervoor tot het einde, met Deelnemen voor videogesprekken.",
+  "Done button on each row": "Knop Klaar op elke rij"
 }

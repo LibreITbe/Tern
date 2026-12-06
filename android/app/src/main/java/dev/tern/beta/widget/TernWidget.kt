@@ -39,7 +39,7 @@ class TernWidget : AppWidgetProvider() {
         if (intent.action == ACTION_FILTER) {
             val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
             if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                WidgetSettings.save(context, id, WidgetSettings.load(context, id).copy(people = intent.getBooleanExtra(EXTRA_PEOPLE, false)))
+                WidgetSettings.save(context, id, WidgetSettings.load(context, id).copy(show = if (intent.getBooleanExtra(EXTRA_PEOPLE, false)) WidgetSettings.PEOPLE else WidgetSettings.ALL))
                 refresh(context, intArrayOf(id))
             }
             return
@@ -57,8 +57,21 @@ class TernWidget : AppWidgetProvider() {
         val members: List<String>, val count: Int,
     )
 
-    /** What the widget shows; [allUnread] = every unread inbox message (People shows fewer). */
-    data class Content(val unread: Int, val items: List<Item>, val locked: Boolean, val allUnread: Int = unread)
+    /** The next meeting line: [ongoing] from its start until [end] (unix seconds). */
+    data class Meeting(
+        val account: String, val eventId: String, val title: String, val start: Long, val end: Long, val join: String?,
+    ) {
+        fun ongoing(now: Long) = now >= start
+    }
+
+    /**
+     * What the widget shows: [unread] = the header's number (unread, or the flagged / Reply later
+     * conversations); [allUnread] = every unread inbox message (People shows fewer).
+     */
+    data class Content(
+        val unread: Int, val items: List<Item>, val locked: Boolean, val allUnread: Int = unread,
+        val meeting: Meeting? = null,
+    )
 
     companion object {
         const val ACTION_FILTER = "be.libreit.tern.WIDGET_FILTER"
@@ -73,14 +86,32 @@ class TernWidget : AppWidgetProvider() {
             TernApp.instance.scope.launch { runCatching { push(context, manager, ids) } }
         }
 
+        /** Redraws every widget now (WidgetWorker: the meeting line's times). */
+        suspend fun update(context: Context) {
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = runCatching { manager.getAppWidgetIds(ComponentName(context, TernWidget::class.java)) }.getOrNull() ?: return
+            if (ids.isNotEmpty()) push(context, manager, ids)
+        }
+
         private suspend fun push(context: Context, manager: AppWidgetManager, ids: IntArray) {
             for (id in ids) {
                 val s = WidgetSettings.load(context, id)
-                val content = runCatching { content(s.people, s.account) }.getOrNull()
+                val content = runCatching { content(s) }.getOrNull()
                 manager.updateAppWidget(id, views(context, id, content, s))
             }
             manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_list)
+            runCatching { WidgetWorker.schedule(context) }
         }
+
+        /** Meetings shown from this long before their start. */
+        const val MEETING_LEAD = 3600L
+
+        /** The meeting for the line: timed, not cancelled or declined, from [MEETING_LEAD] before until its end. */
+        suspend fun nextMeeting(accounts: Set<String>, now: Long = System.currentTimeMillis() / 1000): Meeting? =
+            dev.tern.beta.today.TodayData.meetings(now - 12 * 3600, now + MEETING_LEAD)
+                .filter { it.account in accounts && !it.occ.allDay && it.occ.endUtc > now && it.occ.startUtc <= now + MEETING_LEAD }
+                .minByOrNull { it.occ.startUtc }
+                ?.let { Meeting(it.account, it.occ.eventId, it.occ.title, it.occ.startUtc, it.occ.endUtc, it.occ.meeting?.url) }
 
         /** The settings screen's preview: the real widget with its first rows laid out directly (no list adapter). */
         fun previewViews(context: Context, s: WidgetSettings, data: Content?): RemoteViews {
@@ -100,12 +131,45 @@ class TernWidget : AppWidgetProvider() {
         ).resources
 
         /** From the cache: own accounts' inboxes (shared accounts left out, like the desktop). */
-        suspend fun content(peopleOnly: Boolean, account: String? = null): Content = withContext(Dispatchers.IO) {
+        suspend fun content(s: WidgetSettings): Content = withContext(Dispatchers.IO) {
             val db = TernApp.instance.db
             val all = db.accounts().list().filter { it.sharedFrom == null }
             // One account when the widget is set to it (and it still exists), else every own account.
-            val own = all.filter { it.key == account }.ifEmpty { all }
+            val own = all.filter { it.key == s.account }.ifEmpty { all }
             val colors = if (own.size > 1) own.associate { it.key to it.color.ifBlank { null } } else emptyMap()
+            val locked = Prefs.current.appLock
+            val meeting = if (s.meeting && !locked) runCatching { nextMeeting(own.map { it.key }.toSet()) }.getOrNull() else null
+            if (!s.unread) return@withContext marked(s, own.map { it.key }, colors, locked).copy(meeting = meeting)
+            unreadContent(s.people, own, colors, locked).copy(meeting = meeting)
+        }
+
+        /** Flagged or Reply later conversations, in any folder but Trash and Junk. */
+        private suspend fun marked(s: WidgetSettings, accounts: List<String>, colors: Map<String, String?>, locked: Boolean): Content {
+            val db = TernApp.instance.db
+            if (accounts.isEmpty()) return Content(0, emptyList(), locked)
+            val skip = accounts.flatMap { a -> listOf("trash", "junk").mapNotNull { db.mail().mailboxByRole(a, it)?.id?.let { id -> a to id } } }
+            val cond = if (s.show == WidgetSettings.FLAGGED) "e.flagged = 1" else "instr(e.labels, '\"${dev.tern.core.mail.REPLY_LATER}\"') > 0"
+            val notIn = if (skip.isEmpty()) "" else " AND NOT EXISTS (SELECT 1 FROM email_mailbox m WHERE m.account = e.account AND m.emailId = e.id AND (" +
+                skip.joinToString(" OR ") { "(m.account = ? AND m.mailboxId = ?)" } + "))"
+            val args = accounts + skip.flatMap { listOf(it.first, it.second) }
+            val summaries = db.query(androidx.sqlite.db.SimpleSQLiteQuery(
+                "SELECT e.summary, e.account FROM email e WHERE e.account IN (${accounts.joinToString(",") { "?" }}) AND $cond$notIn " +
+                    "ORDER BY e.receivedAt DESC LIMIT 200", args.toTypedArray<Any>(),
+            )).use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        val e = runCatching { TernJson.decodeFromString<EmailSummary>(c.getString(0)) }.getOrNull() ?: continue
+                        add(c.getString(1) to e)
+                    }
+                }
+            }
+            val conversations = summaries.map { "${it.first}|${it.second.threadId}" }.distinct().size
+            return if (locked) Content(conversations, emptyList(), true) else Content(conversations, group(summaries, colors), false)
+        }
+
+        /** Unread mail in the inboxes of [own], all or from people only. */
+        private suspend fun unreadContent(peopleOnly: Boolean, own: List<dev.tern.beta.store.AccountRow>, colors: Map<String, String?>, locked: Boolean): Content {
+            val db = TernApp.instance.db
             var unread = 0
             var allUnread = 0
             val inboxes = mutableListOf<Pair<String, String>>()
@@ -114,8 +178,7 @@ class TernWidget : AppWidgetProvider() {
                 unread += inbox.unreadEmails
                 inboxes += a.key to inbox.id
             }
-            val locked = Prefs.current.appLock
-            if (inboxes.isEmpty()) return@withContext Content(unread, emptyList(), locked)
+            if (inboxes.isEmpty()) return Content(unread, emptyList(), locked)
             val where = inboxes.joinToString(" OR ") { "(m.account = ? AND m.mailboxId = ?)" }
             val args = inboxes.flatMap { listOf(it.first, it.second) }
             allUnread = unread
@@ -126,7 +189,7 @@ class TernWidget : AppWidgetProvider() {
                         "WHERE e.seen = 0 AND ($where)$people", args.toTypedArray<Any>(),
                 )).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
             }
-            if (locked) return@withContext Content(unread, emptyList(), true, allUnread)
+            if (locked) return Content(unread, emptyList(), true, allUnread)
             val summaries = db.query(androidx.sqlite.db.SimpleSQLiteQuery(
                 "SELECT e.summary, e.account FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id " +
                     "WHERE e.seen = 0 AND ($where)$people ORDER BY e.receivedAt DESC LIMIT 200", args.toTypedArray<Any>(),
@@ -138,7 +201,7 @@ class TernWidget : AppWidgetProvider() {
                     }
                 }
             }
-            Content(unread, group(summaries, colors), false, allUnread)
+            return Content(unread, group(summaries, colors), false, allUnread)
         }
 
         /** Newest first: one row per conversation, then rows with the same sender and subject merged. */
@@ -163,6 +226,38 @@ class TernWidget : AppWidgetProvider() {
             return rows.values.toList()
         }
 
+        private fun meetingLine(context: Context, v: RemoteViews, widgetId: Int, m: Meeting?, s: WidgetSettings) {
+            if (m == null) { v.setViewVisibility(R.id.widget_meeting, View.GONE); return }
+            val res = res(context)
+            val now = System.currentTimeMillis() / 1000
+            val fmt = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, dev.tern.beta.ui.I18n.locale)
+            // Just the start (the title needs the room); "Now" once it has begun.
+            val time = if (m.ongoing(now)) res.getString(R.string.widget_now) else fmt.format(java.util.Date(m.start * 1000))
+            v.setViewVisibility(R.id.widget_meeting, View.VISIBLE)
+            v.setTextViewText(R.id.widget_meeting_time, time)
+            v.setTextViewText(R.id.widget_meeting_title, m.title)
+            v.setContentDescription(R.id.widget_meeting, res.getString(R.string.widget_meeting_desc, time, m.title))
+            WidgetLook.meeting(context, v, s)
+            val join = m.join?.takeIf { it.startsWith("https://") }
+            v.setViewVisibility(R.id.widget_meeting_join, if (join != null) View.VISIBLE else View.GONE)
+            v.setTextViewText(R.id.widget_meeting_join, res.getString(R.string.widget_join))
+            if (widgetId == AppWidgetManager.INVALID_APPWIDGET_ID) return
+            v.setOnClickPendingIntent(R.id.widget_meeting, PendingIntent.getActivity(
+                context, widgetId * 8 + 6,
+                Intent(context, dev.tern.beta.MainActivity::class.java).setAction(dev.tern.beta.today.MeetingCard.ACTION_OPEN)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    .putExtra(dev.tern.beta.today.MeetingCard.EXTRA_ACCOUNT, m.account)
+                    .putExtra(dev.tern.beta.today.MeetingCard.EXTRA_EVENT, m.eventId)
+                    .putExtra(dev.tern.beta.today.MeetingCard.EXTRA_START, m.start),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ))
+            if (join != null) v.setOnClickPendingIntent(R.id.widget_meeting_join, PendingIntent.getActivity(
+                context, widgetId * 8 + 7,
+                Intent(Intent.ACTION_VIEW, Uri.parse(join)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ))
+        }
+
         private fun baseSubject(s: String) = s.replace(Regex("^((re|fw|fwd|aw|tr|antw|doorst)\\s*:\\s*)+", RegexOption.IGNORE_CASE), "").trim()
 
         private fun clip(s: String, max: Int) = if (s.length <= max) s else s.take(max - 1) + "…"
@@ -177,19 +272,26 @@ class TernWidget : AppWidgetProvider() {
                 R.id.widget_count,
                 when {
                     data == null -> res.getString(R.string.widget_open)
+                    s.show == WidgetSettings.FLAGGED ->
+                        if (unread > 0) res.getQuantityString(R.plurals.widget_flagged, unread, unread) else res.getString(R.string.widget_none_flagged)
+                    s.show == WidgetSettings.LATER ->
+                        if (unread > 0) res.getQuantityString(R.plurals.widget_later, unread, unread) else res.getString(R.string.widget_none_later)
                     unread > 0 -> res.getQuantityString(R.plurals.widget_unread, unread, unread)
                     else -> res.getString(R.string.widget_none)
                 },
             )
             v.setTextViewText(R.id.widget_empty, when {
                 data == null || data.locked -> ""
+                s.show == WidgetSettings.FLAGGED -> res.getString(R.string.widget_none_flagged)
+                s.show == WidgetSettings.LATER -> res.getString(R.string.widget_none_later)
                 people && data.allUnread > 0 -> res.getQuantityString(R.plurals.widget_none_people_more, data.allUnread, data.allUnread)
                 people -> res.getString(R.string.widget_none_people)
                 else -> res.getString(R.string.widget_none)
             })
             WidgetLook.header(context, v, s)
             // All | People: the highlighted side is what the list shows; each side sets its mode.
-            v.setViewVisibility(R.id.widget_filter, if (data?.locked == true) View.GONE else View.VISIBLE)
+            v.setViewVisibility(R.id.widget_filter, if (data?.locked == true || !s.unread) View.GONE else View.VISIBLE)
+            meetingLine(context, v, widgetId, data?.meeting, s)
             for ((id, mode) in listOf(R.id.widget_filter_all to false, R.id.widget_filter_people to true)) {
                 val on = mode == people
                 v.setTextViewText(id, res.getString(if (mode) R.string.widget_people else R.string.widget_all))

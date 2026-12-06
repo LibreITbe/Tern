@@ -36,21 +36,23 @@ class WidgetTap : Activity() {
                 }
                 startActivity(open)
             }
-            READ -> markRead(i.getStringArrayExtra(EXTRA_MEMBERS).orEmpty().toList())
+            READ -> markRead(i.getStringArrayExtra(EXTRA_MEMBERS).orEmpty().toList(), i.getStringExtra(EXTRA_ACTION) ?: "read")
         }
         finish()
         @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
-    private fun markRead(members: List<String>) {
+    /** [action]: "read" (in the inbox), "unflag" or "notlater" (wherever the mail is). */
+    private fun markRead(members: List<String>, action: String) {
+        if (action !in setOf("read", "unflag", "notlater")) return
         if (members.isEmpty()) return
         val app = TernApp.instance
         app.scope.launch {
             for (m in members) runCatching {
                 val (account, emailId, threadId) = m.split("|", limit = 3)
                 val summary = app.db.mail().email(account, emailId)?.let { app.accounts.store.summaryOf(it) } ?: EmailSummary(emailId, threadId)
-                val inbox = app.db.mail().mailboxByRole(account, "inbox")?.id
-                MailData.act(Row(account, summary), "read", inbox, quiet = true)
+                val inbox = if (action == "read") app.db.mail().mailboxByRole(account, "inbox")?.id else null
+                MailData.act(Row(account, summary), action, inbox, quiet = true)
             }
             TernWidget.refresh(app)
         }
@@ -59,6 +61,7 @@ class WidgetTap : Activity() {
     companion object {
         const val EXTRA_WHAT = "tern.widget.what"
         const val EXTRA_MEMBERS = "tern.widget.members"
+        const val EXTRA_ACTION = "tern.widget.action"
         const val OPEN = "open"
         const val READ = "read"
     }

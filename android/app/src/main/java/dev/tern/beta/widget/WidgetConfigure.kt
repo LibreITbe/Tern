@@ -69,13 +69,23 @@ private fun Screen(start: WidgetSettings, onCancel: () -> Unit, onSave: (WidgetS
         value = TernApp.instance.db.accounts().list().filter { it.sharedFrom == null }
             .map { it.key to it.displayName.ifBlank { it.username } }
     }
-    val content by produceState<TernWidget.Content?>(null, s.people, s.account) {
-        value = runCatching { TernWidget.content(s.people, s.account) }.getOrNull()
+    val content by produceState<TernWidget.Content?>(null, s.show, s.account, s.meeting) {
+        value = runCatching { TernWidget.content(s) }.getOrNull()
     }
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         // The widget as it will look, on the wallpaper (the window shows it: Theme.Tern.WidgetConfig).
         AndroidView(
-            factory = { FrameLayout(it) },
+            // Clipped to the widget's rounded shape, as the launcher does (rows that don't fit stay hidden).
+            factory = { ctx ->
+                FrameLayout(ctx).apply {
+                    val r = 24 * ctx.resources.displayMetrics.density
+                    outlineProvider = object : android.view.ViewOutlineProvider() {
+                        override fun getOutline(view: android.view.View, outline: android.graphics.Outline) =
+                            outline.setRoundRect(0, 0, view.width, view.height, r)
+                    }
+                    clipToOutline = true
+                }
+            },
             update = { frame ->
                 frame.removeAllViews()
                 frame.addView(TernWidget.previewViews(frame.context, s, content).apply(frame.context, frame))
@@ -96,8 +106,10 @@ private fun Screen(start: WidgetSettings, onCancel: () -> Unit, onSave: (WidgetS
                     Segmented(listOf("auto" to tr("Like the phone"), "light" to tr("Light"), "dark" to tr("Dark")), s.theme, { v -> s = s.copy(theme = v) })
                 }
             }
-            SettingRow(tr("Show"), hint = tr("You can also switch with All | People on the widget.")) {
-                Segmented(listOf(false to tr("All mail"), true to tr("People")), s.people, { v -> s = s.copy(people = v) })
+            SettingRow(tr("Show"), hint = if (s.unread) tr("You can also switch with All | People on the widget.")
+                else tr("The tick on a row takes it off the list.")) {
+                Segmented(listOf(WidgetSettings.ALL to tr("All mail"), WidgetSettings.PEOPLE to tr("People"),
+                    WidgetSettings.FLAGGED to tr("Flagged"), WidgetSettings.LATER to tr("Reply later")), s.show, { v -> s = s.copy(show = v) })
             }
             if (accounts.size > 1) {
                 SettingRow(tr("Account")) {
@@ -108,7 +120,9 @@ private fun Screen(start: WidgetSettings, onCancel: () -> Unit, onSave: (WidgetS
             SettingRow(tr("Rows")) {
                 Segmented(listOf(false to tr("Comfortable"), true to tr("Compact")), s.compact, { v -> s = s.copy(compact = v) })
             }
-            SwitchLine(tr("Mark as read button on each row"), s.tick) { v -> s = s.copy(tick = v) }
+            SwitchLine(tr("Next meeting"), s.meeting,
+                hint = tr("From an hour before until it ends, with Join for video calls.")) { v -> s = s.copy(meeting = v) }
+            SwitchLine(if (s.unread) tr("Mark as read button on each row") else tr("Done button on each row"), s.tick) { v -> s = s.copy(tick = v) }
         }
         // Always in reach, whatever the scroll.
         HorizontalDivider(color = tk.border)

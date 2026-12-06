@@ -31,4 +31,19 @@
     <string name="widget_sample_3">Quarterly figures</string>
     <string name="widget_sample_4">Photos from the weekend</string>
     <string name="widget_preview_date">Dec 4</string>
+    <string name="widget_unflag">Remove star</string>
+    <string name="widget_later_done">Done: remove from Reply later</string>
+    <plurals name="widget_flagged">
+        <item quantity="one">%d flagged conversation</item>
+        <item quantity="other">%d flagged conversations</item>
+    </plurals>
+    <string name="widget_none_flagged">Nothing flagged</string>
+    <plurals name="widget_later">
+        <item quantity="one">%d to reply later</item>
+        <item quantity="other">%d to reply later</item>
+    </plurals>
+    <string name="widget_none_later">Nothing to reply later</string>
+    <string name="widget_now">Now</string>
+    <string name="widget_join">Join</string>
+    <string name="widget_meeting_desc">%1$s, %2$s. Open the meeting</string>
 </resources>

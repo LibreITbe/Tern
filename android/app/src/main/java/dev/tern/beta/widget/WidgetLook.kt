@@ -22,19 +22,25 @@ import java.util.Calendar
 
 /**
  * One widget's own settings (WidgetConfigure; SharedPreferences `tern_widget`, keys `w<id>.*`).
- * [people] is also flipped by the widget's All | People switch.
+ * [show] "all" / "people" is also set by the widget's All | People switch.
  */
 data class WidgetSettings(
     /** Background opacity in %: 100, 80, 60, 40 or 0. At 40 or less the text is white with a shadow ([clear]). */
     val opacity: Int = 100,
     /** "auto" (follow the phone), "light" or "dark". Not used when [clear]. */
     val theme: String = "auto",
-    val people: Boolean = false,
+    /** "all" / "people" (unread inbox mail), "flagged" or "later" (Reply later), across folders. */
+    val show: String = ALL,
     /** One own account's key, or null for all own accounts. */
     val account: String? = null,
     val compact: Boolean = false,
     val tick: Boolean = true,
+    /** A line with the next meeting (from an hour before until it ends), Join for video calls. */
+    val meeting: Boolean = true,
 ) {
+    val people get() = show == PEOPLE
+    /** Unread inbox mail (the All | People switch applies), as opposed to a flagged / Reply later list. */
+    val unread get() = show == ALL || show == PEOPLE
     val clear get() = opacity <= CLEAR_AT
 
     /** Fixed colour set: true = dark, false = light, null = follow the phone (XML colours). */
@@ -47,6 +53,10 @@ data class WidgetSettings(
 
     companion object {
         const val CLEAR_AT = 40
+        const val ALL = "all"
+        const val PEOPLE = "people"
+        const val FLAGGED = "flagged"
+        const val LATER = "later"
         val OPACITIES = listOf(100, 80, 60, 40, 0)
         private const val PREFS = "tern_widget"
 
@@ -59,10 +69,11 @@ data class WidgetSettings(
                 opacity = p.getInt(k + "opacity", 100),
                 theme = p.getString(k + "theme", "auto") ?: "auto",
                 // Widgets placed before per-widget settings used one shared "people" switch.
-                people = p.getBoolean(k + "people", p.getBoolean("people", false)),
+                show = p.getString(k + "show", null) ?: if (p.getBoolean("people", false)) PEOPLE else ALL,
                 account = p.getString(k + "account", null),
                 compact = p.getBoolean(k + "compact", false),
                 tick = p.getBoolean(k + "tick", true),
+                meeting = p.getBoolean(k + "meeting", true),
             )
         }
 
@@ -71,10 +82,11 @@ data class WidgetSettings(
             prefs(context).edit()
                 .putInt(k + "opacity", s.opacity)
                 .putString(k + "theme", s.theme)
-                .putBoolean(k + "people", s.people)
+                .putString(k + "show", s.show)
                 .putString(k + "account", s.account)
                 .putBoolean(k + "compact", s.compact)
                 .putBoolean(k + "tick", s.tick)
+                .putBoolean(k + "meeting", s.meeting)
                 .apply()
         }
 
@@ -164,6 +176,26 @@ object WidgetLook {
         }
     }
 
+    /** The next-meeting line: its background like the switch's track, Join like the chosen side. */
+    fun meeting(context: Context, v: RemoteViews, s: WidgetSettings) {
+        val pal = s.dark?.let { palette(context, it) }
+        v.setInt(R.id.widget_meeting, "setBackgroundResource", when (s.dark) {
+            true -> R.drawable.widget_track_d
+            false -> R.drawable.widget_track_l
+            null -> R.drawable.widget_track
+        })
+        v.setInt(R.id.widget_meeting_join, "setBackgroundResource", when (s.dark) {
+            true -> R.drawable.widget_chip_d
+            false -> R.drawable.widget_chip_l
+            null -> R.drawable.widget_chip
+        })
+        text(context, v, R.id.widget_meeting_join, R.color.widget_on_chip, pal?.onChip)
+        if (!s.clear) {
+            text(context, v, R.id.widget_meeting_time, R.color.widget_accent, pal?.accent)
+            text(context, v, R.id.widget_meeting_title, R.color.widget_fg, pal?.fg)
+        }
+    }
+
     /** One list row; the click fill-ins go to the list's template ([TernWidget]). */
     fun row(context: Context, item: TernWidget.Item, s: WidgetSettings, avatar: Bitmap): RemoteViews {
         val v = RemoteViews(context.packageName, rowLayout(s))
@@ -180,16 +212,28 @@ object WidgetLook {
             pal?.let { v.setInt(R.id.row_read, "setColorFilter", it.muted) }
         } else v.setInt(R.id.row_read, "setColorFilter", WHITE)
         v.setViewVisibility(R.id.row_read, if (s.tick) View.VISIBLE else View.GONE)
-        v.setContentDescription(R.id.row_read, TernWidget.res(context).getString(R.string.widget_mark_read))
+        v.setContentDescription(R.id.row_read, TernWidget.res(context).getString(when (s.show) {
+            WidgetSettings.FLAGGED -> R.string.widget_unflag
+            WidgetSettings.LATER -> R.string.widget_later_done
+            else -> R.string.widget_mark_read
+        }))
         v.setOnClickFillInIntent(R.id.row, Intent()
             .putExtra(WidgetTap.EXTRA_WHAT, WidgetTap.OPEN)
             .putExtra(dev.tern.beta.push.Notifier.EXTRA_ACCOUNT, item.account)
             .putExtra(dev.tern.beta.push.Notifier.EXTRA_EMAIL, item.emailId)
             .putExtra(dev.tern.beta.push.Notifier.EXTRA_THREAD, item.threadId))
+        // The tick takes the row off this list: read (unread lists), unflag, or done with Reply later.
         v.setOnClickFillInIntent(R.id.row_read, Intent()
             .putExtra(WidgetTap.EXTRA_WHAT, WidgetTap.READ)
+            .putExtra(WidgetTap.EXTRA_ACTION, tickAction(s))
             .putExtra(WidgetTap.EXTRA_MEMBERS, item.members.toTypedArray()))
         return v
+    }
+
+    fun tickAction(s: WidgetSettings) = when (s.show) {
+        WidgetSettings.FLAGGED -> "unflag"
+        WidgetSettings.LATER -> "notlater"
+        else -> "read"
     }
 
     /** Today: the time; this year: day and month; older: the short date. */

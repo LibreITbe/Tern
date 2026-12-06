@@ -24,7 +24,7 @@ class WidgetService : RemoteViewsService() {
         // Called on a binder thread: blocking here is how collection widgets load their data.
         override fun onDataSetChanged() {
             settings = WidgetSettings.load(context, widgetId)
-            val c = runCatching { runBlocking { TernWidget.content(settings.people, settings.account) } }.getOrNull()
+            val c = runCatching { runBlocking { TernWidget.content(settings) } }.getOrNull()
             items = if (c == null || c.locked) emptyList() else c.items
         }
 
