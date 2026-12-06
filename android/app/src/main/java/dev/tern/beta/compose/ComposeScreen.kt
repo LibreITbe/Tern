@@ -80,13 +80,17 @@ private const val EDITOR_CSP = "default-src 'none'; img-src data:; style-src 'un
  * The editor document (RichEditor.svelte's `.editor`): our own page, its content sanitized
  * (`cleanHtml`) before it goes in. White paper, or the theme's surface with "dark messages".
  */
-internal fun editorPage(html: String, dark: Boolean, surface: String, fg: String, muted: String, spell: Boolean): String = """<!DOCTYPE html><html><head><meta charset="utf-8">
+internal fun editorPage(html: String, dark: Boolean, surface: String, fg: String, muted: String, spell: Boolean): String = """<!DOCTYPE html><html class="tern-fold"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="$EDITOR_CSP"><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>html,body{margin:0;min-height:100%}body{padding:15.4px 17.5px 80px;font:14px/1.5 system-ui,Roboto,sans-serif;outline:none;overflow-wrap:anywhere;
 ${if (dark) "color-scheme:dark;background:$surface;color:$fg" else "background:#fff;color:#1b1f23"}}
 img{max-width:100%;height:auto}table{border-collapse:collapse}
 blockquote{margin:7px 0 7px 2.8px;padding-left:11.2px;border-left:3px solid ${if (dark) "#3a404c" else "#c8d1dc"};color:${if (dark) "#b4bac5" else "#444"}}
-.tern-signature{color:${if (dark) muted else "#555"}}${if (dark) "a{color:#a5b4fc}" else ""}</style></head>
+.tern-signature{color:${if (dark) muted else "#555"}}
+html.tern-fold body>blockquote[data-tern-quote]{border-left:0;padding:0;margin:4px 0 0;cursor:pointer}
+html.tern-fold body>blockquote[data-tern-quote]>*{display:none}
+html.tern-fold body>blockquote[data-tern-quote]::before{content:${cssString(tr("··· Show the quoted message"))};display:inline-block;padding:5px 12px;border-radius:999px;font-size:13px;
+${if (dark) "background:#262b36;color:#b4bac5" else "background:#eef1f5;color:#4b5563"}}${if (dark) "a{color:#a5b4fc}" else ""}</style></head>
 <body contenteditable="true" spellcheck="$spell">$html</body></html>"""
 
 /**
@@ -99,6 +103,7 @@ blockquote{margin:7px 0 7px 2.8px;padding-left:11.2px;border-left:3px solid ${if
 private const val EDITOR_SCRIPT = """(function(){
 window.__ternSc=__MAP__;
 if(window.__ternOn)return;window.__ternOn=true;
+document.addEventListener('click',function(e){var h=document.documentElement;if(!h.classList.contains('tern-fold'))return;var b=e.target&&e.target.closest?e.target.closest('body>blockquote[data-tern-quote]'):null;if(b){h.classList.remove('tern-fold');e.preventDefault();}},true);
 document.addEventListener('selectionchange',function(){var s=getSelection();if(s.rangeCount&&document.body.contains(s.anchorNode))window.__ternRange=s.getRangeAt(0).cloneRange();});
 window.__ternInsert=function(h){document.body.focus();var s=getSelection();if(window.__ternRange&&document.body.contains(window.__ternRange.startContainer)){s.removeAllRanges();s.addRange(window.__ternRange);}document.execCommand('insertHTML',false,h);};
 function expand(space){var s=getSelection();if(!s||!s.isCollapsed||!s.rangeCount)return false;var n=s.anchorNode;if(!n||n.nodeType!==3||!document.body.contains(n))return false;
@@ -108,9 +113,20 @@ document.body.addEventListener('beforeinput',function(e){var t=e.inputType;var t
 document.body.addEventListener('input',function(e){if(e.inputType==='insertText'&&e.data&&/[ \u00a0]$/.test(e.data))expand(true);});
 })()"""
 
+/**
+ * Marks the quoted message (the last top-level blockquote right after a line ending in ":",
+ * the attribution) so `html.tern-fold` shows it as one "Show the quoted message" pill.
+ * The cleaner drops the attribute when the draft is saved or sent.
+ */
+private const val MARK_QUOTE = """(function(){var q=null;for(var c=document.body.firstElementChild;c;c=c.nextElementSibling){if(c.tagName==='BLOCKQUOTE'){var p=c.previousElementSibling;if(p&&/:\s*$/.test(p.textContent||''))q=c;}}
+if(q)q.setAttribute('data-tern-quote','');})()"""
+
 /** Puts the caret on the empty line under the quote (replies written below the quote). */
 private const val CARET_BELOW_QUOTE = """(function(){var q=null;for(var c=document.body.firstElementChild;c;c=c.nextElementSibling){if(c.tagName==='BLOCKQUOTE'){q=c;break;}}
 if(!q||!q.nextElementSibling)return;var p=q.nextElementSibling;document.body.focus();var r=document.createRange();r.setStart(p,0);r.collapse(true);var s=getSelection();s.removeAllRanges();s.addRange(r);p.scrollIntoView({block:'center'});})()"""
+
+/** A CSS string literal (for `content:`). */
+private fun cssString(t: String) = "\"" + t.replace("\\", "\\\\").replace("\"", "\\\"").replace("<", "\\3c ") + "\""
 
 internal fun css(c: Color): String = String.format("#%06x", 0xFFFFFF and android.graphics.Color.argb(255, (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()))
 
@@ -154,7 +170,7 @@ private fun rasterType(b: ByteArray): String? = when {
  * Subject rows, the formatting bar and the body.
  */
 @SuppressLint("SetJavaScriptEnabled")
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId: String? = null, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -166,6 +182,7 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
     // The caret is in the body (the WebView has focus): with the keyboard up the screen "writes".
     var editorFocused by remember { mutableStateOf(false) }
     var peek by remember { mutableStateOf(false) }
+    var moreOpen by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var showCc by remember { mutableStateOf(false) }
@@ -571,57 +588,65 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                 Ghost(::requestClose) { TernIcon("close", tr("Close"), size = 18.dp) }
             }
 
-            // Send bar: one row that scrolls sideways (phone layout). While writing the title row is
-            // gone, so its close button sits pinned at the bar's end.
-            val sendScroll = rememberScrollState()
-            NudgeOnce(sendScroll, "compose.send")
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // Send bar: Send, Attach and "More" (everything else, in a sheet), so nothing hides off
+            // the side. While writing the title row is gone, so its close button sits at the end.
+            val toCount = toText.text.count { it == '@' }
             Row(
-                Modifier.weight(1f).hintScroll(sendScroll).padding(start = 1.25.rem, end = 1.25.rem, top = if (writing) 0.6.rem else 0.3.rem, bottom = 0.6.rem),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.6.rem),
+                Modifier.fillMaxWidth().padding(start = 1.25.rem, end = 0.8.rem, top = if (writing) 0.6.rem else 0.3.rem, bottom = 0.6.rem),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.4.rem),
             ) {
                 SendGroup(busy, online, onSend = { send() }, onLater = { later = true },
                     onArchive = if (archiveFolder != null && !e.draft.merge) ({ send(archive = true) }) else null)
                 Ghost({ pick.launch(arrayOf("*/*")) }, enabled = !busy) { TernIcon("paperclip", tr("Attach files"), size = 18.dp) }
-                // Mail merge: offered with two or more people in To.
-                val toCount = toText.text.count { it == '@' }
-                if (toCount >= 2 || e.draft.merge) {
-                    SmallCheck(tr("Send individually"), e.draft.merge, enabled = !busy) { on ->
-                        var d = e.draft.copy(merge = on)
-                        if (on) {
-                            ccText = TextFieldValue(""); bccText = TextFieldValue(""); showCc = false
-                            d = d.copy(pgpSign = false, pgpEncrypt = false)
+                // A dot when something in the sheet is switched on (receipt, reminder, separate copies).
+                val set = e.draft.requestReceipt || e.draft.followUpAt != null || e.draft.merge
+                Box {
+                    Ghost({ moreOpen = true }, enabled = !busy) { TernIcon("more", tr("More"), size = 18.dp) }
+                    if (set) Box(Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 5.dp).size(7.dp).clip(CircleShape).background(tk.accent))
+                    DropdownMenu(moreOpen, { moreOpen = false; confirmDiscard = false }, containerColor = tk.surface) {
+                Column(Modifier.widthIn(min = 230.dp).padding(horizontal = 0.6.rem, vertical = 0.3.rem), verticalArrangement = Arrangement.spacedBy(0.2.rem)) {
+                    // Mail merge: offered with two or more people in To.
+                    if (toCount >= 2 || e.draft.merge) {
+                        SmallCheck(tr("Send individually"), e.draft.merge, enabled = !busy) { on ->
+                            var d = e.draft.copy(merge = on)
+                            if (on) {
+                                ccText = TextFieldValue(""); bccText = TextFieldValue(""); showCc = false
+                                d = d.copy(pgpSign = false, pgpEncrypt = false)
+                            }
+                            editing = e.copy(draft = d); edited()
                         }
-                        editing = e.copy(draft = d); edited()
+                    }
+                    SmallCheck(tr("Read receipt"), e.draft.requestReceipt) { v -> editing = e.copy(draft = e.draft.copy(requestReceipt = v)); edited() }
+                    RemindButton(e.draft.followUpAt, enabled = !busy) { at -> editing = e.copy(draft = e.draft.copy(followUpAt = at)); edited() }
+                    TemplatesButton(
+                        e.account, templates, e.draft.subject, enabled = !busy, online = online, getHtml = { body() },
+                        onInsert = { moreOpen = false; insertHtml(it) }, onChanged = { templates = it }, onError = { error = it },
+                    )
+                    if (hasCalendar) Ghost({ moreOpen = false; proposing = true }, enabled = !busy) {
+                        TernIcon("calendar", null, size = 17.dp); Text(tr("Propose times"), fontWeight = FontWeight.Medium, maxLines = 1)
+                    }
+                    if (hasFiles) Ghost({ moreOpen = false; pickingFiles = true }, enabled = !busy) {
+                        TernIcon("cloud", null, size = 17.dp); Text(tr("Attach from Files"), fontWeight = FontWeight.Medium, maxLines = 1)
+                    }
+                    Ghost({
+                        moreOpen = false
+                        val url = newMeetingUrl(Prefs.current.videoServer)
+                        val parts = tr("Join the video call: {url}", "url" to "\u0000").split("\u0000")
+                        insertHtml("<p>${esc(parts[0])}<a href=\"${esc(url)}\">${esc(url)}</a>${esc(parts.getOrElse(1) { "" })}</p>")
+                    }, enabled = !busy) { TernIcon("video", null, size = 17.dp); Text(tr("Insert a video call link"), fontWeight = FontWeight.Medium, maxLines = 1) }
+                    HorizontalDivider(color = tk.border, modifier = Modifier.padding(vertical = 0.3.rem))
+                    if (confirmDiscard) Row(horizontalArrangement = Arrangement.spacedBy(0.5.rem)) {
+                        CssButton(tr("Discard draft?"), { confirmDiscard = false; moreOpen = false; discard() }, kind = "danger")
+                        CssButton(tr("Keep"), { confirmDiscard = false }, kind = "secondary")
+                    } else Ghost({ confirmDiscard = true }) {
+                        TernIcon("trash", null, size = 17.dp, tint = tk.danger); Text(tr("Discard draft"), color = tk.danger, fontWeight = FontWeight.Medium)
                     }
                 }
-                SmallCheck(tr("Read receipt"), e.draft.requestReceipt) { v -> editing = e.copy(draft = e.draft.copy(requestReceipt = v)); edited() }
-                RemindButton(e.draft.followUpAt, enabled = !busy) { at -> editing = e.copy(draft = e.draft.copy(followUpAt = at)); edited() }
-                TemplatesButton(
-                    e.account, templates, e.draft.subject, enabled = !busy, online = online, getHtml = { body() },
-                    onInsert = { insertHtml(it) }, onChanged = { templates = it }, onError = { error = it },
-                )
-                if (hasCalendar) Ghost({ proposing = true }, enabled = !busy) { TernIcon("calendar", tr("Propose times"), size = 17.dp) }
-                if (hasFiles) Ghost({ pickingFiles = true }, enabled = !busy) {
-                    TernIcon("cloud", tr("Attach from Files"), size = 17.dp)
-                    Text(tr("From Files"), fontWeight = FontWeight.Medium, maxLines = 1)
+                    }
                 }
-                Ghost({
-                    val url = newMeetingUrl(Prefs.current.videoServer)
-                    val parts = tr("Join the video call: {url}", "url" to "\u0000").split("\u0000")
-                    insertHtml("<p>${esc(parts[0])}<a href=\"${esc(url)}\">${esc(url)}</a>${esc(parts.getOrElse(1) { "" })}</p>")
-                }, enabled = !busy) { TernIcon("video", tr("Insert a video call link"), size = 17.dp) }
-                Spacer(Modifier.width(0.6.rem))
-                if (confirmDiscard) {
-                    CssButton(tr("Discard draft?"), { confirmDiscard = false; discard() }, kind = "danger")
-                    CssButton(tr("Keep"), { confirmDiscard = false }, kind = "secondary")
-                } else {
-                    Ghost({ confirmDiscard = true }) { TernIcon("trash", tr("Discard draft"), size = 18.dp) }
-                }
+                Spacer(Modifier.weight(1f))
+                if (writing) Ghost(::requestClose) { TernIcon("close", tr("Close"), size = 18.dp) }
             }
-            if (writing) Box(Modifier.padding(end = 0.8.rem)) { Ghost(::requestClose) { TernIcon("close", tr("Close"), size = 18.dp) } }
-            }
-
             // OpenPGP / S/MIME: Sign and Encrypt (only when the sender has a key or certificate).
             val fromEmail = identities.firstOrNull { it.second.id == e.draft.identityId }?.second?.email ?: identities.firstOrNull { it.first == e.account }?.second?.email ?: ""
             Box(Modifier.padding(horizontal = 1.25.rem)) {
@@ -655,7 +680,8 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
 
             // From / To (Cc / Bcc) / Subject.
             if (writing) {
-                val names = lenient(toText.text + "," + ccText.text).map { it.name?.ifBlank { null } ?: it.email }
+                val names = lenient(toText.text).map { it.name?.ifBlank { null } ?: it.email }
+                val more = lenient(ccText.text).size + lenient(bccText.text).size
                 Row(
                     Modifier.fillMaxWidth().clickable { peek = true }.padding(start = 1.25.rem, end = 1.25.rem, top = 0.1.rem, bottom = 0.55.rem),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.45.rem),
@@ -663,6 +689,7 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                     Text(tr("To"), color = tk.muted, fontSize = 0.88.remSp)
                     Text(names.joinToString(", "), color = tk.fg, fontSize = 0.88.remSp, fontWeight = FontWeight.Medium,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 170.dp))
+                    if (more > 0) Text("+$more", color = tk.accent, fontSize = 0.82.remSp, fontWeight = FontWeight.SemiBold)
                     if (e.draft.subject.isNotBlank()) Text("· " + e.draft.subject, color = tk.muted, fontSize = 0.88.remSp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     else Spacer(Modifier.weight(1f))
@@ -788,8 +815,6 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                 }
             }, onCancel = { pickingFiles = false })
 
-            FormatBar(::js, onImage = { pickImage.launch("image/*") }, onAttach = { pick.launch(arrayOf("*/*")) }, onError = { error = it },
-                onDictate = ::startDictation)
 
             val dark = tk.dark && Prefs.current.darkMessages
             // Own signatures' web images stay (sent as links, like the desktop); identities are loaded
@@ -814,6 +839,7 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                             override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest) = true
                             override fun onPageFinished(view: WebView, url: String?) {
                                 installEditorScripts()
+                                js(MARK_QUOTE)
                                 inlineSignatureImages()
                                 val p = Prefs.current
                                 if (freshReply && p.includeQuote && p.replyPosition == dev.tern.core.settings.ReplyPosition.BELOW) js(CARET_BELOW_QUOTE)
@@ -831,6 +857,9 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                     }
                 },
             )
+            // Formatting sits under the text: with the keyboard up it rides right on top of it.
+            FormatBar(::js, onImage = { pickImage.launch("image/*") }, onAttach = null, onError = { error = it },
+                onDictate = ::startDictation, bottom = true)
         }
     }
 }
@@ -1055,13 +1084,14 @@ private fun RecipientRow(label: String, value: TextFieldValue, onChange: (TextFi
 
 /** RichEditor.svelte's toolbar in `compact` mode: B I U S A | •≡ 1≡ 🔗 🖼 Tx | attach. */
 @Composable
-internal fun FormatBar(run: (String) -> Unit, onImage: (() -> Unit)?, onAttach: (() -> Unit)?, onError: (String) -> Unit, onDictate: (() -> Unit)? = null) {
+internal fun FormatBar(run: (String) -> Unit, onImage: (() -> Unit)?, onAttach: (() -> Unit)?, onError: (String) -> Unit, onDictate: (() -> Unit)? = null, bottom: Boolean = false) {
     val tk = LocalTokens.current
     fun exec(cmd: String, arg: String? = null) = run("document.execCommand('$cmd', false, ${if (arg == null) "null" else JsonPrimitive(arg)})")
     var linkUrl by remember { mutableStateOf<String?>(null) }
     var colors by remember { mutableStateOf(false) }
     val scroll = rememberScrollState()
     NudgeOnce(scroll, "compose.format")
+    if (bottom) HorizontalDivider(color = tk.border)
     Row(
         Modifier.fillMaxWidth().hintScroll(scroll).padding(horizontal = 0.6.rem, vertical = 0.35.rem),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.15.rem),
@@ -1117,7 +1147,7 @@ internal fun FormatBar(run: (String) -> Unit, onImage: (() -> Unit)?, onAttach: 
             CssButton(tr("Cancel"), { linkUrl = null }, kind = "ghost", small = true)
         }
     }
-    HorizontalDivider(color = tk.border)
+    if (!bottom) HorizontalDivider(color = tk.border)
 }
 
 @Composable
