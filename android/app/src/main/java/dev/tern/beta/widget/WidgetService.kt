@@ -99,9 +99,11 @@ class WidgetService : RemoteViewsService() {
             canvas.drawText(letters, px / 2f, px / 2f - (text.descent() + text.ascent()) / 2, text)
             item.accountColor?.let { hex ->
                 val color = runCatching { android.graphics.Color.parseColor(hex) }.getOrNull() ?: return@let
-                val r = px * 0.16f
-                val cx = px - r - 1f
-                canvas.drawCircle(cx, cx, r + px * 0.05f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = android.graphics.Color.WHITE })
+                // A cut-out ring in the widget's own background (light/dark/Material You), inside the bitmap.
+                val r = px * 0.15f
+                val ring = px * 0.06f
+                val cx = px - r - ring
+                canvas.drawCircle(cx, cx, r + ring, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = context.getColor(R.color.widget_bg) or 0xFF000000.toInt() })
                 canvas.drawCircle(cx, cx, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
             }
             avatars[key] = bmp
