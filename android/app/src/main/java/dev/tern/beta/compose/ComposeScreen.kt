@@ -163,6 +163,9 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
     var editing by remember { mutableStateOf<Editing?>(null) }
     var identities by remember { mutableStateOf<List<Pair<String, Identity>>>(emptyList()) }
     var web by remember { mutableStateOf<WebView?>(null) }
+    // The caret is in the body (the WebView has focus): with the keyboard up the screen "writes".
+    var editorFocused by remember { mutableStateOf(false) }
+    var peek by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var showCc by remember { mutableStateOf(false) }
@@ -541,10 +544,17 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
             val e = editing
             if (e == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }; return@Column }
 
+            // Writing mode: keyboard up and the caret in the body. The title row goes, From / To /
+            // Subject fold into one line and the reply coach into its next open ask, so the text
+            // keeps most of what the keyboard leaves. Tapping the line brings the fields back.
+            val imeUp = WindowInsets.isImeVisible
+            LaunchedEffect(imeUp, editorFocused) { if (!imeUp || !editorFocused) peek = false }
+            val writing = imeUp && editorFocused && !peek
+
             if (askClose) CloseAsk(onKeep = { askClose = false; closeSaved() }, onDiscard = { askClose = false; discard() }, onContinue = { askClose = false })
 
             // Header: title, save status, close.
-            Row(Modifier.fillMaxWidth().padding(start = 1.25.rem, end = 0.8.rem, top = 0.7.rem, bottom = 0.4.rem),
+            if (!writing) Row(Modifier.fillMaxWidth().padding(start = 1.25.rem, end = 0.8.rem, top = 0.7.rem, bottom = 0.4.rem),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.75.rem)) {
                 Text(
                     when { mode == "forward" -> tr("Forward"); mode != null -> tr("Reply"); else -> tr("New message") },
@@ -638,7 +648,21 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
             }
 
             // From / To (Cc / Bcc) / Subject.
-            Column(Modifier.fillMaxWidth().padding(start = 1.25.rem, end = 1.25.rem, bottom = 0.3.rem)) {
+            if (writing) {
+                val names = lenient(toText.text + "," + ccText.text).map { it.name?.ifBlank { null } ?: it.email }
+                Row(
+                    Modifier.fillMaxWidth().clickable { peek = true }.padding(start = 1.25.rem, end = 1.25.rem, top = 0.1.rem, bottom = 0.55.rem),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.45.rem),
+                ) {
+                    Text(tr("To"), color = tk.muted, fontSize = 0.88.remSp)
+                    Text(names.joinToString(", "), color = tk.fg, fontSize = 0.88.remSp, fontWeight = FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 170.dp))
+                    if (e.draft.subject.isNotBlank()) Text("· " + e.draft.subject, color = tk.muted, fontSize = 0.88.remSp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                    else Spacer(Modifier.weight(1f))
+                    TernIcon("chevron", tr("Subject"), size = 12.dp, tint = tk.muted)
+                }
+            } else Column(Modifier.fillMaxWidth().padding(start = 1.25.rem, end = 1.25.rem, bottom = 0.3.rem)) {
                 // Every own account's addresses; choosing another account's moves the draft there.
                 val mine = identities.filter { it.first == e.account }.map { it.second }
                 if (identities.isNotEmpty()) {
@@ -707,7 +731,7 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
             HorizontalDivider(color = tk.border)
             // Recipients in a space: what's open with them.
             // Not in mail merge (everyone gets their own copy).
-            if (!e.draft.merge) SpaceHint(toText.text + " " + ccText.text, onOpen = nav?.let { n ->
+            if (!e.draft.merge && !writing) SpaceHint(toText.text + " " + ccText.text, onOpen = nav?.let { n ->
                 { id: String ->
                     // The draft is kept (saved first), then the space opens.
                     scope.launch {
@@ -742,7 +766,7 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
 
             if (asks.isNotEmpty()) {
                 val who = replyTo?.from?.firstOrNull()?.let { it.name?.ifBlank { null } ?: it.email } ?: tr("They")
-                ReplyCoachPanel(asks, ::askDone, who,
+                ReplyCoachPanel(asks, ::askDone, who, compact = writing,
                     onToggle = { a -> ticked = ticked + (a.text to !askDone(a)) },
                     onAnswerHere = { a -> insertHtml("<blockquote><p>${esc(a.text)}</p></blockquote><p><br></p>") })
             }
@@ -775,6 +799,7 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                         settings.javaScriptEnabled = true // only for evaluateJavascript formatting; the page has no scripts (CSP)
                         // Pastes come to Kotlin to be cleaned (see EditorBridge); added before the page loads.
                         addJavascriptInterface(bridge, EditorBridge.NAME)
+                        setOnFocusChangeListener { _, has -> editorFocused = has }
                         settings.allowFileAccess = false
                         settings.allowContentAccess = false
                         settings.blockNetworkLoads = true

@@ -150,7 +150,7 @@ internal fun SendWarnings(
  * as the reply covers them. "Answer here" quotes one at the caret.
  */
 @Composable
-internal fun ReplyCoachPanel(asks: List<Ask>, done: (Ask) -> Boolean, who: String, onToggle: (Ask) -> Unit, onAnswerHere: (Ask) -> Unit) {
+internal fun ReplyCoachPanel(asks: List<Ask>, done: (Ask) -> Boolean, who: String, compact: Boolean = false, onToggle: (Ask) -> Unit, onAnswerHere: (Ask) -> Unit) {
     val tk = LocalTokens.current
     val amber = hex("#d97706")
     // Open or folded is remembered (ReplyCoach.svelte's localStorage `KEY`).
@@ -160,6 +160,24 @@ internal fun ReplyCoachPanel(asks: List<Ask>, done: (Ask) -> Boolean, who: Strin
     val answered = asks.count(done)
     val all = answered == asks.size
     val shape = RoundedCornerShape(tk.radiusSm)
+    // While writing: one line with the next open ask (Answer here), the count, and a tap to see all.
+    var peek by remember(compact) { mutableStateOf(false) }
+    if (compact && !peek) {
+        val next = asks.firstOrNull { !done(it) }
+        Row(
+            Modifier.fillMaxWidth().padding(start = 1.rem, end = 1.rem, bottom = 0.3.rem).clip(shape)
+                .background((if (all) tk.ok else amber).copy(alpha = 0.05f)).border(1.dp, (if (all) tk.ok else amber).copy(alpha = 0.35f), shape)
+                .clickable { peek = true }.padding(start = 0.75.rem, end = 0.3.rem, top = 0.15.rem, bottom = 0.15.rem),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.5.rem),
+        ) {
+            TernIcon(if (all) "check" else "sparkle", tr("Reply coach"), size = 14.dp, tint = if (all) tk.ok else amber)
+            Text(next?.text ?: tr("all answered"), color = if (next == null) tk.muted else tk.fg, fontSize = 0.85.remSp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 0.3.rem))
+            Text("$answered/${asks.size}", color = tk.muted, fontSize = 0.8.remSp)
+            if (next != null) TButton(tr("Answer here"), { onAnswerHere(next) }, kind = Btn.GHOST, small = true)
+        }
+        return
+    }
     Column(
         Modifier.fillMaxWidth().padding(start = 1.rem, end = 1.rem, top = 0.2.rem, bottom = 0.4.rem).clip(shape)
             .background((if (all) tk.ok else amber).copy(alpha = 0.05f)).border(1.dp, (if (all) tk.ok else amber).copy(alpha = 0.35f), shape),
