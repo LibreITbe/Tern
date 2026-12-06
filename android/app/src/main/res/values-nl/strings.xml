@@ -9,4 +9,9 @@
         <item quantity="one">%d ongelezen bericht</item>
         <item quantity="other">%d ongelezen berichten</item>
     </plurals>
+    <string name="widget_people">Personen</string>
+    <string name="widget_all">Alle mail</string>
+    <string name="widget_none_people">Geen ongelezen mail van personen</string>
+    <string name="widget_mark_read">Markeren als gelezen</string>
+    <string name="widget_filter">Alle mail of alleen mail van personen tonen</string>
 </resources>

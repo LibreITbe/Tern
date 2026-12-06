@@ -1,5 +1,9 @@
 <resources>
     <color name="tern_canvas">#0a0c12</color>
+    <color name="widget_bg">#F51C1B2E</color>
     <color name="widget_fg">#FFF3F4F6</color>
     <color name="widget_muted">#FFC7CAD1</color>
+    <color name="widget_accent">#FFA5B4FC</color>
+    <color name="widget_chip">#FF312E81</color>
+    <color name="widget_on_chip">#FFE0E7FF</color>
 </resources>

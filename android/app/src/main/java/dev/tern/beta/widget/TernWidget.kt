@@ -6,28 +6,25 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Typeface
 import android.net.Uri
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.StyleSpan
 import android.view.View
 import android.widget.RemoteViews
-import dev.tern.beta.MainActivity
 import dev.tern.beta.R
 import dev.tern.beta.TernApp
 import dev.tern.beta.settings.Prefs
 import dev.tern.core.jmap.TernJson
 import dev.tern.core.model.EmailSummary
+import dev.tern.core.model.MailCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Home-screen widget (port of the Tauri app's TernWidget + widget.rs): the unread count of the
- * own accounts' inboxes and the four newest unread messages (sender and subject). With the app
- * lock on only the count is shown. Tapping opens Tern, the pencil starts a new message.
- * Refreshed after syncs that changed mail ([dev.tern.beta.sync.AfterSync]).
+ * Home-screen widget: the unread count of the own accounts' inboxes, a People / All mail filter,
+ * New message, and a scrolling list of unread conversations ([WidgetService] draws the rows:
+ * avatar, sender + time, subject, Mark as read). Repeats (same sender and subject, e.g. alerts)
+ * are one row with a count. With the app lock on only the count is shown. Row taps go through
+ * [WidgetTap]. Refreshed after syncs that changed mail ([dev.tern.beta.sync.AfterSync]).
  */
 class TernWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -37,14 +34,34 @@ class TernWidget : AppWidgetProvider() {
         }
     }
 
-    /** One unread message line: who, what, and which message tapping it opens. */
-    data class Item(val sender: String, val subject: String, val account: String, val emailId: String, val threadId: String)
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_FILTER) {
+            setPeopleOnly(context, !peopleOnly(context))
+            refresh(context)
+            return
+        }
+        super.onReceive(context, intent)
+    }
 
-    /** What the widget shows: the count and up to four message lines. */
-    data class Content(val unread: Int, val items: List<Item>)
+    /** One row: a conversation, or several with the same sender and subject ([count]). */
+    data class Item(
+        val sender: String, val senderEmail: String, val subject: String, val receivedAt: Long,
+        val account: String, val accountColor: String?, val emailId: String, val threadId: String,
+        /** Every conversation in the row, as `account|emailId|threadId` (Mark as read takes them all). */
+        val members: List<String>, val count: Int,
+    )
+
+    /** What the widget shows. */
+    data class Content(val unread: Int, val items: List<Item>, val locked: Boolean)
 
     companion object {
-        private val ROWS = intArrayOf(R.id.widget_row1, R.id.widget_row2, R.id.widget_row3, R.id.widget_row4)
+        const val ACTION_FILTER = "be.libreit.tern.WIDGET_FILTER"
+        private const val PREFS = "tern_widget"
+        private const val MAX_ROWS = 30
+
+        fun peopleOnly(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("people", false)
+        private fun setPeopleOnly(context: Context, v: Boolean) =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("people", v).apply()
 
         fun refresh(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -54,52 +71,86 @@ class TernWidget : AppWidgetProvider() {
         }
 
         private suspend fun push(context: Context, manager: AppWidgetManager, ids: IntArray) {
-            val content = runCatching { content() }.getOrNull()
-            val views = views(context, content)
-            for (id in ids) manager.updateAppWidget(id, views)
+            val content = runCatching { content(peopleOnly(context)) }.getOrNull()
+            for (id in ids) manager.updateAppWidget(id, views(context, id, content))
+            manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_list)
         }
 
+        /** Words in Tern's own language (Settings › Language), not the phone's: the app may differ. */
+        fun res(context: Context): android.content.res.Resources = context.createConfigurationContext(
+            android.content.res.Configuration(context.resources.configuration).apply { setLocale(dev.tern.beta.ui.I18n.locale) },
+        ).resources
+
         /** From the cache: own accounts' inboxes (shared accounts left out, like the desktop). */
-        suspend fun content(): Content = withContext(Dispatchers.IO) {
+        suspend fun content(peopleOnly: Boolean): Content = withContext(Dispatchers.IO) {
             val db = TernApp.instance.db
-            val own = db.accounts().list().filter { it.sharedFrom == null }.map { it.key }
+            val own = db.accounts().list().filter { it.sharedFrom == null }
+            val colors = if (own.size > 1) own.associate { it.key to it.color.ifBlank { null } } else emptyMap()
             var unread = 0
             val inboxes = mutableListOf<Pair<String, String>>()
-
             for (a in own) {
-                val inbox = db.mail().mailboxByRole(a, "inbox") ?: continue
+                val inbox = db.mail().mailboxByRole(a.key, "inbox") ?: continue
                 unread += inbox.unreadEmails
-                inboxes += a to inbox.id
+                inboxes += a.key to inbox.id
             }
             val locked = Prefs.current.appLock
-            val items = if (locked || inboxes.isEmpty()) emptyList() else {
-                val where = inboxes.joinToString(" OR ") { "(m.account = ? AND m.mailboxId = ?)" }
-                val args = inboxes.flatMap { listOf(it.first, it.second) }.toTypedArray<Any>()
-                db.query(androidx.sqlite.db.SimpleSQLiteQuery(
-                    "SELECT e.summary, e.account FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id " +
-                        "WHERE e.seen = 0 AND ($where) ORDER BY e.receivedAt DESC LIMIT 4", args,
-                )).use { c ->
-                    buildList {
-                        while (c.moveToNext()) {
-                            val s = runCatching { TernJson.decodeFromString<EmailSummary>(c.getString(0)) }.getOrNull() ?: continue
-                            val f = s.from.firstOrNull()
-                            add(Item(clip(f?.name?.ifBlank { null } ?: f?.email ?: "", 60), clip(s.subject, 120), c.getString(1), s.id, s.threadId))
-                        }
+            if (inboxes.isEmpty()) return@withContext Content(unread, emptyList(), locked)
+            val where = inboxes.joinToString(" OR ") { "(m.account = ? AND m.mailboxId = ?)" }
+            val args = inboxes.flatMap { listOf(it.first, it.second) }
+            val people = if (peopleOnly) " AND e.category = '${MailCategory.PEOPLE.key}'" else ""
+            if (peopleOnly) {
+                unread = db.query(androidx.sqlite.db.SimpleSQLiteQuery(
+                    "SELECT COUNT(DISTINCT e.account || '|' || e.id) FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id " +
+                        "WHERE e.seen = 0 AND ($where)$people", args.toTypedArray<Any>(),
+                )).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+            }
+            if (locked) return@withContext Content(unread, emptyList(), true)
+            val summaries = db.query(androidx.sqlite.db.SimpleSQLiteQuery(
+                "SELECT e.summary, e.account FROM email e JOIN email_mailbox m ON m.account = e.account AND m.emailId = e.id " +
+                    "WHERE e.seen = 0 AND ($where)$people ORDER BY e.receivedAt DESC LIMIT 200", args.toTypedArray<Any>(),
+            )).use { c ->
+                buildList {
+                    while (c.moveToNext()) {
+                        val s = runCatching { TernJson.decodeFromString<EmailSummary>(c.getString(0)) }.getOrNull() ?: continue
+                        add(c.getString(1) to s)
                     }
                 }
             }
-            Content(unread, items)
+            Content(unread, group(summaries, colors), false)
         }
+
+        /** Newest first: one row per conversation, then rows with the same sender and subject merged. */
+        internal fun group(summaries: List<Pair<String, EmailSummary>>, colors: Map<String, String?>): List<Item> {
+            val seenThreads = HashSet<String>()
+            val rows = LinkedHashMap<String, Item>()
+            for ((account, s) in summaries) {
+                if (!seenThreads.add("$account|${s.threadId}")) continue
+                val f = s.from.firstOrNull()
+                val email = f?.email.orEmpty()
+                val subject = s.subject.trim().ifEmpty { s.preview.trim() }
+                val key = "$account|${email.lowercase()}|${baseSubject(subject).lowercase()}"
+                val member = "$account|${s.id}|${s.threadId}"
+                val old = rows[key]
+                if (old != null) { rows[key] = old.copy(members = old.members + member, count = old.count + 1); continue }
+                if (rows.size >= MAX_ROWS) continue
+                rows[key] = Item(
+                    clip(f?.name?.takeIf { it.isNotBlank() && !it.contains("@") } ?: email, 60), email, clip(subject, 140),
+                    s.receivedAt, account, colors[account], s.id, s.threadId, listOf(member), 1,
+                )
+            }
+            return rows.values.toList()
+        }
+
+        private fun baseSubject(s: String) = s.replace(Regex("^((re|fw|fwd|aw|tr|antw|doorst)\\s*:\\s*)+", RegexOption.IGNORE_CASE), "").trim()
 
         private fun clip(s: String, max: Int) = if (s.length <= max) s else s.take(max - 1) + "…"
 
-        private fun views(context: Context, data: Content?): RemoteViews {
+        @Suppress("DEPRECATION")
+        private fun views(context: Context, widgetId: Int, data: Content?): RemoteViews {
             val v = RemoteViews(context.packageName, R.layout.tern_widget)
+            val res = res(context)
+            val people = peopleOnly(context)
             val unread = data?.unread ?: 0
-            // Tern's own language (Settings › Language), not the phone's: the app may differ.
-            val res = context.createConfigurationContext(
-                android.content.res.Configuration(context.resources.configuration).apply { setLocale(dev.tern.beta.ui.I18n.locale) },
-            ).resources
             v.setTextViewText(
                 R.id.widget_count,
                 when {
@@ -108,27 +159,37 @@ class TernWidget : AppWidgetProvider() {
                     else -> res.getString(R.string.widget_none)
                 },
             )
-            for ((i, row) in ROWS.withIndex()) {
-                val item = data?.items?.getOrNull(i)
-                if (item == null) { v.setViewVisibility(row, View.GONE); continue }
-                val text = SpannableStringBuilder(item.sender)
-                text.setSpan(StyleSpan(Typeface.BOLD), 0, item.sender.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                text.append("  ").append(item.subject)
-                v.setTextViewText(row, text)
-                v.setViewVisibility(row, View.VISIBLE)
-                // Tapping a line opens that message (as a notification tap does).
-                val openOne = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    .setData(Uri.parse("tern-widget://open/$i"))
-                    .putExtra(dev.tern.beta.push.Notifier.EXTRA_ACCOUNT, item.account)
-                    .putExtra(dev.tern.beta.push.Notifier.EXTRA_EMAIL, item.emailId)
-                    .putExtra(dev.tern.beta.push.Notifier.EXTRA_THREAD, item.threadId)
-                v.setOnClickPendingIntent(row,
-                    PendingIntent.getActivity(context, 10 + i, openOne, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            }
-            val open = Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            v.setOnClickPendingIntent(R.id.widget_root,
-                PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            val compose = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).setClass(context, MainActivity::class.java)
+            v.setTextViewText(R.id.widget_empty, when {
+                data == null || data.locked -> ""
+                people -> res.getString(R.string.widget_none_people)
+                else -> res.getString(R.string.widget_none)
+            })
+            v.setViewVisibility(R.id.widget_filter, if (data?.locked == true) View.GONE else View.VISIBLE)
+            v.setTextViewText(R.id.widget_filter, res.getString(if (people) R.string.widget_people else R.string.widget_all))
+            v.setContentDescription(R.id.widget_filter, res.getString(R.string.widget_filter))
+            v.setOnClickPendingIntent(R.id.widget_filter, PendingIntent.getBroadcast(
+                context, 2, Intent(context, TernWidget::class.java).setAction(ACTION_FILTER),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ))
+
+            // The list: rows from WidgetService (a data URI per widget, so each gets its own adapter).
+            val adapter = Intent(context, WidgetService::class.java)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                .setData(Uri.parse("tern-widget://list/$widgetId"))
+            v.setRemoteAdapter(R.id.widget_list, adapter)
+            v.setEmptyView(R.id.widget_list, R.id.widget_empty)
+            // Row taps (open / mark as read) fill in this template; WidgetTap does the rest.
+            v.setPendingIntentTemplate(R.id.widget_list, PendingIntent.getActivity(
+                context, 3, Intent(context, WidgetTap::class.java),
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ))
+
+            val open = Intent(context, dev.tern.beta.MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val openApp = PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            v.setOnClickPendingIntent(R.id.widget_root, openApp)
+            v.setOnClickPendingIntent(R.id.widget_count, openApp)
+            v.setOnClickPendingIntent(R.id.widget_empty, openApp)
+            val compose = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:")).setClass(context, dev.tern.beta.MainActivity::class.java)
             v.setOnClickPendingIntent(R.id.widget_compose,
                 PendingIntent.getActivity(context, 1, compose, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             return v

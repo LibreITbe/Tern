@@ -1,16 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home-screen widget (TernWidget.kt): count + up to four unread messages. -->
+<!-- Home-screen widget (TernWidget.kt): unread count, People / All filter, new message, and a
+     scrolling list of unread conversations (rows from WidgetService, layout tern_widget_row). -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="14dp"
+    android:paddingTop="10dp"
+    android:paddingStart="14dp"
+    android:paddingEnd="10dp"
     android:background="@drawable/widget_bg">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:minHeight="48dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -20,21 +24,56 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:textColor="@color/widget_fg"
-            android:textSize="16sp"
+            android:textSize="17sp"
             android:textStyle="bold"
             android:maxLines="1"
             android:ellipsize="end" />
 
+        <TextView
+            android:id="@+id/widget_filter"
+            android:layout_width="wrap_content"
+            android:layout_height="36dp"
+            android:layout_marginEnd="8dp"
+            android:gravity="center"
+            android:paddingStart="14dp"
+            android:paddingEnd="14dp"
+            android:background="@drawable/widget_chip"
+            android:textColor="@color/widget_on_chip"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:maxLines="1" />
+
         <ImageView
             android:id="@+id/widget_compose"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:padding="2dp"
             android:contentDescription="@string/shortcut_compose"
-            android:src="@drawable/ic_shortcut_compose" />
+            android:src="@drawable/widget_compose" />
     </LinearLayout>
 
-    <TextView android:id="@+id/widget_row1" style="@style/WidgetRow" />
-    <TextView android:id="@+id/widget_row2" style="@style/WidgetRow" />
-    <TextView android:id="@+id/widget_row3" style="@style/WidgetRow" />
-    <TextView android:id="@+id/widget_row4" style="@style/WidgetRow" />
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <ListView
+            android:id="@+id/widget_list"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:divider="@null"
+            android:dividerHeight="0dp"
+            android:clipToPadding="false"
+            android:paddingBottom="8dp"
+            android:scrollbars="none" />
+
+        <TextView
+            android:id="@+id/widget_empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:paddingBottom="10dp"
+            android:textColor="@color/widget_muted"
+            android:textSize="14sp" />
+    </FrameLayout>
 </LinearLayout>

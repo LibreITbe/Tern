@@ -11,4 +11,9 @@
         <item quantity="one">%d unread message</item>
         <item quantity="other">%d unread messages</item>
     </plurals>
+    <string name="widget_people">People</string>
+    <string name="widget_all">All mail</string>
+    <string name="widget_none_people">No unread mail from people</string>
+    <string name="widget_mark_read">Mark as read</string>
+    <string name="widget_filter">Show all mail or only mail from people</string>
 </resources>

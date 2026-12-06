@@ -1,6 +1,10 @@
 <resources>
     <color name="tern_canvas">#eef0f7</color>
-    <!-- Home-screen widget text (dark variants in values-night). -->
-    <color name="widget_fg">#FF1F2937</color>
+    <!-- Home-screen widget (dark variants in values-night; Material You from Android 12 in values-v31). -->
+    <color name="widget_bg">#FAFFFFFF</color>
+    <color name="widget_fg">#FF111827</color>
     <color name="widget_muted">#FF4B5563</color>
+    <color name="widget_accent">#FF4F46E5</color>
+    <color name="widget_chip">#FFE0E7FF</color>
+    <color name="widget_on_chip">#FF3730A3</color>
 </resources>
