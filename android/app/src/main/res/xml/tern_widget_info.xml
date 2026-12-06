@@ -11,4 +11,7 @@
     android:initialLayout="@layout/tern_widget"
     android:previewLayout="@layout/tern_widget_preview"
     android:description="@string/widget_description"
+    android:configure="dev.tern.beta.widget.WidgetConfigure"
+    android:widgetFeatures="reconfigurable"
+    android:previewImage="@drawable/widget_preview_image"
     android:widgetCategory="home_screen" />

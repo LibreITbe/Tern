@@ -44,6 +44,17 @@
             <!-- Long-press the launcher icon: New message, Today, Calendar (widget/Shortcuts.kt). -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- Widget settings: opened by the launcher when the widget is placed and from its edit button. -->
+        <activity
+            android:name=".widget.WidgetConfigure"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Tern.WidgetConfig">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
         <!-- Home-screen widget: unread count and the newest unread mail (widget/TernWidget.kt). -->
         <receiver
             android:name=".widget.TernWidget"

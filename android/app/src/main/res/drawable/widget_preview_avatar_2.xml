@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Avatar in the widget picker's preview (tern_widget_preview), the app's gradient for one hue. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <gradient android:startColor="#FF55B6E7" android:endColor="#FF3D2FDA" android:angle="315" />
+</shape>

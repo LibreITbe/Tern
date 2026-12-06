@@ -1,10 +1,10 @@
 <resources>
     <color name="tern_canvas">#0a0c12</color>
-    <color name="widget_bg">#F51C1B2E</color>
-    <color name="widget_fg">#FFF3F4F6</color>
-    <color name="widget_muted">#FFC7CAD1</color>
-    <color name="widget_accent">#FFA5B4FC</color>
-    <color name="widget_chip">#FF312E81</color>
-    <color name="widget_on_chip">#FFE0E7FF</color>
-    <color name="widget_track">#FF2C2B42</color>
+    <color name="widget_bg">@color/widget_d_bg</color>
+    <color name="widget_fg">@color/widget_d_fg</color>
+    <color name="widget_muted">@color/widget_d_muted</color>
+    <color name="widget_accent">@color/widget_d_accent</color>
+    <color name="widget_chip">@color/widget_d_chip</color>
+    <color name="widget_on_chip">@color/widget_d_on_chip</color>
+    <color name="widget_track">@color/widget_d_track</color>
 </resources>

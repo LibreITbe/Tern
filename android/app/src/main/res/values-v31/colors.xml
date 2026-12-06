@@ -1,10 +1,17 @@
 <resources>
     <!-- Android 12+: the widget takes the wallpaper's colours (Material You). -->
-    <color name="widget_bg">@android:color/system_neutral1_50</color>
-    <color name="widget_fg">@android:color/system_neutral1_900</color>
-    <color name="widget_muted">@android:color/system_neutral2_700</color>
-    <color name="widget_accent">@android:color/system_accent1_600</color>
-    <color name="widget_chip">@android:color/system_accent1_100</color>
-    <color name="widget_on_chip">@android:color/system_accent1_900</color>
-    <color name="widget_track">@android:color/system_neutral2_100</color>
+    <color name="widget_l_bg">@android:color/system_neutral1_50</color>
+    <color name="widget_l_fg">@android:color/system_neutral1_900</color>
+    <color name="widget_l_muted">@android:color/system_neutral2_700</color>
+    <color name="widget_l_accent">@android:color/system_accent1_600</color>
+    <color name="widget_l_chip">@android:color/system_accent1_100</color>
+    <color name="widget_l_on_chip">@android:color/system_accent1_900</color>
+    <color name="widget_l_track">@android:color/system_neutral2_100</color>
+    <color name="widget_d_bg">@android:color/system_neutral1_900</color>
+    <color name="widget_d_fg">@android:color/system_neutral1_50</color>
+    <color name="widget_d_muted">@android:color/system_neutral2_200</color>
+    <color name="widget_d_accent">@android:color/system_accent1_200</color>
+    <color name="widget_d_chip">@android:color/system_accent1_800</color>
+    <color name="widget_d_on_chip">@android:color/system_accent1_100</color>
+    <color name="widget_d_track">@android:color/system_neutral2_800</color>
 </resources>

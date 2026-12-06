@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Avatar circle in the widget picker's preview (tern_widget_preview). -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
-    <gradient android:startColor="#FF7C83F2" android:endColor="#FFB05CE0" android:angle="315" />
-</shape>

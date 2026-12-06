@@ -1,68 +1,116 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What the widget picker shows (tern_widget_info previewLayout): sample rows, no real mail. -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
-    android:paddingTop="10dp" android:paddingStart="14dp" android:paddingEnd="10dp" android:background="@drawable/widget_bg">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp"
-        android:gravity="center_vertical" android:orientation="horizontal">
-        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:text="@string/widget_description" android:textColor="@color/widget_fg" android:textSize="17sp" android:textStyle="bold"
-            android:maxLines="1" android:ellipsize="end" />
-        <ImageView android:layout_width="44dp" android:layout_height="44dp" android:padding="2dp" android:src="@drawable/widget_compose"
-            android:importantForAccessibility="no" />
-    </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="64dp"
-        android:gravity="center_vertical" android:orientation="horizontal">
-        <TextView android:layout_width="40dp" android:layout_height="40dp" android:gravity="center" android:text="CM"
-            android:background="@drawable/widget_preview_avatar" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" />
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:layout_marginStart="12dp" android:orientation="vertical">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Carol Mertens"
-                    android:textColor="@color/widget_fg" android:textSize="15sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="9:41"
-                    android:textColor="@color/widget_accent" android:textSize="12sp" android:textStyle="bold" />
+<!-- What the widget picker shows (tern_widget_info previewLayout, Android 12+): the real header
+     and sample rows, no real mail. Android 8-11 show drawable-nodpi/widget_preview_image.png. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitXY"
+        android:src="@drawable/widget_bg" android:importantForAccessibility="no" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+        android:paddingTop="10dp" android:paddingStart="14dp" android:paddingEnd="10dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp"
+            android:gravity="center_vertical" android:orientation="horizontal">
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:text="@string/widget_preview_count" android:textColor="@color/widget_fg" android:textSize="17sp" android:textStyle="bold"
+                android:maxLines="1" android:ellipsize="end" />
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="40dp" android:layout_marginEnd="8dp" android:padding="3dp"
+                android:orientation="horizontal" android:background="@drawable/widget_track">
+                <TextView android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center"
+                    android:paddingStart="12dp" android:paddingEnd="12dp" android:background="@drawable/widget_chip" android:text="@string/widget_all"
+                    android:textColor="@color/widget_on_chip" android:textSize="13sp" android:textStyle="bold" android:maxLines="1" />
+                <TextView android:layout_width="wrap_content" android:layout_height="match_parent" android:gravity="center"
+                    android:paddingStart="12dp" android:paddingEnd="12dp" android:text="@string/widget_people"
+                    android:textColor="@color/widget_muted" android:textSize="13sp" android:textStyle="bold" android:maxLines="1" />
             </LinearLayout>
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Lunch on Friday?"
-                android:textColor="@color/widget_muted" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+            <ImageView android:layout_width="44dp" android:layout_height="44dp" android:padding="2dp" android:src="@drawable/widget_compose"
+                android:importantForAccessibility="no" />
         </LinearLayout>
-        <ImageView android:layout_width="48dp" android:layout_height="48dp" android:padding="12dp" android:src="@drawable/widget_check"
-            android:importantForAccessibility="no" />
-    </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="64dp"
-        android:gravity="center_vertical" android:orientation="horizontal">
-        <TextView android:layout_width="40dp" android:layout_height="40dp" android:gravity="center" android:text="NP"
-            android:background="@drawable/widget_preview_avatar" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" />
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:layout_marginStart="12dp" android:orientation="vertical">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Northwind Procurement"
-                    android:textColor="@color/widget_fg" android:textSize="15sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="8:15"
-                    android:textColor="@color/widget_accent" android:textSize="12sp" android:textStyle="bold" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="64dp"
+            android:gravity="center_vertical" android:orientation="horizontal">
+            <FrameLayout android:layout_width="40dp" android:layout_height="40dp">
+                <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:text="CM"
+                    android:background="@drawable/widget_preview_avatar_1" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" />
+            <ImageView android:layout_width="14dp" android:layout_height="14dp" android:layout_gravity="bottom|end"
+                android:src="@drawable/widget_preview_dot_blue" android:importantForAccessibility="no" />
+            </FrameLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginStart="12dp" android:orientation="vertical">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Carol Mertens"
+                        android:textColor="@color/widget_fg" android:textSize="15sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="9:41"
+                        android:textColor="@color/widget_accent" android:textSize="12sp" android:textStyle="bold" />
+                </LinearLayout>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="@string/widget_sample_1"
+                    android:textColor="@color/widget_muted" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
             </LinearLayout>
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Please sign: supplier agreement"
-                android:textColor="@color/widget_muted" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+            <ImageView android:layout_width="48dp" android:layout_height="48dp" android:padding="12dp" android:src="@drawable/widget_check"
+                android:importantForAccessibility="no" />
         </LinearLayout>
-        <ImageView android:layout_width="48dp" android:layout_height="48dp" android:padding="12dp" android:src="@drawable/widget_check"
-            android:importantForAccessibility="no" />
-    </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="64dp"
-        android:gravity="center_vertical" android:orientation="horizontal">
-        <TextView android:layout_width="40dp" android:layout_height="40dp" android:gravity="center" android:text="BJ"
-            android:background="@drawable/widget_preview_avatar" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" />
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-            android:layout_marginStart="12dp" android:orientation="vertical">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-                <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Bob Janssens"
-                    android:textColor="@color/widget_fg" android:textSize="15sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="Yesterday"
-                    android:textColor="@color/widget_accent" android:textSize="12sp" android:textStyle="bold" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="64dp"
+            android:gravity="center_vertical" android:orientation="horizontal">
+            <FrameLayout android:layout_width="40dp" android:layout_height="40dp">
+                <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:text="NP"
+                    android:background="@drawable/widget_preview_avatar_2" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" />
+            <ImageView android:layout_width="14dp" android:layout_height="14dp" android:layout_gravity="bottom|end"
+                android:src="@drawable/widget_preview_dot_orange" android:importantForAccessibility="no" />
+            </FrameLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginStart="12dp" android:orientation="vertical">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Northwind Procurement"
+                        android:textColor="@color/widget_fg" android:textSize="15sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="8:15"
+                        android:textColor="@color/widget_accent" android:textSize="12sp" android:textStyle="bold" />
+                </LinearLayout>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="@string/widget_sample_2"
+                    android:textColor="@color/widget_muted" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
             </LinearLayout>
-            <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Quarterly figures"
-                android:textColor="@color/widget_muted" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+            <ImageView android:layout_width="48dp" android:layout_height="48dp" android:padding="12dp" android:src="@drawable/widget_check"
+                android:importantForAccessibility="no" />
         </LinearLayout>
-        <ImageView android:layout_width="48dp" android:layout_height="48dp" android:padding="12dp" android:src="@drawable/widget_check"
-            android:importantForAccessibility="no" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="64dp"
+            android:gravity="center_vertical" android:orientation="horizontal">
+            <FrameLayout android:layout_width="40dp" android:layout_height="40dp">
+                <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:text="BJ"
+                    android:background="@drawable/widget_preview_avatar_3" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" />
+            <ImageView android:layout_width="14dp" android:layout_height="14dp" android:layout_gravity="bottom|end"
+                android:src="@drawable/widget_preview_dot_blue" android:importantForAccessibility="no" />
+            </FrameLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginStart="12dp" android:orientation="vertical">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Bob Janssens"
+                        android:textColor="@color/widget_fg" android:textSize="15sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="@string/widget_preview_yesterday"
+                        android:textColor="@color/widget_accent" android:textSize="12sp" android:textStyle="bold" />
+                </LinearLayout>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="@string/widget_sample_3"
+                    android:textColor="@color/widget_muted" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+            </LinearLayout>
+            <ImageView android:layout_width="48dp" android:layout_height="48dp" android:padding="12dp" android:src="@drawable/widget_check"
+                android:importantForAccessibility="no" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="64dp"
+            android:gravity="center_vertical" android:orientation="horizontal">
+            <FrameLayout android:layout_width="40dp" android:layout_height="40dp">
+                <TextView android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:text="MV"
+                    android:background="@drawable/widget_preview_avatar_4" android:textColor="#FFFFFFFF" android:textSize="14sp" android:textStyle="bold" />
+            <ImageView android:layout_width="14dp" android:layout_height="14dp" android:layout_gravity="bottom|end"
+                android:src="@drawable/widget_preview_dot_orange" android:importantForAccessibility="no" />
+            </FrameLayout>
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginStart="12dp" android:orientation="vertical">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Mila Verbeke"
+                        android:textColor="@color/widget_fg" android:textSize="15sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" />
+                    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="@string/widget_preview_date"
+                        android:textColor="@color/widget_accent" android:textSize="12sp" android:textStyle="bold" />
+                </LinearLayout>
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="@string/widget_sample_4"
+                    android:textColor="@color/widget_muted" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+            </LinearLayout>
+            <ImageView android:layout_width="48dp" android:layout_height="48dp" android:padding="12dp" android:src="@drawable/widget_check"
+                android:importantForAccessibility="no" />
+        </LinearLayout>
     </LinearLayout>
-</LinearLayout>
+</FrameLayout>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Account dot in the widget picker's preview: the colour with a ring in the widget's background. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="#FF3B82F6" />
+    <stroke android:width="2dp" android:color="@color/widget_bg" />
+</shape>

@@ -24,4 +24,11 @@
         <item quantity="other">No unread mail from people.
 %d more under All.</item>
     </plurals>
+    <string name="widget_preview_count">4 unread messages</string>
+    <string name="widget_preview_yesterday">Yesterday</string>
+    <string name="widget_sample_1">Lunch on Friday?</string>
+    <string name="widget_sample_2">Please sign: supplier agreement</string>
+    <string name="widget_sample_3">Quarterly figures</string>
+    <string name="widget_sample_4">Photos from the weekend</string>
+    <string name="widget_preview_date">Dec 4</string>
 </resources>

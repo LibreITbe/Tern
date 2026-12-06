@@ -22,4 +22,11 @@ Nog %d onder Alles.</item>
         <item quantity="other">Geen ongelezen mail van personen.
 Nog %d onder Alles.</item>
     </plurals>
+    <string name="widget_preview_count">4 ongelezen berichten</string>
+    <string name="widget_preview_yesterday">Gisteren</string>
+    <string name="widget_sample_1">Lunch op vrijdag?</string>
+    <string name="widget_sample_2">Graag tekenen: leverancierscontract</string>
+    <string name="widget_sample_3">Kwartaalcijfers</string>
+    <string name="widget_sample_4">Foto\'s van het weekend</string>
+    <string name="widget_preview_date">4 dec</string>
 </resources>

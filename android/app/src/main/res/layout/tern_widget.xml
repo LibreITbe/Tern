@@ -1,100 +1,122 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home-screen widget (TernWidget.kt): unread count, People / All filter, new message, and a
-     scrolling list of unread conversations (rows from WidgetService, layout tern_widget_row). -->
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Home-screen widget (TernWidget.kt): unread count, All | People switch, new message, and a
+     scrolling list of unread conversations (rows from WidgetService). The background is its own
+     image (widget_bg_img) so its opacity and colour can be set per widget (WidgetLook).
+     tern_widget_clear.xml is generated from this file: android/scripts/gen-widget-layouts.py. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:paddingTop="10dp"
-    android:paddingStart="14dp"
-    android:paddingEnd="10dp"
-    android:background="@drawable/widget_bg">
+    android:layout_height="match_parent">
+
+    <ImageView
+        android:id="@+id/widget_bg_img"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scaleType="fitXY"
+        android:src="@drawable/widget_bg"
+        android:importantForAccessibility="no" />
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:minHeight="48dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingTop="10dp"
+        android:paddingStart="14dp"
+        android:paddingEnd="10dp">
 
-        <TextView
-            android:id="@+id/widget_count"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:textColor="@color/widget_fg"
-            android:textSize="17sp"
-            android:textStyle="bold"
-            android:maxLines="1"
-            android:ellipsize="end" />
-
-        <!-- All | People switch: the highlighted side is what the list shows. -->
         <LinearLayout
-            android:id="@+id/widget_filter"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:layout_marginEnd="8dp"
-            android:padding="3dp"
-            android:orientation="horizontal"
-            android:background="@drawable/widget_track">
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
             <TextView
-                android:id="@+id/widget_filter_all"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="@string/widget_all"
-                android:textSize="13sp"
+                android:id="@+id/widget_count"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="@color/widget_fg"
+                android:textSize="17sp"
                 android:textStyle="bold"
-                android:maxLines="1" />
+                android:maxLines="1"
+                android:ellipsize="end" />
 
-            <TextView
-                android:id="@+id/widget_filter_people"
+            <!-- All | People switch: the highlighted side is what the list shows. -->
+            <LinearLayout
+                android:id="@+id/widget_filter"
                 android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
-                android:text="@string/widget_people"
-                android:textSize="13sp"
-                android:textStyle="bold"
-                android:maxLines="1" />
+                android:layout_height="40dp"
+                android:layout_marginEnd="8dp"
+                android:padding="3dp"
+                android:orientation="horizontal"
+                android:background="@drawable/widget_track">
+
+                <TextView
+                    android:id="@+id/widget_filter_all"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="@string/widget_all"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:maxLines="1" />
+
+                <TextView
+                    android:id="@+id/widget_filter_people"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
+                    android:text="@string/widget_people"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:maxLines="1" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/widget_compose"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:padding="2dp"
+                android:contentDescription="@string/shortcut_compose"
+                android:src="@drawable/widget_compose" />
         </LinearLayout>
 
-        <ImageView
-            android:id="@+id/widget_compose"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
-            android:padding="2dp"
-            android:contentDescription="@string/shortcut_compose"
-            android:src="@drawable/widget_compose" />
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <ListView
+                android:id="@+id/widget_list"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:divider="@null"
+                android:dividerHeight="0dp"
+                android:clipToPadding="false"
+                android:paddingBottom="8dp"
+                android:scrollbars="none" />
+
+            <TextView
+                android:id="@+id/widget_empty"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:paddingBottom="10dp"
+                android:textColor="@color/widget_muted"
+                android:textSize="14sp" />
+
+            <!-- Only in the settings screen's preview (no list adapter there): rows added directly. -->
+            <LinearLayout
+                android:id="@+id/widget_preview_rows"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical"
+                android:visibility="gone" />
+        </FrameLayout>
     </LinearLayout>
-
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
-
-        <ListView
-            android:id="@+id/widget_list"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:divider="@null"
-            android:dividerHeight="0dp"
-            android:clipToPadding="false"
-            android:paddingBottom="8dp"
-            android:scrollbars="none" />
-
-        <TextView
-            android:id="@+id/widget_empty"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:paddingBottom="10dp"
-            android:textColor="@color/widget_muted"
-            android:textSize="14sp" />
-    </FrameLayout>
-</LinearLayout>
+</FrameLayout>

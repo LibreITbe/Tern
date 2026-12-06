@@ -3,4 +3,11 @@
     <style name="Theme.Tern" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/tern_canvas</item>
     </style>
+    <!-- Widget settings: the wallpaper behind the widget preview. -->
+    <style name="Theme.Tern.WidgetConfig">
+        <item name="android:windowShowWallpaper">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
 </resources>
