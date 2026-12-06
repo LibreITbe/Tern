@@ -36,6 +36,11 @@ class TernWidget : AppWidgetProvider() {
     }
 
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_TICK) {
+            val pending = goAsync()
+            TernApp.instance.scope.launch { try { update(context) } finally { pending.finish() } }
+            return
+        }
         if (intent.action == ACTION_FILTER) {
             val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
             if (id != AppWidgetManager.INVALID_APPWIDGET_ID) {
@@ -75,6 +80,7 @@ class TernWidget : AppWidgetProvider() {
 
     companion object {
         const val ACTION_FILTER = "be.libreit.tern.WIDGET_FILTER"
+        private const val ACTION_TICK = "be.libreit.tern.WIDGET_TICK"
         private const val EXTRA_PEOPLE = "people"
         private const val MAX_ROWS = 30
 
@@ -86,7 +92,7 @@ class TernWidget : AppWidgetProvider() {
             TernApp.instance.scope.launch { runCatching { push(context, manager, ids) } }
         }
 
-        /** Redraws every widget now (WidgetWorker: the meeting line's times). */
+        /** Redraws every widget now (the meeting line's alarm). */
         suspend fun update(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = runCatching { manager.getAppWidgetIds(ComponentName(context, TernWidget::class.java)) }.getOrNull() ?: return
@@ -100,7 +106,30 @@ class TernWidget : AppWidgetProvider() {
                 manager.updateAppWidget(id, views(context, id, content, s))
             }
             manager.notifyAppWidgetViewDataChanged(ids, R.id.widget_list)
-            runCatching { WidgetWorker.schedule(context) }
+            runCatching { scheduleTick(context, ids) }
+        }
+
+        /**
+         * An alarm for the meeting line's next change: an hour before a meeting (it appears), its
+         * start ("Now") and its end (it goes). A plain (inexact) alarm: Android may deliver it up
+         * to 10 minutes late and only while the phone is awake, which is fine for a widget and
+         * needs no exact-alarm permission. Background jobs (WorkManager) were deferred much longer.
+         */
+        private suspend fun scheduleTick(context: Context, ids: IntArray) {
+            val am = context.getSystemService(android.app.AlarmManager::class.java)
+            val pi = PendingIntent.getBroadcast(context, 9, Intent(context, TernWidget::class.java).setAction(ACTION_TICK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val all = ids.map { WidgetSettings.load(context, it) }
+            if (all.none { it.meeting }) { am.cancel(pi); return }
+            val now = System.currentTimeMillis() / 1000
+            val accounts = TernApp.instance.db.accounts().list().filter { it.sharedFrom == null }.map { it.key }.toSet()
+            val next = dev.tern.beta.today.TodayData.meetings(now - 12 * 3600, now + 24 * 3600)
+                .filter { it.account in accounts && !it.occ.allDay && it.occ.endUtc > now }
+                .flatMap { listOf(it.occ.startUtc - MEETING_LEAD, it.occ.startUtc, it.occ.endUtc) }
+                .filter { it > now }
+                .minOrNull()
+            if (next == null) { am.cancel(pi); return }
+            am.setWindow(android.app.AlarmManager.RTC, (next + 1) * 1000, 60_000, pi)
         }
 
         /** Meetings shown from this long before their start. */
