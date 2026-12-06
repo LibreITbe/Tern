@@ -1,5 +1,6 @@
 package dev.tern.beta.ui
 
+import dev.tern.beta.ui.hintScroll
 import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -534,7 +535,7 @@ private fun AttachmentList(account: String, e: FullEmail) {
     viewingPdf?.let { a -> PdfViewer(account, a) { viewingPdf = null } }
     ImageGallery(account, remember(shown) { galleryImages(shown) }) { a -> saving = a; save.launch(Attachments.safeName(a.name)) }
     toFiles?.let { a -> SaveToFilesDialog(account, a) { m -> toFiles = null; if (m != null) message = m } }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().hintScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.forEach { a ->
             val risky = riskyAttachment(a.name, a.mimeType) != null
             Row(

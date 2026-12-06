@@ -314,7 +314,7 @@ private fun SpacePage(s: Space, nav: Nav, onEdit: () -> Unit, onMeeting: (Meetin
                         coming.firstOrNull()?.let { tr("next meeting {when}", "when" to whenText(it)) },
                     ).joinToString(" · "),
                 )
-                Row(Modifier.padding(top = 0.5.rem).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.4.rem), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(top = 0.5.rem).hintScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.4.rem), verticalAlignment = Alignment.CenterVertically) {
                     Box {
                         SecondaryButton(tr("Write"), "compose") { if (people.isNotEmpty()) writeMenu = true }
                         DropdownMenu(writeMenu, { writeMenu = false }) {
@@ -330,7 +330,7 @@ private fun SpacePage(s: Space, nav: Nav, onEdit: () -> Unit, onMeeting: (Meetin
                     }
                 }
                 // The tabs (SpacesView `.tabs`).
-                Row(Modifier.padding(top = 0.7.rem).horizontalScroll(rememberScrollState())) {
+                Row(Modifier.padding(top = 0.7.rem).hintScroll(rememberScrollState())) {
                     for (t in SpaceTab.entries) Chip(tr(t.label), tab == t) { tab = t }
                 }
                 error?.let { Text(it, color = tk.danger, fontSize = 13.sp) }

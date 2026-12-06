@@ -1,5 +1,6 @@
 package dev.tern.beta.ui
 
+import dev.tern.beta.ui.hintScroll
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -372,7 +373,7 @@ private fun InboxTabs(tab: String?, counts: List<dev.tern.beta.store.CategoryCou
     val items = listOf(null to "All", "people" to "People", "newsletters" to "Newsletters", "notifications" to "Notifications")
     Column(Modifier.fillMaxWidth().padding(start = 0.75.rem, end = 0.75.rem, bottom = 0.4.rem)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(0.1.rem), verticalAlignment = Alignment.CenterVertically) {
-          Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.1.rem)) {
+          Row(Modifier.weight(1f).hintScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.1.rem)) {
             for ((key, label) in items) {
                 val n = if (key == null) all else counts.firstOrNull { it.category == key }?.unread ?: 0
                 val on = tab == key

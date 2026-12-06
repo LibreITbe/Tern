@@ -1,5 +1,6 @@
 package dev.tern.beta.compose
 
+import dev.tern.beta.ui.hintScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -264,7 +265,7 @@ internal fun ProposeTimesDialog(onInsert: (String) -> Unit, onClose: () -> Unit)
     fun esc(s: String) = org.jsoup.nodes.Entities.escape(s)
     ComposeDialog(tr("Propose times"), onClose) {
         Text(tr("Free times in your calendar (working hours, next three weeks). Pick the ones to offer."), color = tk.muted, fontSize = 0.9.remSp)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.3.rem)) {
+        Row(Modifier.hintScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.3.rem)) {
             lengths.forEach { m ->
                 val text = when {
                     m < 60 -> "$m min"
@@ -335,7 +336,7 @@ internal fun FilesPickerDialog(initialAccount: String, onPick: (String, List<Fil
     }
     ComposeDialog(tr("Attach from Files"), onCancel) {
         if (accounts.size > 1) {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.3.rem)) {
+            Row(Modifier.hintScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.3.rem)) {
                 accounts.forEach { a ->
                     TButton(a.displayName.ifBlank { a.username }, { account = a.key }, kind = if (a.key == acc) Btn.PRIMARY else Btn.SECONDARY, small = true)
                 }

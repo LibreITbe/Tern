@@ -1,5 +1,6 @@
 package dev.tern.beta.ui
 
+import dev.tern.beta.ui.hintScroll
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -859,7 +860,7 @@ private fun CodeBar(code: String, copied: Boolean, canDelete: Boolean, onCopy: (
     Row(
         Modifier.padding(start = 1.1.rem, end = 1.1.rem, bottom = 0.7.rem).fillMaxWidth().clip(RoundedCornerShape(tk.radius * 0.55f))
             .background(tk.accent.copy(alpha = 0.10f)).padding(horizontal = 0.8.rem, vertical = 0.55.rem)
-            .horizontalScroll(rememberScrollState()),
+            .hintScroll(rememberScrollState()),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.6.rem),
     ) {
         TernIcon("key", null, size = 18.dp, tint = tk.accent)
@@ -891,7 +892,7 @@ fun ContentNotices(e: FullEmail, s: NoticeState) {
     }
     if (f.dates.isNotEmpty() && !f.inDrafts && f.unsubscribe == null) {
         Row(
-            Modifier.padding(start = 1.1.rem, end = 1.1.rem, bottom = 0.8.rem).fillMaxWidth().horizontalScroll(rememberScrollState()),
+            Modifier.padding(start = 1.1.rem, end = 1.1.rem, bottom = 0.8.rem).fillMaxWidth().hintScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.4.rem),
         ) {
             TernIcon("calendar", tr("Dates in this message"), size = 15.dp, tint = tk.muted)

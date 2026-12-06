@@ -203,7 +203,7 @@ private fun StatusPill(state: ConnState?) {
 private fun ColourSwatches(a: AccountRow, onPick: (String) -> Unit) {
     val tk = LocalTokens.current
     val desc = tr("Colour of {account}", "account" to accountLabel(a))
-    Row(Modifier.horizontalScroll(rememberScrollState()).semantics { contentDescription = desc }, horizontalArrangement = Arrangement.spacedBy(0.35.rem)) {
+    Row(Modifier.hintScroll(rememberScrollState()).semantics { contentDescription = desc }, horizontalArrangement = Arrangement.spacedBy(0.35.rem)) {
         ACCOUNT_COLORS.forEach { c ->
             val on = a.color.equals(c, true)
             Box(

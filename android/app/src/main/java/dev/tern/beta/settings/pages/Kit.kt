@@ -336,7 +336,7 @@ internal fun <T> Segmented(options: List<Pair<T, String>>, selected: T, onPick: 
     val tk = LocalTokens.current
     val outer = RoundedCornerShape(10.dp)
     val inner = RoundedCornerShape(radiusSm())
-    Box(modifier.fillMaxWidth().then(if (fill) Modifier else Modifier.horizontalScroll(rememberScrollState()))) {
+    Box(modifier.fillMaxWidth().then(if (fill) Modifier else Modifier.hintScroll(rememberScrollState()))) {
         Row(
             (if (fill) Modifier.fillMaxWidth() else Modifier.width(IntrinsicSize.Max)).clip(outer).background(tk.surface2)
                 .border(1.dp, tk.border, outer).padding(0.2.rem),

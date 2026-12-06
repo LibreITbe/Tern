@@ -175,11 +175,11 @@ fun AttachmentsScreen(nav: Nav) {
                 query, { query = it }, Modifier.fillMaxWidth().padding(bottom = 8.dp), singleLine = true,
                 placeholder = { Text(tr("Search files, senders, subjects")) }, leadingIcon = { TernIcon("search", null, size = 16.dp, tint = LocalTokens.current.faint) },
             )
-            if (owned.size > 1) Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 2.dp)) {
+            if (owned.size > 1) Row(Modifier.hintScroll(rememberScrollState()).padding(bottom = 2.dp)) {
                 Chip(tr("All accounts"), account == null) { account = null }
                 for (a in owned) Chip(a.displayName.ifBlank { a.username }, account == a.key) { account = a.key }
             }
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 4.dp)) {
+            Row(Modifier.hintScroll(rememberScrollState()).padding(bottom = 4.dp)) {
                 for ((k, label) in KINDS) Chip(tr(label), kind == k) { kind = k }
             }
             if (offline) Muted(tr("Offline: showing saved attachments."), Modifier.padding(4.dp))

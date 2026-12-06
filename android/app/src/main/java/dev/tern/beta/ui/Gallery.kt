@@ -1,5 +1,6 @@
 package dev.tern.beta.ui
 
+import dev.tern.beta.ui.hintScroll
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -77,7 +78,7 @@ fun ImageGallery(account: String, images: List<Attachment>, onSave: (Attachment)
     val shown = images.filter { it.blobId in pictures }
     if (shown.none { pictures[it.blobId] != null }) return
     var open by remember { mutableStateOf<Int?>(null) }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.fillMaxWidth().hintScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         shown.forEachIndexed { i, a ->
             if (pictures[a.blobId] != null) Image(
                 pictures[a.blobId]!!, tr("View {name}", "name" to (a.name ?: tr("image"))), contentScale = ContentScale.Crop,

@@ -177,7 +177,7 @@ private fun LabelsEditor() {
                 IconBtn("trash", tr("Remove {label}", "label" to labelName(l)), { setLabels(s.labels.filter { it.keyword != l.keyword }) }, size = 15)
             }
             if (colorFor == l.keyword) {
-                Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 0.4.rem, start = 0.2.rem), horizontalArrangement = Arrangement.spacedBy(0.4.rem)) {
+                Row(Modifier.hintScroll(rememberScrollState()).padding(top = 0.4.rem, start = 0.2.rem), horizontalArrangement = Arrangement.spacedBy(0.4.rem)) {
                     LABEL_COLORS.forEach { c ->
                         Box(
                             Modifier.size(1.6.rem).clip(CircleShape).background(hex(c))

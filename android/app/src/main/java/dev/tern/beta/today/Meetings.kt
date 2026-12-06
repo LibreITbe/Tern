@@ -281,7 +281,7 @@ internal fun MeetingScreen(ref: MeetingRef, nav: Nav, onOpenSpace: (String) -> U
                 Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val canSend = others.isNotEmpty() && (parsed.notes.isNotEmpty() || parsed.actions.isNotEmpty())
                     if (canSend) PrimaryButton(tr("Send the summary"), "sent") { sendSummary() }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.hintScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         SecondaryButton(if (mine.isNotEmpty()) tn("Add my {n} task", "Add my {n} tasks", mine.size) else tr("No tasks for you"), "check") {
                             if (mine.isNotEmpty()) makeTasks()
                         }
@@ -347,7 +347,7 @@ private fun AttendeeLine(a: Attendee, nav: Nav, onOpenSpace: (String) -> Unit) {
                     (if (a.last != null) tr("Last contact {when}", "when" to agoText(a.last)) else tr("No mail with them yet")) +
                         if (a.conversations > 0) " · " + tn("{n} conversation", "{n} conversations", a.conversations) else "",
                 )
-                if (a.waiting.isNotEmpty() || a.spaces.isNotEmpty()) Row(Modifier.padding(top = 4.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (a.waiting.isNotEmpty() || a.spaces.isNotEmpty()) Row(Modifier.padding(top = 4.dp).hintScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     for (w in a.waiting.take(2)) Text(
                         tr("Waiting for your answer") + ": " + w.summary.subject.ifBlank { tr("(no subject)") },
                         color = tk.amber, fontSize = 11.5.sp, maxLines = 1,

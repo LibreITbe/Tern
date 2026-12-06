@@ -140,9 +140,10 @@ private fun TabRow(tabs: List<Tab>, current: Tab, title: (Tab) -> String, onPick
     }
     val shape = RoundedCornerShape(tk.radius * 0.55f)
     val lifted = !tk.dark && (Looks.style.value == Style.GLASS || Looks.style.value == Style.AURORA)
+    NudgeOnce(scroll, "settings.tabs")
     Column(Modifier.fillMaxWidth().background(tk.fg.copy(alpha = 0.03f))) {
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(scroll).padding(start = 0.6.rem, end = 0.6.rem, top = 0.4.rem, bottom = 0.6.rem),
+            Modifier.fillMaxWidth().hintScroll(scroll).padding(start = 0.6.rem, end = 0.6.rem, top = 0.4.rem, bottom = 0.6.rem),
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             tabs.forEach { t ->
@@ -309,7 +310,7 @@ private fun Swatches(accent: String, onPick: (String) -> Unit) {
             contentAlignment = Alignment.Center,
         ) { content() }
     }
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.5.rem - 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.hintScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(0.5.rem - 8.dp), verticalAlignment = Alignment.CenterVertically) {
         ACCENTS.forEach { c ->
             val col = hex(c)
             val on = accent.lowercase() == c

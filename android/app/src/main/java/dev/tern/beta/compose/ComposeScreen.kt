@@ -571,9 +571,13 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                 Ghost(::requestClose) { TernIcon("close", tr("Close"), size = 18.dp) }
             }
 
-            // Send bar: one row that scrolls sideways (phone layout).
+            // Send bar: one row that scrolls sideways (phone layout). While writing the title row is
+            // gone, so its close button sits pinned at the bar's end.
+            val sendScroll = rememberScrollState()
+            NudgeOnce(sendScroll, "compose.send")
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 1.25.rem, end = 1.25.rem, top = 0.3.rem, bottom = 0.6.rem),
+                Modifier.weight(1f).hintScroll(sendScroll).padding(start = 1.25.rem, end = 1.25.rem, top = if (writing) 0.6.rem else 0.3.rem, bottom = 0.6.rem),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.6.rem),
             ) {
                 SendGroup(busy, online, onSend = { send() }, onLater = { later = true },
@@ -614,6 +618,8 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                 } else {
                     Ghost({ confirmDiscard = true }) { TernIcon("trash", tr("Discard draft"), size = 18.dp) }
                 }
+            }
+            if (writing) Box(Modifier.padding(end = 0.8.rem)) { Ghost(::requestClose) { TernIcon("close", tr("Close"), size = 18.dp) } }
             }
 
             // OpenPGP / S/MIME: Sign and Encrypt (only when the sender has a key or certificate).
@@ -1054,8 +1060,10 @@ internal fun FormatBar(run: (String) -> Unit, onImage: (() -> Unit)?, onAttach: 
     fun exec(cmd: String, arg: String? = null) = run("document.execCommand('$cmd', false, ${if (arg == null) "null" else JsonPrimitive(arg)})")
     var linkUrl by remember { mutableStateOf<String?>(null) }
     var colors by remember { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    NudgeOnce(scroll, "compose.format")
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 0.6.rem, vertical = 0.35.rem),
+        Modifier.fillMaxWidth().hintScroll(scroll).padding(horizontal = 0.6.rem, vertical = 0.35.rem),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.15.rem),
     ) {
         if (onDictate != null) {
