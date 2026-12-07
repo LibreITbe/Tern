@@ -42,6 +42,8 @@
   import FlockView from "./FlockView.svelte";
   import SpaceDocuments from "./SpaceDocuments.svelte";
   import SpacePromises from "./SpacePromises.svelte";
+  import SpaceAgreements from "./SpaceAgreements.svelte";
+  import SpaceMoney from "./SpaceMoney.svelte";
   import SpacePulse from "./SpacePulse.svelte";
   import { groupDocuments, spaceAttachments } from "./spacematch";
   import { isAndroid } from "./compact.svelte";
@@ -219,24 +221,56 @@
   const monthOf = (at: number) => dateFormat({ month: "long", year: "numeric" }).format(new Date(at * 1000));
   const waitingKeys = $derived(new Set((overview?.waiting ?? []).map((r) => `${r.account}|${r.threadId}`)));
 
-  /** People: contacts first, then other addresses seen in the conversations. */
-  const people = $derived.by((): { name: string | null; email: string; account: string; contact: boolean }[] => {
+  /** People (who's who): contacts with their job title, company and phone, and the
+   * other addresses seen in the conversations; the ones you mail most first. */
+  interface SpacePerson {
+    name: string | null;
+    email: string;
+    account: string;
+    contact: boolean;
+    title: string;
+    organization: string;
+    phone: string;
+    /** Conversations they're in (of the ones loaded). */
+    count: number;
+  }
+  const people = $derived.by((): SpacePerson[] => {
     const s = selected;
     if (!overview || !s) return [];
-    const out = new Map<string, { name: string | null; email: string; account: string; contact: boolean }>();
+    const out = new Map<string, SpacePerson>();
+    const inIt = (lower: string) => {
+      const host = lower.split("@")[1] ?? "";
+      return s.addresses.includes(lower) || s.domains.some((d) => host === d || host.endsWith("." + d));
+    };
     for (const c of overview.contacts) {
-      const e = c.emails.find((x) => s.domains.some((d) => x.value.toLowerCase().endsWith("@" + d) || x.value.toLowerCase().endsWith("." + d)) || s.addresses.includes(x.value.toLowerCase()));
-      if (e) out.set(e.value.toLowerCase(), { name: c.displayName || null, email: e.value, account: c.account, contact: true });
-    }
-    for (const r of overview.threads) {
-      for (const a of [...r.from, ...r.to]) {
-        const lower = a.email.toLowerCase();
-        const host = lower.split("@")[1] ?? "";
-        const inSpace = s.addresses.includes(lower) || s.domains.some((d) => host === d || host.endsWith("." + d));
-        if (inSpace && !out.has(lower)) out.set(lower, { name: a.name ?? null, email: a.email, account: r.account, contact: false });
+      const e = c.emails.find((x) => inIt(x.value.toLowerCase()));
+      if (e) {
+        const phone = c.phones.find((p) => p.label === "mobile") ?? c.phones.find((p) => p.label === "work") ?? c.phones[0];
+        out.set(e.value.toLowerCase(), {
+          name: c.displayName || null,
+          email: e.value,
+          account: c.account,
+          contact: true,
+          title: c.title ?? "",
+          organization: c.organization ?? "",
+          phone: phone?.value ?? "",
+          count: 0,
+        });
       }
     }
-    return [...out.values()].slice(0, 12);
+    for (const r of overview.threads) {
+      const seen = new Set<string>();
+      for (const a of [...r.from, ...r.to]) {
+        const lower = a.email.toLowerCase();
+        if (!inIt(lower) || seen.has(lower)) continue;
+        seen.add(lower);
+        const p = out.get(lower);
+        if (p) p.count++;
+        else
+          out.set(lower, { name: a.name ?? null, email: a.email, account: r.account, contact: false, title: "", organization: "", phone: "", count: 1 });
+      }
+    }
+    return [...out.values()].sort((a, b) => b.count - a.count || Number(b.contact) - Number(a.contact)).slice(0, 12);
   });
 
   let writeMenu = $state(false);
@@ -579,6 +613,8 @@
 
           <SpacePromises space={s} rows={overview?.threads ?? []} {ownAccount} {onOpen} {onSearch} onTaskAdded={() => void load()} />
 
+          <SpaceAgreements space={s} rows={overview?.threads ?? []} {onOpen} {onSearch} version={`${overview?.total}|${overview?.last}`} />
+
           <article class="card timeline">
             <h2><Icon name="clock" size={15} />{t("Timeline")}</h2>
             {#if !overview}
@@ -618,16 +654,22 @@
               <p class="muted">{t("Nobody yet.")}</p>
             {/if}
             {#each people as p (p.email)}
+              {@const role = [p.title, p.organization].filter(Boolean).join(" · ")}
               <div class="person">
                 <Avatar address={{ name: p.name, email: p.email }} size={26} />
                 <span class="item-body">
                   <span class="who">{p.name || p.email}</span>
+                  {#if role}<span class="role small">{role}</span>{/if}
                   {#if p.name}<span class="muted small">{p.email}</span>{/if}
+                  {#if p.phone}<span class="muted small phone">{p.phone}</span>{/if}
                 </span>
+                {#if p.count}<span class="count" title={tn("In {n} conversation", "In {n} conversations", p.count)}>{p.count}</span>{/if}
                 {#if p.contact}<span class="tag" title={t("In your contacts")}><Icon name="user" size={12} /></span>{/if}
               </div>
             {/each}
           </article>
+
+          <SpaceMoney space={s} rows={overview?.threads ?? []} {onOpen} {onSearch} version={`${overview?.total}|${overview?.last}`} />
 
           <article class="card">
             <h2><Icon name="check" size={15} />{t("Tasks")}</h2>
@@ -1195,6 +1237,24 @@
     align-items: center;
     gap: 0.55rem;
     padding: 0.3rem 0.2rem;
+  }
+  .person .role {
+    color: color-mix(in srgb, var(--accent) 70%, var(--fg));
+    font-weight: 500;
+  }
+  .person .phone {
+    user-select: text;
+  }
+  .person .count {
+    flex: none;
+    min-width: 1.4rem;
+    padding: 0 0.35rem;
+    border-radius: 999px;
+    background: var(--hover);
+    color: var(--muted);
+    font-size: 0.75em;
+    font-weight: 600;
+    text-align: center;
   }
   .task {
     display: flex;

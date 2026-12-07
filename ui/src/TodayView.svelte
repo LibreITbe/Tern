@@ -5,6 +5,10 @@
   import { onDestroy } from "svelte";
   import { listOccurrences, listTasks, listUnified, nudges, onAppEvent, saveTask, type Address, type FrequentSender, type OccurrenceRow, type Row, type TaskRow } from "./api";
   import InboxRadar from "./InboxRadar.svelte";
+  import FocusTime from "./FocusTime.svelte";
+  import TodayArriving from "./TodayArriving.svelte";
+  import TodayBack from "./TodayBack.svelte";
+  import TodayBirthdays from "./TodayBirthdays.svelte";
   import { compact } from "./compact.svelte";
   import KeepInTouch from "./KeepInTouch.svelte";
   import MoneyCard from "./MoneyCard.svelte";
@@ -32,6 +36,7 @@
     awaySince = null,
     onWelcome,
     onWelcomeDismiss,
+    onBlockTime,
   }: {
     onOpen: (row: Row) => void;
     onPlace: (view: "unread" | "flagged") => void;
@@ -51,7 +56,12 @@
     awaySince?: number | null;
     onWelcome: () => void;
     onWelcomeDismiss: () => void;
+    /** Focus time: open the event editor for this slot (no calendar: not offered). */
+    onBlockTime?: (title: string, description: string, start: Date, end: Date) => void;
   } = $props();
+  let arrivingCount = $state(0);
+  let backCount = $state(0);
+  let birthdayCount = $state(0);
   let promiseCount = $state(0);
   let touchCount = $state(0);
   let moneyCount = $state(0);
@@ -122,7 +132,7 @@
   const hour = $derived(now.getHours());
   const greeting = $derived(hour < 12 ? t("Good morning") : hour < 18 ? t("Good afternoon") : t("Good evening"));
   const upcoming = $derived(meetings.filter((m) => m.allDay || m.endUtc * 1000 > now.getTime()));
-  const nothing = $derived(loaded && !radarCount && !promiseCount && !touchCount && !moneyCount && !upcoming.length && !tasks.length && !people.length && !followUps.length && !flagged.length && !shownWaiting.length && !shownFrequent.length);
+  const nothing = $derived(loaded && !radarCount && !arrivingCount && !backCount && !birthdayCount && !promiseCount && !touchCount && !moneyCount && !upcoming.length && !tasks.length && !people.length && !followUps.length && !flagged.length && !shownWaiting.length && !shownFrequent.length);
 
   async function complete(task: TaskRow) {
     tasks = tasks.filter((x) => x !== task);
@@ -199,6 +209,10 @@
       <InboxRadar bind:count={radarCount} {onOpen} onOpenMail={onOpenMail} {onMeeting} />
     {/if}
 
+    {#if onBlockTime && !compact.on}
+      <FocusTime waiting={radarCount} onBlock={onBlockTime} />
+    {/if}
+
     {#if people.length}
       <article class="card wide people-card">
         <h2>
@@ -214,6 +228,9 @@
     {/if}
 
     <div class="grid">
+      <TodayArriving bind:count={arrivingCount} onOpen={onOpenMail} />
+      <TodayBack bind:count={backCount} onOpen={onOpenMail} />
+      <TodayBirthdays bind:count={birthdayCount} {onWrite} />
       <PromiseKeeper bind:count={promiseCount} onOpen={onOpenMail} {onNudge} />
       <KeepInTouch bind:count={touchCount} {onWrite} {onOpenSpace} />
       <MoneyCard bind:count={moneyCount} onOpen={onOpenMail} onAll={onBills} />

@@ -436,3 +436,128 @@ impl JmapClient {
         Ok(true)
     }
 }
+
+/// A message that comes back or goes out between two times (Today's "Back today").
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComingBack {
+    pub email_id: String,
+    pub thread_id: String,
+    pub subject: String,
+    pub from: Vec<tern_core::Address>,
+    pub to: Vec<tern_core::Address>,
+    /// When it wakes up (snoozed) or is sent (scheduled), unix seconds.
+    pub at: i64,
+    /// "snoozed" or "scheduled".
+    pub kind: &'static str,
+}
+
+fn addresses(v: &Value) -> Vec<tern_core::Address> {
+    serde_json::from_value(v.clone()).unwrap_or_default()
+}
+
+impl JmapClient {
+    /// Snoozed mail waking up and mail scheduled to be sent in `[from, until)`,
+    /// soonest first. Undo-send holds (a few seconds) aren't "scheduled".
+    pub async fn coming_back(&self, from: i64, until: i64) -> Result<Vec<ComingBack>, JmapError> {
+        let boxes = crate::MailServer::mailboxes(self).await?.list;
+        let find = |role: &str| {
+            boxes
+                .iter()
+                .find(|m| m.role.as_deref() == Some(role))
+                .filter(|m| m.total_emails > 0)
+                .map(|m| m.id.clone())
+        };
+        let account = &self.mail_account_id;
+        let mut out = Vec::new();
+        const PROPS: [&str; 5] = ["threadId", "subject", "from", "to", "keywords"];
+
+        if let Some(snoozed) = find("snoozed") {
+            let r = self
+                .raw_call(
+                    &USING,
+                    vec![
+                        (
+                            "Email/query",
+                            json!({"accountId": account, "filter": {"inMailbox": snoozed}, "limit": 500}),
+                        ),
+                        (
+                            "Email/get",
+                            json!({"accountId": account, "properties": PROPS,
+                                "#ids": {"resultOf": "c0", "name": "Email/query", "path": "/ids"}}),
+                        ),
+                    ],
+                )
+                .await?;
+            for e in r[1]["list"].as_array().into_iter().flatten() {
+                let at = e["keywords"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|(k, _)| snooze_until(k))
+                    .max();
+                let Some(at) = at.filter(|t| *t >= from && *t < until) else {
+                    continue;
+                };
+                out.push(ComingBack {
+                    email_id: e["id"].as_str().unwrap_or_default().to_owned(),
+                    thread_id: e["threadId"].as_str().unwrap_or_default().to_owned(),
+                    subject: e["subject"].as_str().unwrap_or_default().to_owned(),
+                    from: addresses(&e["from"]),
+                    to: addresses(&e["to"]),
+                    at,
+                    kind: "snoozed",
+                });
+            }
+        }
+
+        if find("scheduled").is_some() {
+            let r = self
+                .raw_call(
+                    &USING,
+                    vec![
+                        (
+                            "EmailSubmission/query",
+                            json!({"accountId": account, "filter": {"undoStatus": "pending",
+                                "after": rfc3339(from.max(0)), "before": rfc3339(until)}}),
+                        ),
+                        (
+                            "EmailSubmission/get",
+                            json!({"accountId": account, "properties": ["emailId", "sendAt"],
+                                "#ids": {"resultOf": "c0", "name": "EmailSubmission/query", "path": "/ids"}}),
+                        ),
+                        (
+                            "Email/get",
+                            json!({"accountId": account, "properties": PROPS,
+                                "#ids": {"resultOf": "c1", "name": "EmailSubmission/get", "path": "/list/*/emailId"}}),
+                        ),
+                    ],
+                )
+                .await?;
+            let emails = r[2]["list"].as_array().cloned().unwrap_or_default();
+            for s in r[1]["list"].as_array().into_iter().flatten() {
+                let Some(at) = s["sendAt"].as_str().map(tern_core::parse_utc) else {
+                    continue;
+                };
+                // A held "undo send" leaves within seconds: not something to plan around.
+                if at < from + 60 || at >= until {
+                    continue;
+                }
+                let Some(e) = emails.iter().find(|e| e["id"] == s["emailId"]) else {
+                    continue;
+                };
+                out.push(ComingBack {
+                    email_id: e["id"].as_str().unwrap_or_default().to_owned(),
+                    thread_id: e["threadId"].as_str().unwrap_or_default().to_owned(),
+                    subject: e["subject"].as_str().unwrap_or_default().to_owned(),
+                    from: addresses(&e["from"]),
+                    to: addresses(&e["to"]),
+                    at,
+                    kind: "scheduled",
+                });
+            }
+        }
+        out.sort_by_key(|c| c.at);
+        Ok(out)
+    }
+}

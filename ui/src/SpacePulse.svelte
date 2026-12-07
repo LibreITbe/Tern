@@ -62,6 +62,33 @@
     return out;
   });
 
+  // Best time to reach them: when their mail comes in (local hours, weekdays).
+  const reach = $derived.by(() => {
+    const times = pulse?.theirs ?? [];
+    if (times.length < 8) return null;
+    const hours = new Array(24).fill(0);
+    const days = new Array(7).fill(0);
+    for (const at of times) {
+      const d = new Date(at * 1000);
+      hours[d.getHours()]++;
+      days[d.getDay()]++;
+    }
+    // The busiest two-hour window.
+    let start = 0;
+    for (let h = 0; h < 24; h++) if (hours[h] + hours[(h + 1) % 24] > hours[start] + hours[(start + 1) % 24]) start = h;
+    const share = (hours[start] + hours[(start + 1) % 24]) / times.length;
+    const topDays = days
+      .map((n, i) => ({ n, i }))
+      .filter((d) => d.n > 0)
+      .sort((a, b) => b.n - a.n)
+      .slice(0, 2)
+      .filter((d) => d.n >= times.length * 0.2)
+      .map((d) => d.i);
+    return { hours, max: Math.max(...hours), start, share, topDays, total: times.length };
+  });
+  const hourLabel = (h: number) => dateFormat({ hour: "numeric", minute: "2-digit" }).format(new Date(2026, 0, 1, h % 24));
+  const dayName = (i: number) => dateFormat({ weekday: "long" }).format(new Date(2026, 0, 4 + i));
+
   const month = (s: number) => dateFormat({ month: "short" }).format(new Date(s * 1000));
   const weekLabel = (s: number) => dateFormat({ day: "numeric", month: "short" }).format(new Date(s * 1000));
 </script>
@@ -134,6 +161,25 @@
       </article>
     </div>
     </div>
+    {#if reach}
+      <article class="card reach">
+        <h2><Icon name="clock" size={15} />{t("Best time to reach them")}</h2>
+        <p class="reach-line">
+          {t("Their mail mostly comes in between {from} and {to}", { from: hourLabel(reach.start), to: hourLabel(reach.start + 2) })}{#if reach.topDays.length === 2}{" "}{t("on {day1} and {day2}", { day1: dayName(reach.topDays[0]), day2: dayName(reach.topDays[1]) })}{:else if reach.topDays.length === 1}{" "}{t("on {day}", { day: dayName(reach.topDays[0]) })}{/if}.
+          {#if pulse.theyReply !== null}{" "}{t("They usually answer within {time}.", { time: span(pulse.theyReply) })}{/if}
+        </p>
+        <div class="hours" role="img" aria-label={t("Their messages per hour of the day")}>
+          {#each reach.hours as n, h (h)}
+            <span class="hour" class:peak={h === reach.start || h === (reach.start + 1) % 24} title={`${hourLabel(h)}: ${n}`}>
+              <i style:height="{(n / reach.max) * 100}%"></i>
+            </span>
+          {/each}
+        </div>
+        <div class="hour-ticks">
+          {#each [0, 6, 12, 18] as h (h)}<span style:left="{(h / 24) * 100}%">{hourLabel(h)}</span>{/each}
+        </div>
+      </article>
+    {/if}
     <p class="muted small">{t("Made from the mail on this device; nothing leaves your computer.")}</p>
   {/if}
 </div>
@@ -306,6 +352,42 @@
   }
   .stat span {
     font-size: 0.85em;
+  }
+  .reach-line {
+    margin: 0 0 0.7rem;
+  }
+  .hours {
+    display: grid;
+    grid-template-columns: repeat(24, 1fr);
+    gap: 3px;
+    height: 3.5rem;
+    align-items: end;
+  }
+  .hour {
+    display: flex;
+    align-items: flex-end;
+    height: 100%;
+  }
+  .hour i {
+    display: block;
+    width: 100%;
+    min-height: 2px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--sc, var(--accent)) 40%, transparent);
+  }
+  .hour.peak i {
+    background: var(--sc, var(--accent));
+  }
+  .hour-ticks {
+    position: relative;
+    height: 1.1rem;
+    margin-top: 0.25rem;
+    color: var(--muted);
+    font-size: 0.72em;
+  }
+  .hour-ticks span {
+    position: absolute;
+    top: 0;
   }
   .good {
     color: color-mix(in srgb, #16a34a 80%, var(--fg));

@@ -269,6 +269,61 @@ pub async fn all_promises(svc: &AccountService) -> Result<Vec<SpacePromise>, Com
     find(svc, None, now() - 60 * DAY, 80).await
 }
 
+/// An agreement found in mail with a space (`tern_calendar::find_agreements`).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpaceAgreement {
+    pub account: String,
+    pub email_id: String,
+    pub thread_id: String,
+    pub subject: String,
+    /// When the mail was sent (unix seconds).
+    pub at: i64,
+    /// In mail you sent, or theirs.
+    pub mine: bool,
+    pub from: Option<tern_core::Address>,
+    pub text: String,
+}
+
+/// Agreements in the last year of mail with a space (cached text), newest first, at most 60.
+pub async fn agreements(
+    svc: &AccountService,
+    space: Space,
+) -> Result<Vec<SpaceAgreement>, CommandError> {
+    let space = normalized(space)?;
+    let accounts = own_accounts(svc).await?;
+    let own = own_set(svc, &accounts).await?;
+    let since = now() - 365 * DAY;
+    let texts = with_db(svc.db(), move |s| {
+        s.promise_texts(&accounts, Some(&space), &own, since)
+    })
+    .await?;
+    Ok(tokio::task::spawn_blocking(move || {
+        let mut out = Vec::new();
+        for t in texts {
+            for a in tern_calendar::find_agreements(&t.text, 3) {
+                out.push(SpaceAgreement {
+                    account: t.account.clone(),
+                    email_id: t.email_id.clone(),
+                    thread_id: t.thread_id.clone(),
+                    subject: t.subject.clone(),
+                    at: t.at,
+                    mine: t.mine,
+                    from: t.from.first().cloned(),
+                    text: a.text,
+                });
+            }
+            if out.len() >= 60 {
+                break;
+            }
+        }
+        out.sort_by_key(|a| std::cmp::Reverse(a.at));
+        out.truncate(60);
+        out
+    })
+    .await?)
+}
+
 /// Someone (a space, or one person) you wanted to keep in touch with, now due.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

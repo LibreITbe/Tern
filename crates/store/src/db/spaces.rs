@@ -217,6 +217,9 @@ pub struct SpacePulse {
     pub they_reply_before: Option<u32>,
     /// Newest message with them (unix seconds).
     pub last: Option<i64>,
+    /// When their messages came in, last 182 days (unix seconds, at most 2000):
+    /// the UI counts them per local hour and weekday ("best time to reach them").
+    pub theirs: Vec<i64>,
 }
 
 /// One message with a space: (account/thread, time, sent by me).
@@ -288,6 +291,14 @@ pub(crate) fn pulse(items: &[PulseItem], week_starts: &[i64], now: i64) -> Space
             }
         }
     }
+    let mut theirs: Vec<i64> = items
+        .iter()
+        .filter(|(_, at, mine)| !mine && *at >= now - 182 * DAY)
+        .map(|i| i.1)
+        .collect();
+    theirs.sort_unstable_by(|a, b| b.cmp(a));
+    theirs.truncate(2000);
+    out.theirs = theirs;
     out.you_reply = median(you);
     out.you_reply_before = median(you_before);
     out.they_reply = median(they);

@@ -63,6 +63,7 @@ mod spaces;
 mod split;
 mod team;
 mod templates;
+mod today;
 mod transfer;
 mod unified;
 mod unsubscribe;
@@ -426,6 +427,25 @@ async fn space_promises(
     space: tern_core::Space,
 ) -> CmdResult<Vec<spaces::SpacePromise>> {
     spaces::promises(&svc, space).await
+}
+
+/// Snoozed mail waking up and scheduled mail going out in `[from, until)` (online).
+#[tauri::command]
+async fn coming_back(
+    svc: State<'_, AccountService>,
+    from: i64,
+    until: i64,
+) -> CmdResult<Vec<today::ComingBackRow>> {
+    today::coming_back(&svc, from, until).await
+}
+
+/// Agreements in mail with a space ("as agreed, …"), cache only.
+#[tauri::command]
+async fn space_agreements(
+    svc: State<'_, AccountService>,
+    space: tern_core::Space,
+) -> CmdResult<Vec<spaces::SpaceAgreement>> {
+    spaces::agreements(&svc, space).await
 }
 
 /// Promises in all own mail (Today's promise keeper), cache only.
@@ -2499,6 +2519,8 @@ pub fn run() {
             flock,
             space_pulse,
             space_promises,
+            space_agreements,
+            coming_back,
             promises,
             keep_in_touch,
             follow_ups_due,

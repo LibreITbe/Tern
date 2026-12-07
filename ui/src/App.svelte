@@ -439,6 +439,7 @@
             awaySince={away.since}
             onWelcome={() => openWelcome()}
             onWelcomeDismiss={welcomeDone}
+            onBlockTime={hasCalendar ? (title, description, start, end) => ((module = "calendar"), void calendar?.startEventFrom(title, description, { start, end })) : undefined}
           />
         </div>
       {/if}

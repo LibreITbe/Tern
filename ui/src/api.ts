@@ -315,6 +315,8 @@ export interface SpacePulse {
   theyReply: number | null;
   theyReplyBefore: number | null;
   last: number | null;
+  /** When their messages came in (last 182 days, newest first). */
+  theirs: number[];
 }
 export const spacePulse = (space: Space): Promise<SpacePulse> => invoke<SpacePulse>("space_pulse", { space });
 
@@ -427,6 +429,32 @@ export const replyAsks = (html: string, subject: string): Promise<Ask[]> => invo
 export const radar = (): Promise<Blip[]> => invoke<Blip[]>("radar");
 export const catchUp = (since: number): Promise<CatchUp> => invoke<CatchUp>("catch_up", { since });
 export const weekReview = (weeksBack: number): Promise<WeekReview> => invoke<WeekReview>("week_review", { weeksBack });
+/** An agreement in mail with a space ("as agreed, the price is …"). */
+export interface SpaceAgreement {
+  account: string;
+  emailId: string;
+  threadId: string;
+  subject: string;
+  at: number;
+  mine: boolean;
+  from: Address | null;
+  text: string;
+}
+export const spaceAgreements = (space: Space): Promise<SpaceAgreement[]> => invoke<SpaceAgreement[]>("space_agreements", { space });
+
+/** Snoozed mail waking up or scheduled mail going out (Today's "Back today"; online). */
+export interface ComingBackRow {
+  account: string;
+  emailId: string;
+  threadId: string;
+  subject: string;
+  from: Address[];
+  to: Address[];
+  at: number;
+  kind: "snoozed" | "scheduled";
+}
+export const comingBack = (from: number, until: number): Promise<ComingBackRow[]> => invoke<ComingBackRow[]>("coming_back", { from, until });
+
 export const spacePromises = (space: Space): Promise<SpacePromise[]> => invoke<SpacePromise[]>("space_promises", { space });
 
 export interface HandoverDocument {

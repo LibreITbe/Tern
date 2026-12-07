@@ -9,6 +9,7 @@
 //!   instances, extra dates), and local times → UTC with the IANA database
 //!   (`chrono-tz`), daylight-saving changes included.
 
+mod agreements;
 mod alerts;
 mod asks;
 mod batch;
@@ -32,6 +33,7 @@ mod radar;
 mod renewals;
 mod task;
 
+pub use agreements::{Agreement, find_agreements};
 pub use alerts::{DueAlert, due_alerts};
 pub use asks::{Ask, AskKind, asks_to_answer, find_asks, find_asks_in, looks_dutch};
 pub use batch::{
