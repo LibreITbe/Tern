@@ -82,7 +82,8 @@
       </ul>
     {/if}
 
-    <article class="card">
+    <div class="body">
+    <article class="card chart">
       <h2><Icon name="chart" size={15} />{t("A year of mail with them")}</h2>
       <div class="strip" role="img" aria-label={t("Messages per week: theirs above the line, yours below")}>
         {#each weeks as w, i (w.start)}
@@ -132,6 +133,7 @@
         <span class="muted">{t("last three months ({before} before)", { before: pulse.conversationsBefore })}</span>
       </article>
     </div>
+    </div>
     <p class="muted small">{t("Made from the mail on this device; nothing leaves your computer.")}</p>
   {/if}
 </div>
@@ -140,7 +142,29 @@
   .pulse {
     display: grid;
     gap: 1rem;
-    max-width: 60rem;
+  }
+  /* Wide windows: the year beside the three numbers; narrower: the numbers in a row below. */
+  .body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(14rem, 19rem);
+    gap: 1rem;
+    align-items: stretch;
+  }
+  .body .replies {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+  @media (max-width: 1250px) {
+    .body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .body .replies {
+      grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+    }
+  }
+  .chart {
+    display: flex;
+    flex-direction: column;
   }
   .muted {
     margin: 0;
@@ -193,7 +217,9 @@
     display: grid;
     grid-template-columns: repeat(52, 1fr);
     gap: 2px;
-    height: 8rem;
+    flex: 1;
+    height: auto;
+    min-height: 10rem;
   }
   .week {
     position: relative;

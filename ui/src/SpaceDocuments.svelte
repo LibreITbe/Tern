@@ -141,7 +141,6 @@
   .docs {
     display: grid;
     gap: 0.7rem;
-    max-width: 60rem;
   }
   .bar {
     display: flex;
@@ -151,6 +150,7 @@
   .bar input {
     flex: 1;
     min-width: 12rem;
+    max-width: 36rem;
   }
   .bar button {
     display: inline-flex;
@@ -170,7 +170,9 @@
   }
   .list {
     display: grid;
-    gap: 0.5rem;
+    grid-template-columns: repeat(auto-fill, minmax(24rem, 1fr));
+    align-items: start;
+    gap: 0.6rem 0.8rem;
     margin: 0;
     padding: 0;
     list-style: none;

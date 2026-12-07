@@ -1,3 +1,17 @@
+<script module lang="ts">
+  // The last answer, kept for the app's run (and the next start), so Today
+  // shows the radar at once and refreshes it quietly.
+  const CACHE_KEY = "tern.radarCache";
+  let cached: import("./api").Blip[] | null = (() => {
+    try {
+      const v = JSON.parse(localStorage.getItem(CACHE_KEY) ?? "null");
+      return Array.isArray(v) ? v : null;
+    } catch {
+      return null;
+    }
+  })();
+</script>
+
 <script lang="ts">
   // Inbox radar (Today): everything that needs you on one round screen. The
   // closer to the centre, the more urgent (`spaces::radar` scores it); each kind
@@ -38,8 +52,8 @@
 
   // --- data ---------------------------------------------------------------------
 
-  let blips = $state<Blip[]>([]);
-  let loaded = $state(false);
+  let blips = $state<Blip[]>(cached ?? []);
+  let loaded = $state(cached !== null);
   const DISMISSED_KEY = "tern.radarDismissed";
   let dismissed = $state<string[]>(JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? "[]"));
 
@@ -65,12 +79,19 @@
     lastLoad = Date.now();
     try {
       blips = await radar();
-      lookUp(blips.flatMap((b) => (b.who ? [b.who.email] : [])));
+      cached = blips;
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify(blips));
+      } catch {
+        /* full: the next start just waits */
+      }
     } catch {
-      blips = [];
+      blips = cached ?? [];
     }
+    lookUp(blips.flatMap((b) => (b.who ? [b.who.email] : [])));
     loaded = true;
   }
+  if (cached) lookUp(cached.flatMap((b) => (b.who ? [b.who.email] : [])));
   void load();
   // Scoring reads whole conversations: after a sync at most once a minute.
   const unlisten = onAppEvent((e) => {
@@ -292,7 +313,7 @@
       </div>
 
       <div class="side">
-        <ol class="list">
+        <ol class="list" style:--cols={Math.max(1, Math.ceil(listed.length / 4))}>
           {#each listed as b (keyOf(b))}
             {@const k = keyOf(b)}
             <li class:hot={hot === k} onmouseenter={() => (hot = k)} onmouseleave={() => hot === k && (hot = null)}>
@@ -495,7 +516,8 @@
   }
   .list {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
+    /* A column of up to five; more columns only for more items, and only when they fit. */
+    grid-template-columns: repeat(auto-fill, minmax(max(17rem, calc((100% - (var(--cols) - 1) * 0.8rem) / var(--cols))), 1fr));
     gap: 0.1rem 0.8rem;
     margin: 0;
     padding: 0;

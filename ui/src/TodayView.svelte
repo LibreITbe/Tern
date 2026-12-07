@@ -199,6 +199,20 @@
       <InboxRadar bind:count={radarCount} {onOpen} onOpenMail={onOpenMail} {onMeeting} />
     {/if}
 
+    {#if people.length}
+      <article class="card wide people-card">
+        <h2>
+          <Icon name="mail" size={16} />{t("Unread from people")}
+          {#if peopleTotal > people.length}
+            <button class="link" onclick={() => onPlace("unread")}>{t("All {n}", { n: peopleTotal })}</button>
+          {/if}
+        </h2>
+        <div class="mails">
+          {#each people as r (r.account + r.id)}{@render mail(r)}{/each}
+        </div>
+      </article>
+    {/if}
+
     <div class="grid">
       <PromiseKeeper bind:count={promiseCount} onOpen={onOpenMail} {onNudge} />
       <KeepInTouch bind:count={touchCount} {onWrite} {onOpenSpace} />
@@ -279,20 +293,6 @@
               </li>
             {/each}
           </ul>
-        </article>
-      {/if}
-
-      {#if people.length}
-        <article class="card wide">
-          <h2>
-            <Icon name="mail" size={16} />{t("Unread from people")}
-            {#if peopleTotal > people.length}
-              <button class="link" onclick={() => onPlace("unread")}>{t("All {n}", { n: peopleTotal })}</button>
-            {/if}
-          </h2>
-          <div class="mails">
-            {#each people as r (r.account + r.id)}{@render mail(r)}{/each}
-          </div>
         </article>
       {/if}
 
@@ -404,7 +404,8 @@
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    /* auto-fit: when there are only one or two cards they share the width. */
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
     gap: 1rem;
     align-items: start;
   }
@@ -417,6 +418,11 @@
   }
   .card.wide {
     grid-column: 1 / -1;
+  }
+  /* Outside the grid (a full-width card there keeps every column open, so
+     one or two other cards couldn't share the width). */
+  .people-card {
+    margin-bottom: 1rem;
   }
   h2 {
     display: flex;
@@ -514,9 +520,6 @@
     grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
     gap: 0.2rem 0.8rem;
   }
-  .card:not(.wide) .mails {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .mail {
     display: flex;
     align-items: center;
@@ -575,6 +578,11 @@
     font-weight: 600;
     background: color-mix(in srgb, var(--lc) 18%, transparent);
     color: color-mix(in srgb, var(--lc) 75%, var(--fg));
+  }
+  /* Stretched over a wide row, the list takes columns. */
+  .nudges ul {
+    grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+    gap: 0.2rem 0.8rem;
   }
   .nudge {
     display: flex;
