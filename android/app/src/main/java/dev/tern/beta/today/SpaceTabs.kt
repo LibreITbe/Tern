@@ -240,7 +240,59 @@ internal fun LazyListScope.pulseTab(p: SpacePulse?, failed: Boolean, meetings: L
             ReplyStat(tr("They answer you in"), "mail", p.theyReply, p.theyReplyBefore, Modifier.weight(1f))
         }
     }
+    val reach = bestTime(p.theirs)
+    if (reach != null) item {
+        val tk = LocalTokens.current
+        Spacer(Modifier.height(0.6.rem))
+        TodayCard(tr("Best time to reach them"), "clock") {
+            val days = when (reach.topDays.size) {
+                2 -> " " + tr("on {day1} and {day2}", "day1" to dayName(reach.topDays[0]), "day2" to dayName(reach.topDays[1]))
+                1 -> " " + tr("on {day}", "day" to dayName(reach.topDays[0]))
+                else -> ""
+            }
+            val answer = p.theyReply?.let { " " + tr("They usually answer within {time}.", "time" to span(it)) } ?: ""
+            Text(tr("Their mail mostly comes in between {from} and {to}", "from" to hourLabel(reach.start), "to" to hourLabel(reach.start + 2)) + days + "." + answer, fontSize = 14.sp)
+            val peak = tk.accent
+            val rest = tk.accent.copy(alpha = 0.35f)
+            Canvas(Modifier.fillMaxWidth().padding(top = 10.dp).height(48.dp)) {
+                val w = size.width / 24
+                reach.hours.forEachIndexed { h, n ->
+                    val hh = maxOf(2f, n.toFloat() / reach.max * size.height)
+                    val isPeak = h == reach.start || h == (reach.start + 1) % 24
+                    drawRect(if (isPeak) peak else rest, Offset(h * w + w * 0.12f, size.height - hh), Size(w * 0.76f, hh))
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 3.dp)) {
+                for (h in listOf(0, 6, 12, 18)) Muted(hourLabel(h), Modifier.weight(1f))
+            }
+        }
+    }
 }
+
+/** When their mail comes in: per local hour, the busiest two-hour window, the top weekdays (≥ 20 %). */
+private class BestTime(val hours: IntArray, val max: Int, val start: Int, val topDays: List<Int>)
+
+private fun bestTime(times: List<Long>): BestTime? {
+    if (times.size < 8) return null
+    val zone = java.time.ZoneId.systemDefault()
+    val hours = IntArray(24)
+    val days = IntArray(7) // 0 = Monday
+    for (at in times) {
+        val t = java.time.Instant.ofEpochSecond(at).atZone(zone)
+        hours[t.hour]++
+        days[t.dayOfWeek.value - 1]++
+    }
+    var start = 0
+    for (h in 0 until 24) if (hours[h] + hours[(h + 1) % 24] > hours[start] + hours[(start + 1) % 24]) start = h
+    val top = days.indices.filter { days[it] > 0 }.sortedByDescending { days[it] }.take(2).filter { days[it] >= times.size * 0.2 }
+    return BestTime(hours, hours.max(), start, top)
+}
+
+private fun hourLabel(h: Int): String =
+    java.time.LocalTime.of(h % 24, 0).format(java.time.format.DateTimeFormatter.ofLocalizedTime(java.time.format.FormatStyle.SHORT).withLocale(dev.tern.beta.ui.I18n.locale))
+
+private fun dayName(i: Int): String =
+    java.time.DayOfWeek.of(i + 1).getDisplayName(java.time.format.TextStyle.FULL, dev.tern.beta.ui.I18n.locale)
 
 @Composable
 private fun Key(c: Color, label: String) {

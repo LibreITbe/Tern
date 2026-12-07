@@ -239,3 +239,71 @@ suspend fun JmapClient.finishFollowUp(emailId: String, now: Long, backToInbox: B
     }
     return true
 }
+
+/** A message that comes back or goes out between two times (Today's "Back today"). */
+data class ComingBack(
+    val emailId: String,
+    val threadId: String,
+    val subject: String,
+    val from: List<dev.tern.core.model.Address>,
+    val to: List<dev.tern.core.model.Address>,
+    /** When it wakes up (snoozed) or is sent (scheduled), unix seconds. */
+    val at: Long,
+    /** "snoozed" or "scheduled". */
+    val kind: String,
+)
+
+/**
+ * Snoozed mail waking up and mail scheduled to be sent in `[from, until)`, soonest
+ * first (port of `JmapClient::coming_back`). Undo-send holds (seconds away) aren't "scheduled".
+ */
+suspend fun JmapClient.comingBack(from: Long, until: Long): List<ComingBack> {
+    val boxes = JRaw.mailboxes(this)
+    val find = { role: String -> boxes.firstOrNull { it.role == role }?.takeIf { it.totalEmails > 0 }?.id }
+    val account = JRaw.account(this)
+    val props = listOf("threadId", "subject", "from", "to", "keywords")
+    val out = ArrayList<ComingBack>()
+    fun item(e: JsonObject, at: Long, kind: String) = ComingBack(
+        e.s("id").orEmpty(), e.s("threadId").orEmpty(), e.s("subject").orEmpty(),
+        parseAddresses(e["from"]), parseAddresses(e["to"]), at, kind,
+    )
+
+    find("snoozed")?.let { snoozed ->
+        val r = JRaw.calls(
+            this, LATER_USING,
+            "Email/query" to jsonOf("accountId" to account, "filter" to mapOf("inMailbox" to snoozed), "limit" to 500),
+            "Email/get" to jsonOf("accountId" to account, "properties" to props, "#ids" to resultOf("c0", "Email/query", "/ids")),
+        )
+        for (e in r[1].a("list").orEmpty().mapNotNull { it.obj() }) {
+            val at = e.o("keywords")?.keys.orEmpty().mapNotNull { snoozeUntil(it) }.maxOrNull() ?: continue
+            if (at in from until until) out += item(e, at, "snoozed")
+        }
+    }
+
+    if (find("scheduled") != null) {
+        val r = JRaw.calls(
+            this, LATER_USING,
+            "EmailSubmission/query" to jsonOf(
+                "accountId" to account,
+                "filter" to mapOf("undoStatus" to "pending", "after" to utcDate(maxOf(0, from)), "before" to utcDate(until)),
+            ),
+            "EmailSubmission/get" to jsonOf(
+                "accountId" to account, "properties" to listOf("emailId", "sendAt"),
+                "#ids" to resultOf("c0", "EmailSubmission/query", "/ids"),
+            ),
+            "Email/get" to jsonOf(
+                "accountId" to account, "properties" to props,
+                "#ids" to resultOf("c1", "EmailSubmission/get", "/list/*/emailId"),
+            ),
+        )
+        val emails = r[2].a("list").orEmpty().mapNotNull { it.obj() }
+        for (s in r[1].a("list").orEmpty().mapNotNull { it.obj() }) {
+            val at = parseUtc(s.s("sendAt")) ?: continue
+            // A held "undo send" leaves within seconds: not something to plan around.
+            if (at < from + 60 || at >= until) continue
+            val e = emails.firstOrNull { it.s("id") == s.s("emailId") } ?: continue
+            out += item(e, at, "scheduled")
+        }
+    }
+    return out.sortedBy { it.at }
+}

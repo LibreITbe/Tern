@@ -38,7 +38,7 @@
 </script>
 
 {#if rows.length}
-  <TodayCard icon="snoozed" title={t("Back today")}>
+  <TodayCard icon="snooze" title={t("Back today")}>
     {#each rows as r (r.account + r.emailId + r.kind)}
       <li>
         <button class="tc-row" onclick={() => onOpen(r)}>

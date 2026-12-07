@@ -84,6 +84,8 @@ data class SpacePulse(
     val theyReplyBefore: Int? = null,
     /** Newest message with them (unix seconds). */
     val last: Long? = null,
+    /** When their messages came in, last 182 days (newest first, at most 2000): "best time to reach them". */
+    val theirs: List<Long> = emptyList(),
 )
 
 /** `pulse`: weeks, conversations now / before, and reply turns both ways. */
@@ -134,5 +136,6 @@ fun pulse(items: List<PulseItem>, weekStarts: List<Long>, now: Long): SpacePulse
         youReply = median(you), youReplyBefore = median(youBefore),
         theyReply = median(they), theyReplyBefore = median(theyBefore),
         last = items.maxOfOrNull { it.at },
+        theirs = items.filter { !it.mine && it.at >= now - 182 * DAY }.map { it.at }.sortedDescending().take(2000),
     )
 }

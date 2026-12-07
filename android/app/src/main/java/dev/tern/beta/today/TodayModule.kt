@@ -320,6 +320,10 @@ private fun TodayHome(nav: Nav, awaySince: Long?, onOpen: (String) -> Unit, onMe
                 // Too small to read on a phone (tablets keep it; TodayView `!compact.on`).
                 if (wide) item { InboxRadarCard(nav, onMeeting) }
                 if (!loaded) item { Loading() }
+                item { FocusTimeCard(shownWaiting.size + shownFrequent.size + shownPromises.size + people.size, nav) }
+                item { ArrivingTodayCard(nav) }
+                item { BackTodayCard(nav) }
+                item { BirthdaysCard(nav) }
 
                 if (shownPromises.isNotEmpty()) item {
                     TodayCard(tr("Promises"), "pin", border = androidx.compose.ui.graphics.lerp(tk.border, Color(0xFFF59E0B), 0.45f)) {

@@ -227,7 +227,17 @@ private enum class SpaceTab(val label: String, val icon: String) { OVERVIEW("Ove
 /** When each space was last opened on this device ("id|unix"), for "Since you were last here". */
 private const val SEEN = "today:spaceSeen"
 
-private data class Person(val name: String?, val email: String, val account: String, val contact: Boolean)
+private data class Person(
+    val name: String?,
+    val email: String,
+    val account: String,
+    val contact: Boolean,
+    val title: String = "",
+    val organization: String = "",
+    val phone: String = "",
+    /** Conversations they're in (of the ones loaded). */
+    val count: Int = 0,
+)
 
 @Composable
 private fun SpacePage(s: Space, nav: Nav, onEdit: () -> Unit, onMeeting: (MeetingRef) -> Unit, onPlan: (PlanRequest) -> Unit, onSave: (Space) -> Unit) {
@@ -240,6 +250,8 @@ private fun SpacePage(s: Space, nav: Nav, onEdit: () -> Unit, onMeeting: (Meetin
     var pulseFailed by remember(s.id) { mutableStateOf(false) }
     var docs by remember(s.id) { mutableStateOf<List<DocRow>?>(null) }
     var promises by remember(s.id) { mutableStateOf<List<FoundPromise>?>(null) }
+    var agreements by remember(s.id) { mutableStateOf<List<FoundAgreement>?>(null) }
+    var moneyData by remember(s.id) { mutableStateOf<Money?>(null) }
     var tasks by remember(s.id) { mutableStateOf(emptyList<DueTask>()) }
     var files by remember(s.id) { mutableStateOf<List<FileNode>?>(null) }
     var lastVisit by remember(s.id) { mutableStateOf<Long?>(null) }
@@ -267,6 +279,8 @@ private fun SpacePage(s: Space, nav: Nav, onEdit: () -> Unit, onMeeting: (Meetin
                 ?.filter { it.parentId == f.id }?.sortedWith(compareByDescending<FileNode> { it.isFolder }.thenByDescending { it.modified })
         }
         promises = withContext(Dispatchers.Default) { runCatching { SpaceTabsData.promises(s) }.getOrDefault(emptyList()) }
+        agreements = withContext(Dispatchers.Default) { runCatching { SpaceExtrasData.agreements(s) }.getOrDefault(emptyList()) }
+        moneyData = withContext(Dispatchers.Default) { runCatching { MoneyData.load() }.getOrNull() }
     }
     LaunchedEffect(s) { load() }
     OnSynced { load() }
@@ -290,16 +304,26 @@ private fun SpacePage(s: Space, nav: Nav, onEdit: () -> Unit, onMeeting: (Meetin
     val now = nowSecs()
     val o = ov
     // People: contacts first, then addresses seen in the conversations (≤ 12).
+    // Who's who: job title, company and phone from the contact, and how many conversations
+    // they're in; the ones you mail most first.
     val people = remember(o) {
         val out = LinkedHashMap<String, Person>()
         for (c in o?.contacts.orEmpty()) {
             val e = c.contact.emails.firstOrNull { s.matches(it.value) } ?: continue
-            out.getOrPut(e.value.lowercase()) { Person(c.contact.displayName.ifBlank { null }, e.value, c.account, true) }
+            val phones = c.contact.phones
+            val phone = (phones.firstOrNull { it.label.name == "MOBILE" } ?: phones.firstOrNull { it.label.name == "WORK" } ?: phones.firstOrNull())?.value.orEmpty()
+            out.getOrPut(e.value.lowercase()) {
+                Person(c.contact.displayName.ifBlank { null }, e.value, c.account, true, c.contact.title, c.contact.organization, phone)
+            }
         }
-        for (r in o?.conversations.orEmpty()) for (a in r.summary.from + r.summary.to) {
-            if (s.matches(a.email)) out.getOrPut(a.email.lowercase()) { Person(a.name, a.email, r.account, false) }
+        for (r in o?.conversations.orEmpty()) {
+            for (a in (r.summary.from + r.summary.to).distinctBy { it.email.lowercase() }) {
+                if (!s.matches(a.email)) continue
+                val k = a.email.lowercase()
+                out[k] = out[k]?.let { it.copy(count = it.count + 1) } ?: Person(a.name, a.email, r.account, false, count = 1)
+            }
         }
-        out.values.take(12)
+        out.values.sortedWith(compareByDescending<Person> { it.count }.thenByDescending { it.contact }).take(12)
     }
     val coming = o?.meetings.orEmpty().filter { it.occ.endUtc > now }
     fun whenText(m: Meeting) = if (m.occ.allDay) dayLabel(m.occ.startUtc) else dayLabel(m.occ.startUtc) + " · " + timeLabel(m.occ.startUtc)
@@ -383,6 +407,36 @@ private fun SpacePage(s: Space, nav: Nav, onEdit: () -> Unit, onMeeting: (Meetin
                     }
                 }
                 item { SpacePromisesCard(s, promises, taskAccount, nav) { scope.launch { load() } } }
+                item { SpaceAgreementsCard(agreements, nav) }
+                item { SpaceMoneyCard(s, moneyData, nav) }
+                // Who's who comes before the (long) timeline on a phone.
+                item {
+                    TodayCard(tr("People"), "contacts") {
+                        if (people.isEmpty()) Muted(tr("Nobody yet."))
+                        for (p in people) Row(Modifier.fillMaxWidth().padding(vertical = 0.3.rem), verticalAlignment = Alignment.CenterVertically) {
+                            Avatar(p.name, p.email, 26)
+                            Spacer(Modifier.width(0.6.rem))
+                            Column(Modifier.weight(1f)) {
+                                Text(p.name ?: p.email, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val role = listOf(p.title, p.organization).filter { it.isNotBlank() }.joinToString(" · ")
+                                if (role.isNotEmpty()) Text(role, color = tk.accent, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                if (p.name != null) Muted(p.email, maxLines = 1)
+                                if (p.phone.isNotBlank()) Text(
+                                    p.phone, color = tk.accent, fontSize = 12.5.sp,
+                                    modifier = Modifier.clickable {
+                                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_DIAL, android.net.Uri.parse("tel:" + p.phone.filter { it.isDigit() || it == '+' }))) }
+                                    },
+                                )
+                            }
+                            if (p.count > 0) Text(
+                                p.count.toString(), color = tk.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clip(RoundedCornerShape(999.dp)).background(tk.surface2).padding(horizontal = 7.dp, vertical = 1.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            if (p.contact) TernIcon("user", tr("In your contacts"), size = 13.dp, tint = tk.muted)
+                        }
+                    }
+                }
                 item {
                     TodayCard(tr("Timeline"), "clock") {
                         val past = o.meetings.filter { it.occ.endUtc <= now }
@@ -417,20 +471,6 @@ private fun SpacePage(s: Space, nav: Nav, onEdit: () -> Unit, onMeeting: (Meetin
                             }
                         }
                         if (o.total > o.conversations.size) Muted(tr("Showing the {n} newest conversations.", "n" to o.conversations.size), Modifier.padding(6.dp))
-                    }
-                }
-                item {
-                    TodayCard(tr("People"), "contacts") {
-                        if (people.isEmpty()) Muted(tr("Nobody yet."))
-                        for (p in people) Row(Modifier.fillMaxWidth().padding(vertical = 0.3.rem), verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(p.name, p.email, 26)
-                            Spacer(Modifier.width(0.6.rem))
-                            Column(Modifier.weight(1f)) {
-                                Text(p.name ?: p.email, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                if (p.name != null) Muted(p.email, maxLines = 1)
-                            }
-                            if (p.contact) TernIcon("user", tr("In your contacts"), size = 13.dp, tint = tk.muted)
-                        }
                     }
                 }
                 item {
