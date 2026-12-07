@@ -204,6 +204,35 @@
   // --- hover, scrolling, mini-map ---------------------------------------------------
 
   let hover = $state<Dot | null>(null);
+  // The tip lives on <body> with fixed positioning: inside the map it was cut off by the
+  // panel's edge. Below-right of the dot, else above; always inside the window.
+  let anchor = $state<DOMRect | null>(null);
+  let tipEl = $state<HTMLDivElement | null>(null);
+  let tipPos = $state({ left: -9999, top: -9999 });
+  function showTip(d: Dot, ev: Event) {
+    hover = d;
+    anchor = (ev.currentTarget as Element).getBoundingClientRect();
+  }
+  function hideTip() {
+    hover = null;
+    anchor = null;
+  }
+  $effect(() => {
+    if (!tipEl || !anchor) return;
+    void hover;
+    const w = tipEl.offsetWidth, h = tipEl.offsetHeight, m = 8;
+    let left = anchor.right + 6;
+    if (left + w > window.innerWidth - m) left = anchor.left - w - 6;
+    left = Math.max(m, Math.min(left, window.innerWidth - w - m));
+    let top = anchor.bottom + 6;
+    if (top + h > window.innerHeight - m) top = anchor.top - h - 6;
+    top = Math.max(m, Math.min(top, window.innerHeight - h - m));
+    tipPos = { left, top };
+  });
+  function portal(node: HTMLElement) {
+    document.body.append(node);
+    return { destroy: () => node.remove() };
+  }
   let scroller = $state<HTMLDivElement | null>(null);
   let scrollLeft = $state(0);
   const overflow = $derived(width > viewWidth + 2);
@@ -241,7 +270,7 @@
   </header>
 
   <div class="canvas" bind:clientWidth={viewWidth}>
-    <div class="scroller" bind:this={scroller} onscroll={() => (scrollLeft = scroller?.scrollLeft ?? 0)}>
+    <div class="scroller" bind:this={scroller} onscroll={() => ((scrollLeft = scroller?.scrollLeft ?? 0), hideTip())}>
       <svg width={width} height={height} role="img" aria-label={t("Who wrote when, and who answered whom")}>
         <!-- Lanes. -->
         {#each lanes as l, li (l.id)}
@@ -284,10 +313,10 @@
             aria-label={`${d.e.from.map(displayName).join(", ")}, ${shortDate(d.e.receivedAt)}`}
             onclick={() => onOpen(d.e.id)}
             onkeydown={(ev) => (ev.key === "Enter" || ev.key === " ") && (ev.preventDefault(), onOpen(d.e.id))}
-            onpointerenter={() => (hover = d)}
-            onpointerleave={() => (hover = null)}
-            onfocus={() => (hover = d)}
-            onblur={() => (hover = null)}
+            onpointerenter={(ev) => showTip(d, ev)}
+            onpointerleave={hideTip}
+            onfocus={(ev) => showTip(d, ev)}
+            onblur={hideTip}
           >
             {#if q}<circle class="question" r="13" /><text class="q-mark" x="11" y="-9">?</text>{/if}
             <circle class="dot" r={big ? 8 : 7} fill={lanes[d.lane]?.color} />
@@ -328,7 +357,7 @@
 
     {#if hover}
       {@const h = hover}
-      <div class="tip" style:left="{Math.min(h.x - scrollLeft + 14, viewWidth - 300)}px" style:top="{Math.min(h.y + 14, height - 20)}px">
+      <div class="tip" use:portal bind:this={tipEl} style:left="{tipPos.left}px" style:top="{tipPos.top}px">
         <strong>{tipTitle(h)}</strong>
         <span class="preview">{h.e.preview}</span>
         {#each openQuestions.get(h.e.id) ?? [] as q (q)}<span class="t-q">? {q}</span>{/each}
@@ -563,8 +592,8 @@
     background: var(--lc);
   }
   .tip {
-    position: absolute;
-    z-index: 3;
+    position: fixed;
+    z-index: 1000;
     display: grid;
     gap: 0.2rem;
     width: 280px;
@@ -572,8 +601,10 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: var(--surface);
+    color: var(--fg);
     box-shadow: var(--shadow-lg);
-    font-size: 0.82em;
+    font-size: 0.82rem;
+    line-height: 1.35;
     pointer-events: none;
   }
   .preview {
@@ -584,14 +615,19 @@
     line-clamp: 3;
     -webkit-box-orient: vertical;
   }
-  .t-q {
-    color: #d97706;
-  }
+  .t-q,
   .t-p {
-    color: #d97706;
+    color: #b45309;
   }
   .t-p.kept {
-    color: #16a34a;
+    color: #15803d;
+  }
+  :global(:root[data-resolved-theme="dark"]) .t-q,
+  :global(:root[data-resolved-theme="dark"]) .t-p {
+    color: #fbbf24;
+  }
+  :global(:root[data-resolved-theme="dark"]) .t-p.kept {
+    color: #4ade80;
   }
   .t-a {
     color: var(--muted);
