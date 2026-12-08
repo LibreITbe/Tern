@@ -609,14 +609,17 @@ fun rememberMailBody(account: String, e: FullEmail, darkBody: Boolean = true): B
     val tk = LocalTokens.current
     val dark = tk.dark && darkBody
     val sender = e.from.firstOrNull()?.email?.lowercase() ?: ""
-    // Keyed on the email itself: a decrypted message has the same id as its encrypted form.
-    val state = remember(e) { BodyState(account, e) }
+    // Keyed on the content, not the id alone: a decrypted message has the same id as its
+    // encrypted form (but other parts). Not on the whole email: marking it read (new keywords)
+    // started the body over.
+    val content = Triple(e.id, e.body, e.attachments)
+    val state = remember(content) { BodyState(account, e) }
     LaunchedEffect(e.id) {
         state.allowed = RemoteAllow.allowed(account, sender, e.id)
     }
     val glass = Looks.style.value == Style.AURORA
     val allowed = state.allowed
-    LaunchedEffect(e, dark, allowed, glass) {
+    LaunchedEffect(content, dark, allowed, glass) {
         // Off the main thread: sanitizing a big newsletter takes a while, and the images are
         // fetched side by side (one after another, a message with many waited for each).
         state.doc = withContext(Dispatchers.Default) {
@@ -653,6 +656,9 @@ fun MailBody(account: String, e: FullEmail, darkBody: Boolean = true) {
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun MailBodyView(state: BodyState) {
+    // The WebView and its callbacks outlive a composition: they read the current state through
+    // this (they kept the first one, so a fit measured for a newer body state was lost).
+    val live = rememberUpdatedState(state)
     val context = LocalContext.current
     BodyRender.screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val d = state.doc ?: return Box(Modifier.fillMaxWidth().height(80.dp))
@@ -695,7 +701,7 @@ fun MailBodyView(state: BodyState) {
                         ZoomWebView.Phase.START -> { origin = androidx.compose.ui.geometry.Offset(x, y); pinch = 1f }
                         ZoomWebView.Phase.MOVE -> pinch = s
                         ZoomWebView.Phase.END -> {
-                            val old = state.zoom
+                            val old = live.value.zoom
                             val new = (old * s).coerceIn(1f, 3f)
                             if (kotlin.math.abs(new - old) < 0.03f) pinch = 1f
                             else {
@@ -705,7 +711,7 @@ fun MailBodyView(state: BodyState) {
                                 // Until the page is laid out again: stretched to what it becomes (a pinch
                                 // past 1× or 3× springs back to the limit).
                                 pinch = new / old
-                                state.zoom = new
+                                live.value.zoom = new
                             }
                         }
                     }
@@ -727,29 +733,46 @@ fun MailBodyView(state: BodyState) {
                         // drawn before that, landed over the reader) and the page is painted.
                         val token = view.tag
                         var tries = 0
+                        var last = -1 to -1
+                        val zv = view as ZoomWebView
+                        /** Wider than the view (and not pinched): zoom out to fit and lay it out again. */
+                        fun refit(): Boolean {
+                            val st = live.value
+                            val wide = zv.contentWidth()
+                            if (zoomAnchor != null || pinch != 1f || st.zoom != 1f || st.fitPasses >= 2 || view.width == 0 || wide <= view.width * 1.02) return false
+                            val current = st.fit ?: st.doc?.fit ?: 1.0
+                            val next = kotlin.math.max(0.4, kotlin.math.floor(current * view.width / wide * 1000) / 1000)
+                            if (next >= current - 0.005) return false
+                            st.fitPasses++
+                            st.fit = next
+                            return true
+                        }
+                        // After it shows: the first measurements right after a load can still be the
+                        // previous page's, so watch the width a little longer (refit hides and reloads).
+                        fun watch(n: Int) {
+                            if (view.tag !== token || n > 12) return
+                            if (!refit()) view.postDelayed({ watch(n + 1) }, 150)
+                        }
                         fun check() {
                             if (view.tag !== token) return
                             val content = (view.contentHeight * view.resources.displayMetrics.density).toInt()
-                            // contentHeight is in whole CSS pixels: up to one CSS pixel (`density` view
-                            // pixels) of rounding, else this never matched and always waited for the timeout.
+                            val now = content to zv.contentWidth()
+                            // Settled = the height matches the content and both held still since the last
+                            // look. contentHeight is in whole CSS pixels: up to one CSS pixel (`density`
+                            // view pixels) of rounding, else this never matched and waited for the timeout.
                             val slack = kotlin.math.ceil(view.resources.displayMetrics.density).toInt() + 1
-                            if ((content > 0 && kotlin.math.abs(view.height - content) <= slack) || tries++ > 20) {
-                                // Wider than the view (and not pinched): zoom out to fit and lay it out again,
-                                // still hidden. The scroll range is the page's real width in view pixels.
-                                val wide = (view as ZoomWebView).contentWidth()
-                                if (zoomAnchor == null && state.zoom == 1f && state.fitPasses < 2 && view.width > 0 && wide > view.width * 1.02) {
-                                    state.fitPasses++
-                                    val current = state.fit ?: state.doc?.fit ?: 1.0
-                                    val next = kotlin.math.max(0.4, kotlin.math.floor(current * view.width / wide * 1000) / 1000)
-                                    if (next < current - 0.005) { state.fit = next; return }
-                                }
+                            val steady = now == last
+                            last = now
+                            if ((content > 0 && steady && kotlin.math.abs(view.height - content) <= slack) || tries++ > 20) {
+                                // Still hidden: a page wider than the view is zoomed out to fit first.
+                                if (refit()) return
                                 if (zoomAnchor != null) {
                                     val (pageX, x, y, ratio) = zoomAnchor
-                                    view.scrollTo(kotlin.math.max(0f, pageX * state.zoom - x).toInt(), 0)
+                                    view.scrollTo(kotlin.math.max(0f, pageX * live.value.zoom - x).toInt(), 0)
                                     pinch = 1f
                                     scroll?.let { sc -> scope.launch { sc.scrollBy(y * (ratio - 1f)) } }
                                 }
-                                view.postOnAnimation { view.postOnAnimation { if (view.tag === token) ready = true } }
+                                view.postOnAnimation { view.postOnAnimation { if (view.tag === token) { ready = true; watch(0) } } }
                             } else view.postDelayed({ check() }, 30)
                         }
                         check()
