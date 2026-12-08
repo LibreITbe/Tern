@@ -94,7 +94,8 @@ private val BASE_GENERIC = DEFAULT_GENERIC_ATTRIBUTES + setOf(
 private fun basePolicy(filter: AttributeFilter): Policy = Policy(
     tags = BASE_TAGS,
     // <style> blocks are kept (newsletters need them; the CSP stops their fetches).
-    cleanContentTags = DEFAULT_CLEAN_CONTENT_TAGS - "style",
+    // The document's <title> (often the subject) isn't part of what the mail shows.
+    cleanContentTags = DEFAULT_CLEAN_CONTENT_TAGS - "style" + "title",
     genericAttributes = BASE_GENERIC,
     tagAttributes = DEFAULT_TAG_ATTRIBUTES,
     // Scheme check happens before the attribute filter, which narrows further.

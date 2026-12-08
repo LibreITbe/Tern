@@ -243,6 +243,8 @@ fn base_builder() -> ammonia::Builder<'static> {
         "style", "font", "center", "big", "small", "u", "s", "strike",
     ])
     .rm_clean_content_tags(["style"])
+    // The document's <title> (often the subject) isn't part of what the mail shows.
+    .add_clean_content_tags(["title"])
     .add_generic_attributes([
         "style",
         "class",

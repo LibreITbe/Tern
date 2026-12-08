@@ -13,6 +13,15 @@ class RenderTest {
 
     private fun count(hay: String, needle: String) = hay.windowed(needle.length).count { it == needle }
 
+    @Test
+    fun theTitleTagIsNotShown() {
+        // Newsletters carry their subject in <title>: its text showed above the body.
+        val b = bodyOf(html("<html><head><title>Big news this week</title><style>p{color:red}</style></head><body><p>Hello</p></body></html>"))
+        assertFalse(b.contains("Big news"), b)
+        assertTrue(b.contains("<p>Hello</p>"), b)
+        assertTrue(b.contains("p{color:red}"), b)
+    }
+
     // --- scripts and active content ---------------------------------------------------
 
     @Test

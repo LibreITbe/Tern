@@ -48,7 +48,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     /** A quick sideways swipe over the reader, seen before the mail's WebView takes the touches. */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         when (ev.actionMasked) {
-            android.view.MotionEvent.ACTION_DOWN -> { swipeX = ev.rawX; swipeY = ev.rawY; swipeAt = ev.eventTime; swipeOne = true }
+            // Not on a body that scrolls sideways: there the swipe scrolls the message.
+            android.view.MotionEvent.ACTION_DOWN -> {
+                swipeX = ev.rawX; swipeY = ev.rawY; swipeAt = ev.eventTime
+                swipeOne = dev.tern.beta.ui.ReaderSwipe.handler != null && !dev.tern.beta.ui.ZoomWebView.scrollsSidewaysAt(ev.rawX, ev.rawY)
+            }
             android.view.MotionEvent.ACTION_POINTER_DOWN, android.view.MotionEvent.ACTION_CANCEL -> swipeOne = false
             android.view.MotionEvent.ACTION_UP -> {
                 val dx = ev.rawX - swipeX

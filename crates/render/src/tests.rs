@@ -523,3 +523,16 @@ fn cid_check_survives_multibyte_characters() {
         );
     }
 }
+
+#[test]
+fn the_title_tag_is_not_shown() {
+    // Newsletters carry their subject in <title>: its text showed above the body.
+    let r = html(
+        "<html><head><title>Big news this week</title><style>p{color:red}</style></head>\
+         <body><p>Hello</p></body></html>",
+    );
+    let b = body(&r);
+    assert!(!b.contains("Big news"), "{b}");
+    assert!(b.contains("<p>Hello</p>"), "{b}");
+    assert!(b.contains("p{color:red}"), "{b}");
+}

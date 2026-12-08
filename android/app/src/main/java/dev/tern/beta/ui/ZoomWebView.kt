@@ -29,6 +29,27 @@ class ZoomWebView(context: Context) : WebView(context) {
     /** The page's laid-out width in view pixels (more than [getWidth] when it scrolls sideways). */
     fun contentWidth(): Int = computeHorizontalScrollRange()
 
+    init { synchronized(live) { live[this] = Unit } }
+
+    companion object {
+        private val live = java.util.WeakHashMap<ZoomWebView, Unit>()
+
+        /**
+         * Is (rawX, rawY) on a body that scrolls sideways (zoomed in, or wider than the screen)?
+         * A sideways swipe there scrolls the message; it must not open the next one.
+         */
+        fun scrollsSidewaysAt(rawX: Float, rawY: Float): Boolean {
+            val views = synchronized(live) { live.keys.toList() }
+            val at = IntArray(2)
+            return views.any { v ->
+                if (!v.isAttachedToWindow || !v.isShown || v.width == 0) return@any false
+                v.getLocationOnScreen(at)
+                rawX >= at[0] && rawX < at[0] + v.width && rawY >= at[1] && rawY < at[1] + v.height &&
+                    v.contentWidth() > v.width + 2
+            }
+        }
+    }
+
     /** Two fingers are down: the distance and midpoint they started at. */
     private var twoFingers = false
     private var startSpan = 0f
