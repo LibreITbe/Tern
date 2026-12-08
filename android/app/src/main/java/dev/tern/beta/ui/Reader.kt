@@ -582,6 +582,19 @@ private fun AttachmentList(account: String, e: FullEmail) {
 }
 
 /** A message body being rendered: the document and whether remote images are allowed. */
+/**
+ * Measured fit-to-width per message (and screen width), for this run: reopening a wide
+ * message lays it out at the right size at once instead of measuring it again.
+ */
+object FitMemory {
+    private val map = object : LinkedHashMap<String, Double>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Double>?) = size > 500
+    }
+    private fun key(id: String) = "$id@${BodyRender.screenWidthDp}"
+    fun get(id: String): Double? = synchronized(map) { map[key(id)] }
+    fun put(id: String, fit: Double) { synchronized(map) { map[key(id)] = fit } }
+}
+
 class BodyState(val account: String, val e: FullEmail) {
     var doc by mutableStateOf<RenderedBody?>(null)
     var allowed by mutableStateOf(false)
@@ -593,7 +606,7 @@ class BodyState(val account: String, val e: FullEmail) {
      * lines), which then needed sideways scrolling and couldn't be pinched smaller. Once laid
      * out, a page wider than the view is zoomed out to fit (≥ 0.4) before it shows.
      */
-    var fit by mutableStateOf<Double?>(null)
+    var fit by mutableStateOf(FitMemory.get(e.id))
     /** Measuring passes for this document (text rewraps at a new zoom: at most two). */
     var fitPasses = 0
 }
@@ -637,7 +650,7 @@ fun rememberMailBody(account: String, e: FullEmail, darkBody: Boolean = true): B
             BodyRender.render(e, images, remote, dark, glass)
         }
         // A new document (dark switch, images allowed) is measured again.
-        state.fit = null
+        state.fit = FitMemory.get(e.id)
         state.fitPasses = 0
     }
     return state
@@ -745,6 +758,7 @@ fun MailBodyView(state: BodyState) {
                             if (next >= current - 0.005) return false
                             st.fitPasses++
                             st.fit = next
+                            FitMemory.put(st.e.id, next)
                             return true
                         }
                         // After it shows: the first measurements right after a load can still be the
@@ -763,6 +777,9 @@ fun MailBodyView(state: BodyState) {
                             val slack = kotlin.math.ceil(view.resources.displayMetrics.density).toInt() + 1
                             val steady = now == last
                             last = now
+                            // Clearly too wide: shrink at once (an unfitted wide page's height rarely
+                            // matched its content, so this waited out the whole timeout first).
+                            if (content > 0 && steady && refit()) return
                             if ((content > 0 && steady && kotlin.math.abs(view.height - content) <= slack) || tries++ > 20) {
                                 // Still hidden: a page wider than the view is zoomed out to fit first.
                                 if (refit()) return
