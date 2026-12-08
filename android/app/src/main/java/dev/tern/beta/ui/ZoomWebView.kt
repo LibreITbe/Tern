@@ -78,3 +78,34 @@ class ZoomWebView(context: Context) : WebView(context) {
         return if (pinching) true else super.onTouchEvent(e)
     }
 }
+
+/**
+ * Keeps WebView warm while Tern is open: an off-screen, empty WebView made when the main
+ * thread first goes idle. Creating the first WebView of a process loads Chromium (~0.5 s), and
+ * the renderer process is stopped whenever the last WebView goes away, so every opened
+ * message paid for a fresh renderer (another ~0.5–1 s) before its body could show.
+ */
+object WebViewWarm {
+    private var keeper: WebView? = null
+
+    fun start(context: Context) {
+        if (keeper != null) return
+        android.os.Looper.myQueue().addIdleHandler {
+            if (keeper == null) keeper = runCatching {
+                WebView(context.applicationContext).apply {
+                    settings.javaScriptEnabled = false
+                    settings.allowFileAccess = false
+                    settings.allowContentAccess = false
+                    settings.blockNetworkLoads = true
+                    loadDataWithBaseURL(null, "<!DOCTYPE html><html></html>", "text/html", "utf-8", null)
+                }
+            }.getOrNull()
+            false
+        }
+    }
+
+    fun stop() {
+        keeper?.destroy()
+        keeper = null
+    }
+}

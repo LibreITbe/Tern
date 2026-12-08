@@ -114,12 +114,20 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         opening.value = Triple(a, e, t)
     }
 
+    override fun onDestroy() {
+        // Leaving Tern (not a rotation): let the renderer go.
+        if (isFinishing) dev.tern.beta.ui.WebViewWarm.stop()
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (dev.tern.beta.settings.Prefs.current.appLock) AppLock.locked.value = true
         dev.tern.beta.push.ConnectionService.setEnabled(this, dev.tern.beta.settings.Prefs.current.stayConnected)
         readOpen(intent)
+        // Opening a message shouldn't wait for Chromium and a new renderer process.
+        dev.tern.beta.ui.WebViewWarm.start(this)
         if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
         }

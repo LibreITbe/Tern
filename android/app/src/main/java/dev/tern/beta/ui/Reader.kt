@@ -52,6 +52,11 @@ import dev.tern.core.render.referencedRemoteImages
 import dev.tern.core.render.riskyAttachment
 import dev.tern.core.render.toChunk
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -601,17 +606,22 @@ fun rememberMailBody(account: String, e: FullEmail, darkBody: Boolean = true): B
     val glass = Looks.style.value == Style.AURORA
     val allowed = state.allowed
     LaunchedEffect(e, dark, allowed, glass) {
-        val images = mutableMapOf<String, InlineImage>()
-        val engine = TernApp.instance.accounts.engine(account)
-        for ((key, a) in BodyRender.wantedImages(e)) {
-            if (a.size > 5_000_000) continue
-            val bytes = if (dev.tern.beta.crypto.CryptoOpen.isPseudo(a.blobId)) dev.tern.beta.crypto.CryptoMemory.blob(account, a.blobId)?.second
-                else runCatching { engine?.blob(a.blobId, a.name ?: "image", a.mimeType) }.getOrNull()
-            if (bytes == null) continue
-            images[key] = InlineImage(a.mimeType, bytes)
+        // Off the main thread: sanitizing a big newsletter takes a while, and the images are
+        // fetched side by side (one after another, a message with many waited for each).
+        state.doc = withContext(Dispatchers.Default) {
+            val engine = TernApp.instance.accounts.engine(account)
+            val images = coroutineScope {
+                BodyRender.wantedImages(e).filter { it.second.size <= 5_000_000 }.map { (key, a) ->
+                    async {
+                        val bytes = if (dev.tern.beta.crypto.CryptoOpen.isPseudo(a.blobId)) dev.tern.beta.crypto.CryptoMemory.blob(account, a.blobId)?.second
+                            else runCatching { engine?.blob(a.blobId, a.name ?: "image", a.mimeType) }.getOrNull()
+                        bytes?.let { key to InlineImage(a.mimeType, it) }
+                    }
+                }.awaitAll().filterNotNull().toMap()
+            }
+            val remote = if (allowed) RemoteImages.fetch(referencedRemoteImages(e.body.map { it.toChunk() })) else emptyMap()
+            BodyRender.render(e, images, remote, dark, glass)
         }
-        val remote = if (allowed) RemoteImages.fetch(referencedRemoteImages(e.body.map { it.toChunk() })) else emptyMap()
-        state.doc = BodyRender.render(e, images, remote, dark, glass)
     }
     return state
 }
@@ -706,7 +716,10 @@ fun MailBodyView(state: BodyState) {
                         fun check() {
                             if (view.tag !== token) return
                             val content = (view.contentHeight * view.resources.displayMetrics.density).toInt()
-                            if ((content > 0 && kotlin.math.abs(view.height - content) <= 2) || tries++ > 20) {
+                            // contentHeight is in whole CSS pixels: up to one CSS pixel (`density` view
+                            // pixels) of rounding, else this never matched and always waited for the timeout.
+                            val slack = kotlin.math.ceil(view.resources.displayMetrics.density).toInt() + 1
+                            if ((content > 0 && kotlin.math.abs(view.height - content) <= slack) || tries++ > 20) {
                                 if (zoomAnchor != null) {
                                     val (pageX, x, y, ratio) = zoomAnchor
                                     view.scrollTo(kotlin.math.max(0f, pageX * state.zoom - x).toInt(), 0)
