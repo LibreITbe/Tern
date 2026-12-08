@@ -127,8 +127,10 @@ fun MailScreen(
     RefreshAccountInfo(accounts, status)
     val isInbox = place == Place.Inboxes || (place is Place.Folder && boxes.firstOrNull { it.account == place.account && it.id == place.mailboxId }?.role == "inbox")
     val tabs = prefs.splitInbox && isInbox
-    var tab by rememberSaveable(place) { mutableStateOf<String?>(null) }
-    var limit by remember(place, tab) { mutableIntStateOf(60) }
+    // Coming back from a message (or another module): the list as it was left (ListMemory).
+    val back = remember { ListMemory.take(place) }
+    var tab by rememberSaveable(place) { mutableStateOf(back?.tab) }
+    var limit by remember(place, tab) { mutableIntStateOf(back?.takeIf { it.place == place && it.tab == tab }?.limit ?: 60) }
     // Rows carry the place they were read for: right after switching folders the previous
     // folder's rows (or an empty list) must not show for a moment.
     val listKey = Triple(place, if (tabs) tab else null, prefs.threaded)
@@ -145,6 +147,10 @@ fun MailScreen(
     androidx.activity.compose.BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     var refreshing by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    val leaving by rememberUpdatedState(ListMemory.Pos(place, tab, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, limit))
+    DisposableEffect(Unit) {
+        onDispose { ListMemory.last = leaving.copy(index = listState.firstVisibleItemIndex, offset = listState.firstVisibleItemScrollOffset) }
+    }
     // New mail at the top: a lazy list keeps the row that was first in place, so the new one
     // landed just above the screen. When the list was at its top, stay there.
     var lastFirst by remember(place, tab) { mutableStateOf<String?>(null) }
@@ -158,6 +164,15 @@ fun MailScreen(
         val oldAt = rows?.indexOfFirst { it.key == old } ?: -1
         val idx = listState.firstVisibleItemIndex
         if (listState.firstVisibleItemScrollOffset < 40 && (idx == 0 || idx == oldAt)) listState.scrollToItem(0)
+    }
+    // The rows load again after the screen comes back: scroll to where it was once they're there
+    // (an empty first measure would have put the list at its top).
+    var restored by remember { mutableStateOf(back == null || back.index == 0) }
+    LaunchedEffect(rows != null) {
+        val b = back ?: return@LaunchedEffect
+        val list = rows ?: return@LaunchedEffect
+        if (!restored && b.place == place && b.tab == tab && list.isNotEmpty()) listState.scrollToItem(minOf(b.index, list.lastIndex), b.offset)
+        restored = true
     }
     val snack = remember { SnackbarHostState() }
     val multi = accounts.size > 1
@@ -1062,4 +1077,16 @@ fun PrimaryFab(label: String, icon: ImageVector, onClick: () -> Unit) {
             Text(label, color = Color.White, fontWeight = FontWeight.SemiBold)
         }
     }
+}
+
+/**
+ * Where the mail list was when it left the screen (a message, the composer or another module
+ * opened over it): the list is rebuilt on return, and started again at the newest message.
+ */
+internal object ListMemory {
+    data class Pos(val place: Place, val tab: String?, val index: Int, val offset: Int, val limit: Int)
+    @Volatile var last: Pos? = null
+
+    /** The remembered position if it is for [place] (once). */
+    fun take(place: Place): Pos? = last?.takeIf { it.place == place }.also { last = null }
 }

@@ -587,11 +587,22 @@ class BodyState(val account: String, val e: FullEmail) {
     var allowed by mutableStateOf(false)
     /** The reader's pinch zoom on top of fit-to-width (1–3), kept while the message is open. */
     var zoom by mutableStateOf(1f)
+    /**
+     * Fit-to-width as measured: the guess from the HTML (`RenderedBody.fit`) misses mail without
+     * fixed widths (wide tables in % or none, responsive mail that isn't, long unbreakable
+     * lines), which then needed sideways scrolling and couldn't be pinched smaller. Once laid
+     * out, a page wider than the view is zoomed out to fit (≥ 0.4) before it shows.
+     */
+    var fit by mutableStateOf<Double?>(null)
+    /** Measuring passes for this document (text rewraps at a new zoom: at most two). */
+    var fitPasses = 0
 }
 
-/** The body document at the reader's zoom (`body{zoom}` multiplies with fit-to-width's `html{zoom}`). */
-private fun zoomed(html: String, zoom: Float): String =
-    if (zoom == 1f) html else html.replaceFirst("</head>", "<style>body{zoom:$zoom}</style></head>")
+/** The body document at the measured fit (`html{zoom}`, replacing the guess) and the reader's zoom (`body{zoom}` on top). */
+private fun zoomed(html: String, fit: Double?, zoom: Float): String {
+    val styles = (if (fit != null) "html{zoom:$fit!important}" else "") + (if (zoom != 1f) "body{zoom:$zoom}" else "")
+    return if (styles.isEmpty()) html else html.replaceFirst("</head>", "<style>$styles</style></head>")
+}
 
 @Composable
 fun rememberMailBody(account: String, e: FullEmail, darkBody: Boolean = true): BodyState {
@@ -622,6 +633,9 @@ fun rememberMailBody(account: String, e: FullEmail, darkBody: Boolean = true): B
             val remote = if (allowed) RemoteImages.fetch(referencedRemoteImages(e.body.map { it.toChunk() })) else emptyMap()
             BodyRender.render(e, images, remote, dark, glass)
         }
+        // A new document (dark switch, images allowed) is measured again.
+        state.fit = null
+        state.fitPasses = 0
     }
     return state
 }
@@ -720,6 +734,15 @@ fun MailBodyView(state: BodyState) {
                             // pixels) of rounding, else this never matched and always waited for the timeout.
                             val slack = kotlin.math.ceil(view.resources.displayMetrics.density).toInt() + 1
                             if ((content > 0 && kotlin.math.abs(view.height - content) <= slack) || tries++ > 20) {
+                                // Wider than the view (and not pinched): zoom out to fit and lay it out again,
+                                // still hidden. The scroll range is the page's real width in view pixels.
+                                val wide = (view as ZoomWebView).contentWidth()
+                                if (zoomAnchor == null && state.zoom == 1f && state.fitPasses < 2 && view.width > 0 && wide > view.width * 1.02) {
+                                    state.fitPasses++
+                                    val current = state.fit ?: state.doc?.fit ?: 1.0
+                                    val next = kotlin.math.max(0.4, kotlin.math.floor(current * view.width / wide * 1000) / 1000)
+                                    if (next < current - 0.005) { state.fit = next; return }
+                                }
                                 if (zoomAnchor != null) {
                                     val (pageX, x, y, ratio) = zoomAnchor
                                     view.scrollTo(kotlin.math.max(0f, pageX * state.zoom - x).toInt(), 0)
@@ -743,7 +766,7 @@ fun MailBodyView(state: BodyState) {
         },
         update = { w ->
             // Only when the document changed (update runs on every recomposition).
-            val html = zoomed(d.html, state.zoom)
+            val html = zoomed(d.html, state.fit, state.zoom)
             if (w.tag != html) {
                 // A new zoom of the same document stays visible (stretched) while it reloads.
                 if (anchor[0] == null) ready = false

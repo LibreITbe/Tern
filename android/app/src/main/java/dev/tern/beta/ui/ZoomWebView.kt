@@ -26,6 +26,9 @@ class ZoomWebView(context: Context) : WebView(context) {
 
     var onPinch: ((Phase, Float, Float, Float) -> Unit)? = null
 
+    /** The page's laid-out width in view pixels (more than [getWidth] when it scrolls sideways). */
+    fun contentWidth(): Int = computeHorizontalScrollRange()
+
     /** Two fingers are down: the distance and midpoint they started at. */
     private var twoFingers = false
     private var startSpan = 0f

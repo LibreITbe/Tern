@@ -7,7 +7,11 @@ import dev.tern.core.render.render
 import dev.tern.core.render.toChunk
 
 /** The reader's document for one email (sanitized by `dev.tern.core.render`; WebView without JavaScript). */
-data class RenderedBody(val html: String, val remoteBlocked: Int, val ownColors: Boolean, val linkWarnings: Int, val trackers: List<String>)
+data class RenderedBody(
+    val html: String, val remoteBlocked: Int, val ownColors: Boolean, val linkWarnings: Int, val trackers: List<String>,
+    /** The fit-to-width zoom guessed from the HTML (1 = none); the reader corrects it once laid out. */
+    val fit: Double = 1.0,
+)
 
 object BodyRender {
     // Port of ui/src/fitwidth.ts: designed mail laid out for a fixed width (tables of 600 px)
@@ -48,7 +52,7 @@ object BodyRender {
         val zoom = fitZoom(doc, screenWidthDp)
         val zoomCss = if (zoom < 1.0) "html{zoom:$zoom}" else ""
         val sized = doc.replaceFirst("</head>", "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><style>$PHONE$FIT_CSS$zoomCss</style></head>")
-        return RenderedBody(sized, r.remoteBlocked, r.ownColors, r.linkWarnings, r.trackers)
+        return RenderedBody(sized, r.remoteBlocked, r.ownColors, r.linkWarnings, r.trackers, zoom)
     }
 
     /** Which blobs the body needs as images: cid → attachment, and image body parts. */
