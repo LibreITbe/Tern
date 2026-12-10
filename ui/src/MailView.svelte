@@ -72,7 +72,7 @@
   import BulkActions from "./BulkActions.svelte";
   import type { DraggedMail, DropKind } from "./maildrag.svelte";
   import PersonCard from "./PersonCard.svelte";
-  import { ASSIGNED_PREFIX, MUTED, REPLY_LATER, REPLYING_PREFIX, isMuted, isReplyLater, replyingBy } from "./labels.svelte";
+  import { ASSIGNED_PREFIX, MUTED, PINNED, REPLY_LATER, REPLYING_PREFIX, isMuted, isPinned, isReplyLater, replyingBy } from "./labels.svelte";
   import { isVip, lastDelivery, nextDelivery, rowIsVip, toggleVip } from "./vip.svelte";
   import { displayName } from "./format";
   import Reader, { type ReaderAction } from "./Reader.svelte";
@@ -1540,6 +1540,11 @@
       const make = (kind: "task" | "event") => () => dispatchEvent(new CustomEvent("tern-mail-drop", { detail: { kind, mail } }));
       if (showAgenda && onEventFrom) items.push({ label: t("Make an event"), icon: "calendar", onSelect: make("event") });
       if (showAgenda) items.push({ label: t("Make a task"), icon: "check", onSelect: make("task") });
+      items.push(
+        isPinned(row.labels)
+          ? { label: t("Unpin"), icon: "pushpin", onSelect: go({ kind: "label", keyword: PINNED, value: false }) }
+          : { label: t("Pin to the top"), icon: "pushpin", onSelect: go({ kind: "label", keyword: PINNED, value: true }) },
+      );
       items.push({ label: t("Label…"), icon: "tag", onSelect: () => (labelMenu = { x, y, target, row, active: row.labels ?? [] }) });
       if (role !== "sent" && role !== "trash" && role !== "junk")
         items.push(

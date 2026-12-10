@@ -20,7 +20,7 @@
 </script>
 
 <script lang="ts">
-  import { REPLY_LATER, assigneeOf, isMuted, isReplyLater, labelDef, labelName, replyingBy, shownLabels } from "./labels.svelte";
+  import { PINNED, REPLY_LATER, assigneeOf, isMuted, isPinned, isReplyLater, labelDef, labelName, replyingBy, shownLabels } from "./labels.svelte";
   import { spaceFor } from "./spacematch";
   import ThreadDigest from "./ThreadDigest.svelte";
   import ThreadMap from "./ThreadMap.svelte";
@@ -814,6 +814,13 @@
       : mailbox?.role === "junk"
         ? [{ label: t("Not spam"), icon: "inbox", onSelect: () => onAction({ kind: "spam", spam: false }) }]
         : [{ label: t("Report spam"), icon: "spam", onSelect: () => onAction({ kind: "spam", spam: true }) }]),
+    ...(onLabels && !inDrafts && !inScheduled
+      ? [
+          isPinned(labels)
+            ? { label: t("Unpin"), icon: "pushpin", onSelect: () => onAction({ kind: "label", keyword: PINNED, value: false }) }
+            : { label: t("Pin to the top"), icon: "pushpin", onSelect: () => onAction({ kind: "label", keyword: PINNED, value: true }) },
+        ]
+      : []),
     ...(onLabels && !inDrafts && !inScheduled && !["sent", "trash", "junk"].includes(mailbox?.role ?? "")
       ? [
           isMuted(labels)

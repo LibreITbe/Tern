@@ -17,7 +17,7 @@
   import { t, tn } from "./i18n.svelte";
   import { cubicInOut, cubicOut } from "svelte/easing";
   import { reducedMotion } from "./focus.svelte";
-  import { assigneeOf, labelDef, labelName, replyingBy, shownLabels } from "./labels.svelte";
+  import { assigneeOf, isPinned, labelDef, labelName, replyingBy, shownLabels } from "./labels.svelte";
   import { spaceFor } from "./spacematch";
   import InboxZero from "./InboxZero.svelte";
   import { rowIsVip } from "./vip.svelte";
@@ -426,6 +426,7 @@
             <span class="from">{senders(e)}</span>
             {#if !outgoing && rowIsVip(e)}<span class="vip" title={t("VIP")}>VIP</span>{/if}
             {#if e.threadSize > 1 && prefs.value.threaded}<span class="badge" aria-label={tn("{n} message", "{n} messages", e.threadSize)}>{e.threadSize}</span>{/if}
+            {#if isPinned(e.labels)}<span class="pinned" role="img" aria-label={t("Pinned")} title={t("Pinned")}><Icon name="pushpin" size={12} /></span>{/if}
             <time>{shortDate(e.receivedAt)}</time>
           </span>
           <span class="mid">
@@ -907,6 +908,11 @@
     font-size: 0.78em;
     font-weight: 600;
     white-space: nowrap;
+  }
+  .pinned {
+    flex-shrink: 0;
+    display: inline-flex;
+    color: var(--accent);
   }
   .follow-up {
     flex-shrink: 0;

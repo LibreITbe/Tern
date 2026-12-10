@@ -75,10 +75,13 @@ impl Store {
         let sql = format!(
             "WITH src AS ({src}),
              ranked AS (
-                SELECT account, email_id, thread_id, received_at,
-                       ROW_NUMBER() OVER (PARTITION BY account, thread_id
-                                          ORDER BY received_at DESC, email_id DESC) AS rn
-                FROM src
+                SELECT s.account, s.email_id, s.thread_id, s.received_at,
+                       ROW_NUMBER() OVER (PARTITION BY s.account, s.thread_id
+                                          ORDER BY s.received_at DESC, s.email_id DESC) AS rn,
+                       MAX(instr(COALESCE(x.labels, ''), '\"$tern-pinned\"') > 0)
+                           OVER (PARTITION BY s.account, s.thread_id) AS pinned
+                FROM src s
+                LEFT JOIN email x ON x.account = s.account AND x.id = s.email_id
              )
              SELECT r.account, e.id, e.thread_id, e.received_at, e.subject, e.preview, e.sender,
                     e.recipients, e.seen, e.flagged, e.answered, e.has_attachment,
@@ -90,7 +93,7 @@ impl Store {
              JOIN email e ON e.account = r.account AND e.id = r.email_id
              LEFT JOIN thread t ON t.account = r.account AND t.id = r.thread_id
              WHERE (r.rn = 1 OR ?3 = 0) AND (?4 IS NULL OR e.category = ?4)
-             ORDER BY r.received_at DESC, r.account, r.email_id DESC
+             ORDER BY r.pinned DESC, r.received_at DESC, r.account, r.email_id DESC
              LIMIT ?1 OFFSET ?2",
             src = view.source()
         );

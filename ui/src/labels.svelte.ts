@@ -41,6 +41,10 @@ export function shownLabels(keywords: string[] | undefined): string[] {
   return (keywords ?? []).filter((k) => !k.startsWith("$") || /^\$label[1-5]$/i.test(k));
 }
 
+/** Pinned to the top of its folder's list (Rust `tern_core::PINNED`, on the whole conversation). */
+export const PINNED = "$tern-pinned";
+export const isPinned = (keywords: string[] | undefined) => (keywords ?? []).includes(PINNED);
+
 export const isReplyLater = (keywords: string[] | undefined) => (keywords ?? []).includes(REPLY_LATER);
 
 /** Bills to pay: the conversation's bill is paid (Rust `tern_core::PAID`). */

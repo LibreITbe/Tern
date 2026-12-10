@@ -2137,3 +2137,45 @@ fn bills_and_contracts_are_found_by_subject_or_attachment_name() {
             == 1
     );
 }
+
+#[test]
+fn pinned_conversations_come_first() {
+    let mut s = queue_store();
+    s.apply_email_changes(
+        A,
+        &[
+            email("e3", "t2", 30, &["inbox"]),
+            email("e4", "t3", 40, &["inbox"]),
+        ],
+        &[],
+        Some("e2"),
+    )
+    .unwrap();
+    let order = |s: &Store| {
+        s.thread_page(A, "inbox", 0, 10)
+            .unwrap()
+            .into_iter()
+            .map(|e| e.thread_id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(order(&s), ["t3", "t2", "t1"]);
+    // Pinning the older email of t1 is enough: the whole conversation floats up,
+    // still shown by its newest email.
+    s.enqueue(
+        A,
+        &EmailOp::SetKeyword {
+            email_ids: vec!["e1".into()],
+            keyword: tern_core::PINNED.into(),
+            value: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(order(&s), ["t1", "t3", "t2"]);
+    assert_eq!(s.thread_page(A, "inbox", 0, 10).unwrap()[0].id, "e2");
+    let unified = s
+        .unified_page(super::UnifiedView::Inboxes, 0, 10, true)
+        .unwrap();
+    assert_eq!(unified[0].1.thread_id, "t1");
+    // Paging continues after the pinned one.
+    assert_eq!(s.thread_page(A, "inbox", 1, 1).unwrap()[0].thread_id, "t3");
+}

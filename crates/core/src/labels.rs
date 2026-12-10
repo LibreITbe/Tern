@@ -51,6 +51,9 @@ pub fn is_label_keyword(keyword: &str) -> bool {
 pub const REPLY_LATER: &str = "$replylater";
 /// A muted conversation (RFC 8621 registered keyword): new mail in it is archived.
 pub const MUTED: &str = "$muted";
+/// A conversation pinned to the top of its folder's list (Tern's own keyword, on
+/// every email of the conversation; cached like labels, never shown as one).
+pub const PINNED: &str = "$tern-pinned";
 
 /// Keywords the cache keeps in `email.labels`: labels plus [`REPLY_LATER`] and
 /// [`MUTED`].
@@ -58,6 +61,7 @@ pub fn is_cached_keyword(keyword: &str) -> bool {
     is_label_keyword(keyword)
         || keyword.eq_ignore_ascii_case(REPLY_LATER)
         || keyword.eq_ignore_ascii_case(MUTED)
+        || keyword.eq_ignore_ascii_case(PINNED)
         || keyword.eq_ignore_ascii_case(TEAM_NOTE)
         || keyword.to_ascii_lowercase().starts_with(ASSIGNED_PREFIX)
         || keyword.eq_ignore_ascii_case(PAID)

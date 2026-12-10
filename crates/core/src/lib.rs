@@ -70,7 +70,7 @@ pub use invoices::{
     is_pdf,
 };
 pub use labels::{
-    ASSIGNED_PREFIX, LabelDef, MUTED, PAID, REPLY_LATER, REPLYING_PREFIX, TEAM_NOTE,
+    ASSIGNED_PREFIX, LabelDef, MUTED, PAID, PINNED, REPLY_LATER, REPLYING_PREFIX, TEAM_NOTE,
     assigned_keyword, assignee, default_labels, is_cached_keyword, is_label_keyword, keyword_for,
     normalize_labels, resolve_label,
 };

@@ -891,10 +891,14 @@ impl Store {
     ) -> Result<Vec<EmailSummary>> {
         let mut stmt = self.conn.prepare_cached(
             "WITH ranked AS (
-                SELECT email_id, thread_id, received_at,
-                       ROW_NUMBER() OVER (PARTITION BY thread_id
-                                          ORDER BY received_at DESC, email_id DESC) AS rn
-                FROM email_mailbox WHERE account = ?1 AND mailbox_id = ?2
+                SELECT m.email_id, m.thread_id, m.received_at,
+                       ROW_NUMBER() OVER (PARTITION BY m.thread_id
+                                          ORDER BY m.received_at DESC, m.email_id DESC) AS rn,
+                       MAX(instr(COALESCE(x.labels, ''), '\"$tern-pinned\"') > 0)
+                           OVER (PARTITION BY m.thread_id) AS pinned
+                FROM email_mailbox m
+                LEFT JOIN email x ON x.account = m.account AND x.id = m.email_id
+                WHERE m.account = ?1 AND m.mailbox_id = ?2
              )
              SELECT e.id, e.thread_id, e.received_at, e.subject, e.preview, e.sender,
                     e.recipients, e.seen, e.flagged, e.answered, e.has_attachment,
@@ -906,7 +910,7 @@ impl Store {
              JOIN email e ON e.account = ?1 AND e.id = r.email_id
              LEFT JOIN thread t ON t.account = ?1 AND t.id = r.thread_id
              WHERE (r.rn = 1 OR ?5 = 0) AND (?6 IS NULL OR e.category = ?6)
-             ORDER BY r.received_at DESC, r.email_id DESC
+             ORDER BY r.pinned DESC, r.received_at DESC, r.email_id DESC
              LIMIT ?3 OFFSET ?4",
         )?;
         let category = category.map(MailCategory::as_str);
