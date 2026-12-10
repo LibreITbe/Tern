@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.withFrameNanos
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sign
@@ -91,6 +92,10 @@ fun SwipeStage(
     var leaving by remember { mutableStateOf(false) }
     /** 0 → 1 as the blob fills in (springs a little past 1: the "pop"). */
     val fill = remember { Animatable(0f) }
+    /** The blob as a little liquid simulation (wobble, a lagging tip, drops), stepped every frame. */
+    val liquid = remember { Liquid() }
+    var frame by remember { mutableLongStateOf(0L) }
+    var simulating by remember { mutableStateOf(false) }
 
     fun threshold() = width / 3f
     fun shown(dx: Float, n: Row?): Float = if (n != null) dx
@@ -107,6 +112,8 @@ fun SwipeStage(
                 dragging = true
                 drag = 0f; side = 0; past = false
                 fingerY = rawY - windowY
+                liquid.reset(fingerY)
+                simulating = true
             }
             override fun move(dx: Float, rawY: Float) {
                 if (!dragging) return
@@ -117,7 +124,7 @@ fun SwipeStage(
                 val nowPast = next != null && abs(dx) > threshold()
                 if (nowPast != past) {
                     past = nowPast
-                    if (nowPast) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    if (nowPast) { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); if (!reduced) liquid.burst(7, density.density) }
                     scope.launch { fill.animateTo(if (nowPast) 1f else 0f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium)) }
                 }
             }
@@ -133,6 +140,7 @@ fun SwipeStage(
                     if (go && n != null) {
                         leaving = true
                         if (!past) { past = true; launch { fill.animateTo(1f, tween(120)) } }
+                        if (!reduced) liquid.burst(5, density.density)
                         ReaderSwipe.enterFrom = if (dx < 0) 1 else -1
                         launch { fade.animateTo(0.6f, tween(170)) }
                         offset.animateTo(sign(dx) * width, tween(170, easing = FastOutLinearInEasing))
@@ -148,6 +156,24 @@ fun SwipeStage(
         }
         ReaderSwipe.listener = l
         onDispose { if (ReaderSwipe.listener === l) ReaderSwipe.listener = null }
+    }
+
+    LaunchedEffect(simulating) {
+        if (!simulating) return@LaunchedEffect
+        var last = 0L
+        while (true) {
+            val now = withFrameNanos { it }
+            val dt = if (last == 0L) 1f / 60f else ((now - last) / 1e9f).coerceIn(0.001f, 0.05f)
+            last = now
+            val gapNow = abs(if (dragging) shown(drag, next) else offset.value)
+            val progress = if (next != null) (gapNow / threshold()).coerceIn(0f, 1f) else 0.35f
+            val target = if (side == 0 || gapNow < 1f) 0f
+                else 30 * density.density * (0.25f + 0.75f * progress) + 8 * density.density * fill.value
+            liquid.step(dt, fingerY, target, progress, if (side < 0) width else 0f, if (side < 0) -1f else 1f, density.density, !reduced)
+            frame++
+            if (side == 0 && liquid.settled()) break
+        }
+        simulating = false
     }
 
     val x = if (dragging) shown(drag, next) else offset.value
@@ -184,42 +210,135 @@ fun SwipeStage(
             // A shadow only under solid panes (through a see-through one it shows as a dark box).
             if (gap > 0.5f && tk.paneBg.alpha >= 0.99f) shadowElevation = 10 * density.density
         })
-        // The blob, from the edge the finger came from, at the finger's height.
-        if (side != 0 && gap > 1f) Canvas(Modifier.fillMaxSize()) {
-            val right = x < 0
-            val edge = if (right) size.width else 0f
-            val out = if (right) -1f else 1f
-            val f = fill.value
-            val progress = if (n != null) (gap / threshold()).coerceIn(0f, 1f) else 0.35f
-            val full = 30.dp.toPx()
-            val depth = full * (0.25f + 0.75f * progress) + 8.dp.toPx() * f
-            val half = 70.dp.toPx() + 20.dp.toPx() * progress
-            val y = fingerY.coerceIn(half * 0.55f, (size.height - half * 0.55f).coerceAtLeast(half * 0.55f))
-            val tip = edge + out * depth
-            val path = Path().apply {
-                moveTo(edge, y - half)
-                cubicTo(edge, y - half * 0.45f, tip, y - half * 0.4f, tip, y)
-                cubicTo(tip, y + half * 0.4f, edge, y + half * 0.45f, edge, y + half)
-                close()
-            }
+        // The blob, from the edge the finger came from, at the finger's height (Liquid moves it).
+        if (simulating) Canvas(Modifier.fillMaxSize()) {
+            frame // redraw every simulated frame
+            val l = liquid
+            val f = fill.value.coerceIn(0f, 1.3f)
             val base = if (n != null) tk.accent else tk.muted
-            drawPath(path, lerp(base.copy(alpha = 0.16f + 0.2f * progress), base, f.coerceIn(0f, 1f)))
-            // The arrow points where the finger goes; at the end of the list a bar ("no more").
-            val cx = edge + out * depth * 0.45f
-            val ink = lerp(base, Color.White, f.coerceIn(0f, 1f)).copy(alpha = 0.4f + 0.6f * progress)
-            val s = 6.dp.toPx() * (0.8f + 0.2f * progress + 0.15f * f)
-            val stroke = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-            if (n != null) {
-                val p = Path().apply {
-                    moveTo(cx - out * s * 0.5f, y - s)
-                    lineTo(cx + out * s * 0.5f, y)
-                    lineTo(cx - out * s * 0.5f, y + s)
+            val colour = lerp(base.copy(alpha = 0.16f + 0.2f * l.progress), base, f.coerceIn(0f, 1f))
+            if (l.depth > 0.5f) {
+                val edge = l.edge
+                val out = l.out
+                val d = l.depth * (1f + l.amp * 0.35f * kotlin.math.sin(l.phase * 1.3f + 0.5f))
+                val half = (70 + 20 * l.progress) * density.density
+                val hT = half * (1f + l.amp * 0.5f * kotlin.math.sin(l.phase))
+                val hB = half * (1f + l.amp * 0.5f * kotlin.math.sin(l.phase + 1.7f))
+                val lo = half * 0.55f
+                val hi = (size.height - half * 0.55f).coerceAtLeast(lo)
+                val y = l.baseY.coerceIn(lo, hi)
+                val ty = l.tipY.coerceIn(lo, hi)
+                val tip = edge + out * d
+                val path = Path().apply {
+                    moveTo(edge, y - hT)
+                    cubicTo(edge, y - hT * 0.45f, tip, ty - hT * 0.4f, tip, ty)
+                    cubicTo(tip, ty + hB * 0.4f, edge, y + hB * 0.45f, edge, y + hB)
+                    close()
                 }
-                // Finger to the left: the arrow points left (the message goes that way).
-                drawPath(p, ink, style = stroke)
-            } else drawLine(ink, Offset(cx, y - s), Offset(cx, y + s), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                drawPath(path, colour)
+                // The arrow points where the finger goes; at the end of the list a bar ("no more").
+                val cx = edge + out * d * 0.45f
+                val ink = lerp(base, Color.White, f.coerceIn(0f, 1f)).copy(alpha = (0.4f + 0.6f * l.progress) * (d / (30 * density.density)).coerceIn(0f, 1f))
+                val sz = 6.dp.toPx() * (0.8f + 0.2f * l.progress + 0.15f * f)
+                val stroke = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                if (n != null) {
+                    // Finger to the left: the arrow points left (the message goes that way).
+                    drawPath(Path().apply {
+                        moveTo(cx - out * sz * 0.5f, ty - sz)
+                        lineTo(cx + out * sz * 0.5f, ty)
+                        lineTo(cx - out * sz * 0.5f, ty + sz)
+                    }, ink, style = stroke)
+                } else drawLine(ink, Offset(cx, ty - sz), Offset(cx, ty + sz), strokeWidth = stroke.width, cap = StrokeCap.Round)
+            }
+            // Drops: the ones hanging around the tip, and the splash.
+            for (s in l.sats) if (s.r > 0.3f) drawCircle(colour, s.r, Offset(s.x, s.y))
+            for (p in l.drops) drawCircle(colour.copy(alpha = colour.alpha * (p.life / p.span).coerceIn(0f, 1f)), p.r * (0.4f + 0.6f * p.life / p.span), Offset(p.x, p.y))
         }
     }
+}
+
+/**
+ * The swipe blob as a small liquid: the base follows the finger, the tip follows the base on an
+ * underdamped spring (it trails and sloshes), the bulge overshoots its depth, moving the finger
+ * makes the surface ripple, a few drops hang around the tip on slower springs (they lag like
+ * water), and passing the point of no return splashes drops off the tip.
+ */
+private class Liquid {
+    class Drop(var x: Float, var y: Float, var vx: Float, var vy: Float, var r: Float, var life: Float, val span: Float)
+    class Sat(var x: Float = 0f, var y: Float = 0f, var vx: Float = 0f, var vy: Float = 0f, var r: Float = 0f)
+
+    var baseY = 0f
+    var tipY = 0f
+    var tipVy = 0f
+    var depth = 0f
+    var depthV = 0f
+    var amp = 0f
+    var phase = 0f
+    var progress = 0f
+    var edge = 0f
+    var out = 1f
+    private var lastFinger = 0f
+    private var fresh = true
+    val sats = List(3) { Sat() }
+    val drops = ArrayList<Drop>()
+
+    fun reset(y: Float) {
+        baseY = y; tipY = y; tipVy = 0f; lastFinger = y; amp = 0f; fresh = true
+        if (drops.isEmpty()) { depth = 0f; depthV = 0f }
+    }
+
+    fun step(dt: Float, finger: Float, target: Float, progress: Float, edge: Float, out: Float, dp: Float, alive: Boolean) {
+        this.progress = progress
+        if (target > 0f) { this.edge = edge; this.out = out }
+        baseY += (finger - baseY) * min(1f, dt * 30f)
+        // Underdamped: the tip trails the finger and sloshes back.
+        tipVy += ((baseY - tipY) * 160f - tipVy * 9f) * dt
+        tipY += tipVy * dt
+        depthV += ((target - depth) * 240f - depthV * (if (target == 0f) 22f else 11f)) * dt
+        depth = (depth + depthV * dt).coerceAtLeast(0f)
+        if (alive) {
+            val speed = abs(finger - lastFinger) / dt / dp
+            amp = min(0.32f, amp + speed * 0.00006f + abs(depthV) / dp * 0.00008f) * kotlin.math.exp(-dt * 3.2f)
+            phase += dt * 13f
+        } else amp = 0f
+        lastFinger = finger
+        // Drops around the tip: each on its own, slower spring.
+        val tipX = this.edge + this.out * depth
+        val show = if (alive) ((progress - 0.25f) / 0.45f).coerceIn(0f, 1f) * (depth / (12 * dp)).coerceIn(0f, 1f) else 0f
+        for ((i, s) in sats.withIndex()) {
+            val rx = tipX + this.out * dp * floatArrayOf(14f, 24f, 12f)[i]
+            val ry = tipY + dp * floatArrayOf(-22f, 5f, 28f)[i] + dp * 3f * kotlin.math.sin(phase * 0.45f + i * 2.1f)
+            if (fresh || s.r < 0.3f) { s.x = tipX; s.y = tipY; s.vx = 0f; s.vy = 0f }
+            val k = floatArrayOf(95f, 60f, 40f)[i]
+            s.vx += ((rx - s.x) * k - s.vx * 8f) * dt
+            s.vy += ((ry - s.y) * k - s.vy * 8f) * dt
+            s.x += s.vx * dt; s.y += s.vy * dt
+            s.r = dp * floatArrayOf(4.2f, 3.2f, 2.6f)[i] * show
+        }
+        fresh = false
+        val it = drops.iterator()
+        while (it.hasNext()) {
+            val p = it.next()
+            p.life -= dt
+            if (p.life <= 0f) { it.remove(); continue }
+            val drag = kotlin.math.exp(-dt * 3.5f)
+            p.vx *= drag; p.vy *= drag
+            p.x += p.vx * dt; p.y += p.vy * dt
+        }
+    }
+
+    /** A splash off the tip, into the screen. */
+    fun burst(n: Int, dp: Float) {
+        val tipX = edge + out * depth
+        repeat(n) { i ->
+            val a = (i - (n - 1) / 2f) / n * 2.2f + (Math.random().toFloat() - 0.5f) * 0.4f
+            val v = dp * (160f + Math.random().toFloat() * 220f)
+            val span = 0.45f + Math.random().toFloat() * 0.3f
+            drops += Drop(tipX, tipY, out * v * kotlin.math.cos(a), v * kotlin.math.sin(a), dp * (1.6f + Math.random().toFloat() * 2.2f), span, span)
+        }
+    }
+
+    fun settled() = depth < 0.5f && abs(depthV) < 1f && drops.isEmpty()
 }
 
 private fun lerp(a: Color, b: Color, t: Float) = androidx.compose.ui.graphics.lerp(a, b, t)
