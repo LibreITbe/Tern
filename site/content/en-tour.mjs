@@ -95,6 +95,7 @@ export const features = {
         "Push: new mail and changes from webmail or your phone appear in a second",
         "Smart inbox tabs: People, Newsletters and Notifications",
         "Conversations as a tree, or every message on its own",
+        "Replies fold the quoted history away under a small ••• button",
         "Select several messages, drag them onto a folder, undo any action",
         "Search in plain words (\"from bob last week with pdf\") or with operators, also offline",
         "Triage: the inbox one conversation at a time, one key per decision",
@@ -339,6 +340,7 @@ export const features = {
       points: [
         "Labels (shared with Thunderbird), VIPs, saved searches",
         "Snooze until later; reply later; mute a conversation",
+        "Pin a conversation to the top of its folder, on all your devices",
         "\"Remind me if nobody replies\" brings a sent message back",
         "Send later; scheduled mail waits in its own folder",
         "Rules from a message: always move, mark read or delete this sender",
@@ -368,7 +370,7 @@ export const features = {
         "Dates and times in a message become calendar events",
         "Contact details from signatures, added on request",
         "Invoice collector: invoice PDFs filed in Files by year and month",
-        "Image gallery and a built-in PDF viewer",
+        "Image gallery, a built-in PDF viewer, and a quick look at attachments with the space bar",
       ],
       shots: [
         ["orders", "Orders & trips: every booking and parcel in one view"],
@@ -380,6 +382,7 @@ export const features = {
         ["invite", "An invitation with Join, Accept, Maybe and Decline"],
         ["invoice", "An invoice with a PDF"],
         ["pdf", "PDFs open in Tern's own viewer"],
+        ["quicklook", "Quick look: the text of a Word file, without opening it"],
         ["files-invoices", "…and are filed in Files by the invoice collector"],
         ["texel", "Photos in a message"],
         ["gallery", "The image gallery"],
@@ -420,6 +423,7 @@ export const features = {
         "Signatures on the server, several sender addresses",
         "Templates and text shortcuts; send individually to many people",
         "Propose free times from your calendar, add a video call link",
+        "Scheduling polls: people reply with the numbers of the times that suit them, Tern counts the answers and books the winner",
       ],
       shots: [
         ["compose", "The composer"],
@@ -430,6 +434,7 @@ export const features = {
         ["compose-templates", "Templates"],
         ["compose-propose", "Propose free times from your calendar"],
         ["compose-rich", "Proposed times and a video call link, inserted"],
+        ["poll", "A poll: the answers counted, with Book next to each time"],
         ["set-writing", "Sender addresses and signatures"],
       ],
     },
@@ -592,6 +597,8 @@ export const features = {
         "Conversations as a tree, or every message on its own",
         "Sanitized, sandboxed rendering; dark mode for plain messages",
         "Find in message, show original, print, save as .eml",
+        "Quoted history folded away under a small ••• button",
+        "Quick look at attachments: images, text and Office documents",
         "PDF viewer and image gallery inside Tern",
         "Fill in and sign PDFs (My details, Date, a locked copy), and reply with the signed copy",
         "Search inside attachments, offline too",
@@ -601,6 +608,7 @@ export const features = {
       ] },
       { title: "Organising", items: [
         "Archive, delete, move, flag, spam, with undo for everything",
+        "Pin conversations to the top",
         "Several messages at once; drag onto folders",
         "Labels (server keywords), saved searches, folders",
         "Snooze, reply later, mute, VIPs, follow-up reminders",
@@ -646,7 +654,7 @@ export const features = {
         "Server-side signatures, identities with Reply-To and BCC",
         "Templates and ;shortcuts",
         "Send individually (mail merge) with placeholders",
-        "Video call link, propose free times",
+        "Video call link, propose free times, scheduling polls",
         "Drafts saved continuously, also offline",
       ] },
       { title: "Filters and protection", items: [
@@ -689,6 +697,7 @@ export const features = {
       ] },
       { title: "Notifications", items: [
         "New mail with sender and subject; optional sound",
+        "Choose which folders notify you, and a sound per account",
         "Do not disturb, VIP-only, delivery times",
         "Morning briefing",
         "Calendar reminders, share notifications",

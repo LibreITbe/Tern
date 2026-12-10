@@ -95,6 +95,7 @@ export const features = {
         "Push: nieuwe mail en wijzigingen vanuit webmail of je telefoon verschijnen binnen een seconde",
         "Slimme tabbladen: Personen, Nieuwsbrieven en Meldingen",
         "Gesprekken als boom, of elk bericht apart",
+        "Antwoorden klappen de geciteerde berichten in onder een klein •••-knopje",
         "Meerdere berichten selecteren, naar een map slepen, elke actie ongedaan maken",
         "Zoeken in gewone woorden (\"van bob vorige week met pdf\") of met operatoren, ook offline",
         "Doorwerken: het postvak één gesprek tegelijk, één toets per beslissing",
@@ -339,6 +340,7 @@ export const features = {
       points: [
         "Labels (gedeeld met Thunderbird), VIP's, opgeslagen zoekopdrachten",
         "Uitstellen tot later; later beantwoorden; een gesprek dempen",
+        "Zet een gesprek bovenaan de map vast, op al je apparaten",
         "\"Herinner me als niemand antwoordt\" haalt een verstuurd bericht terug",
         "Later versturen; geplande mail wacht in een eigen map",
         "Regels vanuit een bericht: deze afzender altijd verplaatsen, als gelezen markeren of verwijderen",
@@ -368,7 +370,7 @@ export const features = {
         "Datums en tijden in een bericht worden afspraken",
         "Contactgegevens uit handtekeningen, op jouw verzoek toegevoegd",
         "Facturen verzamelen: PDF-facturen per jaar en maand in Bestanden",
-        "Fotogalerij en een ingebouwde PDF-viewer",
+        "Fotogalerij, een ingebouwde PDF-viewer, en bijlagen snel bekijken met de spatiebalk",
       ],
       shots: [
         ["orders", "Bestellingen & reizen: elke boeking en elk pakket in één overzicht"],
@@ -380,6 +382,7 @@ export const features = {
         ["invite", "Een uitnodiging met Deelnemen, Ja, Misschien en Nee"],
         ["invoice", "Een factuur met een PDF"],
         ["pdf", "PDF's openen in Terns eigen viewer"],
+        ["quicklook", "Snel bekijken: de tekst van een Word-bestand, zonder het te openen"],
         ["files-invoices", "…en worden door de facturenverzamelaar in Bestanden gezet"],
         ["texel", "Foto's in een bericht"],
         ["gallery", "De fotogalerij"],
@@ -420,6 +423,7 @@ export const features = {
         "Handtekeningen op de server, meerdere afzenderadressen",
         "Sjablonen en tekstsnelkoppelingen; persoonlijk versturen naar veel mensen",
         "Vrije momenten uit je agenda voorstellen, een link naar een videogesprek toevoegen",
+        "Peilingen: mensen antwoorden met de nummers van de momenten die passen, Tern telt de antwoorden en plant het winnende moment in",
       ],
       shots: [
         ["compose", "De opsteller"],
@@ -430,6 +434,7 @@ export const features = {
         ["compose-templates", "Sjablonen"],
         ["compose-propose", "Vrije momenten uit je agenda voorstellen"],
         ["compose-rich", "Voorgestelde tijden en een videolink, ingevoegd"],
+        ["poll", "Een peiling: de antwoorden geteld, met Inplannen bij elk moment"],
         ["set-writing", "Afzenderadressen en handtekeningen"],
       ],
     },
@@ -592,6 +597,8 @@ export const features = {
         "Gesprekken als boom, of elk bericht apart",
         "Opgeschoonde, afgeschermde weergave; donkere modus voor gewone berichten",
         "Zoeken in een bericht, origineel tonen, afdrukken, opslaan als .eml",
+        "Geciteerde berichten ingeklapt onder een klein •••-knopje",
+        "Bijlagen snel bekijken: afbeeldingen, tekst en Office-documenten",
         "Pdf-viewer en fotogalerij in Tern",
         "Pdf's invullen en ondertekenen (Mijn gegevens, Datum, een vergrendelde kopie), en antwoorden met de ondertekende kopie",
         "Zoeken in bijlagen, ook offline",
@@ -601,6 +608,7 @@ export const features = {
       ] },
       { title: "Ordenen", items: [
         "Archiveren, verwijderen, verplaatsen, markeren, spam, met ongedaan maken voor alles",
+        "Gesprekken bovenaan vastzetten",
         "Meerdere berichten tegelijk; naar mappen slepen",
         "Labels (sleutelwoorden op de server), opgeslagen zoekopdrachten, mappen",
         "Snoozen, later beantwoorden, dempen, VIP's, herinneringen als niemand antwoordt",
@@ -646,7 +654,7 @@ export const features = {
         "Handtekeningen op de server, afzenders met Reply-To en BCC",
         "Sjablonen en ;snelkoppelingen",
         "Apart versturen (mail merge) met plaatshouders",
-        "Videogesprek-link, vrije tijden voorstellen",
+        "Videogesprek-link, vrije tijden voorstellen, peilingen",
         "Concepten doorlopend bewaard, ook offline",
       ] },
       { title: "Filters en bescherming", items: [
@@ -689,6 +697,7 @@ export const features = {
       ] },
       { title: "Meldingen", items: [
         "Nieuwe mail met afzender en onderwerp; met geluid als je wilt",
+        "Kies welke mappen een melding geven, en een geluid per account",
         "Niet storen, alleen VIP's, bezorgtijden",
         "Ochtendoverzicht",
         "Agendaherinneringen, meldingen over delen",
