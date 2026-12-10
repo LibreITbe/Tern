@@ -39,6 +39,8 @@ export function markMatches(document: string, query: string): { html: string; co
       mark.id = `tern-find-${count++}`;
       mark.textContent = text.slice(at, at + q.length);
       frag.append(mark);
+      // A hit inside a folded quote: open it, else the jump lands on nothing.
+      for (let p = node.parentElement; p; p = p.parentElement) if (p.tagName === "DETAILS") p.setAttribute("open", "");
       from = at + q.length;
       at = lower.indexOf(q, from);
     }

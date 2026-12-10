@@ -64,7 +64,11 @@ pub fn print_document(labels: &PrintLabels, messages: &[PrintMessage]) -> String
         }
         row(&mut out, &labels.date, &m.date);
         out.push_str("</table><div class=\"tern-print-body\">");
-        out.push_str(rendered_body(&m.document));
+        // Folded quotes print open (a closed <details> would hide them on paper).
+        out.push_str(&rendered_body(&m.document).replace(
+            "<details class=\"tern-quote\">",
+            "<details class=\"tern-quote\" open>",
+        ));
         out.push_str("</div></section>");
     }
     out.push_str("</body></html>");
@@ -82,6 +86,7 @@ fn row(out: &mut String, label: &str, value: &str) {
 /// Light page, dark text, system fonts; header styles are `!important` with
 /// id selectors so a message's own `<style>` can't hide or restyle them.
 const PRINT_CSS: &str = concat!(
+    "details.tern-quote>summary{display:none}",
     "@page{margin:16mm 14mm}",
     "html{color-scheme:light;background:#fff}",
     "body{margin:16px;font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Noto Sans',sans-serif;",

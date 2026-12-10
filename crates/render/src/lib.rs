@@ -25,6 +25,7 @@ mod attachments;
 mod compose;
 mod links;
 mod privacy;
+mod quotes;
 pub use privacy::{clean_link, tracker};
 mod print;
 pub use attachments::{RiskyAttachment, risky_attachment};
@@ -74,6 +75,8 @@ pub struct Rendered {
     pub link_warnings: u32,
     /// Domains of tracking pixels found (never loaded, also not with images allowed).
     pub trackers: Vec<String>,
+    /// The quoted history under the reply was folded away (see [`render_folding`]).
+    pub folded_quote: bool,
 }
 
 /// Does a style value set a colour or background?
@@ -148,6 +151,18 @@ pub fn render(
     images: &HashMap<String, InlineImage>,
     remote: &HashMap<String, InlineImage>,
 ) -> Rendered {
+    render_folding(chunks, images, remote, false)
+}
+
+/// [`render`], and with `fold_quotes` the quoted history under a reply is
+/// folded into a closed `<details>` (opened by a click, no script needed).
+pub fn render_folding(
+    chunks: &[BodyChunk],
+    images: &HashMap<String, InlineImage>,
+    remote: &HashMap<String, InlineImage>,
+    fold_quotes: bool,
+) -> Rendered {
+    let mut folded_quote = false;
     let blocked = Arc::new(AtomicU32::new(0));
     let trackers = Arc::new(Mutex::new(std::collections::BTreeSet::new()));
     let used = Arc::new(Mutex::new(HashSet::new()));
@@ -206,14 +221,39 @@ pub fn render(
                 {
                     own_colors.store(true, Ordering::Relaxed);
                 }
+                let clean = if fold_quotes {
+                    let (html, folded) = quotes::fold_html(&clean);
+                    folded_quote |= folded;
+                    html
+                } else {
+                    clean
+                };
                 body.push_str("<div class=\"tern-part\">");
                 body.push_str(&clean);
                 body.push_str("</div>");
             }
             BodyChunk::Text(text) => {
+                let split = if fold_quotes {
+                    quotes::split_text(text)
+                } else {
+                    None
+                };
                 body.push_str("<pre class=\"tern-plain\">");
-                body.push_str(&text_to_html(text));
-                body.push_str("</pre>");
+                match split {
+                    Some((own, quoted)) => {
+                        folded_quote = true;
+                        body.push_str(&text_to_html(own));
+                        body.push_str("</pre><details class=\"tern-quote\">");
+                        body.push_str(quotes::SUMMARY);
+                        body.push_str("<pre class=\"tern-plain\">");
+                        body.push_str(&text_to_html(quoted));
+                        body.push_str("</pre></details>");
+                    }
+                    None => {
+                        body.push_str(&text_to_html(text));
+                        body.push_str("</pre>");
+                    }
+                }
             }
             BodyChunk::Image { cid_key } => {
                 if let Some(uri) = data_uris.get(cid_key) {
@@ -234,6 +274,7 @@ pub fn render(
         remote_blocked: blocked.load(Ordering::Relaxed),
         used_cids,
         own_colors: own_colors.load(Ordering::Relaxed),
+        folded_quote,
     }
 }
 
@@ -503,6 +544,11 @@ fn wrap_document(body: &str) -> String {
             "font-size:14px;line-height:1.45;color:#1b1f23;background:#fff;overflow-wrap:anywhere}}",
             "img{{max-width:100%;height:auto}}",
             "pre.tern-plain{{white-space:pre-wrap;font-family:inherit;margin:0}}",
+            "details.tern-quote>summary{{list-style:none;display:inline-block;cursor:pointer;",
+            "margin:6px 0;padding:0 9px;border:1px solid rgba(128,128,128,.5);border-radius:9px;",
+            "font:700 11px/15px system-ui,sans-serif;letter-spacing:2px;color:inherit;opacity:.75}}",
+            "details.tern-quote>summary::-webkit-details-marker{{display:none}}",
+            "details.tern-quote>summary:hover{{opacity:1;background:rgba(128,128,128,.15)}}",
             "</style></head><body>{body}</body></html>"
         ),
         csp = MAIL_CSP,

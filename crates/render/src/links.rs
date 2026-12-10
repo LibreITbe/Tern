@@ -207,7 +207,7 @@ fn attribute(tag: &str, name: &str) -> Option<String> {
 
 /// End of the tag starting at `start` (index just past `>`), skipping quoted
 /// attribute values.
-fn tag_end(html: &str, start: usize) -> usize {
+pub(crate) fn tag_end(html: &str, start: usize) -> usize {
     let bytes = html.as_bytes();
     let mut quote = None;
     let mut i = start + 1;
@@ -225,7 +225,7 @@ fn tag_end(html: &str, start: usize) -> usize {
     bytes.len()
 }
 
-fn tag_name(tag: &str) -> String {
+pub(crate) fn tag_name(tag: &str) -> String {
     tag.trim_start_matches('<')
         .chars()
         .take_while(|c| c.is_ascii_alphanumeric() || *c == '/')

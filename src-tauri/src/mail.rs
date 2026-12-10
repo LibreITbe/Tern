@@ -328,6 +328,14 @@ async fn bounce_info(
     Some(bounce)
 }
 
+/// "Fwd: …", "Fw: …", Dutch "Doorst: …", German "WG: …", French "TR: …".
+fn is_forward(subject: &str) -> bool {
+    let s = subject.trim_start().to_lowercase();
+    ["fwd:", "fw:", "doorst:", "wg:", "tr:", "fwd :", "tr :"]
+        .iter()
+        .any(|p| s.starts_with(p))
+}
+
 pub async fn render_email(
     svc: &AccountService,
     account: &str,
@@ -397,7 +405,9 @@ pub async fn render_email(
         HashMap::new()
     };
 
-    let rendered = tern_render::render(&chunks, &images, &remote);
+    // Replies fold the quoted history; a forward's quote is the point of it.
+    let rendered =
+        tern_render::render_folding(&chunks, &images, &remote, !is_forward(&email.subject));
     let text: String = email
         .body
         .iter()

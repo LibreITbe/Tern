@@ -536,3 +536,110 @@ fn the_title_tag_is_not_shown() {
     assert!(b.contains("<p>Hello</p>"), "{b}");
     assert!(b.contains("p{color:red}"), "{b}");
 }
+
+fn folded(chunk: BodyChunk) -> Rendered {
+    render_folding(&[chunk], &HashMap::new(), &HashMap::new(), true)
+}
+
+const LONG: &str = "This is the earlier message with enough words in it to be worth folding away, \
+    because it goes on for quite a while about the plans for next week and the budget.";
+
+#[test]
+fn gmail_quote_folds_and_keeps_the_attribution() {
+    let mail = format!(
+        "<div dir=\"ltr\">Sounds good, see you then.</div><br><div class=\"gmail_quote\">\
+         <div class=\"gmail_attr\">On Mon, Bob wrote:<br></div>\
+         <blockquote class=\"gmail_quote\">{LONG}</blockquote></div>"
+    );
+    let r = folded(BodyChunk::Html(mail));
+    assert!(r.folded_quote);
+    let b = body(&r);
+    let fold = b.find("<details class=\"tern-quote\">").unwrap();
+    assert!(b.find("On Mon, Bob wrote:").unwrap() < fold);
+    assert!(b.find("earlier message").unwrap() > fold);
+    assert!(b.find("Sounds good").unwrap() < fold);
+}
+
+#[test]
+fn interleaved_and_bottom_replies_stay_open() {
+    let mail = format!(
+        "<p>On Mon, Bob wrote:</p><blockquote>{LONG}</blockquote>\
+         <p>My answer to that is written below the quote, as some people prefer to do.</p>"
+    );
+    assert!(!folded(BodyChunk::Html(mail)).folded_quote);
+}
+
+#[test]
+fn short_quotes_and_bare_quotes_stay_open() {
+    let short = "<p>Yes.</p><blockquote>Can you come?</blockquote>".to_owned();
+    assert!(!folded(BodyChunk::Html(short)).folded_quote);
+    // Nothing of its own before the quote.
+    let bare = format!("<blockquote>{LONG}</blockquote>");
+    assert!(!folded(BodyChunk::Html(bare)).folded_quote);
+}
+
+#[test]
+fn outlook_header_folds_everything_after_it() {
+    let mail = format!(
+        "<div class=\"WordSection1\"><p class=\"MsoNormal\">Thanks, done.</p>\
+         <div style=\"border:none;border-top:solid #E1E1E1 1.0pt\"><p class=\"MsoNormal\">\
+         <b>Van:</b> Bob<br><b>Verzonden:</b> maandag<br><b>Aan:</b> Alice<br>\
+         <b>Onderwerp:</b> Plannen</p></div><p class=\"MsoNormal\">{LONG}</p></div>"
+    );
+    let r = folded(BodyChunk::Html(mail));
+    assert!(r.folded_quote);
+    let b = body(&r);
+    let fold = b.find("<details").unwrap();
+    assert!(b.find("Thanks, done.").unwrap() < fold);
+    assert!(b.find("Verzonden:").unwrap() > fold);
+    assert!(b.find("earlier message").unwrap() > fold);
+    // The fold closes inside WordSection1, so the markup stays nested.
+    assert!(b.find("</details></div>").is_some());
+}
+
+#[test]
+fn a_from_line_without_a_header_block_is_text() {
+    let mail = format!("<p>Thanks!</p><p>From: the team at the office</p><p>{LONG}</p>");
+    assert!(!folded(BodyChunk::Html(mail)).folded_quote);
+}
+
+#[test]
+fn plain_text_quote_folds() {
+    let text =
+        format!("Fine by me.\n\nOn Mon, Bob wrote:\n> {LONG}\n>\n> Second line\n> Third\n\n");
+    let r = folded(BodyChunk::Text(text));
+    assert!(r.folded_quote);
+    let b = body(&r);
+    assert!(b.find("Bob wrote:").unwrap() < b.find("<details").unwrap());
+    assert!(b.contains("&gt; Second line"));
+    // Without folding, nothing changes.
+    let plain = render(
+        &[BodyChunk::Text("a\n> b\n> c\n> d".into())],
+        &HashMap::new(),
+        &HashMap::new(),
+    );
+    assert!(!plain.document.contains("<details"));
+}
+
+#[test]
+fn print_opens_folded_quotes() {
+    let mail = format!("<p>Ok.</p><blockquote>{LONG}</blockquote>");
+    let r = folded(BodyChunk::Html(mail));
+    let doc = print_document(
+        &PrintLabels {
+            from: "From".into(),
+            to: "To".into(),
+            cc: "Cc".into(),
+            date: "Date".into(),
+        },
+        &[PrintMessage {
+            subject: "S".into(),
+            from: "a".into(),
+            to: String::new(),
+            cc: String::new(),
+            date: String::new(),
+            document: r.document,
+        }],
+    );
+    assert!(doc.contains("<details class=\"tern-quote\" open>"));
+}
