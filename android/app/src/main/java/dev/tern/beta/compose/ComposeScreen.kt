@@ -1,5 +1,7 @@
 package dev.tern.beta.compose
 
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import android.annotation.SuppressLint
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -429,6 +431,7 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                     val msg = m.message
                     if (msg != null) ComposeEvents.lastSent.value = msg
                     else nav?.toast(tn("Sent to {n} person.", "Sent to {n} people.", m.sent))
+                    dev.tern.beta.ui.TernFlight.go()
                     onClose()
                     return@launch
                 }
@@ -449,6 +452,7 @@ fun ComposeScreen(account: String?, replyTo: FullEmail?, mode: String?, draftId:
                 }
                 // The toast counts down the undo time, or names the scheduled time.
                 ComposeEvents.lastSent.value = sent.copy(sendAt = at ?: hold.takeIf { it > 0 }?.let { System.currentTimeMillis() / 1000 + it })
+                dev.tern.beta.ui.TernFlight.go()
                 onClose()
             } catch (ex: Exception) {
                 error = ex.message ?: ex.javaClass.simpleName
@@ -911,7 +915,8 @@ private fun SendGroup(busy: Boolean, online: Boolean, onSend: () -> Unit, onLate
     val r = tk.radius * 0.55f
     Row(Modifier.alpha(if (busy) 0.55f else 1f).clip(RoundedCornerShape(r)).background(primaryBrush()).height(IntrinsicSize.Min)) {
         Row(
-            Modifier.clickable(enabled = !busy, onClick = onSend).padding(horizontal = 1.rem, vertical = 0.5.rem),
+            Modifier.onGloballyPositioned { dev.tern.beta.ui.TernFlight.origin = it.boundsInWindow().center }
+                .clickable(enabled = !busy, onClick = onSend).padding(horizontal = 1.rem, vertical = 0.5.rem),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(0.4.rem),
         ) {
             TernIcon("sent", null, size = 16.dp, tint = Color.White)

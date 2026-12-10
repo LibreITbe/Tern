@@ -118,9 +118,8 @@ fun InboxZero() {
             // The wave: an ellipse rising from below.
             Box(Modifier.offset(x = -w * 0.1f, y = h * 0.78f).requiredWidth(w * 1.2f).height(h * 0.6f).clip(RoundedCornerShape(50))
                 .background(Color.White.copy(alpha = 0.28f)))
-            Box(Modifier.align(Alignment.Center).offset(y = -h * 0.04f).rotate(scene.tilt)) {
-                TernMark(64.dp, color = Color.White)
-            }
+            // The tern glides in, flares its wings and settles on the water (once, then still).
+            TernLanding(Modifier.fillMaxSize())
         }
         Text(tr(scene.line), color = tk.muted, textAlign = TextAlign.Center, modifier = Modifier.widthIn(max = 20.rem))
     }

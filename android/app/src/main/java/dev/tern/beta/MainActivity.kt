@@ -337,6 +337,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 if (r == SnackbarResult.ActionPerformed) {
                                     try {
                                         val e = Drafts.undo(m)
+                                        dev.tern.beta.ui.TernFlight.back()
                                         push(Screen.Compose(e.account, null, null, e.draft.id))
                                     } catch (ex: Exception) {
                                         snack.showSnackbar(tr("Too late: the message was already sent."))
@@ -419,6 +420,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                         OfflinePill(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp), nav = nav,
                             show = ((top == null && module != Module.MAIL) || top is Screen.Read) && snack.currentSnackbarData == null)
                         SnackbarHost(snack, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 88.dp)) { TernSnackbar(it) }
+                        dev.tern.beta.ui.TernFlightOverlay()
                         if (AppLock.locked.value) LockScreen { AppLock.unlock(this@MainActivity) }
                     } }
                 }

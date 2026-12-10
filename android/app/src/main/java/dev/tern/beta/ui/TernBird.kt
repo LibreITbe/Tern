@@ -2,6 +2,7 @@ package dev.tern.beta.ui
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -283,3 +284,128 @@ fun animationsOff(): Boolean {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     return remember { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
 }
+
+/**
+ * The tern that carries a sent message away: `go()` when a send was handed over (it lifts off
+ * the Send button, `origin`, beats its wings, then glides off the top right); `back()` when the
+ * send was undone (it comes back in from the top and settles towards the undo bar).
+ * `TernFlightOverlay` (MainActivity's root, above everything, never touchable) draws it.
+ */
+object TernFlight {
+    /** The Send button's centre in the window, kept by the composer. */
+    @Volatile var origin: Offset? = null
+    internal val event = mutableStateOf<Pair<Boolean, Long>?>(null)
+    fun go() { event.value = true to System.nanoTime() }
+    fun back() { event.value = false to System.nanoTime() }
+}
+
+@Composable
+fun TernFlightOverlay() {
+    val e = TernFlight.event.value ?: return
+    if (animationsOff()) return
+    val tk = LocalTokens.current
+    val bird = if (tk.dark) Color(0xFFF1F4F8) else Color(0xFF26304A)
+    var t by remember(e) { mutableStateOf(0f) }
+    var beat by remember(e) { mutableStateOf(0f) }
+    val out = e.first
+    val span = if (out) 1.1f else 0.95f
+    LaunchedEffect(e) {
+        // Real time (not clamped steps): the flight takes the same second on a slow phone.
+        var last = 0L
+        while (t < span) {
+            val now = withFrameNanos { it }
+            val dt = if (last == 0L) 1f / 60f else ((now - last) / 1e9f).coerceIn(0.001f, 0.2f)
+            last = now
+            t += dt
+            // Strong beats to lift off, then a glide (wings held out, an odd beat).
+            val k = t / span
+            beat += dt * (if (k < 0.45f) 8f else 2.5f) * 2f * PI.toFloat()
+        }
+        if (TernFlight.event.value == e) TernFlight.event.value = null
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        val w = size.width; val h = size.height
+        val k = (t / span).coerceIn(0f, 1f)
+        val dp = density
+        if (out) {
+            val o = TernFlight.origin ?: Offset(w * 0.8f, h * 0.12f)
+            // A small dip as it takes off, then up and away to the top right.
+            val e2 = k * k
+            val x = o.x + (w * 0.55f) * e2 - 20f * dp * sin(k * PI.toFloat())
+            val y = o.y + 14f * dp * sin(min(k * 2.5f, 1f) * PI.toFloat()) - (o.y + 120f * dp) * e2
+            val size = (34f + 26f * k) * dp
+            val a = (k / 0.08f).coerceIn(0f, 1f)
+            with(TernBird) { drawBird(Offset(x, y), size, 20f + 30f * k, beat, 0f, bird.copy(alpha = a), shadow = 1f) }
+        } else {
+            // In from the top right, swooping down towards the undo bar, and gone.
+            val s = 1f - (1f - k) * (1f - k)
+            val x = w * 1.1f - w * 0.6f * s
+            val y = -60f * dp + (h * 0.72f) * s
+            val a = if (k > 0.75f) (1f - k) / 0.25f else 1f
+            with(TernBird) { drawBird(Offset(x, y), (56f - 20f * k) * dp, 200f + 40f * k, beat, 0.15f * k, bird.copy(alpha = a), shadow = 1f) }
+        }
+    }
+}
+
+/**
+ * Inbox zero's tern: glides in from the left beating its wings, flares them to brake over the
+ * water, touches down with two ripple rings and rests there, wings folded. Plays once each time
+ * the scene appears (about 1.8 s), then nothing moves; with animations off it is simply resting.
+ */
+@Composable
+fun TernLanding(modifier: Modifier) {
+    val off = animationsOff()
+    var t by remember { mutableStateOf(if (off) 10f else 0f) }
+    var beat by remember { mutableStateOf(0f) }
+    LaunchedEffect(Unit) {
+        if (off) return@LaunchedEffect
+        var last = 0L
+        while (t < LAND_END) {
+            val now = withFrameNanos { it }
+            val dt = if (last == 0L) 1f / 60f else ((now - last) / 1e9f).coerceIn(0.001f, 0.2f)
+            last = now
+            t += dt
+            val k = t / LAND
+            if (k < 0.72f) beat += dt * (if (k < 0.4f) 5f else 2f) * 2f * PI.toFloat()
+        }
+    }
+    Canvas(modifier) {
+        val w = size.width; val h = size.height
+        val dp = density
+        val bird = 60f * dp
+        val water = h * 0.79f
+        val restX = w * 0.5f
+        val restY = water - bird * 0.1f
+        val k = (t / LAND).coerceIn(0f, 1f)
+        // Ripples from the touch-down.
+        val touch = 0.8f * LAND
+        if (t > touch) for (i in 0..1) {
+            val r = ((t - touch - i * 0.18f) / 1.1f).coerceIn(0f, 1f)
+            if (r > 0f && r < 1f) {
+                val rx = (10f + 70f * r) * dp
+                drawOval(Color.White.copy(alpha = 0.7f * (1f - r)), Offset(restX - rx, water - rx * 0.16f), Size(2 * rx, rx * 0.32f), style = Stroke(1.5f * dp))
+            }
+        }
+        val x: Float; val y: Float; val deg: Float; val fold: Float; val b: Float
+        if (k < 0.8f) {
+            val q = k / 0.8f
+            val e = 1f - (1f - q) * (1f - q)
+            x = -bird + (restX + bird) * e
+            y = h * 0.18f + (restY - h * 0.18f) * (q * q * (3f - 2f * q))
+            // Head to the right, nose down while descending, up again as it flares.
+            deg = 90f + 22f * sin(q * PI.toFloat()) - (if (q > 0.75f) (q - 0.75f) * 60f else 0f)
+            fold = 0f
+            b = if (q > 0.75f) 0f else beat
+        } else {
+            val q = ((k - 0.8f) / 0.2f).coerceIn(0f, 1f)
+            x = restX; y = restY
+            deg = 75f + 15f * q
+            fold = 0.75f * q
+            b = 0f
+        }
+        with(TernBird) { drawBird(Offset(x, y), bird, deg, b, fold, Color.White, shadow = 0.6f) }
+    }
+}
+
+private const val LAND = 1.5f
+private const val LAND_END = 2.9f
