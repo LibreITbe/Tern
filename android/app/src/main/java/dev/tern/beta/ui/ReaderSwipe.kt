@@ -125,7 +125,7 @@ fun SwipeStage(
                 val nowPast = next != null && abs(dx) > threshold()
                 if (nowPast != past) {
                     past = nowPast
-                    if (nowPast) { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); if (!reduced) liquid.burst(7, density.density) }
+                    if (nowPast) { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); if (!reduced) liquid.burst(10, density.density) }
                     scope.launch { fill.animateTo(if (nowPast) 1f else 0f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium)) }
                 }
             }
@@ -141,7 +141,7 @@ fun SwipeStage(
                     if (go && n != null) {
                         leaving = true
                         if (!past) { past = true; launch { fill.animateTo(1f, tween(120)) } }
-                        if (!reduced) liquid.burst(5, density.density)
+                        if (!reduced) liquid.burst(7, density.density)
                         ReaderSwipe.enterFrom = if (dx < 0) 1 else -1
                         launch { fade.animateTo(0.6f, tween(170)) }
                         offset.animateTo(sign(dx) * width, tween(170, easing = FastOutLinearInEasing))
@@ -238,7 +238,7 @@ fun SwipeStage(
                 }, colour)
             }
             for (s in l.sats) if (s.r > 0.3f) drawCircle(colour, s.r, Offset(s.x, s.y))
-            for (p in l.drops) drawCircle(colour.copy(alpha = colour.alpha * (p.life / p.span).coerceIn(0f, 1f)), p.r * (0.4f + 0.6f * p.life / p.span), Offset(p.x, p.y))
+            for (p in l.drops) drawCircle(colour, l.radius(p), Offset(p.x, p.y))
         }
     }
     // The arrow, on top of the water: it points where the finger goes; at the end of the list a
@@ -336,22 +336,32 @@ private class Liquid {
             val p = it.next()
             p.life -= dt
             if (p.life <= 0f) { it.remove(); continue }
-            val drag = kotlin.math.exp(-dt * 3.5f)
-            p.vx *= drag; p.vy *= drag
+            // Air drag and gravity: drops fly out in an arc and fall.
+            val drag = kotlin.math.exp(-dt * 2.2f)
+            p.vx *= drag; p.vy = p.vy * drag + 1100f * dp * dt
             p.x += p.vx * dt; p.y += p.vy * dt
         }
     }
 
-    /** A splash off the tip, into the screen. */
+    /**
+     * A splash off the tip, into the screen: drops leave over the bulge's front, mostly outward
+     * and a little upward (they fall back in an arc), many small and a few bigger ones.
+     */
     fun burst(n: Int, dp: Float) {
         val tipX = edge + out * depth
-        repeat(n) { i ->
-            val a = (i - (n - 1) / 2f) / n * 2.2f + (Math.random().toFloat() - 0.5f) * 0.4f
-            val v = dp * (160f + Math.random().toFloat() * 220f)
-            val span = 0.45f + Math.random().toFloat() * 0.3f
-            drops += Drop(tipX, tipY, out * v * kotlin.math.cos(a), v * kotlin.math.sin(a), dp * (1.6f + Math.random().toFloat() * 2.2f), span, span)
+        repeat(n) {
+            val rnd = { Math.random().toFloat() }
+            val a = (rnd() - 0.5f) * 2.4f - 0.35f
+            val v = dp * (140f + rnd().let { it * it } * 360f)
+            val span = 0.55f + rnd() * 0.4f
+            val y = tipY + (rnd() - 0.5f) * 24f * dp
+            val r = dp * (1.1f + rnd().let { it * it * it } * 3.6f)
+            drops += Drop(tipX - out * 2f * dp, y, out * v * kotlin.math.cos(a), v * kotlin.math.sin(a), r, span, span)
         }
     }
+
+    /** A drop's radius now: full while flying, shrinking away in the last third of its life. */
+    fun radius(p: Drop) = p.r * (p.life / p.span / 0.33f).coerceIn(0f, 1f)
 
     class Geometry(val d: Float, val hT: Float, val hB: Float, val y: Float, val ty: Float)
 
@@ -386,21 +396,29 @@ private fun reducedMotion(ctx: android.content.Context): Boolean =
 private class WaterShader {
     private val shader = android.graphics.RuntimeShader(SRC)
     private val drops = FloatArray(3 * MAX)
+    private val tails = FloatArray(2 * MAX)
 
     fun effect(l: Liquid, height: Float, dp: Float, fill: Float, tint: Color): androidx.compose.ui.graphics.RenderEffect? {
         val g = l.geometry(height, dp)
         var n = 0
-        var minX = l.edge; var maxX = l.edge + l.out * g.d
+        // The blob's box always reaches the screen edge (else the water is cut off before it).
+        var minX = minOf(l.edge, l.edge + l.out * g.d); var maxX = maxOf(l.edge, l.edge + l.out * g.d)
         var minY = minOf(g.y - g.hT, g.ty - g.hT); var maxY = maxOf(g.y + g.hB, g.ty + g.hB)
-        fun add(x: Float, y: Float, r: Float) {
+        // A moving drop stretches into a teardrop: its tail points back along its path.
+        fun add(x: Float, y: Float, r: Float, vx: Float, vy: Float, k: Float) {
             if (n >= MAX || r < 0.3f) return
-            drops[3 * n] = x; drops[3 * n + 1] = y; drops[3 * n + 2] = r; n++
-            minX = minOf(minX, x - r); maxX = maxOf(maxX, x + r); minY = minOf(minY, y - r); maxY = maxOf(maxY, y + r)
+            var tx = -vx * k; var ty = -vy * k
+            val len = kotlin.math.sqrt(tx * tx + ty * ty)
+            if (len > 2.2f * r) { tx *= 2.2f * r / len; ty *= 2.2f * r / len }
+            drops[3 * n] = x; drops[3 * n + 1] = y; drops[3 * n + 2] = r
+            tails[2 * n] = tx; tails[2 * n + 1] = ty; n++
+            minX = minOf(minX, x - r, x + tx - r); maxX = maxOf(maxX, x + r, x + tx + r)
+            minY = minOf(minY, y - r, y + ty - r); maxY = maxOf(maxY, y + r, y + ty + r)
         }
-        for (s in l.sats) add(s.x, s.y, s.r)
-        for (p in l.drops) add(p.x, p.y, p.r * (0.4f + 0.6f * p.life / p.span))
+        for (s in l.sats) add(s.x, s.y, s.r, s.vx, s.vy, 0.012f)
+        for (p in l.drops) add(p.x, p.y, l.radius(p), p.vx, p.vy, 0.014f)
         if (n == 0 && g.d < 0.5f) return null
-        for (i in n until MAX) { drops[3 * i] = -1e4f; drops[3 * i + 1] = -1e4f; drops[3 * i + 2] = 0f }
+        for (i in n until MAX) { drops[3 * i] = -1e4f; drops[3 * i + 1] = -1e4f; drops[3 * i + 2] = 0f; tails[2 * i] = 0f; tails[2 * i + 1] = 0f }
         val m = 16 * dp
         val lo = minOf(minX, maxX) - m; val hi = maxOf(minX, maxX) + m
         shader.setFloatUniform("bounds", lo, minY - m, hi, maxY + m)
@@ -416,11 +434,12 @@ private class WaterShader {
         shader.setFloatUniform("fill", fill)
         shader.setFloatUniform("tint", tint.red, tint.green, tint.blue)
         shader.setFloatUniform("drops", drops)
+        shader.setFloatUniform("tails", tails)
         return android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
     }
 
     companion object {
-        const val MAX = 16
+        const val MAX = 24
         val SRC = """
             uniform shader content;
             uniform float4 bounds;
@@ -435,7 +454,8 @@ private class WaterShader {
             uniform float time;
             uniform float fill;
             uniform float3 tint;
-            uniform float3 drops[16];
+            uniform float3 drops[24];
+            uniform float2 tails[24];
 
             float smin(float a, float b, float k) {
                 float h = max(k - abs(a - b), 0.0) / k;
@@ -452,11 +472,19 @@ private class WaterShader {
                     float b = abs(t) < 1.0 ? (1.0 - t * t) * (1.0 - t * t) : 0.0;
                     f = u - depth * b + (1.0 - b) * 3.0;
                 }
-                for (int i = 0; i < 16; i++) {
+                // Drops join each other only when they touch, but the blob from a little further.
+                float fd = 1e4;
+                for (int i = 0; i < 24; i++) {
                     float3 d = drops[i];
-                    if (d.z > 0.0) f = smin(f, length(p - d.xy) - d.z, 9.0 * dp);
+                    if (d.z > 0.0) {
+                        // A teardrop: round at the front, tapering along its tail.
+                        float2 ba = tails[i];
+                        float2 pa = p - d.xy;
+                        float h = clamp(dot(pa, ba) / max(dot(ba, ba), 0.001), 0.0, 1.0);
+                        fd = smin(fd, length(pa - ba * h) - d.z * (1.0 - 0.6 * h), 2.5 * dp);
+                    }
                 }
-                return f;
+                return smin(f, fd, 9.0 * dp);
             }
 
             half4 main(float2 p) {
@@ -484,7 +512,7 @@ private class WaterShader {
                 bg.r = content.eval(p + off * 1.08).r;
                 bg.b = content.eval(p + off * 0.92).b;
                 float fres = pow(1.0 - n.z, 2.5);
-                float a = 0.2 + 0.32 * fill + 0.22 * fres;
+                float a = 0.08 + 0.12 * fill + 0.2 * fres;
                 half3 col = bg.rgb * (1.0 - a) + half3(tint) * a;
                 float alpha = bg.a * (1.0 - a) + a;
                 // Light from the top left: a sharp highlight and a soft sheen, a bright rim.
