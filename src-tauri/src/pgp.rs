@@ -709,12 +709,18 @@ pub async fn recipient_status(
 }
 
 /// Before an ordinary send: our Autocrypt header for this sender (if the
-/// sender has a key and the preference is on), or none.
-pub async fn prepare_plain_send(svc: &AccountService, account: &str, from: &str) {
-    let headers = match autocrypt_header(svc, account, from).await {
+/// sender has a key and the preference is on) plus `extra` (a poll's times).
+pub async fn prepare_plain_send(
+    svc: &AccountService,
+    account: &str,
+    from: &str,
+    extra: Vec<(String, String)>,
+) {
+    let mut headers = match autocrypt_header(svc, account, from).await {
         Some(h) => vec![("Autocrypt".to_owned(), h)],
         None => Vec::new(),
     };
+    headers.extend(extra);
     tern_jmap::set_send_headers(from, headers);
 }
 
@@ -1541,6 +1547,7 @@ mod tests {
             receipt_report: None,
             blob_id: None,
             autocrypt: None,
+            poll: None,
         }
     }
 

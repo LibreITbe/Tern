@@ -28,6 +28,7 @@
   import TeamBar from "./TeamBar.svelte";
   import ImageGallery from "./ImageGallery.svelte";
   import QuickLook, { canQuickLook } from "./QuickLook.svelte";
+  import PollCard from "./PollCard.svelte";
   import SmartReply from "./SmartReply.svelte";
   import {
     addToContacts,
@@ -1090,6 +1091,9 @@
       </div>
     {/if}
 
+    {#if emails.some((e) => e.poll) && emails[0]}
+      <PollCard {account} threadId={emails[0].threadId} version={emails.length} {onEventFrom} />
+    {/if}
     {#if shown.length >= 6 && emails[0]}
       <ThreadDigest {account} threadId={emails[0].threadId} emails={shown} onJump={(id) => (openId = id)} {onEventFrom} />
     {/if}

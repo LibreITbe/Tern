@@ -51,6 +51,7 @@ mod orders;
 mod pdf;
 mod pgp;
 mod picked;
+mod polls;
 mod print;
 mod receipts;
 mod remote;
@@ -1121,6 +1122,16 @@ async fn save_note(
     email_id: String,
 ) -> CmdResult<()> {
     notes::save(&app, &account, thread_id, text, subject, email_id).await
+}
+
+/// The scheduling poll in a conversation and its answers so far (cache).
+#[tauri::command]
+async fn poll_results(
+    svc: State<'_, AccountService>,
+    account: String,
+    thread_id: String,
+) -> CmdResult<Option<polls::PollTally>> {
+    polls::poll_results(&svc, &account, &thread_id).await
 }
 
 /// Free times from my calendars to propose in a mail (unix seconds).
@@ -2646,6 +2657,7 @@ pub fn run() {
             remove_sender,
             masked_addresses,
             propose_times,
+            poll_results,
             list_notes,
             search_everything,
             collect_invoices,

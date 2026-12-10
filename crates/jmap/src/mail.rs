@@ -177,6 +177,7 @@ fn full_properties() -> Vec<email::Property> {
         email::Property::Header(spam_header("X-Spam-Result")),
         email::Property::Header(receipt_to_header()),
         email::Property::Header(autocrypt_header()),
+        email::Property::Header(poll_header()),
         email::Property::BlobId,
     ]
 }
@@ -293,6 +294,11 @@ fn autocrypt_header() -> email::Header {
     email::Header::as_text("Autocrypt", false)
 }
 
+/// A scheduling poll's times on a message sent by Tern.
+fn poll_header() -> email::Header {
+    email::Header::as_text("X-Tern-Poll", false)
+}
+
 fn convert_full(e: &Email) -> FullEmail {
     let html = e.html_body().unwrap_or_default();
     let text = e.text_body().unwrap_or_default();
@@ -385,6 +391,7 @@ fn convert_full(e: &Email) -> FullEmail {
         mdn_sent: has_keyword(e, "$mdnsent"),
         blob_id: e.blob_id().map(str::to_owned),
         autocrypt: header_text(e, &autocrypt_header()),
+        poll: header_text(e, &poll_header()),
         receipt_report: e
             .attachments()
             .unwrap_or_default()

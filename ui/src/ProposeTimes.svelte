@@ -7,7 +7,10 @@
   import Icon from "./Icon.svelte";
   import { dateFormat, t, tn } from "./i18n.svelte";
 
-  let { onInsert, onClose }: { onInsert: (html: string) => void; onClose: () => void } = $props();
+  let { onInsert, onClose }: { onInsert: (html: string, poll?: string) => void; onClose: () => void } = $props();
+
+  /** Ask as a poll: numbered times, and Tern counts the replies (X-Tern-Poll). */
+  let asPoll = $state(false);
 
   const LENGTHS = [30, 60, 90, 120];
   let minutes = $state(60);
@@ -38,6 +41,14 @@
 
   function insert() {
     if (!picked.length) return;
+    if (asPoll && picked.length > 1) {
+      const items = picked.map((s) => `<li>${escapeHtml(label(s))}</li>`).join("");
+      const ask = t("Which of these times suit you? Just reply with their numbers, e.g. “1 and 3”, or “none”.");
+      const poll = "v1 " + picked.map((s) => `${s}-${s + minutes * 60}`).join(",");
+      onInsert(`<p>${escapeHtml(ask)}</p><ol>${items}</ol><p>${escapeHtml(t("Times in {zone}.", { zone }))}</p>`, poll);
+      onClose();
+      return;
+    }
     const items = picked.map((s) => `<li>${escapeHtml(label(s))}</li>`).join("");
     const intro = picked.length === 1 ? t("Would this time suit you?") : t("Would one of these times suit you?");
     onInsert(`<p>${escapeHtml(intro)}</p><ul>${items}</ul><p>${escapeHtml(t("Times in {zone}.", { zone }))}</p>`);
@@ -78,6 +89,10 @@
         {/each}
       </ul>
     {/if}
+    <label class="pick poll">
+      <input type="checkbox" bind:checked={asPoll} disabled={picked.length < 2} />
+      <span>{t("Ask as a poll: Tern counts the answers in this conversation")}</span>
+    </label>
     <footer>
       <button disabled={!picked.length} onclick={insert}>{tn("Insert {n} time", "Insert {n} times", picked.length)}</button>
       <button class="secondary" onclick={onClose}>{t("Cancel")}</button>

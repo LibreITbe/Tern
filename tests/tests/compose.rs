@@ -176,6 +176,7 @@ async fn send_rich_mail_with_inline_image_and_attachment() {
         pgp_encrypt: false,
         smime: false,
         merge: false,
+        poll: None,
         id: "dtest1".into(),
         identity_id: None,
         to: vec![alice()],

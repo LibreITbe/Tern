@@ -207,6 +207,9 @@ pub struct EmailView {
     /// Reservations, parcels and events the sender described (schema.org).
     #[serde(default)]
     pub cards: Vec<crate::SmartCard>,
+    /// A scheduling poll Tern sent (the reader shows the answers).
+    #[serde(default)]
+    pub poll: bool,
     /// Stalwart's spam verdict.
     #[serde(default)]
     pub spam: Option<crate::SpamInfo>,
@@ -298,6 +301,9 @@ pub struct FullEmail {
     /// The `Autocrypt` header (sender's public key), if any.
     #[serde(default)]
     pub autocrypt: Option<String>,
+    /// A scheduling poll's times (`X-Tern-Poll`, see `tern_calendar::decode_poll`).
+    #[serde(default)]
+    pub poll: Option<String>,
 }
 
 /// A JMAP thread: the ids of its emails, oldest first.

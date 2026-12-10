@@ -754,6 +754,7 @@ async fn drafts_move_between_accounts_with_their_attachments() {
         pgp_encrypt: false,
         smime: false,
         merge: false,
+        poll: None,
         id: "d1".into(),
         identity_id: None,
         to: vec![],

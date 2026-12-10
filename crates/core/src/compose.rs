@@ -81,6 +81,10 @@ pub struct Draft {
     /// name}` etc. filled in (Cc/Bcc aren't used then).
     #[serde(default)]
     pub merge: bool,
+    /// A scheduling poll (`tern_calendar::encode_poll`): sent as the
+    /// `X-Tern-Poll` header so Tern can count the replies.
+    #[serde(default)]
+    pub poll: Option<String>,
 }
 
 /// A reusable message body ("quick reply"), stored on the server as an email

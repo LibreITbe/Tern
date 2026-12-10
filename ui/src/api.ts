@@ -751,6 +751,18 @@ export interface MailDate {
 }
 
 /** When and where for a new event made from a mail (smart cards). */
+/** A scheduling poll in a conversation and its answers (`poll_results`). */
+export interface PollTally {
+  emailId: string;
+  subject: string;
+  options: { start: number; end: number; yes: Address[] }[];
+  waiting: Address[];
+  unclear: Address[];
+  answers: number;
+}
+export const pollResults = (account: string, threadId: string): Promise<PollTally | null> =>
+  invoke<PollTally | null>("poll_results", { account, threadId });
+
 export interface EventHint {
   start?: Date;
   end?: Date;
@@ -837,6 +849,8 @@ export interface EmailView {
   /** A one-time code in the message. */
   code?: string | null;
   cards?: SmartCard[];
+  /** A scheduling poll Tern sent: the reader shows the answers. */
+  poll?: boolean;
   /** Stalwart's spam verdict: score and the rules that added points. */
   spam?: { spam: boolean; score: string | null; rules: [string, string][] } | null;
   /** Blob ids of attachments that can run code when opened. */
@@ -1063,6 +1077,8 @@ export interface Draft {
   smime?: boolean;
   /** Mail merge: each To recipient gets their own copy, placeholders filled in. */
   merge?: boolean;
+  /** A scheduling poll's times (sent as a header; Tern counts the replies). */
+  poll?: string | null;
 }
 
 export type ComposeKind = "reply" | "replyAll" | "forward";

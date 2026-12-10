@@ -285,6 +285,7 @@ fn full(id: &str) -> FullEmail {
         receipt_report: None,
         blob_id: None,
         autocrypt: None,
+        poll: None,
         id: id.into(),
         thread_id: "t1".into(),
         message_id: vec![],
@@ -632,6 +633,7 @@ fn draft(id: &str, updated_at: i64) -> Draft {
         pgp_encrypt: false,
         smime: false,
         merge: false,
+        poll: None,
         id: id.into(),
         identity_id: Some("i1".into()),
         to: vec![Address {

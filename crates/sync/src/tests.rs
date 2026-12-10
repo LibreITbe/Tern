@@ -1064,6 +1064,7 @@ fn new_draft(id: &str, version: i64) -> Draft {
         pgp_encrypt: false,
         smime: false,
         merge: false,
+        poll: None,
         id: id.into(),
         identity_id: None,
         to: vec![Address {

@@ -509,6 +509,7 @@ pub async fn render_email(
         _ => None,
     };
     Ok(EmailView {
+        poll: email.poll.is_some(),
         is_receipt: email.receipt_report.is_some(),
         bounce,
         receipt_requested,

@@ -361,6 +361,7 @@ pub async fn new_draft(
         pgp_encrypt: false,
         smime: false,
         merge: false,
+        poll: None,
         id: new_id("d"),
         identity_id: ids.first().map(|i| i.id.clone()),
         to: vec![],
@@ -637,10 +638,30 @@ pub async fn send_draft(
         }
         Some(d) if d.pgp_sign || d.pgp_encrypt => crate::pgp::send(svc, account, d, hold).await?,
         _ => {
-            if let Some(from) = sender_address(svc, account, stored.as_ref()).await {
-                crate::pgp::prepare_plain_send(svc, account, &from).await;
+            let from = sender_address(svc, account, stored.as_ref()).await;
+            // A scheduling poll's times go along in a header (checked first).
+            let poll: Vec<(String, String)> = stored
+                .as_ref()
+                .and_then(|d| d.poll.as_deref())
+                .and_then(tern_calendar::decode_poll)
+                .map(|o| {
+                    (
+                        tern_calendar::POLL_HEADER.to_owned(),
+                        tern_calendar::encode_poll(&o),
+                    )
+                })
+                .into_iter()
+                .collect();
+            let had_poll = !poll.is_empty();
+            if let Some(from) = &from {
+                crate::pgp::prepare_plain_send(svc, account, from, poll).await;
             }
-            engine.send_draft(id, hold).await?
+            let sent = engine.send_draft(id, hold).await;
+            // The headers stay for this sender: other sends mustn't carry the poll.
+            if had_poll && let Some(from) = &from {
+                crate::pgp::prepare_plain_send(svc, account, from, Vec::new()).await;
+            }
+            sent?
         }
     };
     // Remembered for address suggestions.
@@ -1029,6 +1050,7 @@ async fn draft_from(
         pgp_encrypt: was_encrypted,
         smime: was_encrypted && crate::pgp::was_smime(account, email_id),
         merge: false,
+        poll: None,
         id: new_id("d"),
         identity_id,
         to: email.to.clone(),
@@ -1293,6 +1315,7 @@ mod tests {
             receipt_report: None,
             blob_id: None,
             autocrypt: None,
+            poll: None,
             id: "e1".into(),
             thread_id: "t1".into(),
             message_id: vec!["m2@x".into()],

@@ -27,6 +27,7 @@ mod import;
 mod meeting;
 mod model;
 mod natural;
+mod poll;
 mod promises;
 mod quick;
 mod radar;
@@ -62,6 +63,7 @@ pub use model::{
     card_for_new_event, event_from_json, event_patch, rsvp_patch,
 };
 pub use natural::{natural_search, natural_search_now};
+pub use poll::{MAX_POLL_OPTIONS, POLL_HEADER, PollOption, decode_poll, encode_poll, poll_votes};
 pub use promises::{Promise, find_promises};
 pub use quick::{QuickEvent, parse_quick_event, parse_quick_event_now};
 pub use radar::{RadarKind, radar_urgency};

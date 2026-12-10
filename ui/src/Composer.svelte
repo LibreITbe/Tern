@@ -668,7 +668,16 @@
   </div>
 
   {#if proposing}
-    <ProposeTimes onInsert={(html) => void rich?.insertAtCaret(html)} onClose={() => (proposing = false)} />
+    <ProposeTimes
+      onInsert={(html, poll) => {
+        void rich?.insertAtCaret(html);
+        if (poll) {
+          draft.poll = poll;
+          changed();
+        }
+      }}
+      onClose={() => (proposing = false)}
+    />
   {/if}
 
   {#if collision}
