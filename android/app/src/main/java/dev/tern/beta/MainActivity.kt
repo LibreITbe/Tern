@@ -42,30 +42,62 @@ sealed class Screen {
 class MainActivity : androidx.fragment.app.FragmentActivity() {
     private var swipeX = 0f
     private var swipeY = 0f
-    private var swipeAt = 0L
-    private var swipeOne = false
+    private var swipeArmed = false
+    private var swipeDragging = false
+    private var swipeVelocity: android.view.VelocityTracker? = null
 
-    /** A quick sideways swipe over the reader, seen before the mail's WebView takes the touches. */
+    /**
+     * A sideways drag over the reader, seen before the mail's WebView takes the touches. Once
+     * the finger clearly moves sideways the children get a cancel and the drag goes to
+     * `ReaderSwipe` live (the message follows the finger); a vertical move first leaves it alone.
+     */
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        val swipe = dev.tern.beta.ui.ReaderSwipe
         when (ev.actionMasked) {
-            // Not on a body that scrolls sideways: there the swipe scrolls the message.
             android.view.MotionEvent.ACTION_DOWN -> {
-                swipeX = ev.rawX; swipeY = ev.rawY; swipeAt = ev.eventTime
-                swipeOne = dev.tern.beta.ui.ReaderSwipe.handler != null && !dev.tern.beta.ui.ZoomWebView.scrollsSidewaysAt(ev.rawX, ev.rawY)
+                swipeX = ev.rawX; swipeY = ev.rawY; swipeDragging = false
+                // Not on a body that scrolls sideways: there the swipe scrolls the message.
+                swipeArmed = swipe.listener != null && !dev.tern.beta.ui.ZoomWebView.scrollsSidewaysAt(ev.rawX, ev.rawY)
+                swipeVelocity?.recycle()
+                swipeVelocity = if (swipeArmed) android.view.VelocityTracker.obtain().also { it.addMovement(ev) } else null
             }
-            android.view.MotionEvent.ACTION_POINTER_DOWN, android.view.MotionEvent.ACTION_CANCEL -> swipeOne = false
-            android.view.MotionEvent.ACTION_UP -> {
+            android.view.MotionEvent.ACTION_MOVE -> if (swipeArmed) {
+                swipeVelocity?.addMovement(ev)
                 val dx = ev.rawX - swipeX
                 val dy = ev.rawY - swipeY
-                val width = resources.displayMetrics.widthPixels
-                val h = dev.tern.beta.ui.ReaderSwipe.handler
-                if (swipeOne && h != null && ev.eventTime - swipeAt < 600 && kotlin.math.abs(dx) > width * 0.22f &&
-                    kotlin.math.abs(dx) > 2.5f * kotlin.math.abs(dy)) {
-                    swipeOne = false
-                    h(dx < 0)
+                val l = swipe.listener
+                if (l == null) swipeArmed = false
+                else if (swipeDragging) { l.move(dx, ev.rawY); return true }
+                else {
+                    val slop = 14 * resources.displayMetrics.density
+                    if (kotlin.math.abs(dy) > slop && kotlin.math.abs(dy) >= kotlin.math.abs(dx)) swipeArmed = false
+                    else if (kotlin.math.abs(dx) > slop && kotlin.math.abs(dx) > 1.5f * kotlin.math.abs(dy)) {
+                        swipeDragging = true
+                        // The children (WebView, scrolling column) stop here.
+                        val cancel = android.view.MotionEvent.obtain(ev).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+                        super.dispatchTouchEvent(cancel)
+                        cancel.recycle()
+                        l.start(ev.rawY)
+                        l.move(dx, ev.rawY)
+                        return true
+                    }
                 }
             }
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                if (swipeDragging) { swipe.listener?.end(0f, 0f); swipeDragging = false; swipeArmed = false; return true }
+                swipeArmed = false
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> if (swipeDragging) {
+                swipeDragging = false; swipeArmed = false
+                val v = swipeVelocity
+                v?.addMovement(ev)
+                v?.computeCurrentVelocity(1000)
+                val vx = if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) v?.xVelocity ?: 0f else 0f
+                swipe.listener?.end(if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) ev.rawX - swipeX else 0f, vx)
+                return true
+            }
         }
+        if (swipeDragging) return true
         return super.dispatchTouchEvent(ev)
     }
 
@@ -364,16 +396,16 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                                 if (module != Module.MAIL) ModuleBar(module) { if (it == null) push(Screen.Settings()) else module = it }
                             }
                         } else when (top) {
-                            is Screen.Read -> ReaderScreen(top.row, top.mailbox, onBack = ::pop, onReply = { e, mode -> push(Screen.Compose(top.row.account, e, mode)) },
+                            is Screen.Read -> key(top.row.key) { ReaderScreen(top.row, top.mailbox, onBack = ::pop, onReply = { e, mode -> push(Screen.Compose(top.row.account, e, mode)) },
                                 bottomBar = { ModuleBar(Module.MAIL) { stack.clear(); if (it == null) push(Screen.Settings()) else module = it } },
                                 nav = nav, onOpenDraft = { account, draftId -> push(Screen.Compose(account, null, null, draftId)) },
-                                onSwipe = { older ->
-                                    // Left = older, right = newer in the list the reader came from.
+                                // Left = older, right = newer in the list the reader came from.
+                                neighbour = { older ->
                                     val list = MailData.shown
                                     val i = list.indexOfFirst { it.key == top.row.key }
-                                    val next = if (i < 0) null else list.getOrNull(if (older) i + 1 else i - 1)
-                                    if (next != null) { stack.removeAt(stack.lastIndex); push(Screen.Read(next, top.mailbox)) }
-                                })
+                                    if (i < 0) null else list.getOrNull(if (older) i + 1 else i - 1)
+                                },
+                                onSwipe = { next -> stack.removeAt(stack.lastIndex); push(Screen.Read(next, top.mailbox)) }) }
                             is Screen.Compose -> key(top) { ComposeScreen(top.account, top.replyTo, top.mode, top.draftId, onClose = ::pop) }
                             Screen.AddAccount -> LoginScreen(onDone = ::pop, onCancel = ::pop)
                             is Screen.Settings -> SettingsScreen(nav, top.page, onBack = ::pop, onAddAccount = { push(Screen.AddAccount) })

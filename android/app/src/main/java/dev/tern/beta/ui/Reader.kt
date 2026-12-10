@@ -66,7 +66,10 @@ import java.time.format.FormatStyle
 @Composable
 fun ReaderScreen(
     row: Row, mailbox: String?, onBack: () -> Unit, onReply: (FullEmail, String) -> Unit,
-    bottomBar: @Composable () -> Unit = {}, onSwipe: (older: Boolean) -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
+    /** The conversation before (older = true) or after this one in the list it came from. */
+    neighbour: (older: Boolean) -> Row? = { null },
+    onSwipe: (Row) -> Unit = {},
     nav: Nav? = null,
     /** Opens the composer on a local draft (account, draft id): "Continue writing". */
     onOpenDraft: (String, String) -> Unit = { _, _ -> },
@@ -139,6 +142,10 @@ fun ReaderScreen(
             val one = if (!Prefs.current.threaded) list.filter { it.id == row.summary.id }.ifEmpty { list } else list
             emails = one.sortedByDescending { it.receivedAt }
             labels = conversationLabels(one) + shownLabels(row.summary.labels)
+            // The conversations a swipe goes to are read ahead, so they open complete.
+            for (older in listOf(true, false)) neighbour(older)?.let { n ->
+                app.accounts.engine(n.account)?.let { e -> runCatching { e.loadThread(n.summary.threadId) } }
+            }
             if (list.any { !it.seen }) {
                 MailData.markReadOnOpen(row, mailbox)
                 if (Prefs.current.markRead != dev.tern.core.settings.MarkRead.MANUALLY) readHere = true
@@ -215,15 +222,10 @@ fun ReaderScreen(
                 }
             }
             HorizontalDivider(color = tk.border)
-            // Swipes are spotted by MainActivity.dispatchTouchEvent (the mail's WebView keeps
-            // the touches from Compose), like the Tauri app does.
-            val swipe by rememberUpdatedState(onSwipe)
-            DisposableEffect(Unit) {
-                val h: (Boolean) -> Unit = { older -> swipe(older) }
-                ReaderSwipe.handler = h
-                onDispose { if (ReaderSwipe.handler === h) ReaderSwipe.handler = null }
-            }
-            Box(Modifier.weight(1f).fillMaxWidth().background(tk.paneBg)) {
+            // Swipes are followed by MainActivity.dispatchTouchEvent (the mail's WebView keeps
+            // the touches from Compose) and drawn by SwipeStage: the message follows the finger.
+            SwipeStage(Modifier.weight(1f).fillMaxWidth(), neighbour, onSwipe) { stage ->
+            Box(stage.background(tk.paneBg)) {
                 val list = shown
                 when {
                     error != null -> Text(translateMessage(error!!), color = tk.danger, modifier = Modifier.align(Alignment.Center).padding(24.dp))
@@ -299,6 +301,7 @@ fun ReaderScreen(
                         Spacer(Modifier.height(24.dp))
                     } }
                 }
+            }
             }
             // Reply bar: answers the message opened last (the newest until another is opened).
             val target = focused
@@ -824,15 +827,6 @@ private fun ToolButton(onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(Modifier.size(width = 34.dp, height = 30.dp).clip(RoundedCornerShape(LocalTokens.current.radius * 0.55f)).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         CompositionLocalProvider(LocalContentColor provides LocalTokens.current.muted) { content() }
     }
-}
-
-/**
- * The open reader's "go to the older (left) / newer (right) conversation". MainActivity calls
- * it for a quick one-finger sideways swipe (< 600 ms, > 22 % of the width, 2.5× more sideways
- * than vertical), like the Tauri app's MainActivity.
- */
-object ReaderSwipe {
-    @Volatile var handler: ((older: Boolean) -> Unit)? = null
 }
 
 private val RESULT_LABEL = mapOf(
