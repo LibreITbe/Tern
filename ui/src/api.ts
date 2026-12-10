@@ -1337,6 +1337,10 @@ export interface Settings {
   vipNotifyOnly: boolean;
   /** Notify only for mail in the People category (and VIPs). */
   notifyPeopleOnly: boolean;
+  /** Folders that notify per account key (absent: Inbox only; empty: none). */
+  notifyFolders: Record<string, string[]>;
+  /** New-mail sound per account key: "bell" | "none" (absent: the normal one). */
+  notifySounds: Record<string, string>;
   /** Batched delivery: new mail shows at these times ("HH:MM"); empty = as it arrives. */
   deliveryTimes: string[];
   /** Do not disturb: no new-mail notifications from quietFrom to quietTo ("HH:MM"), and at weekends. */

@@ -38,6 +38,7 @@
   import WorldClock from "./WorldClock.svelte";
   import MaskedAddresses from "./MaskedAddresses.svelte";
   import InvoiceSettings from "./InvoiceSettings.svelte";
+  import NotifyFolders from "./NotifyFolders.svelte";
   import IdentitySettings from "./IdentitySettings.svelte";
   import { prefs, resolvedAccent, updatePrefs } from "./prefs.svelte";
   import { refreshGravatars } from "./people.svelte";
@@ -815,6 +816,7 @@
           {t("Only for mail from people")}
         </label>
         <p class="hint">{t("Newsletters and automated mail (the inbox's other tabs) arrive without a notification. VIPs always notify.")}</p>
+        <NotifyFolders onError={(m) => (error = m)} />
         {#if isAndroid}
           {#if !androidState.notifications}
             <p class="hint">

@@ -209,13 +209,36 @@ struct Snapshot {
     /// The account whose inbox this is.
     key: Option<String>,
     settings: Settings,
-    /// None: unknown or shared account (not announced).
+    /// The newest mail of the folders that notify (Settings › Notifications; the
+    /// Inbox by default), newest first. None: unknown or shared account (not announced).
     inbox: Option<Vec<EmailSummary>>,
-    inbox_id: Option<String>,
+    /// Those folders' ids.
+    folders: Vec<String>,
     own: HashSet<String>,
     label: String,
     own_accounts: usize,
     unread: u32,
+}
+
+/// The folders of `account` whose new mail notifies: the ones chosen in
+/// Settings › Notifications that still exist, else the Inbox.
+fn notify_mailboxes(
+    settings: &Settings,
+    account: &str,
+    boxes: &[tern_core::Mailbox],
+) -> Vec<String> {
+    match settings.notify_folders.get(account) {
+        Some(ids) => ids
+            .iter()
+            .filter(|id| boxes.iter().any(|m| &m.id == *id))
+            .cloned()
+            .collect(),
+        None => boxes
+            .iter()
+            .filter(|m| m.role.as_deref() == Some("inbox"))
+            .map(|m| m.id.clone())
+            .collect(),
+    }
 }
 
 async fn snapshot(svc: &AccountService, key: Option<String>) -> Option<Snapshot> {
@@ -229,7 +252,7 @@ async fn snapshot(svc: &AccountService, key: Option<String>) -> Option<Snapshot>
             .collect();
         let mut unread = 0u32;
         let mut inbox = None;
-        let mut inbox_id = None;
+        let mut folders = Vec::new();
         let mut own = HashSet::new();
         let mut label = String::new();
         for a in &own_accounts {
@@ -238,10 +261,17 @@ async fn snapshot(svc: &AccountService, key: Option<String>) -> Option<Snapshot>
             let inbox_box = boxes.iter().find(|m| m.role.as_deref() == Some("inbox"));
             unread += inbox_box.map(|m| m.unread_emails).unwrap_or(0);
             if key.as_deref() == Some(k) {
-                if let Some(m) = inbox_box {
-                    inbox = Some(s.list_page(k, &m.id, 0, LOOK_AT, false)?);
-                    inbox_id = Some(m.id.clone());
+                folders = notify_mailboxes(&settings, k, &boxes);
+                let mut mail: Vec<EmailSummary> = Vec::new();
+                for id in &folders {
+                    for e in s.list_page(k, id, 0, LOOK_AT, false)? {
+                        if !mail.iter().any(|m| m.id == e.id) {
+                            mail.push(e);
+                        }
+                    }
                 }
+                mail.sort_by_key(|e| std::cmp::Reverse(e.received_at));
+                inbox = Some(mail);
                 label = if a.display_name.trim().is_empty() {
                     a.username.clone()
                 } else {
@@ -259,7 +289,7 @@ async fn snapshot(svc: &AccountService, key: Option<String>) -> Option<Snapshot>
             key: wanted,
             settings,
             inbox,
-            inbox_id,
+            folders,
             own,
             label,
             own_accounts: own_accounts.len(),
@@ -481,8 +511,17 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
                 {
                     note = note.icon(path);
                 }
-                // One message in a known inbox: the buttons.
-                if one.is_some() && snap.inbox_id.is_some() {
+                // The folder the mail is in (one message), else the first that notifies.
+                let mailbox = match new.as_slice() {
+                    [e] => snap
+                        .folders
+                        .iter()
+                        .find(|f| e.mailbox_ids.contains(f))
+                        .cloned(),
+                    _ => snap.folders.first().cloned(),
+                };
+                // One message in a known folder: the buttons.
+                if one.is_some() && mailbox.is_some() {
                     note = note.action_type_id(register_actions(&app, lang, id));
                 }
                 remember(
@@ -490,17 +529,21 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
                     Target {
                         account: account.clone(),
                         email: one,
-                        mailbox: snap.inbox_id.clone(),
+                        mailbox,
                     },
                 );
                 // Android: the notification channel has the sound (the user sets it there).
-                if snap.settings.new_mail_sound && cfg!(desktop) {
-                    // The desktop's own new-mail sound (freedesktop sound theme / Windows "Mail").
-                    note = note.sound(if cfg!(windows) {
-                        "Mail"
-                    } else {
-                        "message-new-email"
-                    });
+                if snap.settings.new_mail_sound
+                    && cfg!(desktop)
+                    && let Some(sound) = sound_name(
+                        snap.settings
+                            .notify_sounds
+                            .get(&account)
+                            .map_or("default", String::as_str),
+                        cfg!(windows),
+                    )
+                {
+                    note = note.sound(sound);
                 }
                 match note.show() {
                     Ok(()) => showing.push(Showing {
@@ -513,6 +556,18 @@ pub fn run(app: AppHandle, mut wake: UnboundedReceiver<Option<String>>) {
             }
         }
     });
+}
+
+/// The platform's sound for an account's choice (`tern_core::NOTIFY_SOUNDS`):
+/// the freedesktop sound theme on Linux, Windows' toast sounds.
+fn sound_name(choice: &str, windows: bool) -> Option<&'static str> {
+    match (choice, windows) {
+        ("none", _) => None,
+        ("bell", true) => Some("Reminder"),
+        ("bell", false) => Some("bell"),
+        (_, true) => Some("Mail"),
+        (_, false) => Some("message-new-email"),
+    }
 }
 
 /// A new-mail notification on screen.
@@ -892,6 +947,39 @@ mod tests {
         );
         assert_eq!(target(5).map(|t| t.account), Some("a".into()));
         assert_eq!(target(6), None);
+    }
+
+    #[test]
+    fn chosen_folders_notify_else_the_inbox() {
+        let mb = |id: &str, role: Option<&str>| tern_core::Mailbox {
+            id: id.into(),
+            name: id.into(),
+            parent_id: None,
+            role: role.map(Into::into),
+            sort_order: 0,
+            total_emails: 0,
+            unread_emails: 0,
+            total_threads: 0,
+            unread_threads: 0,
+            rights: None,
+        };
+        let boxes = [mb("in", Some("inbox")), mb("clients", None)];
+        let mut s = Settings::default();
+        assert_eq!(notify_mailboxes(&s, "a", &boxes), ["in"]);
+        s.notify_folders
+            .insert("a".into(), vec!["clients".into(), "gone".into()]);
+        assert_eq!(notify_mailboxes(&s, "a", &boxes), ["clients"]);
+        s.notify_folders.insert("a".into(), vec![]);
+        assert!(notify_mailboxes(&s, "a", &boxes).is_empty());
+        assert_eq!(notify_mailboxes(&s, "b", &boxes), ["in"]);
+    }
+
+    #[test]
+    fn sounds_per_platform() {
+        assert_eq!(sound_name("default", false), Some("message-new-email"));
+        assert_eq!(sound_name("bell", true), Some("Reminder"));
+        assert_eq!(sound_name("none", false), None);
+        assert_eq!(sound_name("anything", true), Some("Mail"));
     }
 
     #[test]

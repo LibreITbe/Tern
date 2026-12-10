@@ -51,6 +51,8 @@ const defaults: Settings = {
   vips: [],
   vipNotifyOnly: false,
   notifyPeopleOnly: false,
+  notifyFolders: {},
+  notifySounds: {},
   quietHours: false,
   quietFrom: "22:00",
   quietTo: "07:00",

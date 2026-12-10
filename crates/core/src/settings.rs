@@ -2,6 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+/// New-mail sounds an account can have: the desktop's mail sound, a bell, or none.
+pub const NOTIFY_SOUNDS: &[&str] = &["default", "bell", "none"];
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Theme {
@@ -150,6 +153,12 @@ pub struct Settings {
     pub quiet_weekends: bool,
     /// VIPs still notify during quiet hours.
     pub quiet_vips: bool,
+    /// Folders whose new mail notifies, per account key (mailbox ids). An account
+    /// not listed: its Inbox only; an empty list: none of its mail.
+    pub notify_folders: std::collections::BTreeMap<String, Vec<String>>,
+    /// The new-mail sound per account key: one of [`NOTIFY_SOUNDS`]; not listed =
+    /// "default". Only with [`new_mail_sound`](Self::new_mail_sound) on.
+    pub notify_sounds: std::collections::BTreeMap<String, String>,
     /// Morning briefing: one notification at this local time (`HH:MM`) with
     /// today's meetings, tasks due and unread mail from people; "" = off.
     pub briefing: String,
@@ -275,6 +284,8 @@ impl Default for Settings {
             quiet_to: "07:00".into(),
             quiet_weekends: true,
             quiet_vips: true,
+            notify_folders: Default::default(),
+            notify_sounds: Default::default(),
             briefing: String::new(),
             invoices: crate::InvoiceCollector::default(),
             world_clocks: Vec::new(),
@@ -314,6 +325,13 @@ impl Settings {
         self.preview_lines = self.preview_lines.min(2);
         if !matches!(self.offline_days, 0 | 7 | 30 | 90 | 365) {
             self.offline_days = 30;
+        }
+        self.notify_sounds
+            .retain(|_, v| NOTIFY_SOUNDS.contains(&v.as_str()) && v != "default");
+        for ids in self.notify_folders.values_mut() {
+            ids.sort();
+            ids.dedup();
+            ids.truncate(200);
         }
         if !matches!(self.lock_after, 0 | 60 | 300) {
             self.lock_after = 60;
