@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -177,8 +178,15 @@ fun SwipeStage(
     }
 
     val x = if (dragging) shown(drag, next) else offset.value
-    Box(modifier.clipToBounds().onGloballyPositioned {
+    val water = remember { if (android.os.Build.VERSION.SDK_INT >= 33) WaterShader() else null }
+    Box(modifier.clipToBounds()) {
+    Box(Modifier.fillMaxSize().onGloballyPositioned {
         width = it.size.width.toFloat(); height = it.size.height.toFloat(); windowY = it.positionInWindow().y
+    }.graphicsLayer {
+        frame // a new effect every simulated frame
+        renderEffect = if (simulating && water != null && android.os.Build.VERSION.SDK_INT >= 33)
+            water.effect(liquid, size.height, density.density, fill.value.coerceIn(0f, 1f), if (next != null) tk.accent else tk.muted)
+        else null
     }) {
         val gap = abs(x)
         // Behind the message: who's next, in the gap the drag opens.
@@ -211,49 +219,54 @@ fun SwipeStage(
             if (gap > 0.5f && tk.paneBg.alpha >= 0.99f) shadowElevation = 10 * density.density
         })
         // The blob, from the edge the finger came from, at the finger's height (Liquid moves it).
-        if (simulating) Canvas(Modifier.fillMaxSize()) {
+        // Android 13+: drawn as water by this layer's shader (WaterShader). Older phones: a flat
+        // blob and drops.
+        if (simulating && water == null) Canvas(Modifier.fillMaxSize()) {
             frame // redraw every simulated frame
             val l = liquid
-            val f = fill.value.coerceIn(0f, 1.3f)
+            val f = fill.value.coerceIn(0f, 1f)
             val base = if (n != null) tk.accent else tk.muted
-            val colour = lerp(base.copy(alpha = 0.16f + 0.2f * l.progress), base, f.coerceIn(0f, 1f))
+            val colour = lerp(base.copy(alpha = 0.16f + 0.2f * l.progress), base, f)
+            val g = l.geometry(size.height, density.density)
             if (l.depth > 0.5f) {
-                val edge = l.edge
-                val out = l.out
-                val d = l.depth * (1f + l.amp * 0.35f * kotlin.math.sin(l.phase * 1.3f + 0.5f))
-                val half = (70 + 20 * l.progress) * density.density
-                val hT = half * (1f + l.amp * 0.5f * kotlin.math.sin(l.phase))
-                val hB = half * (1f + l.amp * 0.5f * kotlin.math.sin(l.phase + 1.7f))
-                val lo = half * 0.55f
-                val hi = (size.height - half * 0.55f).coerceAtLeast(lo)
-                val y = l.baseY.coerceIn(lo, hi)
-                val ty = l.tipY.coerceIn(lo, hi)
-                val tip = edge + out * d
-                val path = Path().apply {
-                    moveTo(edge, y - hT)
-                    cubicTo(edge, y - hT * 0.45f, tip, ty - hT * 0.4f, tip, ty)
-                    cubicTo(tip, ty + hB * 0.4f, edge, y + hB * 0.45f, edge, y + hB)
+                val tip = l.edge + l.out * g.d
+                drawPath(Path().apply {
+                    moveTo(l.edge, g.y - g.hT)
+                    cubicTo(l.edge, g.y - g.hT * 0.45f, tip, g.ty - g.hT * 0.4f, tip, g.ty)
+                    cubicTo(tip, g.ty + g.hB * 0.4f, l.edge, g.y + g.hB * 0.45f, l.edge, g.y + g.hB)
                     close()
-                }
-                drawPath(path, colour)
-                // The arrow points where the finger goes; at the end of the list a bar ("no more").
-                val cx = edge + out * d * 0.45f
-                val ink = lerp(base, Color.White, f.coerceIn(0f, 1f)).copy(alpha = (0.4f + 0.6f * l.progress) * (d / (30 * density.density)).coerceIn(0f, 1f))
-                val sz = 6.dp.toPx() * (0.8f + 0.2f * l.progress + 0.15f * f)
-                val stroke = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                if (n != null) {
-                    // Finger to the left: the arrow points left (the message goes that way).
-                    drawPath(Path().apply {
-                        moveTo(cx - out * sz * 0.5f, ty - sz)
-                        lineTo(cx + out * sz * 0.5f, ty)
-                        lineTo(cx - out * sz * 0.5f, ty + sz)
-                    }, ink, style = stroke)
-                } else drawLine(ink, Offset(cx, ty - sz), Offset(cx, ty + sz), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                }, colour)
             }
-            // Drops: the ones hanging around the tip, and the splash.
             for (s in l.sats) if (s.r > 0.3f) drawCircle(colour, s.r, Offset(s.x, s.y))
             for (p in l.drops) drawCircle(colour.copy(alpha = colour.alpha * (p.life / p.span).coerceIn(0f, 1f)), p.r * (0.4f + 0.6f * p.life / p.span), Offset(p.x, p.y))
         }
+    }
+    // The arrow, on top of the water: it points where the finger goes; at the end of the list a
+    // bar ("no more").
+    if (simulating) Canvas(Modifier.fillMaxSize()) {
+        frame
+        val l = liquid
+        if (l.depth <= 0.5f) return@Canvas
+        val n = next
+        val f = fill.value.coerceIn(0f, 1f)
+        val base = if (n != null) tk.accent else tk.muted
+        val g = l.geometry(size.height, density.density)
+        val out = l.out
+        val cx = l.edge + out * g.d * 0.45f
+        val ty = g.ty
+        val inkBase = if (water != null) Color.White else lerp(base, Color.White, f)
+        val ink = inkBase.copy(alpha = (0.4f + 0.6f * l.progress) * (g.d / (30 * density.density)).coerceIn(0f, 1f))
+        val sz = 6.dp.toPx() * (0.8f + 0.2f * l.progress + 0.15f * f)
+        val stroke = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        if (n != null) {
+            // Finger to the left: the arrow points left (the message goes that way).
+            drawPath(Path().apply {
+                moveTo(cx - out * sz * 0.5f, ty - sz)
+                lineTo(cx + out * sz * 0.5f, ty)
+                lineTo(cx - out * sz * 0.5f, ty + sz)
+            }, ink, style = stroke)
+        } else drawLine(ink, Offset(cx, ty - sz), Offset(cx, ty + sz), strokeWidth = stroke.width, cap = StrokeCap.Round)
+    }
     }
 }
 
@@ -274,6 +287,7 @@ private class Liquid {
     var depthV = 0f
     var amp = 0f
     var phase = 0f
+    var time = 0f
     var progress = 0f
     var edge = 0f
     var out = 1f
@@ -289,6 +303,7 @@ private class Liquid {
 
     fun step(dt: Float, finger: Float, target: Float, progress: Float, edge: Float, out: Float, dp: Float, alive: Boolean) {
         this.progress = progress
+        time += dt
         if (target > 0f) { this.edge = edge; this.out = out }
         baseY += (finger - baseY) * min(1f, dt * 30f)
         // Underdamped: the tip trails the finger and sloshes back.
@@ -338,6 +353,19 @@ private class Liquid {
         }
     }
 
+    class Geometry(val d: Float, val hT: Float, val hB: Float, val y: Float, val ty: Float)
+
+    /** The blob's shape now: depth with its ripple, upper / lower half heights, base and tip centre. */
+    fun geometry(height: Float, dp: Float): Geometry {
+        val d = depth * (1f + amp * 0.35f * kotlin.math.sin(phase * 1.3f + 0.5f))
+        val half = (70 + 20 * progress) * dp
+        val hT = half * (1f + amp * 0.5f * kotlin.math.sin(phase))
+        val hB = half * (1f + amp * 0.5f * kotlin.math.sin(phase + 1.7f))
+        val lo = half * 0.55f
+        val hi = (height - half * 0.55f).coerceAtLeast(lo)
+        return Geometry(d, hT, hB, baseY.coerceIn(lo, hi), tipY.coerceIn(lo, hi))
+    }
+
     fun settled() = depth < 0.5f && abs(depthV) < 1f && drops.isEmpty()
 }
 
@@ -345,3 +373,135 @@ private fun lerp(a: Color, b: Color, t: Float) = androidx.compose.ui.graphics.le
 
 private fun reducedMotion(ctx: android.content.Context): Boolean =
     android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+
+/**
+ * The blob as water (Android 13+, an AGSL RuntimeShader applied to the whole stage as a
+ * RenderEffect, so it can bend what lies under it). One field for the blob and its drops (smooth
+ * minimum: drops near each other or the blob join with a neck), a rounded surface from the field
+ * (flat top, curved rim), refraction with a little colour split, a tint that deepens past the
+ * threshold, a sharp highlight from the top left, a bright Fresnel rim, faint moving caustics and
+ * a soft contact shadow. Pixels outside the blob's box are passed through untouched.
+ */
+@androidx.annotation.RequiresApi(33)
+private class WaterShader {
+    private val shader = android.graphics.RuntimeShader(SRC)
+    private val drops = FloatArray(3 * MAX)
+
+    fun effect(l: Liquid, height: Float, dp: Float, fill: Float, tint: Color): androidx.compose.ui.graphics.RenderEffect? {
+        val g = l.geometry(height, dp)
+        var n = 0
+        var minX = l.edge; var maxX = l.edge + l.out * g.d
+        var minY = minOf(g.y - g.hT, g.ty - g.hT); var maxY = maxOf(g.y + g.hB, g.ty + g.hB)
+        fun add(x: Float, y: Float, r: Float) {
+            if (n >= MAX || r < 0.3f) return
+            drops[3 * n] = x; drops[3 * n + 1] = y; drops[3 * n + 2] = r; n++
+            minX = minOf(minX, x - r); maxX = maxOf(maxX, x + r); minY = minOf(minY, y - r); maxY = maxOf(maxY, y + r)
+        }
+        for (s in l.sats) add(s.x, s.y, s.r)
+        for (p in l.drops) add(p.x, p.y, p.r * (0.4f + 0.6f * p.life / p.span))
+        if (n == 0 && g.d < 0.5f) return null
+        for (i in n until MAX) { drops[3 * i] = -1e4f; drops[3 * i + 1] = -1e4f; drops[3 * i + 2] = 0f }
+        val m = 16 * dp
+        val lo = minOf(minX, maxX) - m; val hi = maxOf(minX, maxX) + m
+        shader.setFloatUniform("bounds", lo, minY - m, hi, maxY + m)
+        shader.setFloatUniform("edge", l.edge)
+        shader.setFloatUniform("outv", l.out)
+        shader.setFloatUniform("baseY", g.y)
+        shader.setFloatUniform("tipY", g.ty)
+        shader.setFloatUniform("depth", g.d)
+        shader.setFloatUniform("hT", g.hT)
+        shader.setFloatUniform("hB", g.hB)
+        shader.setFloatUniform("dp", dp)
+        shader.setFloatUniform("time", l.time)
+        shader.setFloatUniform("fill", fill)
+        shader.setFloatUniform("tint", tint.red, tint.green, tint.blue)
+        shader.setFloatUniform("drops", drops)
+        return android.graphics.RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
+    }
+
+    companion object {
+        const val MAX = 16
+        val SRC = """
+            uniform shader content;
+            uniform float4 bounds;
+            uniform float edge;
+            uniform float outv;
+            uniform float baseY;
+            uniform float tipY;
+            uniform float depth;
+            uniform float hT;
+            uniform float hB;
+            uniform float dp;
+            uniform float time;
+            uniform float fill;
+            uniform float3 tint;
+            uniform float3 drops[16];
+
+            float smin(float a, float b, float k) {
+                float h = max(k - abs(a - b), 0.0) / k;
+                return min(a, b) - h * h * k * 0.25;
+            }
+
+            float field(float2 p) {
+                float u = (p.x - edge) * outv;
+                float f = 1e4;
+                if (depth > 0.5) {
+                    float c = mix(baseY, tipY, clamp(u / depth, 0.0, 1.0));
+                    float dy = p.y - c;
+                    float t = dy / (dy < 0.0 ? hT : hB);
+                    float b = abs(t) < 1.0 ? (1.0 - t * t) * (1.0 - t * t) : 0.0;
+                    f = u - depth * b + (1.0 - b) * 3.0;
+                }
+                for (int i = 0; i < 16; i++) {
+                    float3 d = drops[i];
+                    if (d.z > 0.0) f = smin(f, length(p - d.xy) - d.z, 9.0 * dp);
+                }
+                return f;
+            }
+
+            half4 main(float2 p) {
+                if (p.x < bounds.x || p.x > bounds.z || p.y < bounds.y || p.y > bounds.w) return content.eval(p);
+                float f = field(p);
+                float2 grad = float2(field(p + float2(1.0, 0.0)) - f, field(p + float2(0.0, 1.0)) - f);
+                float gl = max(length(grad), 0.001);
+                float sd = f / gl;
+                half4 under = content.eval(p);
+                // Soft contact shadow just outside.
+                float sh = sd > 0.0 ? (1.0 - smoothstep(0.0, 7.0 * dp, sd)) * 0.16 : 0.0;
+                half4 outside = half4(under.rgb * (1.0 - sh), under.a + sh * (1.0 - under.a));
+                float mask = clamp(0.5 - sd, 0.0, 1.0);
+                if (mask <= 0.0) return outside;
+                // A rounded surface: flat on top, curving down at the rim.
+                float R = 11.0 * dp;
+                float s = clamp(-sd / R, 0.0, 1.0);
+                float h = sqrt(max(1.0 - (1.0 - s) * (1.0 - s), 0.0));
+                float slope = (1.0 - s) / max(h, 0.06);
+                float2 dir = grad / gl;
+                float3 n = normalize(float3(dir * slope * 0.9, 1.0));
+                // Refraction (red, green and blue bent a little differently).
+                float2 off = -n.xy * 16.0 * dp;
+                half4 bg = content.eval(p + off);
+                bg.r = content.eval(p + off * 1.08).r;
+                bg.b = content.eval(p + off * 0.92).b;
+                float fres = pow(1.0 - n.z, 2.5);
+                float a = 0.2 + 0.32 * fill + 0.22 * fres;
+                half3 col = bg.rgb * (1.0 - a) + half3(tint) * a;
+                float alpha = bg.a * (1.0 - a) + a;
+                // Light from the top left: a sharp highlight and a soft sheen, a bright rim.
+                float3 L = normalize(float3(-0.45, -0.7, 0.85));
+                float3 H = normalize(L + float3(0.0, 0.0, 1.0));
+                float nh = max(dot(n, H), 0.0);
+                float spec = pow(nh, 90.0) * 1.3 + pow(nh, 10.0) * 0.12;
+                // Faint caustics moving inside.
+                float c1 = sin(p.x / dp * 0.21 + time * 2.0 + sin(p.y / dp * 0.13 + time * 1.3) * 2.0);
+                float c2 = sin(p.y / dp * 0.17 - time * 1.6 + sin(p.x / dp * 0.09 - time) * 2.0);
+                float caustic = pow(max(c1 * c2, 0.0), 3.0) * 0.22 * s;
+                float light = spec + caustic + fres * 0.35 * (0.5 + 0.5 * dot(dir, normalize(L.xy)));
+                col += half3(light);
+                alpha = clamp(alpha + light * 0.8, 0.0, 1.0);
+                col = min(col, half3(alpha));
+                return mix(outside, half4(col, alpha), mask);
+            }
+        """.trimIndent()
+    }
+}
