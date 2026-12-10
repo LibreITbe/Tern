@@ -231,6 +231,59 @@ pub async fn gallery_image(
     Some(tern_render::data_url(mime, &bytes))
 }
 
+/// Office documents bigger than this aren't read for a quick look.
+const MAX_DOCUMENT_PREVIEW: u64 = 15 * 1024 * 1024;
+
+/// Quick look at a mail attachment: raster images (sniffed), text as is, and
+/// the text of Word / Excel / PowerPoint / OpenDocument files. Nothing runs;
+/// PDFs have their own viewer.
+pub async fn preview(
+    svc: &AccountService,
+    account: &str,
+    blob_id: &str,
+    name: Option<&str>,
+    media_type: &str,
+    size: u64,
+) -> Result<crate::files::Preview, CommandError> {
+    use crate::files::Preview;
+    let lower = media_type.to_ascii_lowercase();
+    let file_name = name.unwrap_or_default();
+    let text = crate::files::is_text_file(file_name, Some(&lower));
+    let document = tern_extract::kind_of(name, &lower)
+        .filter(|k| !matches!(k, tern_extract::Kind::Pdf | tern_extract::Kind::Text));
+    let wanted = (lower.starts_with("image/") && size <= MAX_GALLERY_IMAGE)
+        || (text && size <= crate::files::MAX_TEXT_PREVIEW)
+        || (document.is_some() && size <= MAX_DOCUMENT_PREVIEW);
+    if !wanted {
+        return Ok(Preview::None);
+    }
+    let Some(bytes) = crate::mail::cached_blob(svc, account, account, blob_id, media_type).await
+    else {
+        return Err(CommandError::new(
+            crate::error::ErrorKind::Network,
+            "couldn't download the attachment",
+        ));
+    };
+    if let Some(mime) = crate::remote::sniff_image(&bytes) {
+        return Ok(Preview::Image {
+            data_url: tern_render::data_url(mime, &bytes),
+        });
+    }
+    if let Some(kind) = document {
+        let text = tokio::task::spawn_blocking(move || tern_extract::extract(kind, &bytes))
+            .await
+            .ok()
+            .flatten();
+        return Ok(text.map_or(Preview::None, |text| Preview::Document { text }));
+    }
+    if text {
+        return Ok(Preview::Text {
+            text: String::from_utf8_lossy(&bytes).into_owned(),
+        });
+    }
+    Ok(Preview::None)
+}
+
 pub async fn thumbnail(
     svc: &AccountService,
     account: &str,

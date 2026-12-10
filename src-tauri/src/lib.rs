@@ -1587,6 +1587,19 @@ async fn gallery_image(
     Ok(attachments::gallery_image(&svc, &account, &blob_id, &media_type, size).await)
 }
 
+/// Quick look at a mail attachment (image, text, office document's text).
+#[tauri::command]
+async fn attachment_preview(
+    svc: State<'_, AccountService>,
+    account: String,
+    blob_id: String,
+    name: Option<String>,
+    media_type: String,
+    size: u64,
+) -> CmdResult<files::Preview> {
+    attachments::preview(&svc, &account, &blob_id, name.as_deref(), &media_type, size).await
+}
+
 /// Save a mail attachment into Files (reuses its blob on the server).
 #[tauri::command]
 async fn save_attachment_to_files(
@@ -2508,6 +2521,7 @@ pub fn run() {
             clear_sender,
             pdf::view_pdf,
             gallery_image,
+            attachment_preview,
             mail_stats,
             their_morning,
             parse_quick_event,

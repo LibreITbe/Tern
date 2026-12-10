@@ -16,7 +16,7 @@ use crate::accounts::AccountService;
 use crate::error::{CommandError, ErrorKind};
 
 /// Text previews up to this size.
-const MAX_TEXT_PREVIEW: u64 = 512 * 1024;
+pub(crate) const MAX_TEXT_PREVIEW: u64 = 512 * 1024;
 /// Total attachment size per message (as in the composer).
 const MAX_ATTACHMENTS: u64 = 25 * 1024 * 1024;
 
@@ -47,6 +47,10 @@ pub enum Preview {
         data_url: String,
     },
     Text {
+        text: String,
+    },
+    /// The text read out of an office document (no layout).
+    Document {
         text: String,
     },
     /// Nothing to show in the app (download it instead).
@@ -323,14 +327,16 @@ pub async fn download(
 }
 
 fn is_text(node: &FileNode) -> bool {
-    let ext = node
-        .name
+    is_text_file(&node.name, node.media_type.as_deref())
+}
+
+/// Text to show as is: `text/*` or a known plain-text extension.
+pub(crate) fn is_text_file(name: &str, media_type: Option<&str>) -> bool {
+    let ext = name
         .rsplit_once('.')
         .map(|(_, e)| e.to_lowercase())
         .unwrap_or_default();
-    node.media_type
-        .as_deref()
-        .is_some_and(|m| m.starts_with("text/"))
+    media_type.is_some_and(|m| m.to_ascii_lowercase().starts_with("text/"))
         || matches!(
             ext.as_str(),
             "txt"

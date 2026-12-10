@@ -27,6 +27,7 @@
   import { modal } from "./dialog";
   import TeamBar from "./TeamBar.svelte";
   import ImageGallery from "./ImageGallery.svelte";
+  import QuickLook, { canQuickLook } from "./QuickLook.svelte";
   import SmartReply from "./SmartReply.svelte";
   import {
     addToContacts,
@@ -783,6 +784,8 @@
     }
   }
 
+  /** The attachment open in the quick look (index into the open message's). */
+  let quickLook = $state<number | null>(null);
   const isPdf = (a: Attachment) => a.mimeType.toLowerCase() === "application/pdf" || !!a.name?.toLowerCase().endsWith(".pdf");
   async function openPdf(a: Attachment) {
     try {
@@ -1511,6 +1514,21 @@
         {#if open.attachments.some((a) => a.mimeType.toLowerCase().startsWith("image/") && !isRisky(a))}
           <ImageGallery {account} images={open.attachments.filter((a) => a.mimeType.toLowerCase().startsWith("image/") && !isRisky(a))} onSave={(a) => save(a)} />
         {/if}
+        {#if quickLook !== null && open.attachments[quickLook]}
+          <QuickLook
+            {account}
+            items={open.attachments}
+            start={quickLook}
+            {isRisky}
+            {isPdf}
+            onSave={(a) => save(a)}
+            onPdf={(a) => {
+              quickLook = null;
+              void openPdf(a);
+            }}
+            onClose={() => (quickLook = null)}
+          />
+        {/if}
         {#if open.attachments.length}
           <ul class="attachments" aria-label={t("Attachments")}>
             {#each open.attachments as a (a.blobId)}
@@ -1519,6 +1537,13 @@
                   class="secondary"
                   class:risky={isRisky(a)}
                   onclick={() => (isAndroid ? void openWith(a) : save(a))}
+                  onkeydown={(e) => {
+                    // Space = quick look (Enter still saves), like the Finder.
+                    if (e.key !== " " || isAndroid) return;
+                    e.preventDefault();
+                    if (isPdf(a) && !isRisky(a)) void openPdf(a);
+                    else quickLook = open!.attachments.indexOf(a);
+                  }}
                   title={isAndroid && !isRisky(a) ? t("Open {name}", { name: a.name ?? t("attachment") }) : t("Save {name}…", { name: a.name ?? t("attachment") })}
                 >
                   <Icon name={isRisky(a) ? "shieldAlert" : "paperclip"} size={15} />
@@ -1528,6 +1553,11 @@
                 {#if isAndroid && !isRisky(a)}
                   <button class="ghost to-files" title={t("Save to this phone")} aria-label={t("Save {name}…", { name: a.name ?? t("attachment") })} onclick={() => save(a)}>
                     <Icon name="download" size={16} />
+                  </button>
+                {/if}
+                {#if !isAndroid && !isRisky(a) && !isPdf(a) && canQuickLook(a)}
+                  <button class="ghost to-files" title={t("Quick look (Space)")} aria-label={t("View {name}", { name: a.name ?? t("attachment") })} onclick={() => (quickLook = open!.attachments.indexOf(a))}>
+                    <Icon name="eye" size={16} />
                   </button>
                 {/if}
                 {#if isPdf(a)}

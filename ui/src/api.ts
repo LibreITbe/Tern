@@ -996,6 +996,8 @@ export const viewPdf = (
 ): Promise<void> =>
   invoke<void>("view_pdf", { request: { account, blobId, name, size, dark, lang, emailId: from?.emailId ?? null, threadId: from?.threadId ?? null } });
 
+export const attachmentPreview = (account: string, blobId: string, name: string | null | undefined, mediaType: string, size: number): Promise<FilePreview> =>
+  invoke<FilePreview>("attachment_preview", { account, blobId, name: name ?? null, mediaType, size });
 export const galleryImage = (account: string, blobId: string, mediaType: string, size: number): Promise<string | null> =>
   invoke<string | null>("gallery_image", { account, blobId, mediaType, size });
 
@@ -1735,7 +1737,11 @@ export interface FolderChoice {
   path: string;
 }
 
-export type FilePreview = { kind: "image"; dataUrl: string } | { kind: "text"; text: string } | { kind: "none" };
+export type FilePreview =
+  | { kind: "image"; dataUrl: string }
+  | { kind: "text"; text: string }
+  | { kind: "document"; text: string }
+  | { kind: "none" };
 
 export const listFiles = (account: string, parent: string | null): Promise<FolderView> =>
   invoke<FolderView>("list_files", { account, parent });
