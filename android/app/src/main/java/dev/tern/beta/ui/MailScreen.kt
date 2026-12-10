@@ -146,6 +146,7 @@ fun MailScreen(
     // Back closes the folder drawer first (Tauri: backLayer for the drawer).
     androidx.activity.compose.BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
     var refreshing by remember { mutableStateOf(false) }
+    var caught by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val leaving by rememberUpdatedState(ListMemory.Pos(place, tab, listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, limit))
     DisposableEffect(Unit) {
@@ -309,13 +310,27 @@ fun MailScreen(
                             modifier = Modifier.padding(horizontal = 0.75.rem, vertical = 0.3.rem))
                     }
                     if (heldCount > 0 && nextDelivery != null) HeldBanner(heldCount, nextDelivery) { showHeldUntil = nextDelivery }
+                    val pullState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
+                    val visibleNow by rememberUpdatedState(visible)
                     PullToRefreshBox(
                         isRefreshing = refreshing,
                         onRefresh = {
                             refreshing = true
-                            scope.launch { app.accounts.wakeAll(); delay(1200); refreshing = false }
+                            val before = visibleNow?.take(30)?.map { it.key }?.toSet().orEmpty()
+                            scope.launch {
+                                app.accounts.wakeAll(); delay(1200)
+                                // New mail at the top: the tern comes back with a fish.
+                                caught = visibleNow?.take(5)?.any { it.key !in before } == true
+                                refreshing = false
+                            }
                         },
                         modifier = Modifier.fillMaxSize(),
+                        state = pullState,
+                        indicator = {
+                            if (animationsOff()) androidx.compose.material3.pulltorefresh.PullToRefreshDefaults.Indicator(
+                                state = pullState, isRefreshing = refreshing, modifier = Modifier.align(Alignment.TopCenter))
+                            else TernPullIndicator(pullState, refreshing, caught, Modifier.align(Alignment.TopCenter))
+                        },
                     ) {
                         if (screenerHere && currentBox != null) {
                             ScreenerView(currentBox.account, currentBox.id, onOpen)
