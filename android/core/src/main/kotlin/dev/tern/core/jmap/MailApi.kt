@@ -29,6 +29,8 @@ val FULL_PROPERTIES: List<String> = listOf(
     "id", "threadId", "mailboxIds", "keywords", "from", "to", "cc", "bcc", "replyTo", "subject", "preview",
     "receivedAt", "sentAt", "messageId", "references", "inReplyTo", "textBody", "htmlBody", "attachments",
     "bodyValues", "blobId", "size",
+    // Its root (asked without sub-parts, with `headers`) gives the header order: see trustedAuthResults.
+    "bodyStructure",
     "header:Authentication-Results:asText:all",
     "header:X-Spam-Status:asText:all",
     "header:X-Spam-Score:asText:all",
@@ -36,6 +38,9 @@ val FULL_PROPERTIES: List<String> = listOf(
     "header:Disposition-Notification-To:asAddresses",
     "header:Autocrypt:asText",
 ) + LIST_HEADERS
+
+/** Body part properties for full emails; `headers` for the root of `bodyStructure`. */
+val FULL_BODY_PROPERTIES = listOf("partId", "blobId", "size", "name", "type", "charset", "disposition", "cid", "headers")
 
 val MAILBOX_PROPERTIES = listOf(
     "id", "name", "parentId", "role", "sortOrder", "totalEmails", "unreadEmails", "totalThreads", "unreadThreads", "myRights",
@@ -171,7 +176,10 @@ fun parseFull(o: JsonObject): FullEmail {
         body = body,
         attachments = attachments,
         truncated = truncated,
-        authResults = all("Authentication-Results"),
+        authResults = dev.tern.core.mail.trustedAuthResults(
+            all("Authentication-Results"),
+            o.o("bodyStructure")?.get("headers").arr()?.mapNotNull { it.obj()?.s("name") } ?: emptyList(),
+        ),
         spamStatus = all("X-Spam-Status").firstOrNull(),
         spamScore = all("X-Spam-Score").firstOrNull(),
         spamResult = all("X-Spam-Result").firstOrNull(),
@@ -331,7 +339,7 @@ suspend fun JmapClient.threadEmails(threadId: String, accountId: String = this.a
         g = call("Email/get", jsonOf(
             "accountId" to accountId, "#ids" to t.ref("/list/*/emailIds"), "properties" to FULL_PROPERTIES,
             "fetchHTMLBodyValues" to true, "fetchTextBodyValues" to true, "maxBodyValueBytes" to MAX_BODY_VALUE_BYTES,
-            "bodyProperties" to listOf("partId", "blobId", "size", "name", "type", "charset", "disposition", "cid"),
+            "bodyProperties" to FULL_BODY_PROPERTIES,
         ))
     }
     r[t]
@@ -344,7 +352,7 @@ suspend fun JmapClient.emailsFull(ids: List<String>, accountId: String = this.ac
         call("Email/get", jsonOf(
             "accountId" to accountId, "ids" to chunk, "properties" to FULL_PROPERTIES,
             "fetchHTMLBodyValues" to true, "fetchTextBodyValues" to true, "maxBodyValueBytes" to MAX_BODY_VALUE_BYTES,
-            "bodyProperties" to listOf("partId", "blobId", "size", "name", "type", "charset", "disposition", "cid"),
+            "bodyProperties" to FULL_BODY_PROPERTIES,
         ), MAIL_USING).a("list").orEmpty().mapNotNull { it.obj()?.let(::parseFull) }
     }
 }

@@ -97,6 +97,13 @@ fun ReadingPage() {
         Prefs.update { it.copy(gravatar = v) }
         scope.launch { if (!v) Gravatar.clear(); Photos.invalidate() }
     }
+    SwitchLine(
+        tr("Show verified company logos"), s.brandLogos,
+        hint = tr("Only for mail that passed the sender check, from companies whose logo is certified (BIMI). Looking a logo up tells a DNS service (Quad9) and the company that you get mail from them."),
+    ) { v ->
+        Prefs.update { it.copy(brandLogos = v) }
+        scope.launch { if (!v) dev.tern.beta.settings.BrandLogos.clear(); Photos.invalidate() }
+    }
 
     Label(tr("Remote images"))
     RemoteSenders()

@@ -184,7 +184,7 @@ private val dohHttp: OkHttpClient by lazy {
 }
 
 /** One DNS-over-HTTPS lookup (desktop `health::lookup`). */
-private fun lookup(resolver: Resolver, name: String, type: RecordType): Result<List<String>> {
+internal fun dohLookup(resolver: Resolver, name: String, type: RecordType): Result<List<String>> {
     val wire = resolver.wireFormat()
     val url = resolver.endpoint().toHttpUrl().newBuilder().apply {
         if (wire) addQueryParameter("dns", wireQuery(name, type))
@@ -244,7 +244,7 @@ private suspend fun checkDns(key: String, report: Report, resolver: Resolver, ty
     domains.forEach { (_, zone) -> zone.forEach { wanted += it.name to it.rtype } }
     val found: Map<Pair<String, RecordType>, Result<List<String>>> = coroutineScope {
         val sem = kotlinx.coroutines.sync.Semaphore(6)
-        wanted.distinct().map { w -> async(Dispatchers.IO) { sem.acquire(); try { w to lookup(resolver, w.first, w.second) } finally { sem.release() } } }
+        wanted.distinct().map { w -> async(Dispatchers.IO) { sem.acquire(); try { w to dohLookup(resolver, w.first, w.second) } finally { sem.release() } } }
             .awaitAll().toMap()
     }
     val own = domain?.let { d ->

@@ -43,7 +43,33 @@ data class SenderCheck(
     val dmarc: CheckResult? = null,
     /** The From address's domain the verdict is about. */
     val fromDomain: String? = null,
-)
+) {
+    /**
+     * The From domain when DMARC passed for exactly that domain: the only mail a BIMI brand
+     * logo may show for (desktop `SenderCheck::brand_domain`).
+     */
+    fun brandDomain(): String? {
+        val from = fromDomain ?: return null
+        val d = dmarc ?: return null
+        return if (d.result == "pass" && (d.domain == null || d.domain == from)) from else null
+    }
+}
+
+/**
+ * The `Authentication-Results` headers the receiving server wrote ([all], topmost first),
+ * given the message's header names in order. Stalwart (v1.2, verified) writes its own above
+ * the `Return-Path` it adds on delivery; mail from a local user gets only the `Return-Path`
+ * (on top), so check headers below the first `Return-Path` came from the sender. Without a
+ * `Return-Path` (imported mail) all count. Desktop `mail.rs trusted_prefix`.
+ */
+fun trustedAuthResults(all: List<String>, names: List<String>): List<String> {
+    var above = 0
+    for (n in names) {
+        if (n.equals("Return-Path", true)) return all.take(above)
+        if (n.equals("Authentication-Results", true)) above++
+    }
+    return all
+}
 
 /** Remove RFC 5322 comments `( … )` (nested, with `\` escapes), keeping quoted strings. */
 internal fun stripComments(s: String): String {

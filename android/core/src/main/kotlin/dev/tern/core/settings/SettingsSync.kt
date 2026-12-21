@@ -23,7 +23,7 @@ const val SETTINGS_FILE = "settings.json"
 val SYNCED: List<String> = listOf(
     "theme", "accent", "density", "previewLines", "markRead", "markReadDelay", "defaultIdentity",
     "replyPosition", "includeQuote", "spellCheck", "unifiedViews", "undoSendSecs", "readReceipts",
-    "threaded", "agendaPanel", "language", "textScale", "darkMessages", "style", "gravatar",
+    "threaded", "agendaPanel", "language", "textScale", "darkMessages", "style", "gravatar", "brandLogos",
     "splitInbox", "labels", "savedSearches", "spaces", "keepInTouch", "newMailSound", "swipeActions",
     "swipeLeft", "swipeRight", "vips", "vipNotifyOnly", "deliveryTimes", "quietHours", "quietFrom",
     "quietTo", "quietWeekends", "quietVips", "worldClocks", "videoServer", "briefing", "invoices",

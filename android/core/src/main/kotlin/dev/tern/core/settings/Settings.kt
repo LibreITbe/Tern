@@ -105,6 +105,8 @@ data class Settings(
     val style: String = "glass",
     /** Load profile pictures from Gravatar (opt-in). */
     val gravatar: Boolean = false,
+    /** Verified company logos (BIMI, opt-in), only for mail whose DMARC check passed. */
+    val brandLogos: Boolean = false,
     /** Inbox tabs: All / People / Newsletters / Notifications. */
     val splitInbox: Boolean = true,
     /** Label names and colours (the keywords live on the server's emails). */

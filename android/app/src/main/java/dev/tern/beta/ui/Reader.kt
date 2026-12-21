@@ -466,7 +466,7 @@ private fun Message(
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clickable { if (onCollapse != null) onCollapse() else expanded = !expanded }.padding(start = 1.1.rem, end = 1.1.rem, top = 1.rem, bottom = 0.8.rem), verticalAlignment = Alignment.Top) {
             val aboutSender = if (who != null && onPerson != null) Modifier.clickable { onPerson(who) } else Modifier
-            Box(Modifier.clip(RoundedCornerShape(50)).then(aboutSender)) { Avatar(who?.name, who?.email ?: "", 40) }
+            Box(Modifier.clip(RoundedCornerShape(50)).then(aboutSender)) { Avatar(who?.name, who?.email ?: "", 40, brand = check?.brandDomain()) }
             Spacer(Modifier.width(0.75.rem))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

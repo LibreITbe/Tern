@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import dev.tern.beta.TernApp
 import dev.tern.beta.contacts.ContactStore
 import dev.tern.beta.contacts.ContactsData
+import dev.tern.beta.settings.BrandLogos
 import dev.tern.beta.settings.Gravatar
 import dev.tern.beta.settings.Prefs
 import dev.tern.core.contact.Contact
@@ -34,15 +35,22 @@ object Photos {
 
     /** The picture for [email], or null (initials). */
     @Composable
-    fun forEmail(email: String): ImageBitmap? {
+    fun forEmail(email: String, brand: String? = null): ImageBitmap? {
         val key = email.trim().lowercase()
         val v = version.intValue
-        val state: State<ImageBitmap?> = produceState(cache[key]?.bitmap, key, v) {
+        val state: State<ImageBitmap?> = produceState(cache[key]?.bitmap, key, brand, v) {
             if (key.isEmpty()) return@produceState
+            // Contact photo > verified brand logo > Gravatar (people.svelte.ts / Avatar.svelte).
+            if (brand != null && Prefs.current.brandLogos && contactPhotoCached(key) == null) {
+                BrandLogos.logo(brand)?.let { value = it; return@produceState }
+            }
             value = lookup(key)
         }
         return state.value
     }
+
+    private suspend fun contactPhotoCached(key: String): ImageBitmap? =
+        withContext(Dispatchers.IO) { runCatching { contactPhoto(key) }.getOrNull() }
 
     /** Forget what is known (Gravatar switched on/off, a contact photo changed). */
     fun invalidate() {

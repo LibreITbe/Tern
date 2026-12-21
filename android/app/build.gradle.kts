@@ -92,6 +92,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("androidx.browser:browser:1.10.0")
     implementation("androidx.biometric:biometric:1.4.0")
+    // Brand logos (BIMI) are SVG only (approved 2026-12-21).
+    implementation("com.caverock:androidsvg-aar:1.4")
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-messaging")
     testImplementation(kotlin("test"))

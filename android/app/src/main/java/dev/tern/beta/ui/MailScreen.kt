@@ -920,7 +920,11 @@ private fun SwipeRow(r: Row, left: String, right: String, onSwipe: (String) -> U
  * shown: a mark on the avatar's corner in every look (Classic also keeps its bar on the row).
  */
 @Composable
-fun Avatar(name: String?, email: String, size: Int = 36, ring: Color? = null, unreadRing: Boolean = false) {
+fun Avatar(
+    name: String?, email: String, size: Int = 36, ring: Color? = null, unreadRing: Boolean = false,
+    /** The From domain when this message's DMARC check passed: its verified logo (BIMI) may show, after a contact photo. */
+    brand: String? = null,
+) {
     val t = LocalTokens.current
     val h = avatarHue(email)
     val style = Looks.style.value
@@ -940,7 +944,9 @@ fun Avatar(name: String?, email: String, size: Int = 36, ring: Color? = null, un
             else it.background(if (t.dark) Color.hsl(h, 0.35f, 0.28f) else Color.hsl(h, 0.70f, 0.88f))
         }
         Box(m, contentAlignment = Alignment.Center) {
-            val photo = Photos.forEmail(email)
+            // Only the sender's own domain (a row may show a recipient instead).
+            val ownBrand = brand?.takeIf { email.trim().lowercase().endsWith("@" + it.lowercase()) }
+            val photo = Photos.forEmail(email, ownBrand)
             if (photo != null) androidx.compose.foundation.Image(photo, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
             else Text(initials(name, email), color = fg, fontSize = Math.round(size * 0.38f).sp, lineHeight = Math.round(size * 0.38f).sp, fontWeight = FontWeight.SemiBold)
         }
@@ -989,7 +995,7 @@ fun MessageRow(
             .padding(horizontal = 0.6.rem, vertical = if (Looks.compact.value) 0.4.rem else 0.7.rem),
     ) {
         Box(contentAlignment = Alignment.Center) {
-            Avatar(who?.name, who?.email ?: "", 36, ring = acc, unreadRing = unread)
+            Avatar(who?.name, who?.email ?: "", 36, ring = acc, unreadRing = unread, brand = if (outgoing) null else s.brand)
             // MessageList `.tick`: the avatar becomes an accent circle with a check.
             if (checked) Box(Modifier.size(36.dp).clip(CircleShape).background(tk.accent), contentAlignment = Alignment.Center) {
                 TernIcon("check", tr("Selected"), size = 14.dp, tint = Color.White)

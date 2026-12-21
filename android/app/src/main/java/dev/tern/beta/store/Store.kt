@@ -39,13 +39,17 @@ class Store(val db: TernDb) {
     suspend fun putEmails(account: String, raws: List<RawSummary>, known: Set<String> = emptySet()) {
         if (raws.isEmpty()) return
         db.withTransaction {
-            val rows = raws.map { row(account, it, known) }
+            val ids = raws.map { it.summary.id }
+            // Search rows keep the body text found earlier; brand logos need the cached body too.
+            val bodies = ids.chunked(500).flatMap { mail.bodies(account, it) }.associate { it.emailId to it }
+            val rows = raws.map { r ->
+                val row = row(account, r, known)
+                val brand = bodies[row.id]?.let { brandOf(it) } ?: return@map row
+                row.copy(summary = TernJson.encodeToString(summaryOf(row).copy(brand = brand)))
+            }
             mail.upsertEmails(rows)
-            val ids = rows.map { it.id }
             ids.chunked(500).forEach { mail.clearMemberships(account, it) }
             mail.addMemberships(raws.flatMap { r -> r.summary.mailboxIds.map { EmailMailboxRow(account, r.summary.id, it) } })
-            // Search rows keep the body text found earlier.
-            val bodies = ids.chunked(500).flatMap { mail.bodies(account, it) }.associate { it.emailId to it }
             ids.chunked(500).forEach { mail.deleteFts(account, it) }
             mail.putFts(rows.map {
                 EmailFts(account, it.id, it.subject, it.sender, it.recipients, it.preview,
@@ -53,6 +57,13 @@ class Store(val db: TernDb) {
             })
         }
     }
+
+    private fun brandOf(b: BodyRow): String? = runCatching {
+        brandOf(TernJson.decodeFromString<FullEmail>(b.data))
+    }.getOrNull()
+
+    private fun brandOf(full: FullEmail): String? =
+        dev.tern.core.mail.senderCheck(full.authResults, full.from.firstOrNull()?.email)?.brandDomain()
 
     private fun bodyText(b: BodyRow): String = runCatching {
         val full = TernJson.decodeFromString<FullEmail>(b.data)
@@ -78,6 +89,12 @@ class Store(val db: TernDb) {
         val row = BodyRow(account, full.id, TernJson.encodeToString(full), System.currentTimeMillis() / 1000)
         mail.putBody(row)
         mail.setFtsBody(account, full.id, bodyText(row))
+        // The list learns from the body whether a brand logo may show.
+        mail.email(account, full.id)?.let { e ->
+            val s = summaryOf(e)
+            val brand = brandOf(full)
+            if (s.brand != brand) mail.upsertEmails(listOf(e.copy(summary = TernJson.encodeToString(s.copy(brand = brand)))))
+        }
     }
 
     suspend fun bodies(account: String, ids: List<String>): Map<String, FullEmail> =

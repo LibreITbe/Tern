@@ -93,6 +93,11 @@ data class EmailSummary(
     val code: String? = null,
     /** Keywords as the server has them (kept for patches and local filters). */
     val keywords: List<String> = emptyList(),
+    /**
+     * The From domain when the server's DMARC check passed for it (`SenderCheck.brandDomain`):
+     * only then may a brand logo show. Known once the body is cached (`Store.putBody`).
+     */
+    val brand: String? = null,
 )
 
 /** List headers fetched with every row (absent = null). */
