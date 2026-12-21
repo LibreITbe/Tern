@@ -16,6 +16,8 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -687,13 +689,17 @@ fun MailBodyView(state: BodyState) {
     var pinch by remember { mutableStateOf(1f) }
     var origin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     val anchor = remember { arrayOfNulls<FloatArray>(1) }
+    // While the zoomed page reloads: a picture of the stretched old one (bitmap + its top in view
+    // pixels) in front of the hidden WebView. Chromium paints the new layout as soon as it has it,
+    // and still stretched that showed the zoom twice (3× on 3×) until the new height settled.
+    var cover by remember { mutableStateOf<Pair<android.graphics.Bitmap, Int>?>(null) }
     val scroll = LocalBodyScroll.current
     val scope = rememberCoroutineScope()
     // The stretched body stays inside its own area (it would cover the lines above it).
     Box(Modifier.fillMaxWidth().clipToBounds()) {
     AndroidView(
         modifier = Modifier.fillMaxWidth().graphicsLayer {
-            alpha = if (ready) 1f else 0f
+            alpha = if (ready && cover == null) 1f else 0f
             clip = true
             scaleX = pinch
             scaleY = pinch
@@ -715,15 +721,19 @@ fun MailBodyView(state: BodyState) {
                 onPinch = { phase, s, x, y ->
                     when (phase) {
                         ZoomWebView.Phase.START -> { origin = androidx.compose.ui.geometry.Offset(x, y); pinch = 1f }
-                        ZoomWebView.Phase.MOVE -> pinch = s
+                        ZoomWebView.Phase.MOVE -> pinch = pinchStretch(s, live.value.zoom)
                         ZoomWebView.Phase.END -> {
                             val old = live.value.zoom
                             val new = (old * s).coerceIn(1f, 3f)
                             if (kotlin.math.abs(new - old) < 0.03f) pinch = 1f
                             else {
-                                // The point under the fingers, in page units at zoom 1 (sideways) and
-                                // in view pixels from the top (the reader scrolls for that).
-                                anchor[0] = floatArrayOf((scrollX + x) / old, x, y, new / old)
+                                // The point under the fingers as a share of the page's width and height
+                                // (the page partly rewraps at a new zoom, so it isn't a plain scale), and
+                                // where it was in the view.
+                                val wide = contentWidth().coerceAtLeast(1)
+                                val high = height.coerceAtLeast(1)
+                                anchor[0] = floatArrayOf((scrollX + x) / wide, x, y / high, y)
+                                cover = snapshotStretched(this, kotlin.math.min(pinch, new / old), y)
                                 // Until the page is laid out again: stretched to what it becomes (a pinch
                                 // past 1× or 3× springs back to the limit).
                                 pinch = new / old
@@ -787,12 +797,12 @@ fun MailBodyView(state: BodyState) {
                                 // Still hidden: a page wider than the view is zoomed out to fit first.
                                 if (refit()) return
                                 if (zoomAnchor != null) {
-                                    val (pageX, x, y, ratio) = zoomAnchor
-                                    view.scrollTo(kotlin.math.max(0f, pageX * live.value.zoom - x).toInt(), 0)
+                                    val (shareX, x, shareY, y) = zoomAnchor
+                                    view.scrollTo(kotlin.math.max(0f, shareX * zv.contentWidth() - x).toInt(), 0)
                                     pinch = 1f
-                                    scroll?.let { sc -> scope.launch { sc.scrollBy(y * (ratio - 1f)) } }
+                                    scroll?.let { sc -> scope.launch { sc.scrollBy(shareY * view.height - y) } }
                                 }
-                                view.postOnAnimation { view.postOnAnimation { if (view.tag === token) { ready = true; watch(0) } } }
+                                view.postOnAnimation { view.postOnAnimation { if (view.tag === token) { ready = true; cover = null; watch(0) } } }
                             } else view.postDelayed({ check() }, 30)
                         }
                         check()
@@ -811,15 +821,57 @@ fun MailBodyView(state: BodyState) {
             // Only when the document changed (update runs on every recomposition).
             val html = zoomed(d.html, state.fit, state.zoom)
             if (w.tag != html) {
-                // A new zoom of the same document stays visible (stretched) while it reloads.
-                if (anchor[0] == null) ready = false
+                // A new zoom of the same document stays visible (as `cover`) while it reloads.
+                if (anchor[0] == null) { ready = false; cover = null }
                 w.tag = html
                 w.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
             }
         },
     )
+    cover?.let { (picture, top) ->
+        val image = remember(picture) { picture.asImageBitmap() }
+        Box(Modifier.matchParentSize().graphicsLayer {
+            scaleX = pinch
+            scaleY = pinch
+            if (size.width > 0f && size.height > 0f)
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(origin.x / size.width, origin.y / size.height)
+        }.drawBehind { drawImage(image, androidx.compose.ui.geometry.Offset(0f, top.toFloat())) })
+    }
     }
 }
+
+/**
+ * The live stretch for a pinch of [s] (since the fingers started) on a page at [zoom]: held to
+ * the reader's 1–3× with a little give past the ends (it springs back on release).
+ */
+private fun pinchStretch(s: Float, zoom: Float): Float {
+    val lo = 1f / zoom
+    val hi = 3f / zoom
+    return when {
+        s > hi -> hi * Math.pow((s / hi).toDouble(), 0.2).toFloat()
+        s < lo -> lo * Math.pow((s / lo).toDouble(), 0.2).toFloat()
+        else -> s
+    }
+}
+
+/**
+ * The part of [v] that shows on screen while stretched by [stretch] around view height [oy], as a
+ * bitmap and its top in view pixels (null when it can't be drawn). Only that part: the body view
+ * is as tall as the whole message.
+ */
+private fun snapshotStretched(v: WebView, stretch: Float, oy: Float): Pair<android.graphics.Bitmap, Int>? = runCatching {
+    val r = android.graphics.Rect()
+    if (v.width == 0 || !v.getLocalVisibleRect(r) || r.height() <= 0) return null
+    val p = stretch.coerceAtLeast(0.2f)
+    val top = (oy + (r.top - oy) / p).toInt().coerceIn(0, v.height)
+    val bottom = (oy + (r.bottom - oy) / p).toInt().coerceIn(top, kotlin.math.min(v.height, top + r.height() * 3))
+    if (bottom <= top) return null
+    val bmp = android.graphics.Bitmap.createBitmap(v.width, bottom - top, android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    c.translate(-v.scrollX.toFloat(), -top.toFloat())
+    v.draw(c)
+    bmp to top
+}.getOrNull()
 
 /** A toolbar button sized like the desktop phone toolbar (nine fit on a phone). */
 @Composable
