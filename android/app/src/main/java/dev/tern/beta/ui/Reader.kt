@@ -619,9 +619,17 @@ class BodyState(val account: String, val e: FullEmail) {
     var fitPasses = 0
 }
 
-/** The body document at the measured fit (`html{zoom}`, replacing the guess) and the reader's zoom (`body{zoom}` on top). */
-private fun zoomed(html: String, fit: Double?, zoom: Float): String {
-    val styles = (if (fit != null) "html{zoom:$fit!important}" else "") + (if (zoom != 1f) "body{zoom:$zoom}" else "")
+/**
+ * The body document at the measured fit (`html{zoom}`, replacing the guess [guess]) and the
+ * reader's pinch [zoom] on top. Zoomed, the page keeps its layout width (the view's width [vw] in
+ * CSS px at the fit) and only gets bigger, like a picture you can move around in: zooming the
+ * body instead rewrapped the text into lines that were cut off at the edge.
+ */
+private fun zoomed(html: String, fit: Double?, guess: Double, zoom: Float, vw: Float): String {
+    val styles = if (zoom != 1f) {
+        val f = fit ?: if (guess < 1.0) guess else 1.0
+        "html{zoom:${f * zoom}!important;width:${vw / f}px!important}"
+    } else if (fit != null) "html{zoom:$fit!important}" else ""
     return if (styles.isEmpty()) html else html.replaceFirst("</head>", "<style>$styles</style></head>")
 }
 
@@ -849,7 +857,8 @@ fun MailBodyView(state: BodyState) {
         },
         update = { w ->
             // Only when the document changed (update runs on every recomposition).
-            val html = zoomed(d.html, state.fit, state.zoom)
+            val vw = if (w.width > 0) w.width / w.resources.displayMetrics.density else BodyRender.screenWidthDp.toFloat()
+            val html = zoomed(d.html, state.fit, d.fit, state.zoom, vw)
             if (w.tag != html) {
                 // A new zoom of the same document stays visible (as `cover`) while it reloads.
                 if (anchor[0] == null) { ready = false; cover = null }
