@@ -307,6 +307,7 @@ fn full(id: &str) -> FullEmail {
         truncated: false,
         sender_check: None,
         spam: None,
+        trusted_check: false,
     }
 }
 

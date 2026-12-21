@@ -460,6 +460,7 @@ fn convert_full(e: &Email) -> FullEmail {
             first_header(e, "X-Spam-Score").as_deref(),
             first_header(e, "X-Spam-Result").as_deref(),
         ),
+        trusted_check: true,
         sender_check: tern_core::sender_check(
             &auth_results(e),
             e.from().and_then(|f| f.first()).map(|a| a.email()),

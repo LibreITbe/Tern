@@ -289,6 +289,11 @@ pub struct FullEmail {
     /// From the topmost `Authentication-Results` header (see [`crate::sender_check`]).
     #[serde(default)]
     pub sender_check: Option<crate::SenderCheck>,
+    /// The check only counted the server's own headers (above the first
+    /// `Return-Path`). Bodies cached before 0.1.38 lack this and are fetched again
+    /// when they claim a DMARC pass ([`FullEmail::needs_recheck`]).
+    #[serde(default)]
+    pub trusted_check: bool,
     /// Where the sender wants a read receipt (Disposition-Notification-To).
     #[serde(default)]
     pub receipt_to: Vec<Address>,
@@ -309,6 +314,19 @@ pub struct FullEmail {
     /// A scheduling poll's times (`X-Tern-Poll`, see `tern_calendar::decode_poll`).
     #[serde(default)]
     pub poll: Option<String>,
+}
+
+impl FullEmail {
+    /// A body cached before the sender check ignored forged headers that claims a
+    /// DMARC pass: fetch it again before trusting it (brand logos, "Verified").
+    pub fn needs_recheck(&self) -> bool {
+        !self.trusted_check
+            && self
+                .sender_check
+                .as_ref()
+                .and_then(|c| c.dmarc.as_ref())
+                .is_some_and(|d| d.result == "pass")
+    }
 }
 
 /// A JMAP thread: the ids of its emails, oldest first.

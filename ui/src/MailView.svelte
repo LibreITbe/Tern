@@ -1651,6 +1651,10 @@
         void refreshLogo(e.account);
       }
     } else if (e.type === "synced") void synced(e.account, e.mailboxes, e.emails || e.threads);
+    else if (e.type === "brandsKnown") {
+      // Rows on screen learn it at once (the cache already has it for the next load).
+      for (const r of items) if (r.account === e.account && e.brands[r.id] && !r.brand) r.brand = e.brands[r.id];
+    }
     else if (e.type === "actionFailed") {
       const who = several ? `${accountLabel(accountOf(e.account))}: ` : "";
       showToast(who + translateMessage(e.message));

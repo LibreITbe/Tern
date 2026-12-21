@@ -84,6 +84,7 @@ fn encrypted_email(raw_blob: &str, from: &str) -> FullEmail {
         blob_id: Some(raw_blob.into()),
         autocrypt: None,
         poll: None,
+        trusted_check: false,
     }
 }
 

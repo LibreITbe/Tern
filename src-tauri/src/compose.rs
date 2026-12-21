@@ -1356,6 +1356,7 @@ mod tests {
             truncated: false,
             sender_check: None,
             spam: None,
+            trusted_check: false,
         }
     }
 

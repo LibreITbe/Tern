@@ -175,6 +175,7 @@ async fn keep(svc: &AccountService, key: &str, emails: Vec<FullEmail>) -> bool {
     if stored.is_err() {
         return false;
     }
+    crate::accounts::announce_brands(&svc.event_sink(), key, &emails);
     for email in &emails {
         let mut budget = crate::mail::MAX_INLINE_TOTAL;
         let images = email

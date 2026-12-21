@@ -67,6 +67,12 @@ pub enum AppEvent {
     AccountsChanged,
     /// New Gravatar pictures were fetched (or one went away).
     AvatarsChanged,
+    /// Message bodies were cached and showed these emails' senders verified for
+    /// their From domain (email id → domain): list rows may show a brand logo.
+    BrandsKnown {
+        account: String,
+        brands: std::collections::HashMap<String, String>,
+    },
     /// The attachments view's cache of this account was refreshed.
     AttachmentsChanged {
         account: String,
@@ -122,6 +128,23 @@ pub struct AccountInfo {
     #[serde(flatten)]
     pub account: Account,
     pub color: String,
+}
+
+/// `BrandsKnown` for these freshly cached bodies, when any has a brand domain.
+pub fn announce_brands(events: &EventSink, account: &str, emails: &[tern_core::FullEmail]) {
+    let brands: std::collections::HashMap<String, String> = emails
+        .iter()
+        .filter_map(|e| {
+            let d = e.sender_check.as_ref()?.brand_domain()?;
+            Some((e.id.clone(), d))
+        })
+        .collect();
+    if !brands.is_empty() {
+        events(AppEvent::BrandsKnown {
+            account: account.to_owned(),
+            brands,
+        });
+    }
 }
 
 pub type EventSink = Arc<dyn Fn(AppEvent) + Send + Sync>;

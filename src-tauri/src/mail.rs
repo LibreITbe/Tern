@@ -85,8 +85,8 @@ pub async fn load_thread(
         let mut bodies = Vec::new();
         for id in &thread.email_ids {
             match s.body(&k, id)? {
-                Some(b) => bodies.push(b),
-                None => return Ok(None),
+                Some(b) if !b.needs_recheck() => bodies.push(b),
+                _ => return Ok(None),
             }
         }
         Ok((!bodies.is_empty()).then_some(bodies))
@@ -111,6 +111,7 @@ pub async fn load_thread(
                 Ok(())
             })
             .await?;
+            crate::accounts::announce_brands(&svc.event_sink(), &key, &fetched);
             fetched
         }
     };

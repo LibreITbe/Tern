@@ -1548,6 +1548,7 @@ mod tests {
             blob_id: None,
             autocrypt: None,
             poll: None,
+            trusted_check: false,
         }
     }
 

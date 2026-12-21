@@ -118,6 +118,7 @@ fn listed(id: &str, blob: &str, part: (&str, &str)) -> FullEmail {
         blob_id: Some(blob.into()),
         autocrypt: None,
         poll: None,
+        trusted_check: false,
     }
 }
 

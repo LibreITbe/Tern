@@ -592,6 +592,8 @@ export type AppEvent =
   | { type: "accountsChanged" }
   /** New Gravatar pictures were fetched. */
   | { type: "avatarsChanged" }
+  /** Cached bodies showed these emails' senders verified (email id → From domain). */
+  | { type: "brandsKnown"; account: string; brands: Record<string, string> }
   /** The attachments view's cache of this account was refreshed. */
   | { type: "attachmentsChanged"; account: string }
   /** Preferences were taken from another device (settings sync): reload them. */
