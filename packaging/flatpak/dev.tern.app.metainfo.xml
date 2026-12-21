@@ -67,6 +67,11 @@
   </screenshots>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="0.1.37" date="2026-12-21">
+      <description>
+        <p>Optionally shows companies' verified logos (BIMI) instead of initials, only for mail that passed the sender check. The sender check now ignores check results forged inside a message.</p>
+      </description>
+    </release>
     <release version="0.1.36" date="2026-12-10">
       <description>
         <p>Replies fold the quoted history away. Propose times can ask as a poll, and Tern counts the answers and books the winning time. Conversations can be pinned to the top. Space on an attachment shows a quick look. Notifications can be chosen per folder, with a sound per account. A mail's title no longer repeats above its text.</p>
