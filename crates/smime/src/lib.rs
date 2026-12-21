@@ -15,6 +15,7 @@ pub mod mime;
 mod ops;
 #[cfg(test)]
 mod tests;
+pub mod vmc;
 
 pub use cert::{Certificate, Identity, import_p12, parse_certificates};
 pub use ops::{Trust, Verified, check_chain, decrypt, encrypt, sign, verify};

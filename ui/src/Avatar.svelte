@@ -1,16 +1,20 @@
 <script lang="ts">
   import type { Address } from "./api";
-  import { lookUp, photoForEmail } from "./people.svelte";
+  import { brandFor, lookUp, people, photoForEmail } from "./people.svelte";
 
   let {
     address,
     size = 36,
     photo = null,
+    brand = null,
   }: {
     address: Address | undefined;
     size?: number;
     /** A known photo (e.g. in the contact editor); otherwise the contact's photo is looked up. */
     photo?: string | null;
+    /** The From domain when this message's DMARC check passed: its verified
+     *  brand logo (BIMI) may show, after a contact photo. */
+    brand?: string | null;
   } = $props();
 
   // Stable colour per address: a hue from a simple string hash.
@@ -36,10 +40,16 @@
   });
 
   const h = $derived(hue(address?.email.toLowerCase() ?? ""));
-  const shown = $derived(photo || photoForEmail(address?.email));
+  const e = $derived(address?.email.trim().toLowerCase());
+  // Only for the sender's own domain (a row may show a recipient instead).
+  const logo = $derived(brand && e?.endsWith(`@${brand.toLowerCase()}`) ? brandFor(brand) : null);
+  const contactPhoto = $derived(e && people.byEmail[e]?.hasPhoto ? photoForEmail(e) : null);
+  const shown = $derived(photo || contactPhoto || logo || photoForEmail(address?.email));
 </script>
 
-{#if shown}
+{#if shown && shown === logo && !photo && !contactPhoto}
+  <img class="avatar brand" src={shown} alt="" style:width="{size}px" style:height="{size}px" />
+{:else if shown}
   <img class="avatar" src={shown} alt="" style:width="{size}px" style:height="{size}px" />
 {:else}
   <span
@@ -65,7 +75,12 @@
     user-select: none;
     object-fit: cover;
   }
-  :global([data-resolved-theme="dark"]) .avatar {
+  /* BIMI logos are square with their own background; white behind any gaps. */
+  .avatar.brand {
+    background: #fff;
+    object-fit: contain;
+  }
+  :global([data-resolved-theme="dark"]) .avatar:not(.brand) {
     color: hsl(var(--h) 70% 85%);
     background: hsl(var(--h) 35% 28%);
   }

@@ -401,6 +401,16 @@ const MIGRATIONS: &[&str] = &[
         tokenize = 'unicode61 remove_diacritics 2'
     );
     "#,
+    // BIMI brand logos (db/brand.rs): the From domain of mail whose DMARC
+    // check passed (`EmailSummary::brand`), and the logos found per domain.
+    r#"
+    ALTER TABLE email ADD COLUMN brand TEXT;
+    CREATE TABLE brand_logo (
+        domain TEXT PRIMARY KEY,
+        svg BLOB,                     -- NULL = no (usable) logo
+        checked_at INTEGER NOT NULL
+    );
+    "#,
 ];
 
 /// Object types whose JMAP state we track.
@@ -1114,6 +1124,13 @@ impl Store {
              ON CONFLICT (account, email_id) DO UPDATE SET data = excluded.data",
             params![account, email.id, json(email)],
         )?;
+        // The list learns from the body whether a brand logo may show (the
+        // trusted Authentication-Results need the full header order).
+        let brand = email.sender_check.as_ref().and_then(|c| c.brand_domain());
+        self.conn.execute(
+            "UPDATE email SET brand = ?3 WHERE account = ?1 AND id = ?2",
+            params![account, email.id, brand],
+        )?;
         Ok(())
     }
 
@@ -1268,6 +1285,7 @@ fn upsert_mailboxes(
 mod attachments;
 mod attachtext;
 mod avatars;
+mod brand;
 mod calendar;
 mod contacts;
 mod drafts;
@@ -1289,6 +1307,7 @@ mod stats;
 mod unified;
 pub use attachtext::{AttachmentHit, AttachmentToRead};
 pub use avatars::{CachedAvatar, GRAVATAR_MAX_AGE_SECS};
+pub use brand::CachedBrand;
 pub use contacts::{PendingContact, Suggestion};
 pub use flock::{Flock, FlockLink, FlockPerson};
 pub use logo::CachedLogo;

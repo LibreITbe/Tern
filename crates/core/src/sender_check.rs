@@ -43,6 +43,18 @@ pub struct SenderCheck {
     pub from_domain: Option<String>,
 }
 
+impl SenderCheck {
+    /// The From domain when DMARC passed for exactly that domain: the only
+    /// mail a BIMI brand logo may be shown for (an aligned DKIM pass alone
+    /// isn't enough; the logo lookup also requires an enforcing DMARC policy).
+    pub fn brand_domain(&self) -> Option<String> {
+        let from = self.from_domain.as_ref()?;
+        let dmarc = self.dmarc.as_ref()?;
+        (dmarc.result == "pass" && dmarc.domain.as_ref().is_none_or(|d| d == from))
+            .then(|| from.clone())
+    }
+}
+
 /// Remove RFC 5322 comments `( … )` (nested, with `\` escapes), keeping quoted strings.
 fn strip_comments(s: &str) -> String {
     let mut out = String::with_capacity(s.len());

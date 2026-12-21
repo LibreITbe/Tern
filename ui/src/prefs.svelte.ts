@@ -25,6 +25,7 @@ const defaults: Settings = {
   darkMessages: true,
   style: "glass",
   gravatar: false,
+  brandLogos: false,
   notifyNewMail: true,
   closeToTray: false,
   stayConnected: true,

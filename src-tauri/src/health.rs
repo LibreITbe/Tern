@@ -482,7 +482,7 @@ async fn lookup_all(
 }
 
 /// One DNS-over-HTTPS (JSON) lookup.
-async fn lookup(
+pub(crate) async fn lookup(
     http: &reqwest::Client,
     resolver: Resolver,
     name: &str,

@@ -20,11 +20,17 @@ pub async fn save(svc: &AccountService, settings: Settings) -> Result<Settings, 
         if !stored.gravatar {
             s.clear_gravatars()?;
         }
+        if !stored.brand_logos {
+            s.clear_brand_logos()?;
+        }
         Ok(())
     })
     .await?;
     if !settings.gravatar {
         crate::gravatar::forget_failures();
+    }
+    if !settings.brand_logos {
+        crate::brand::forget_failures();
     }
     Ok(settings)
 }

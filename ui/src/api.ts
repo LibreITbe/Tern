@@ -675,6 +675,8 @@ export interface EmailSummary {
   labels?: string[];
   /** A one-time code in the subject or preview. */
   code?: string | null;
+  /** The From domain when the server's DMARC check passed (brand logos). */
+  brand?: string | null;
 }
 
 /** A label's name and colour; the keyword is what the server stores on the emails. */
@@ -904,6 +906,14 @@ export interface SenderCheck {
   dkim: CheckResult | null;
   dmarc: CheckResult | null;
   fromDomain: string | null;
+}
+
+/** The From domain a brand logo may show for: DMARC passed for exactly that
+ *  domain (same rule as Rust's `SenderCheck::brand_domain`). */
+export function brandDomain(c: SenderCheck | null | undefined): string | null {
+  const from = c?.fromDomain;
+  if (!from || c?.dmarc?.result !== "pass") return null;
+  return !c.dmarc.domain || c.dmarc.domain === from ? from : null;
 }
 
 export const listMailboxes = (account: string): Promise<Mailbox[]> =>
@@ -1319,6 +1329,7 @@ export interface Settings {
   style: "aurora" | "glass" | "business" | "classic" | "minimal";
   /** Opt-in: profile pictures from Gravatar (people written to and contacts only). */
   gravatar: boolean;
+  brandLogos: boolean;
   /** A desktop notification when new mail arrives in an inbox. */
   notifyNewMail: boolean;
   /** Closing the main window hides it to the tray instead of quitting. */
@@ -1565,6 +1576,10 @@ export const findPeople = (addresses: string[]): Promise<Person[]> => invoke<Per
  *  fetched in the background (`avatarsChanged` follows). Empty when the setting is off. */
 export const gravatars = (addresses: string[]): Promise<Record<string, string>> =>
   invoke<Record<string, string>>("gravatars", { addresses });
+/** Verified brand logos (BIMI, `data:` SVG URLs) by From domain, from the cache;
+ *  missing ones are looked up in the background (`avatarsChanged` follows). Empty when off. */
+export const brandLogos = (domains: string[]): Promise<Record<string, string>> =>
+  invoke<Record<string, string>>("brand_logos", { domains });
 export const contactPhoto = (account: string, id: string): Promise<string | null> =>
   invoke<string | null>("contact_photo", { account, id });
 

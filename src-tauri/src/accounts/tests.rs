@@ -442,6 +442,7 @@ async fn actions_apply_locally_and_queue_even_when_offline() {
             thread_size: 1,
             follow_up: false,
             follow_up_at: None,
+            brand: None,
         };
         s.apply_email_changes(&key, &[email], &[], Some("e0"))
             .unwrap();
@@ -513,6 +514,7 @@ async fn search_falls_back_to_the_local_index_when_offline() {
         thread_size: 1,
         follow_up: false,
         follow_up_at: None,
+        brand: None,
     };
     f.db.lock()
         .unwrap()
@@ -848,6 +850,7 @@ async fn unified_inbox_and_search_span_accounts() {
         thread_size: 1,
         follow_up: false,
         follow_up_at: None,
+        brand: None,
     };
     {
         let mut s = f.db.lock().unwrap();

@@ -141,6 +141,7 @@ mod tests {
             thread_size: 1,
             follow_up: false,
             follow_up_at: None,
+            brand: None,
         }
     }
 

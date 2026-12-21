@@ -117,6 +117,10 @@ pub struct Settings {
     /// Load profile pictures from Gravatar (opt-in), only for people written
     /// to and contacts; contact photos win.
     pub gravatar: bool,
+    /// Show companies' verified logos (BIMI, opt-in): only for mail whose DMARC
+    /// check passed, from domains with a mark certificate.
+    #[serde(default)]
+    pub brand_logos: bool,
     /// Inbox tabs: All / People / Newsletters / Notifications.
     pub split_inbox: bool,
     /// Label names and colours (the keywords live on the server's emails).
@@ -266,6 +270,7 @@ impl Default for Settings {
             dark_messages: true,
             style: "glass".into(),
             gravatar: false,
+            brand_logos: false,
             split_inbox: true,
             labels: crate::default_labels(),
             saved_searches: Vec::new(),

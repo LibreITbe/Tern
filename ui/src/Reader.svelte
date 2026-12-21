@@ -61,6 +61,7 @@
     type Address,
     viewPdf,
     type Mailbox,
+    brandDomain,
   } from "./api";
   import Avatar from "./Avatar.svelte";
   import PgpBadge from "./PgpBadge.svelte";
@@ -916,7 +917,7 @@
 
 {#snippet collapsed(e: EmailView)}
   <button class="collapsed" onclick={() => (openId = e.id)}>
-    <Avatar address={e.from[0]} size={28} />
+    <Avatar address={e.from[0]} size={28} brand={brandDomain(e.senderCheck)} />
     <span class="who" class:unread={!e.seen}>{e.from.map(displayName).join(", ")}</span>
     <span class="snippet">{e.preview}</span>
     <time>{shortDate(e.receivedAt)}</time>
@@ -1129,9 +1130,9 @@
         <header>
           {#if onPerson && open.from[0]}
             {@const sender = open.from[0]}
-            <button class="person-ava" aria-label={t("About {name}", { name: displayName(sender) })} onclick={() => onPerson(sender)}><Avatar address={sender} size={40} /></button>
+            <button class="person-ava" aria-label={t("About {name}", { name: displayName(sender) })} onclick={() => onPerson(sender)}><Avatar address={sender} size={40} brand={brandDomain(open.senderCheck)} /></button>
           {:else}
-            <Avatar address={open.from[0]} size={40} />
+            <Avatar address={open.from[0]} size={40} brand={brandDomain(open.senderCheck)} />
           {/if}
           <div class="meta">
             <div class="from">

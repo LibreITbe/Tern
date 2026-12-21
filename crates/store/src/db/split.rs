@@ -107,7 +107,7 @@ pub(super) fn fill_split(
     rows: &mut [EmailSummary],
 ) -> Result<()> {
     let mut stmt = conn.prepare_cached(
-        "SELECT category, unsubscribe, labels FROM email WHERE account = ?1 AND id = ?2",
+        "SELECT category, unsubscribe, labels, brand FROM email WHERE account = ?1 AND id = ?2",
     )?;
     for e in rows {
         let found = stmt
@@ -116,10 +116,12 @@ pub(super) fn fill_split(
                     r.get::<_, String>(0)?,
                     r.get::<_, Option<String>>(1)?,
                     r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
                 ))
             })
             .optional()?;
-        if let Some((category, unsubscribe, labels)) = found {
+        if let Some((category, unsubscribe, labels, brand)) = found {
+            e.brand = brand;
             e.category = MailCategory::parse(&category);
             e.unsubscribe = unsubscribe.as_deref().map(from_json).transpose()?;
             e.labels = from_json(&labels).unwrap_or_default();

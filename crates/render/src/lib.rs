@@ -26,6 +26,7 @@ mod compose;
 mod links;
 mod privacy;
 mod quotes;
+pub use links::registrable_domain;
 pub use privacy::{clean_link, tracker};
 mod print;
 pub use attachments::{RiskyAttachment, risky_attachment};

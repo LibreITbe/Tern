@@ -22,6 +22,7 @@ use tauri_plugin_single_instance as _;
 mod actions;
 mod attachments;
 mod backdrop;
+mod brand;
 mod briefing;
 mod browser;
 mod calendar;
@@ -1735,6 +1736,16 @@ async fn gravatars(
     gravatar::lookup(&svc, addresses).await
 }
 
+/// Verified brand logos (BIMI, opt-in) for these From domains, from the cache;
+/// missing ones are looked up in the background (`AvatarsChanged` follows).
+#[tauri::command]
+async fn brand_logos(
+    svc: State<'_, AccountService>,
+    domains: Vec<String>,
+) -> CmdResult<std::collections::HashMap<String, String>> {
+    brand::lookup(&svc, domains).await
+}
+
 /// A contact's photo as a checked `data:` URL.
 #[tauri::command]
 async fn contact_photo(
@@ -2683,6 +2694,7 @@ pub fn run() {
             suggest_addresses,
             find_people,
             gravatars,
+            brand_logos,
             contact_photo,
             list_contact_groups,
             contact_group_members,

@@ -38,6 +38,7 @@ pub const SYNCED: &[&str] = &[
     "darkMessages",
     "style",
     "gravatar",
+    "brandLogos",
     "splitInbox",
     "labels",
     "savedSearches",

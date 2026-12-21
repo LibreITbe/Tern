@@ -2,7 +2,7 @@
 // cached for the session and refreshed when contacts change. With the opt-in
 // Gravatar setting, people without a contact photo may get a Gravatar picture
 // (Rust decides who is eligible: only people written to and contacts).
-import { contactPhoto, findPeople, gravatars, type Person } from "./api";
+import { brandLogos, contactPhoto, findPeople, gravatars, type Person } from "./api";
 import { prefs } from "./prefs.svelte";
 
 export const people = $state<{
@@ -10,10 +10,13 @@ export const people = $state<{
   photos: Record<string, string | null>;
   /** Gravatar pictures by address (only filled while the setting is on). */
   gravatars: Record<string, string>;
+  /** Verified brand logos by From domain (only filled while the setting is on). */
+  brands: Record<string, string | null>;
 }>({
   byEmail: {},
   photos: {},
   gravatars: {},
+  brands: {},
 });
 
 let pending = new Set<string>();
@@ -93,6 +96,46 @@ export function photoForEmail(email: string | undefined | null): string | null {
 
 export function photoFor(account: string, id: string): string | null {
   return people.photos[photoKey(account, id)] ?? null;
+}
+
+let brandPending = new Set<string>();
+let brandTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Ask (batched) for the brand logos of these From domains. */
+function lookUpBrands(domains: string[], again = false) {
+  for (const d of domains) if (again || !(d in people.brands)) brandPending.add(d);
+  if (!brandPending.size) return;
+  clearTimeout(brandTimer);
+  brandTimer = setTimeout(async () => {
+    const batch = [...brandPending];
+    brandPending = new Set();
+    for (const d of batch) people.brands[d] ??= null;
+    const found = await brandLogos(batch).catch(() => ({}) as Record<string, string>);
+    if (!prefs.value.brandLogos) return;
+    for (const d of batch) people.brands[d] = found[d] ?? null;
+  }, 30);
+}
+
+/** The verified logo for mail whose DMARC check passed for `domain` (null when
+ *  none, still unknown, or the setting is off). */
+export function brandFor(domain: string | null | undefined): string | null {
+  const d = domain?.trim().toLowerCase();
+  if (!d || !prefs.value.brandLogos) return null;
+  if (!(d in people.brands)) {
+    // Asked while a template renders: don't write state there.
+    queueMicrotask(() => lookUpBrands([d]));
+    return null;
+  }
+  return people.brands[d];
+}
+
+/** New logos were found, or the setting changed: ask again for every domain shown. */
+export function refreshBrands() {
+  if (!prefs.value.brandLogos) {
+    people.brands = {};
+    return;
+  }
+  lookUpBrands(Object.keys(people.brands), true);
 }
 
 /** Contacts changed: forget what we know (it's asked again when shown). */

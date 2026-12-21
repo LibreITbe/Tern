@@ -41,7 +41,7 @@
   import NotifyFolders from "./NotifyFolders.svelte";
   import IdentitySettings from "./IdentitySettings.svelte";
   import { prefs, resolvedAccent, updatePrefs } from "./prefs.svelte";
-  import { refreshGravatars } from "./people.svelte";
+  import { refreshBrands, refreshGravatars } from "./people.svelte";
   import { t, tn } from "./i18n.svelte";
   import { FILES_CAPABILITY } from "./api";
   import { backdrop, chooseBackdropImage, loadBackdrop, removeBackdropImage } from "./backdrop.svelte";
@@ -614,6 +614,17 @@
         </label>
         <p class="hint">
           {t("Gravatar then learns which addresses you write with. Only people you've written to or have as contacts are looked up.")}
+        </p>
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={p.brandLogos}
+            onchange={(e) => void set({ brandLogos: e.currentTarget.checked }).then(refreshBrands)}
+          />
+          {t("Show verified company logos")}
+        </label>
+        <p class="hint">
+          {t("Only for mail that passed the sender check, from companies whose logo is certified (BIMI). Looking a logo up tells a DNS service (Quad9) and the company that you get mail from them.")}
         </p>
         <h4>{t("Remote images")}</h4>
         <p class="hint">

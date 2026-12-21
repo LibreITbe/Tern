@@ -91,6 +91,11 @@ pub struct EmailSummary {
     /// A one-time code in the subject or preview (`one_time_code`).
     #[serde(default)]
     pub code: Option<String>,
+    /// The From domain when the server's DMARC check passed for it
+    /// ([`crate::SenderCheck::brand_domain`]): only then may a brand logo show.
+    /// Known once the body is cached (`Store::put_body`); list fetches leave it empty.
+    #[serde(default)]
+    pub brand: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

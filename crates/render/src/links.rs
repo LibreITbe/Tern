@@ -100,7 +100,7 @@ fn is_lookalike(host: &str) -> bool {
 }
 
 /// The name a site registers ("mail.example.co.uk" → "example.co.uk").
-pub(crate) fn registrable_domain(host: &str) -> String {
+pub fn registrable_domain(host: &str) -> String {
     let labels: Vec<&str> = host.split('.').filter(|l| !l.is_empty()).collect();
     if labels.len() <= 2 || is_ip(host) {
         return labels.join(".");

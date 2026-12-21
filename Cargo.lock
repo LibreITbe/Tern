@@ -6686,6 +6686,7 @@ dependencies = [
  "cms",
  "der",
  "des",
+ "flate2",
  "p12-keystore",
  "pkcs8",
  "rand 0.8.8",

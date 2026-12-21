@@ -242,6 +242,9 @@ export default {
   "Load profile pictures from Gravatar": "Profielfoto's van Gravatar laden",
   "Gravatar then learns which addresses you write with. Only people you've written to or have as contacts are looked up.":
     "Gravatar weet dan met welke adressen je mailt. Alleen mensen naar wie je hebt geschreven of die in je contacten staan worden opgezocht.",
+  "Show verified company logos": "Geverifieerde bedrijfslogo's tonen",
+  "Only for mail that passed the sender check, from companies whose logo is certified (BIMI). Looking a logo up tells a DNS service (Quad9) and the company that you get mail from them.":
+    "Alleen bij mail die de afzendercontrole doorstaat, van bedrijven met een gecertificeerd logo (BIMI). Een logo opzoeken vertelt een DNS-dienst (Quad9) en het bedrijf dat je mail van hen krijgt.",
   Aurora: "Aurora",
   "Deep colour and light, glass panels with lit edges": "Diepe kleuren en licht, glazen panelen met oplichtende randen",
   Notifications: "Meldingen",

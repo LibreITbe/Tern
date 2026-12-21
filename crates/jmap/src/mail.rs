@@ -47,6 +47,57 @@ pub(crate) fn list_properties() -> Vec<email::Property> {
         .collect()
 }
 
+/// The `Authentication-Results` headers the receiving server wrote, topmost
+/// first. Stalwart (v1.2, verified) writes its own above the `Return-Path` it
+/// adds on delivery; mail from a local user gets only the `Return-Path` (on
+/// top), so any check header below the first `Return-Path` came from the
+/// sender and is ignored. Without the header order (or a `Return-Path`, e.g.
+/// imported mail) all are returned, topmost first.
+fn auth_results(e: &Email) -> Vec<String> {
+    let all = match e.header(&auth_results_header()) {
+        Some(email::HeaderValue::AsTextAll(all)) => all.clone(),
+        _ => Vec::new(),
+    };
+    let Some(headers) = e.body_structure().and_then(|b| b.headers()) else {
+        return all;
+    };
+    trusted_prefix(all, headers.iter().map(|h| h.name()))
+}
+
+fn trusted_prefix<'a>(mut all: Vec<String>, names: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut above = 0;
+    for name in names {
+        if name.eq_ignore_ascii_case("Return-Path") {
+            all.truncate(above);
+            return all;
+        }
+        if name.eq_ignore_ascii_case("Authentication-Results") {
+            above += 1;
+        }
+    }
+    all
+}
+
+/// Body part properties for full emails: the defaults, plus `headers` so the
+/// root of `bodyStructure` (asked without sub-parts) gives the message's
+/// headers in order (see [`auth_results`]).
+fn full_body_properties() -> [email::BodyProperty; 11] {
+    use email::BodyProperty as P;
+    [
+        P::PartId,
+        P::BlobId,
+        P::Size,
+        P::Name,
+        P::Type,
+        P::Charset,
+        P::Disposition,
+        P::Cid,
+        P::Language,
+        P::Location,
+        P::Headers,
+    ]
+}
+
 fn header_text(e: &Email, h: &email::Header) -> Option<String> {
     match e.header(h) {
         Some(email::HeaderValue::AsText(t)) => Some(t.clone()),
@@ -92,7 +143,8 @@ impl JmapClient {
         get.arguments()
             .fetch_html_body_values(true)
             .fetch_text_body_values(true)
-            .max_body_value_bytes(MAX_BODY_VALUE_BYTES);
+            .max_body_value_bytes(MAX_BODY_VALUE_BYTES)
+            .body_properties(full_body_properties());
 
         let _permit = self.permit().await;
         let mut responses = req
@@ -130,7 +182,8 @@ impl JmapClient {
         get.arguments()
             .fetch_html_body_values(true)
             .fetch_text_body_values(true)
-            .max_body_value_bytes(MAX_BODY_VALUE_BYTES);
+            .max_body_value_bytes(MAX_BODY_VALUE_BYTES)
+            .body_properties(full_body_properties());
         let _permit = self.permit().await;
         let mut emails = req.send_get_email().await.map_err(JmapError::from_client)?;
         Ok(emails.take_list().iter().map(convert_full).collect())
@@ -171,6 +224,7 @@ fn full_properties() -> Vec<email::Property> {
         email::Property::HtmlBody,
         email::Property::Attachments,
         email::Property::BodyValues,
+        email::Property::BodyStructure,
         email::Property::Header(auth_results_header()),
         email::Property::Header(spam_header("X-Spam-Status")),
         email::Property::Header(spam_header("X-Spam-Score")),
@@ -227,6 +281,8 @@ pub(crate) fn convert_summary(e: &Email, thread_size: u32) -> EmailSummary {
     let subject = e.subject().unwrap_or_default().to_owned();
     let preview = e.preview().unwrap_or_default().to_owned();
     EmailSummary {
+        brand: tern_core::sender_check(&auth_results(e), from.first().map(|a| a.email.as_str()))
+            .and_then(|c| c.brand_domain()),
         code: tern_core::one_time_code(&subject, &preview),
         category: tern_core::classify(&headers, from.first().map(|a| a.email.as_str())),
         unsubscribe: tern_core::unsubscribe_info(&headers),
@@ -405,10 +461,7 @@ fn convert_full(e: &Email) -> FullEmail {
             first_header(e, "X-Spam-Result").as_deref(),
         ),
         sender_check: tern_core::sender_check(
-            &match e.header(&auth_results_header()) {
-                Some(email::HeaderValue::AsTextAll(all)) => all.clone(),
-                _ => Vec::new(),
-            },
+            &auth_results(e),
             e.from().and_then(|f| f.first()).map(|a| a.email()),
         ),
     }
@@ -454,5 +507,39 @@ mod split_tests {
         let row = convert_summary(&robot, 1);
         assert_eq!(row.category, tern_core::MailCategory::Notifications);
         assert_eq!(row.unsubscribe, None);
+    }
+}
+
+#[cfg(test)]
+mod trust_tests {
+    use super::trusted_prefix;
+
+    fn v(n: usize) -> Vec<String> {
+        (0..n).map(|i| format!("ar{i}")).collect()
+    }
+
+    #[test]
+    fn only_check_headers_above_the_return_path_count() {
+        // Over SMTP: the server's own above its Return-Path, the sender's below.
+        let names = [
+            "Delivered-To",
+            "Received",
+            "Authentication-Results",
+            "Return-Path",
+            "From",
+            "Authentication-Results",
+        ];
+        assert_eq!(trusted_prefix(v(2), names.into_iter()), vec!["ar0"]);
+        // From a local user: Return-Path on top, everything below is theirs.
+        let names = [
+            "Return-Path",
+            "Delivered-To",
+            "DKIM-Signature",
+            "Authentication-Results",
+        ];
+        assert!(trusted_prefix(v(1), names.into_iter()).is_empty());
+        // No Return-Path (imported mail): as before.
+        let names = ["Authentication-Results", "From"];
+        assert_eq!(trusted_prefix(v(1), names.into_iter()), vec!["ar0"]);
     }
 }

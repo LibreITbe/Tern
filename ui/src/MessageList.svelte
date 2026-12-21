@@ -418,7 +418,7 @@
         oncontextmenu={(ev) => rowMenu(ev, e)}
         onkeydown={(ev) => rowKey(ev, e)}
       >
-        {#if !compact}<span class="ava"><Avatar address={outgoing ? (e.to[0] ?? e.from[0]) : e.from[0]} size={36} />{#if showAccount}<span class="acct" title={accountName(e.account)}></span>{/if}{#if isChecked(e)}<span class="tick" role="img" aria-label={t("Selected")}><Icon name="check" size={14} /></span>{/if}</span>{:else if isChecked(e)}<span class="tick small" role="img" aria-label={t("Selected")}><Icon name="check" size={12} /></span>{/if}
+        {#if !compact}<span class="ava"><Avatar address={outgoing ? (e.to[0] ?? e.from[0]) : e.from[0]} size={36} brand={outgoing ? null : e.brand} />{#if showAccount}<span class="acct" title={accountName(e.account)}></span>{/if}{#if isChecked(e)}<span class="tick" role="img" aria-label={t("Selected")}><Icon name="check" size={14} /></span>{/if}</span>{:else if isChecked(e)}<span class="tick small" role="img" aria-label={t("Selected")}><Icon name="check" size={12} /></span>{/if}
         <span class="body">
           <span class="top">
             {#if compact && showAccount}<span class="acct inline" title={accountName(e.account)}></span>{/if}

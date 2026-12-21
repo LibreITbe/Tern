@@ -475,6 +475,7 @@ fn email(id: &str, thread: &str, at: i64, mailbox: &str) -> EmailSummary {
         thread_size: 1,
         follow_up: false,
         follow_up_at: None,
+        brand: None,
     }
 }
 
