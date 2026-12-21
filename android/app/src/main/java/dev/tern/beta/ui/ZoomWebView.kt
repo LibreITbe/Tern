@@ -26,6 +26,20 @@ class ZoomWebView(context: Context) : WebView(context) {
 
     var onPinch: ((Phase, Float, Float, Float) -> Unit)? = null
 
+    /** Pinched bigger than fit-to-width (set by the reader). */
+    var zoomedIn = false
+
+    /** Moves the reader's column by a vertical distance (view pixels) while panning; returns what it used. */
+    var onPanY: ((Float) -> Float)? = null
+
+    /**
+     * Does a one-finger drag move the page freely (zoomed in, or wider than the view)? Then Tern
+     * pans it itself: sideways inside the page and up/down by moving the reader, both at once,
+     * following the finger, with a fling after. Left to WebView and the reader's column, a drag
+     * went one way at a time and switched between them (jerky).
+     */
+    fun pans(): Boolean = zoomedIn || contentWidth() > width + 2
+
     /** The page's laid-out width in view pixels (more than [getWidth] when it scrolls sideways). */
     fun contentWidth(): Int = computeHorizontalScrollRange()
 
@@ -45,7 +59,7 @@ class ZoomWebView(context: Context) : WebView(context) {
                 if (!v.isAttachedToWindow || !v.isShown || v.width == 0) return@any false
                 v.getLocationOnScreen(at)
                 rawX >= at[0] && rawX < at[0] + v.width && rawY >= at[1] && rawY < at[1] + v.height &&
-                    v.contentWidth() > v.width + 2
+                    (v.zoomedIn || v.contentWidth() > v.width + 2)
             }
         }
     }
@@ -60,6 +74,51 @@ class ZoomWebView(context: Context) : WebView(context) {
     private var fx = 0f
     private var fy = 0f
 
+    private var panning = false
+    private var tracker: android.view.VelocityTracker? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    /** Sideways position kept as a float (scrollX is whole pixels; slow drags would round away). */
+    private var panX = 0f
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val scroller = android.widget.OverScroller(context)
+    private var flinging = false
+
+    /** Screen coordinates (the view itself moves while the reader scrolls under the finger). */
+    private fun track(t: android.view.VelocityTracker, e: MotionEvent) {
+        val r = MotionEvent.obtain(e)
+        r.setLocation(e.rawX, e.rawY)
+        t.addMovement(r)
+        r.recycle()
+    }
+
+    private fun panBy(dx: Float, dy: Float) {
+        val maxX = (contentWidth() - width).coerceAtLeast(0).toFloat()
+        if (kotlin.math.abs(panX - scrollX) >= 1f) panX = scrollX.toFloat()
+        panX = (panX + dx).coerceIn(0f, maxX)
+        val x = panX.toInt()
+        if (x != scrollX) scrollTo(x, 0)
+        if (dy != 0f) onPanY?.invoke(dy)
+    }
+
+    private fun fling(vx: Float, vy: Float) {
+        if (kotlin.math.abs(vx) < 50f && kotlin.math.abs(vy) < 50f) return
+        scroller.fling(0, 0, vx.toInt(), vy.toInt(), Int.MIN_VALUE, Int.MAX_VALUE, Int.MIN_VALUE, Int.MAX_VALUE)
+        flinging = true
+        var px = 0
+        var py = 0
+        fun frame() {
+            if (!flinging || !isAttachedToWindow) return
+            if (!scroller.computeScrollOffset()) { flinging = false; return }
+            panBy((scroller.currX - px).toFloat(), (scroller.currY - py).toFloat())
+            px = scroller.currX; py = scroller.currY
+            postOnAnimation { frame() }
+        }
+        postOnAnimation { frame() }
+    }
+
     private fun span(e: MotionEvent): Float =
         kotlin.math.hypot(e.getX(0) - e.getX(1), e.getY(0) - e.getY(1))
 
@@ -68,14 +127,40 @@ class ZoomWebView(context: Context) : WebView(context) {
         when (e.actionMasked) {
             // A new touch always starts fresh (an earlier gesture whose end never arrived, e.g. while
             // the page reloaded, kept its old start distance: the next pinch then shrank the page).
-            MotionEvent.ACTION_DOWN -> { pinching = false; ended = false; twoFingers = false; scale = 1f }
+            MotionEvent.ACTION_DOWN -> {
+                pinching = false; ended = false; twoFingers = false; scale = 1f
+                flinging = false; scroller.forceFinished(true)
+                panning = false
+                tracker?.recycle(); tracker = null
+                if (pans()) {
+                    // The reader's column must not scroll by itself: the page moves as a whole.
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    tracker = android.view.VelocityTracker.obtain().also { track(it, e) }
+                }
+                downX = e.rawX; downY = e.rawY; lastX = e.rawX; lastY = e.rawY
+            }
             MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && !pinching) {
+                panning = false
                 twoFingers = true
                 startSpan = span(e).coerceAtLeast(1f)
                 fx = (e.getX(0) + e.getX(1)) / 2
                 fy = (e.getY(0) + e.getY(1)) / 2
             }
-            MotionEvent.ACTION_MOVE -> if (twoFingers && e.pointerCount >= 2 && !ended) {
+            MotionEvent.ACTION_MOVE -> if (tracker != null && e.pointerCount == 1 && !pinching && !twoFingers) {
+                tracker?.let { track(it, e) }
+                if (!panning && kotlin.math.hypot(e.rawX - downX, e.rawY - downY) > slop) {
+                    panning = true
+                    val cancel = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+                    super.onTouchEvent(cancel)
+                    cancel.recycle()
+                }
+                if (panning) {
+                    panBy(lastX - e.rawX, lastY - e.rawY)
+                    lastX = e.rawX; lastY = e.rawY
+                    return true
+                }
+                lastX = e.rawX; lastY = e.rawY
+            } else if (twoFingers && e.pointerCount >= 2 && !ended) {
                 val s = (span(e) / startSpan).coerceIn(0.3f, 5f)
                 if (!pinching && kotlin.math.abs(s - 1f) > 0.04f) {
                     pinching = true
@@ -96,6 +181,21 @@ class ZoomWebView(context: Context) : WebView(context) {
                 onPinch?.invoke(Phase.END, scale, fx, fy)
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val t = tracker
+                tracker = null
+                if (panning && !pinching) {
+                    panning = false
+                    if (e.actionMasked == MotionEvent.ACTION_UP && t != null) {
+                        track(t, e)
+                        t.computeCurrentVelocity(1000)
+                        fling(-t.xVelocity, -t.yVelocity)
+                    }
+                    t?.recycle()
+                    twoFingers = false
+                    return true
+                }
+                t?.recycle()
+                panning = false
                 if (pinching && !ended) onPinch?.invoke(Phase.END, scale, fx, fy)
                 val was = pinching
                 pinching = false; ended = false; twoFingers = false; scale = 1f

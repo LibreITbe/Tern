@@ -753,6 +753,7 @@ fun MailBodyView(state: BodyState) {
                                 // Until the page is laid out again: stretched to what it becomes (a pinch
                                 // past 1× or 3× springs back to the limit).
                                 val relayout = {
+                                    zoomedIn = new > 1f
                                     anchor[0] = at
                                     pinch = new / old
                                     live.value.zoom = new
@@ -780,6 +781,7 @@ fun MailBodyView(state: BodyState) {
                         }
                     }
                 }
+                onPanY = { dy -> scroll?.dispatchRawDelta(dy) ?: 0f }
                 setBackgroundColor(android.graphics.Color.TRANSPARENT)
                 isVerticalScrollBarEnabled = false
                 // Taking focus made the reader scroll the body to the top ("bring into view"),
@@ -857,6 +859,7 @@ fun MailBodyView(state: BodyState) {
         },
         update = { w ->
             // Only when the document changed (update runs on every recomposition).
+            (w as ZoomWebView).zoomedIn = state.zoom > 1f
             val vw = if (w.width > 0) w.width / w.resources.displayMetrics.density else BodyRender.screenWidthDp.toFloat()
             val html = zoomed(d.html, state.fit, d.fit, state.zoom, vw)
             if (w.tag != html) {
