@@ -66,6 +66,9 @@ class ZoomWebView(context: Context) : WebView(context) {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
+            // A new touch always starts fresh (an earlier gesture whose end never arrived, e.g. while
+            // the page reloaded, kept its old start distance: the next pinch then shrank the page).
+            MotionEvent.ACTION_DOWN -> { pinching = false; ended = false; twoFingers = false; scale = 1f }
             MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount == 2 && !pinching) {
                 twoFingers = true
                 startSpan = span(e).coerceAtLeast(1f)

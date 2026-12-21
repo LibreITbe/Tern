@@ -16,6 +16,9 @@ import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
@@ -692,11 +695,17 @@ fun MailBodyView(state: BodyState) {
     // While the zoomed page reloads: a picture of the stretched old one (bitmap + its top in view
     // pixels) in front of the hidden WebView. Chromium paints the new layout as soon as it has it,
     // and still stretched that showed the zoom twice (3× on 3×) until the new height settled.
-    var cover by remember { mutableStateOf<Pair<android.graphics.Bitmap, Int>?>(null) }
+    var cover by remember { mutableStateOf<ZoomCover?>(null) }
+    // Where the body sits in the window and the part of it that shows (for the screen copy).
+    val where = remember { arrayOf(androidx.compose.ui.geometry.Rect.Zero, androidx.compose.ui.geometry.Rect.Zero) }
+    val window = remember(context) { generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()?.window }
     val scroll = LocalBodyScroll.current
     val scope = rememberCoroutineScope()
     // The stretched body stays inside its own area (it would cover the lines above it).
-    Box(Modifier.fillMaxWidth().clipToBounds()) {
+    Box(Modifier.fillMaxWidth().clipToBounds().onGloballyPositioned { c ->
+        where[0] = androidx.compose.ui.geometry.Rect(c.positionInWindow(), c.size.toSize())
+        where[1] = c.boundsInWindow()
+    }) {
     AndroidView(
         modifier = Modifier.fillMaxWidth().graphicsLayer {
             alpha = if (ready && cover == null) 1f else 0f
@@ -732,12 +741,33 @@ fun MailBodyView(state: BodyState) {
                                 // where it was in the view.
                                 val wide = contentWidth().coerceAtLeast(1)
                                 val high = height.coerceAtLeast(1)
-                                anchor[0] = floatArrayOf((scrollX + x) / wide, x, y / high, y)
-                                cover = snapshotStretched(this, kotlin.math.min(pinch, new / old), y)
+                                val at = floatArrayOf((scrollX + x) / wide, x, y / high, y)
                                 // Until the page is laid out again: stretched to what it becomes (a pinch
                                 // past 1× or 3× springs back to the limit).
-                                pinch = new / old
-                                live.value.zoom = new
+                                val relayout = {
+                                    anchor[0] = at
+                                    pinch = new / old
+                                    live.value.zoom = new
+                                }
+                                // First a copy of the screen as it is (stretched), shown in front of the
+                                // WebView while it reloads. WebView.draw into a bitmap came out blank on
+                                // phones (fine on the emulator).
+                                val shows = where[1]
+                                val w = window
+                                if (w == null || shows.width < 1f || shows.height < 1f) relayout()
+                                else {
+                                    val r = android.graphics.Rect(shows.left.toInt(), shows.top.toInt(), shows.right.toInt(), shows.bottom.toInt())
+                                    val bmp = android.graphics.Bitmap.createBitmap(r.width(), r.height(), android.graphics.Bitmap.Config.ARGB_8888)
+                                    val stretch = pinch
+                                    val box = where[0]
+                                    runCatching {
+                                        android.view.PixelCopy.request(w, r, bmp, { result ->
+                                            if (result == android.view.PixelCopy.SUCCESS)
+                                                cover = ZoomCover(bmp, r.left - box.left, r.top - box.top, stretch)
+                                            relayout()
+                                        }, android.os.Handler(android.os.Looper.getMainLooper()))
+                                    }.onFailure { relayout() }
+                                }
                             }
                         }
                     }
@@ -828,14 +858,15 @@ fun MailBodyView(state: BodyState) {
             }
         },
     )
-    cover?.let { (picture, top) ->
-        val image = remember(picture) { picture.asImageBitmap() }
+    cover?.let { c ->
+        val image = remember(c) { c.picture.asImageBitmap() }
+        // The copy is already stretched (by `c.stretch`); it only follows a spring back to the limit.
         Box(Modifier.matchParentSize().graphicsLayer {
-            scaleX = pinch
-            scaleY = pinch
+            scaleX = pinch / c.stretch
+            scaleY = pinch / c.stretch
             if (size.width > 0f && size.height > 0f)
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(origin.x / size.width, origin.y / size.height)
-        }.drawBehind { drawImage(image, androidx.compose.ui.geometry.Offset(0f, top.toFloat())) })
+        }.drawBehind { drawImage(image, androidx.compose.ui.geometry.Offset(c.left, c.top)) })
     }
     }
 }
@@ -854,24 +885,8 @@ private fun pinchStretch(s: Float, zoom: Float): Float {
     }
 }
 
-/**
- * The part of [v] that shows on screen while stretched by [stretch] around view height [oy], as a
- * bitmap and its top in view pixels (null when it can't be drawn). Only that part: the body view
- * is as tall as the whole message.
- */
-private fun snapshotStretched(v: WebView, stretch: Float, oy: Float): Pair<android.graphics.Bitmap, Int>? = runCatching {
-    val r = android.graphics.Rect()
-    if (v.width == 0 || !v.getLocalVisibleRect(r) || r.height() <= 0) return null
-    val p = stretch.coerceAtLeast(0.2f)
-    val top = (oy + (r.top - oy) / p).toInt().coerceIn(0, v.height)
-    val bottom = (oy + (r.bottom - oy) / p).toInt().coerceIn(top, kotlin.math.min(v.height, top + r.height() * 3))
-    if (bottom <= top) return null
-    val bmp = android.graphics.Bitmap.createBitmap(v.width, bottom - top, android.graphics.Bitmap.Config.ARGB_8888)
-    val c = android.graphics.Canvas(bmp)
-    c.translate(-v.scrollX.toFloat(), -top.toFloat())
-    v.draw(c)
-    bmp to top
-}.getOrNull()
+/** A copy of the stretched body from the screen (at [left], [top] in the body's box, taken at [stretch]). */
+private class ZoomCover(val picture: android.graphics.Bitmap, val left: Float, val top: Float, val stretch: Float)
 
 /** A toolbar button sized like the desktop phone toolbar (nine fit on a phone). */
 @Composable
